@@ -1,0 +1,6 @@
+.env
+node_modules/
+work/
+out/
+cache/
+.DS_Store

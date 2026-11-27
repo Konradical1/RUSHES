@@ -1,0 +1,66 @@
+// Small helpers shared by every stage: run ffmpeg/ffprobe, limit concurrency, time a stage.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const exec = promisify(execFile);
+export const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
+export const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe';
+
+// ffmpeg reads files from other people's phones, so it never sees the API keys and never runs for ever.
+const childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/API_KEY|TOKEN|SECRET/i.test(k)));
+
+export async function ffmpeg(args, opts = {}) {
+  try {
+    return await exec(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { maxBuffer: 1 << 26, timeout: 120_000, env: childEnv(), ...opts });
+  } catch (e) {
+    const tail = String(e.stderr || e.message).trim().split('\n').slice(-6).join('\n');
+    throw new Error(`ffmpeg failed: ${tail}`);
+  }
+}
+
+export async function probe(file) {
+  const { stdout } = await exec(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file], { maxBuffer: 1 << 24, timeout: 15_000, env: childEnv() });
+  return JSON.parse(stdout);
+}
+
+// One upright still out of an image file (for a GIF or animated WebP, its first frame).
+// Transparent areas are flattened to black; without that, whatever colour is stored under them shows.
+// iPhone HEIC photos (and some AVIF) are stored as a grid of tiles that only ffmpeg's stream-group input ([0:g:0]) puts back together.
+export async function still(src, scale, out, q) {
+  const vf = `${scale},format=gbrap,premultiply=inplace=1`;
+  const tail = ['-frames:v', '1', '-q:v', String(q), out];
+  if (/\.(hei[cf]|avif)$/i.test(src)) {
+    try { return await ffmpeg(['-i', src, '-filter_complex', `[0:g:0]${vf}`, ...tail]); } catch { /* a small HEIC has no grid: read it like any other image */ }
+  }
+  return ffmpeg(['-i', src, '-vf', vf, ...tail]);
+}
+
+// Run fn over items with at most `limit` in flight. Results keep input order. The first failure rejects and starts nothing new.
+export async function pool(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0, failed = false;
+  const worker = async () => {
+    while (next < items.length && !failed) {
+      const k = next++;
+      try { out[k] = await fn(items[k], k); } catch (e) { failed = true; throw e; } // one failure stops new work from starting
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return out;
+}
+
+// Stage timer: const t = timer(); ... t.mark('ingest'); t.ms -> { ingest: 412, ... }
+export function timer() {
+  let last = performance.now();
+  const ms = {};
+  return {
+    ms,
+    mark(name) {
+      const now = performance.now();
+      ms[name] = (ms[name] || 0) + Math.round(now - last);
+      last = now;
+      return ms[name];
+    },
+    skip() { last = performance.now(); },
+  };
+}

@@ -1,0 +1,18 @@
+{
+  "nature": {
+    "file": "nature.wav",
+    "bpm": 60
+  },
+  "nature-den": {
+    "file": "nature-den.wav",
+    "bpm": 60
+  },
+  "funny": {
+    "file": "funny.wav",
+    "bpm": 120
+  },
+  "funny-topplays": {
+    "file": "funny-topplays.wav",
+    "bpm": 120
+  }
+}

@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+// RUSHES engine: one command turns a folder of photos and clips into a finished reel.
+//
+//   node rushes.mjs make <folder> --style nature|funny [--sub auto|<id>] [--model sonnet|haiku|opus]
+//                                 [--effort low|medium|high] [--avoid id,id] [--used "title|word|line"]
+//                                 [--fresh] [--clean] [--name x] [--pack file.mjs]
+//   node rushes.mjs plan <folder> ...   same, but stops after the story and prints the plan (no video)
+//
+// Stages, and where each one runs in the real app:
+//   ingest (phone) -> describe (server, AI) -> story (server, AI) -> voice (server) -> cut (phone) -> render (server)
+import path from 'node:path';
+import { mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { timer } from './lib/ff.mjs';
+import { ingest } from './lib/ingest.mjs';
+import { describe, story, spend, MODELS } from './lib/ai.mjs';
+import { loadVoice, speak, unloadVoice, cloudVoice, voiceUse } from './lib/voice.mjs';
+import { timeline, cut, render } from './lib/render.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+try { process.loadEnvFile(path.join(here, '.env')); } catch { /* the key may already be in the environment */ }
+
+// Whatever goes wrong, say it in one line and exit 1 (set RUSHES_DEBUG=1 for the full error).
+// Without this the narrator library's own crash handler prints a page of minified code,
+// and process.exit() aborts while its threads are running, so let Node exit by itself.
+process.setUncaughtExceptionCaptureCallback(async e => {
+  console.error(process.env.RUSHES_DEBUG ? e : `rushes: could not make this reel: ${String(e?.message ?? e).split('\n')[0]}`);
+  process.exitCode = 1;
+  await unloadVoice();
+});
+
+const [cmd, folderArg, ...rest] = process.argv.slice(2);
+const flag = (name, dflt) => { const i = rest.indexOf(`--${name}`); return i < 0 ? dflt : rest[i + 1]; };
+const has = name => rest.includes(`--${name}`);
+if (!['make', 'plan'].includes(cmd) || !folderArg) {
+  console.error('usage: node rushes.mjs make|plan <folder> --style nature|funny [--sub auto] [--model sonnet|haiku|opus] [--fresh]');
+  process.exit(1);
+}
+
+const folder = path.resolve(folderArg);
+const styleId = flag('style', 'nature');
+const packFile = path.resolve(flag('pack', path.join(here, 'lib', 'styles.mjs')));
+const pack = await import(pathToFileURL(packFile).href);
+const style = pack.styles[styleId];
+if (!style) { console.error(`no style "${styleId}" in ${packFile}`); process.exit(1); }
+const modelFlag = flag('model', 'sonnet');
+const model = MODELS[modelFlag] ?? modelFlag;
+const name = flag('name', path.basename(folder)).replace(/[^\w-]/g, '_').slice(0, 64); // used in file names
+const work = path.join(here, 'work', `${name}-${styleId}`);
+await mkdir(work, { recursive: true });
+
+const t = timer();
+let { items, skipped } = await ingest(folder, work);
+t.mark('ingest');
+if (!items.length) {
+  const why = skipped.slice(0, 5).map(s => `${s.name}: ${s.why}`).join('; ') + (skipped.length > 5 ? `; and ${skipped.length - 5} more` : '');
+  console.error(`no usable photos or videos in ${folder}${why ? ` (${why})` : ''}`);
+  process.exit(1);
+}
+
+// ponytail: a huge roll is thinned to 60 items spread evenly over its time span before any AI sees it.
+// Once the app exists the phone sends its own pick and describes items through the day.
+const inRoll = items.length;
+if (inRoll > 60) items = Array.from({ length: 60 }, (_, k) => items[Math.round((k * (inRoll - 1)) / 59)]);
+
+const { cached } = await describe(items, { cacheDir: path.join(here, 'cache', 'desc'), fresh: has('fresh') });
+t.mark('describe');
+const undescribed = items.filter(i => !i.desc);
+const sensitive = items.filter(i => i.desc?.sensitive);
+if (undescribed.length + sensitive.length === items.length) {
+  throw new Error(`nothing usable in this roll: ${sensitive.length} left out as sensitive, ${undescribed.length} could not be described${undescribed.length ? ` (${undescribed[0].descError})` : ''}`);
+}
+
+// A real server loads the local narrator once at start and keeps it in memory, so loading is timed apart.
+// With the cloud narrator (ElevenLabs) there is nothing to load; the local one then loads only if the cloud fails.
+// It starts here, while the story is being written: started earlier, its half second was counted as describe time.
+const loadStart = performance.now();
+const warm = style.voice && cmd === 'make' && !cloudVoice() ? loadVoice().then(() => Math.round(performance.now() - loadStart)) : null;
+warm?.catch(() => {});
+
+const plan = await story(items, style, {
+  sub: flag('sub', 'auto'), model, effort: flag('effort', 'high'),
+  used: flag('used', '').split('|').filter(Boolean),
+  avoid: flag('avoid', '').split(',').filter(Boolean),
+  ...(pack.WRITER ? { writer: pack.WRITER } : {}),
+});
+t.mark('story');
+await writeFile(path.join(work, 'plan.json'), JSON.stringify(plan, null, 2));
+await writeFile(path.join(work, 'items.json'), JSON.stringify(items.map(({ frames, file, ...keep }) => keep), null, 2));
+
+const cost = () => `AI cost $${spend.usd.toFixed(4)} (${Object.entries(spend.stages).map(([k, s]) => `${k}: ${s.calls} calls, ${s.in} in / ${s.out} out tokens, $${s.usd.toFixed(4)}`).join('; ') || 'all cached'})`;
+
+if (cmd === 'plan') {
+  console.log(JSON.stringify({ plan, ms: t.ms, usd: +spend.usd.toFixed(5), model, effort: plan.effort, spend: spend.stages }, null, 2));
+  process.exit(0);
+}
+
+let vo = [], voiceLoadMs = 0;
+if (style.voice) {
+  voiceLoadMs = (await warm) ?? 0;
+  t.skip();
+  vo = await speak(plan.beats.map(b => b.say), { ...style.voice, dir: path.join(work, 'vo') });
+  t.mark('voice');
+}
+
+let bed = null;
+try {
+  const beds = JSON.parse(await readFile(path.join(here, 'assets', 'music', 'beds.json'), 'utf8'));
+  const b = beds[`${style.bed}-${plan.sub}`] ?? beds[style.bed];
+  if (b) bed = { ...b, file: path.join(here, 'assets', 'music', b.file) };
+} catch { /* no music yet: the reel is made without a bed */ }
+
+const tl = timeline(plan, items, vo, style.look, bed);
+const uploadBytes = await cut(tl, path.join(work, 'pieces'));
+t.mark('cut');
+
+await mkdir(path.join(here, 'out'), { recursive: true });
+const out = path.join(here, 'out', `${name}-${styleId}-${plan.sub}.mp4`);
+await render(tl, { dir: path.join(work, 'render'), out, look: style.look, bed });
+t.mark('render');
+
+const WHERE = { ingest: 'phone', describe: 'server, AI', story: 'server, AI', voice: 'server', cut: 'phone', render: 'server' };
+const total = Object.values(t.ms).reduce((a, b) => a + b, 0);
+const report = {
+  out, style: styleId, sub: plan.sub, title: plan.title, premise: plan.premise, seconds: tl.total, model,
+  items: items.length, items_in_roll: inRoll, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
+  ms: { ...t.ms, total }, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
+  usd: +spend.usd.toFixed(5), spend: spend.stages, music: bed ? path.basename(bed.file) : null, fallback: !!plan.fallback,
+  narrator: voiceUse.by || null, narrator_credits: voiceUse.credits,
+  story_drafts: plan.drafts, story_effort: plan.effort ?? null, story_thought: plan.thought ?? null, rule_breaks_left: plan.issues ?? [],
+  script: plan.beats.map(b => b.say || b.text).filter(Boolean), end_card: plan.end_card,
+};
+await writeFile(out.replace(/\.mp4$/, '.json'), JSON.stringify(report, null, 2));
+
+console.log(`\nRUSHES  ${style.name} / ${plan.sub}  "${plan.title}"  ${tl.total.toFixed(1)} s`);
+console.log(`premise: ${plan.premise}`);
+for (const b of plan.beats) console.log(`  ${b.say ? '\u{1F399} ' + b.say : ''}${b.say && b.text ? '  ' : ''}${b.text ? '[' + b.text + ']' : ''}  <- ${b.shots.map(s => s.item).join(', ')}`);
+if (plan.end_card) console.log(`  end card: ${plan.end_card}`);
+console.log('\nstage       ms  where');
+for (const [k, v] of Object.entries(t.ms)) console.log(`${k.padEnd(9)}${String(v).padStart(6)}  ${WHERE[k]}${k === 'describe' ? ` (${items.length - cached} new, ${cached} cached)` : ''}`);
+console.log(`${'total'.padEnd(9)}${String(total).padStart(6)}`);
+if (voiceLoadMs) console.log(`(narrator model load, once per server start: ${voiceLoadMs} ms)`);
+console.log(`upload from phone: ${(uploadBytes / 1e6).toFixed(1)} MB   music: ${bed ? path.basename(bed.file) : 'none yet'}`);
+console.log(cost());
+if (plan.drafts > 1 || plan.issues?.length) console.log(`story drafts: ${plan.drafts}${plan.issues?.length ? `, still breaks: ${plan.issues.join(' | ')}` : ', rule check clean'}`);
+if (voiceUse.by) console.log(`narrator: ${voiceUse.by}${voiceUse.credits ? `, ${voiceUse.credits} ElevenLabs credits` : ''}`);
+if (skipped.length) console.log('skipped files:', skipped.map(s => `${s.name} (${s.why})`).join(', '));
+if (sensitive.length) console.log('left out as sensitive:', sensitive.map(i => `${i.name} (${i.desc.sensitive_why})`).join(', '));
+console.log(`\n${out}`);
+if (has('clean')) await rm(work, { recursive: true, force: true }); // a server passes --clean so nothing of the roll stays behind
+await unloadVoice(); // then Node exits by itself. Calling process.exit() here crashes the voice library's threads.

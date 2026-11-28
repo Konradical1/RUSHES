@@ -37,38 +37,69 @@ function windowStart(it, start, len) {
   return m && m.t1 - m.t0 > len ? m.t0 + (m.t1 - m.t0 - len) / 2 : start;
 }
 
-// vo: one entry per beat (null = no narration). bed: { file, bpm } or null.
-// Narrated beats last as long as the voice takes. Silent beats snap to the music's beat, so cuts land on it.
-export function timeline(plan, items, vo, look, bed) {
+// vo: one entry per beat (null = no spoken line). bed: { file, bpm } or null.
+// opts.cast: { who: { color, image } } for styles with several speakers. opts.sfx: { name: { file, vol } } the effects this style may use.
+// The first beat is the hook and the last is the payoff. Spoken beats last as long as the voice takes;
+// silent beats snap to the music's beat, so cuts land on it.
+export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, overload = false, riser = true } = {}) {
   const byId = new Map(items.map(i => [i.id, i]));
   const unit = bed?.bpm ? 60 / bed.bpm : 0;
-  const snap = s => (unit ? Math.max(Math.ceil(MIN_SHOT / unit) * unit, Math.round(s / unit) * unit) : s);
-  const shots = [], texts = [], vos = [];
+  const snap = (s, min = MIN_SHOT) => (unit ? Math.max(Math.ceil(min / unit - 1e-6) * unit, Math.round(s / unit) * unit) : Math.max(min, s));
+  const shots = [], texts = [], vos = [], fx = [], faces = [];
+  const n = plan.beats.length;
   let t = 0;
   plan.beats.forEach((beat, b) => {
     const v = vo[b] ?? null;
-    const lead = v ? (b === 0 ? look.lead : look.gap / 2) : 0; // a breath before the narrator speaks
-    const dur = Math.max(MIN_SHOT, v ? lead + v.dur + look.gap / 2 : snap(beat.hold));
+    const hook = b === 0 && n > 1, payoff = b === n - 1 && n > 1;
+    const lead = v ? (b === 0 ? look.lead : look.gap / 2) : 0; // a breath before the voice
+    const next = plan.beats[b + 1];
+    const cutIn = v && next && vo[b + 1] && next.who !== beat.who ? look.overlap ?? 0 : 0; // the next speaker cuts this one off
+    const quick = !v && !beat.text && byId.get(beat.shots[0].item).kind !== 'video'; // a plain photo with no words may flash by
+    const dur = v ? Math.max(MIN_SHOT, lead + v.dur + look.gap / 2 - cutIn) : snap(beat.hold, quick ? 0.4 : MIN_SHOT);
     const use = beat.shots.slice(0, Math.max(1, Math.floor(dur / MIN_SHOT)));
     if (v) vos.push({ file: v.file, rate: v.rate, age: v.age, t0: t + lead, dur: v.dur });
-    const words = beat.text || (look.subtitles ? beat.say : ''); // a spoken style can show its lines as they are said
-    if (words) texts.push({ role: 'caption', text: words, t0: t + (look.textLead ?? 0.12), t1: t + dur - 0.08 });
+    const color = cast[beat.who]?.color;
+    if (beat.text) texts.push({ role: hook ? 'hook' : 'caption', text: beat.text, t0: t + (hook ? 0 : look.textLead ?? 0.12), t1: t + dur - 0.08 });
+    else if (look.subtitles && v && beat.say) {
+      // The spoken line on screen, three words at a time, each group up for its share of the line.
+      const words = beat.say.split(' '), groups = [];
+      for (let i = 0; i < words.length; i += 3) groups.push(words.slice(i, i + 3).join(' '));
+      if (groups.length > 1 && !groups.at(-1).includes(' ')) groups.splice(-2, 2, `${groups.at(-2)} ${groups.at(-1)}`); // no word left alone at the end
+      const all = groups.reduce((a, g) => a + g.length, 0);
+      let at = t + lead;
+      for (const g of groups) { const d = (v.dur * g.length) / all; texts.push({ role: 'caption', text: g, t0: at, t1: at + d, ...(color ? { color } : {}) }); at += d; }
+    }
+    if (v && cast[beat.who]?.image) faces.push({ file: cast[beat.who].image, side: Object.keys(cast).indexOf(beat.who) % 2, t0: t + lead, t1: t + lead + v.dur });
+    // One effect lands where the line lands (its end); several are spread through the beat.
+    const cues = (beat.sfx ?? []).filter(name => sfx[name]);
+    cues.forEach((name, k) => fx.push({ ...sfx[name], name, t: Math.max(0, !v ? t : cues.length === 1 ? t + lead + v.dur - 0.12 : t + (dur * (k + 0.6)) / cues.length) }));
     const its = use.map(s => byId.get(s.item));
     const lens = share(dur, its.map(it => (it.kind === 'video' ? Math.max(MIN_SHOT, it.dur) : Infinity)));
     use.forEach((s, k) => {
       const it = its[k], each = lens[k];
-      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, start: it.kind === 'video' ? Math.max(0, Math.min(windowStart(it, s.start, each), it.dur - each)) : 0 });
+      // The hook and the payoff play from the second they were pointed at; other shots show the middle of their moment.
+      const from = hook || payoff ? s.start : windowStart(it, s.start, each);
+      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - each)) : 0, hook, payoff, ...((hook || payoff) && !v ? { vol: 1 } : {}) });
       t += each;
     });
   });
-  const tail = plan.end_card ? look.tail : look.outro; // the last shot holds while the end card or music rings out
+  const tail = plan.end_card ? look.tail || 1.6 : look.outro; // the last shot holds while the end card or the sound rings out
   if (plan.end_card) texts.push({ role: 'end', text: plan.end_card, t0: t + 0.1, t1: t + tail });
   const last = shots.at(-1);
+  const payoffAt = last.t0;
   last.dur += tail;
   if (last.kind === 'video') last.start = Math.max(0, Math.min(last.start, byId.get(last.item).dur - last.dur)); // the hold needs footage too
   t += tail;
-  if (plan.title) texts.push({ role: 'title', text: plan.title, t0: 0, t1: Math.min(look.titleFor, t - 0.3) }); // on from the first frame: it is the thumbnail
-  return { total: +t.toFixed(3), shots, texts, vos };
+  // Sound staging. Music ducks under the hook clip's own sound, and stops dead for about a second when the payoff starts.
+  const music = [], heard = s => s.kind === 'video' && byId.get(s.item).hasAudio;
+  if (n > 1 && !vo[0] && heard(shots[0])) music.push({ t0: 0, t1: shots[0].dur, gain: 0.3 });
+  if (look.musicStop && n > 1 && heard(last)) music.push({ t0: payoffAt, t1: payoffAt + snap(1, 0.8), gain: 0 });
+  // A riser: one bar of rising noise that ends exactly on the cut into the payoff.
+  const rise = look.riser && riser && n > 2 && payoffAt - shots[0].dur >= 1 ? { t1: payoffAt, dur: Math.min(Math.max(unit * 4 || 1.6, 1), 2, payoffAt - shots[0].dur) } : null;
+  // Overload: on top of the written cues, an effect roughly every 0.8 s, cycling through everything the style owns.
+  const pool = Object.entries(sfx);
+  if (overload && pool.length) for (let x = 0.6, k = 0; x < t - 0.6; x += 0.8, k++) { const [name, e] = pool[(k * 7 + 3) % pool.length]; fx.push({ ...e, name, t: x, vol: (e.vol ?? 1) * 0.7 }); }
+  return { total: +t.toFixed(3), shots, texts, vos, fx, faces, music, riser: rise };
 }
 
 // What the phone would do before uploading: cut just the seconds that are used, at most 1080 wide.
@@ -140,7 +171,7 @@ export async function render(tl, { dir, out, look, bed }) {
 
   // 2. Text: draw every title and caption to its own transparent PNG.
   const cards = await Promise.all(tl.texts.map(async (x, i) => {
-    const st = look[x.role];
+    const st = { ...(look[x.role] ?? look.caption), ...(x.color ? { color: x.color } : {}) };
     const png = await textPng(path.join(dir, `text${pad(i)}.png`), x.text, st);
     // y is the card's centre unless the style anchors it by its top or bottom edge (so a second line cannot push it into the app's own buttons)
     const top = st.anchor === 'top' ? H * st.y : st.anchor === 'bottom' ? H * st.y - png.h : H * st.y - png.h / 2;
@@ -166,8 +197,8 @@ export async function render(tl, { dir, out, look, bed }) {
       graph.push(layout(`[${k}:v]fps=${FPS},`, i, s.w, s.h, W, H));
       // tpad holds the last frame for the few frames a clip can still be short of its slot
       graph.push(`[lay${i}]tpad=stop_mode=clone:stop=-1,trim=end_frame=${frames},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[v${i}]`);
-      if (s.hasAudio && look.clipVol > 0) {
-        graph.push(`[${k}:a]atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (i === tl.shots.length - 1 ? 1.2 : 0.08)))}:d=${i === tl.shots.length - 1 ? 1.2 : 0.08},volume=${look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`);
+      if (s.hasAudio && (s.vol ?? look.clipVol) > 0) {
+        graph.push(`[${k}:a]atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (i === tl.shots.length - 1 ? 1.2 : 0.08)))}:d=${i === tl.shots.length - 1 ? 1.2 : 0.08},volume=${s.vol ?? look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`);
         audio.push(`[ca${i}]`);
       }
     }
@@ -191,6 +222,14 @@ export async function render(tl, { dir, out, look, bed }) {
     last = `o${i}`;
   });
 
+  // A speaker's picture, bottom corner, while they talk.
+  (tl.faces ?? []).forEach((f, i) => {
+    const k = add('-loop', '1', '-framerate', String(FPS), '-t', sec(f.t1 - f.t0 + 0.1), '-i', f.file);
+    graph.push(`[${k}:v]scale=400:-2,setpts=PTS+${sec(f.t0)}/TB,format=rgba[f${i}]`);
+    graph.push(`[${last}][f${i}]overlay=${f.side ? W - 400 - 150 : 40}:${H - 560}-h:eof_action=pass:enable='between(t,${sec(f.t0)},${sec(f.t1)})'[fo${i}]`);
+    last = `fo${i}`;
+  });
+
   // Sound: narrator (lowered and slowed by `age`), music ducked under the narrator, clip sound underneath.
   const sil = add('-f', 'lavfi', '-t', sec(tl.total), '-i', 'anullsrc=r=48000:cl=stereo');
   audio.push(`[${sil}:a]`);
@@ -205,13 +244,27 @@ export async function render(tl, { dir, out, look, bed }) {
   }
   if (bed) {
     const k = add('-stream_loop', '-1', '-i', bed.file);
+    // The music's level over time: ducked under the hook, silent for the music stop, full otherwise.
+    const duck = (tl.music ?? []).length ? `,volume=eval=frame:volume='${tl.music.reduce((rest, m) => `if(between(t,${sec(m.t0)},${sec(m.t1)}),${m.gain},${rest})`, '1')}'` : '';
     // Real songs are mastered at very different levels (an orchestra opens far quieter than a pop track), so each is brought to one loudness first.
-    graph.push(`[${k}:a]atrim=start=${sec(bed.start ?? 0)}:end=${sec((bed.start ?? 0) + tl.total)},asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}[bed]`);
+    graph.push(`[${k}:a]atrim=start=${sec(bed.start ?? 0)}:end=${sec((bed.start ?? 0) + tl.total)},asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}${duck}[bed]`);
     if (voices.length) {
       graph.push('[bed][key]sidechaincompress=threshold=0.06:ratio=2:attack=20:release=800[duck]');
       audio.push('[duck]');
     } else audio.push('[bed]');
   }
+  if (tl.riser) {
+    const B = sec(tl.riser.dur);
+    const a = add('-f', 'lavfi', '-t', B, '-i', 'anoisesrc=c=pink:r=48000:a=0.8');
+    const b = add('-f', 'lavfi', '-t', B, '-i', 'aevalsrc=0.3*sin(2*PI*(150*t+500*t*t)):s=48000');
+    graph.push(`[${a}:a]highpass=f=300[rn];[rn][${b}:a]amix=inputs=2:normalize=0,volume=eval=frame:volume='pow(t/${B},2)',afade=t=out:st=${sec(tl.riser.dur - 0.01)}:d=0.01,volume=${look.riserVol ?? 0.55},aformat=channel_layouts=stereo,adelay=${Math.round((tl.riser.t1 - tl.riser.dur) * 1000)}:all=1[riser]`);
+    audio.push('[riser]');
+  }
+  (tl.fx ?? []).forEach((e, i) => {
+    const k = add('-i', e.file);
+    graph.push(`[${k}:a]aresample=48000,volume=${e.vol ?? 1},aformat=channel_layouts=stereo,adelay=${Math.round(e.t * 1000)}:all=1[fx${i}]`);
+    audio.push(`[fx${i}]`);
+  });
   graph.push(`${audio.join('')}amix=inputs=${audio.length}:normalize=0:dropout_transition=0,alimiter=limit=0.89:level=false,atrim=duration=${sec(tl.total)}[aout]`);
 
   await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', `[${last}]`, '-map', '[aout]',

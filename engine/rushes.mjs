@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // RUSHES engine: one command turns a folder of photos and clips into a finished reel.
 //
-//   node rushes.mjs make <folder> --style recap|nature|story|oneline [--music song.mp3 [--bpm 120]] [--model sonnet|haiku|opus]
+//   node rushes.mjs make <folder> --style recap|oneline|nature|story|quandale|familyguy|tiktokvoice|roast
+//                                 [--music song.mp3 [--bpm 120]] [--caps pill] [--no-riser] [--model sonnet|haiku|opus]
 //                                 [--effort low|medium|high] [--avoid id,id] [--used "title|word|line"]
 //                                 [--fresh] [--clean] [--name x] [--pack file.mjs]
 //   node rushes.mjs plan <folder> ...   same, but stops after the story and prints the plan (no video)
@@ -9,13 +10,13 @@
 // Stages, and where each one runs in the real app:
 //   ingest (phone) -> describe (server, AI) -> story (server, AI) -> voice (server) -> cut (phone) -> render (server)
 import path from 'node:path';
-import { mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, rm, access } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { timer } from './lib/ff.mjs';
 import { ingest } from './lib/ingest.mjs';
 import { describe, story, spend, MODELS } from './lib/ai.mjs';
 import { beatOf } from './lib/beat.mjs';
-import { loadVoice, speak, unloadVoice, cloudVoice, voiceUse } from './lib/voice.mjs';
+import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, voiceUse } from './lib/voice.mjs';
 import { timeline, cut, render } from './lib/render.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -34,7 +35,7 @@ const [cmd, folderArg, ...rest] = process.argv.slice(2);
 const flag = (name, dflt) => { const i = rest.indexOf(`--${name}`); return i < 0 ? dflt : rest[i + 1]; };
 const has = name => rest.includes(`--${name}`);
 if (!['make', 'plan'].includes(cmd) || !folderArg) {
-  console.error('usage: node rushes.mjs make|plan <folder> --style recap|nature|story|oneline [--music song.mp3] [--model sonnet|haiku|opus] [--fresh]');
+  console.error('usage: node rushes.mjs make|plan <folder> --style recap|oneline|nature|story|quandale|familyguy|tiktokvoice|roast [--music song.mp3] [--caps pill] [--no-riser] [--fresh]');
   process.exit(1);
 }
 
@@ -43,7 +44,27 @@ const styleId = flag('style', 'recap');
 const packFile = path.resolve(flag('pack', path.join(here, 'lib', 'styles.mjs')));
 const pack = await import(pathToFileURL(packFile).href);
 const style = pack.styles[styleId];
-if (!style) { console.error(`no style "${styleId}" in ${packFile}`); process.exit(1); }
+if (!style) { console.error(`no style "${styleId}" in ${packFile}. Styles: ${Object.keys(pack.styles).join(', ')}`); process.exit(1); }
+if (flag('caps') === 'pill') for (const role of ['hook', 'caption', 'end']) style.look[role] = pack.pill(style.look[role]);
+
+// Your own sound effects and speaker pictures live in folders that are never committed (see .gitignore).
+//   assets/sfx-local/sfx.json   { "vine-boom": { "file": "vine-boom.mp3", "when": "something lands", "only": ["quandale"], "vol": 0.8 } }
+//   assets/characters-local/<who>.png   shown while that speaker talks
+const exists = f => access(f).then(() => true, () => false);
+const sfxDir = path.join(here, 'assets', 'sfx-local');
+const sfx = {};
+if (style.sfx) {
+  try {
+    for (const [n, e] of Object.entries(JSON.parse(await readFile(path.join(sfxDir, 'sfx.json'), 'utf8')))) {
+      if ((!e.only || e.only.includes(styleId)) && await exists(path.join(sfxDir, e.file))) sfx[n] = { ...e, file: path.join(sfxDir, e.file) };
+    }
+  } catch { /* no effects folder yet: the style runs without them */ }
+}
+const cast = {};
+for (const [who, c] of Object.entries(style.cast ?? {})) {
+  const image = path.join(here, 'assets', 'characters-local', `${who}.png`);
+  cast[who] = { ...c, image: await exists(image) ? image : null };
+}
 const modelFlag = flag('model', 'sonnet');
 const model = MODELS[modelFlag] ?? modelFlag;
 const name = flag('name', path.basename(folder)).replace(/[^\w-]/g, '_').slice(0, 64); // used in file names
@@ -76,12 +97,14 @@ if (undescribed.length + sensitive.length === items.length) {
 // With the cloud narrator (ElevenLabs) there is nothing to load; the local one then loads only if the cloud fails.
 // It starts here, while the story is being written: started earlier, its half second was counted as describe time.
 const loadStart = performance.now();
-const warm = style.voice && cmd === 'make' && !cloudVoice() ? loadVoice().then(() => Math.round(performance.now() - loadStart)) : null;
+const usesFish = fishVoice() && (style.voice?.fish || style.cast);
+const warm = style.voice && cmd === 'make' && !usesFish && (!cloudVoice() || style.voice.fish || style.cast) ? loadVoice().then(() => Math.round(performance.now() - loadStart)) : null;
 warm?.catch(() => {});
 
 const plan = await story(items, style, {
   sub: flag('sub', 'auto'), model, effort: flag('effort', 'high'),
   used: flag('used', '').split('|').filter(Boolean),
+  sfx: Object.entries(sfx).map(([name, e]) => ({ name, when: e.when ?? '' })),
   avoid: flag('avoid', '').split(',').filter(Boolean),
   ...(pack.WRITER ? { writer: pack.WRITER } : {}),
 });
@@ -100,7 +123,7 @@ let vo = [], voiceLoadMs = 0;
 if (style.voice) {
   voiceLoadMs = (await warm) ?? 0;
   t.skip();
-  vo = await speak(plan.beats.map(b => b.say), { ...style.voice, dir: path.join(work, 'vo') });
+  vo = await speak(plan.beats.map(b => b.say), { ...style.voice, dir: path.join(work, 'vo') }, plan.beats.map(b => b.who), cast);
   t.mark('voice');
 }
 
@@ -117,7 +140,7 @@ if (flag('music')) {
   } catch { /* no music file: the reel is made without a bed */ }
 }
 
-const tl = timeline(plan, items, vo, style.look, bed);
+const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: !has('no-riser') });
 const uploadBytes = await cut(tl, path.join(work, 'pieces'));
 t.mark('cut');
 
@@ -135,13 +158,14 @@ const report = {
   usd: +spend.usd.toFixed(5), spend: spend.stages, music: bed ? path.basename(bed.file) : null, music_credit: bed?.credit ?? null, music_bpm: bed?.bpm ?? null, fallback: !!plan.fallback,
   narrator: voiceUse.by || null, narrator_credits: voiceUse.credits,
   story_drafts: plan.drafts, story_effort: plan.effort ?? null, story_thought: plan.thought ?? null, rule_breaks_left: plan.issues ?? [],
-  script: plan.beats.map(b => b.say || b.text).filter(Boolean), end_card: plan.end_card,
+  script: plan.beats.map(b => `${b.who ? b.who + ': ' : ''}${b.say || b.text}`).filter(Boolean), end_card: plan.end_card,
+  sound_effects: tl.fx.map(e => `${e.t.toFixed(1)}s ${e.name}`), riser: !!tl.riser, music_stop: tl.music.some(m => m.gain === 0),
 };
 await writeFile(out.replace(/\.mp4$/, '.json'), JSON.stringify(report, null, 2));
 
 console.log(`\nRUSHES  ${style.name} / ${plan.sub}  "${plan.title}"  ${tl.total.toFixed(1)} s`);
 console.log(`premise: ${plan.premise}`);
-for (const b of plan.beats) console.log(`  ${b.say ? '\u{1F399} ' + b.say : ''}${b.say && b.text ? '  ' : ''}${b.text ? '[' + b.text + ']' : ''}  <- ${b.shots.map(s => s.item).join(', ')}`);
+for (const b of plan.beats) console.log(`  ${b.hold}s ${b.who ? b.who + ': ' : ''}${b.say ? '\u{1F399} ' + b.say : ''}${b.say && b.text ? '  ' : ''}${b.text ? '[' + b.text + ']' : ''}${b.sfx?.length ? '  {' + b.sfx.join(', ') + '}' : ''}  <- ${b.shots.map(s => `${s.item}@${s.start}`).join(', ')}`);
 if (plan.end_card) console.log(`  end card: ${plan.end_card}`);
 console.log('\nstage       ms  where');
 for (const [k, v] of Object.entries(t.ms)) console.log(`${k.padEnd(9)}${String(v).padStart(6)}  ${WHERE[k]}${k === 'describe' ? ` (${items.length - cached} new, ${cached} cached)` : ''}`);

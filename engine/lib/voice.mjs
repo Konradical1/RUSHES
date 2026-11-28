@@ -1,4 +1,5 @@
-// SERVER-SIDE NARRATOR. Two voices:
+// SERVER-SIDE NARRATOR. Three voices:
+//   Fish Audio (paid, cloud): community voice models for the meme styles, used when a style names one and FISH_API_KEY is set.
 //   ElevenLabs (paid, cloud): used when ELEVENLABS_API_KEY is set, unless RUSHES_TTS=kokoro.
 //   Kokoro (free, local): used when there is no key, and as the automatic fallback if ElevenLabs fails.
 // A reel never mixes the two: if any ElevenLabs line fails, the whole reel is re-spoken locally.
@@ -41,6 +42,31 @@ async function eleven(lines, cfg, dir) {
   return out;
 }
 
+// Fish Audio: one call per line, each line with its own voice model (a style can have several speakers).
+export const fishVoice = () => !!process.env.FISH_API_KEY && process.env.RUSHES_TTS !== 'kokoro';
+async function fish(lines, cfgs, dir) {
+  const out = await pool(lines, 2, async (line, i) => {
+    if (!line) return null;
+    const { id, speed = 1 } = cfgs[i].fish;
+    const res = await fetch('https://api.fish.audio/v1/tts', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${process.env.FISH_API_KEY}`, 'content-type': 'application/json', model: process.env.RUSHES_FISH_MODEL || 's1' },
+      body: JSON.stringify({ text: line, reference_id: id, format: 'mp3', normalize: true, latency: 'normal', prosody: { speed, volume: 0 } }),
+      signal: AbortSignal.timeout(40000),
+    });
+    if (!res.ok) throw new Error(`Fish Audio said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
+    const file = path.join(dir, `vo-${pad(i)}.mp3`);
+    await writeFile(file, Buffer.from(await res.arrayBuffer()));
+    const p = await probe(file);
+    const dur = Number(p.format.duration);
+    if (!(dur > 0.2)) throw new Error('Fish Audio returned an empty clip');
+    voiceUse.credits += Buffer.byteLength(line); // Fish bills by UTF-8 byte
+    return { file, rate: Number(p.streams[0].sample_rate) || 44100, age: 1, dur };
+  });
+  voiceUse.by = `fish audio (${[...new Set(cfgs.filter(Boolean).map(c => c.fish.id.slice(0, 8)))].join(', ')})`;
+  return out;
+}
+
 let loading;
 export function loadVoice() {
   loading ??= (async () => {
@@ -57,13 +83,24 @@ export async function unloadVoice() {
   try { await (await was)?.model?.dispose?.(); } catch { /* already gone */ }
 }
 
-// lines: one string per beat ('' = no narration). Returns one entry per beat: null or { file, dur, rate, age }.
+// lines: one string per beat ('' = no spoken line). whos: the speaker of each line, cast: { who: { fish, kokoro } } for styles with several voices.
+// Returns one entry per beat: null or { file, dur, rate, age }.
 // `age` below 1 lowers and slows the voice (the renderer applies it); dur already accounts for that.
-export async function speak(lines, { voice, speed = 1, age = 1, eleven: cloud, dir }) {
+export async function speak(lines, { voice, speed = 1, age = 1, eleven: cloud, fish: fishCfg, dir }, whos = [], cast = {}) {
   await mkdir(dir, { recursive: true });
   voiceUse.by = '';
   voiceUse.credits = 0;
-  if (cloudVoice()) {
+  const cfgs = lines.map((_, i) => ({ fish: cast[whos[i]]?.fish ?? fishCfg, voice: cast[whos[i]]?.kokoro ?? voice }));
+  const wantsFish = cfgs.every(c => c.fish);
+  if (wantsFish && fishVoice()) {
+    try {
+      return await fish(lines, cfgs, dir);
+    } catch (e) {
+      console.error(`${String(e.message).split('\n')[0]}. Using the local voice for this reel.`);
+    }
+  } else if (wantsFish) {
+    console.error('No FISH_API_KEY in .env: this style is spoken by the free local stand-in voice, not its real meme voice.');
+  } else if (cloudVoice()) {
     try {
       return await eleven(lines, cloud, dir);
     } catch (e) {
@@ -74,11 +111,11 @@ export async function speak(lines, { voice, speed = 1, age = 1, eleven: cloud, d
   const out = [];
   for (const [i, line] of lines.entries()) { // one at a time: the model already uses every core
     if (!line) { out.push(null); continue; }
-    const audio = await tts.generate(line, { voice, speed });
+    const audio = await tts.generate(line, { voice: cfgs[i].voice, speed });
     const file = path.join(dir, `vo-${pad(i)}.wav`);
     await audio.save(file);
     out.push({ file, rate: audio.sampling_rate, age, dur: audio.audio.length / audio.sampling_rate / age });
   }
-  voiceUse.by = `kokoro ${voice}`;
+  voiceUse.by = `kokoro ${[...new Set(cfgs.map(c => c.voice))].join(', ')}`;
   return out;
 }

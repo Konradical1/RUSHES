@@ -1,10 +1,17 @@
 // On-screen text is drawn to transparent PNGs here and laid over the video by ffmpeg.
 // This avoids depending on ffmpeg's own text filters, which many builds (including Homebrew's) lack.
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
 import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// The caption typeface ships with the engine (TikTok Sans Bold, SIL OFL 1.1, assets/fonts/OFL.txt),
+// so a reel looks the same on every machine. A missing file must fail loudly, not fall back to Arial.
+const FONT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'fonts', 'TikTokSans-Bold.ttf');
+if (!GlobalFonts.registerFromPath(FONT, 'TikTok Sans') || !GlobalFonts.has('TikTok Sans')) throw new Error(`caption font did not load: ${FONT}`);
 
 export async function textPng(file, text, st, tries = 2) {
-  const { font = 'Georgia', size = 64, weight = '400', italic = false, color = '#ffffff', stroke = 0, strokeColor = '#000000', shadow = 0, maxWidth = 920, lineHeight = 1.2, upper = false, spacing = 0, maxLines = 3, plate = null } = st;
+  const { font = 'Georgia', size = 64, weight = '400', italic = false, color = '#ffffff', stroke = 0, strokeColor = '#000000', shadow = 0, maxWidth = 920, lineHeight = 1.2, upper = false, spacing = 0, maxLines = 3, plate = null, pad = 0 } = st;
   const str = upper ? text.toUpperCase() : text;
   const css = `${italic ? 'italic ' : ''}${weight} ${size}px "${font}", "Helvetica Neue", Arial, sans-serif`;
   const setup = ctx => {
@@ -36,7 +43,7 @@ export async function textPng(file, text, st, tries = 2) {
   // Out of tries and one word (a link, a long hashtag) is still wider than the frame: shrink it exactly to fit.
   if (widest > maxWidth && size > 16) return textPng(file, text, { ...st, size: Math.max(16, Math.floor(size * maxWidth / widest)) }, 0);
 
-  const margin = Math.ceil(stroke + shadow * 2 + 6);
+  const margin = Math.ceil(stroke + shadow * 2 + 6 + pad * 2); // pad: room between the words and the edge of a plate
   const lh = Math.round(size * lineHeight);
   const w = Math.ceil(widest) + margin * 2;
   const h = lh * lines.length + margin * 2;
@@ -49,7 +56,7 @@ export async function textPng(file, text, st, tries = 2) {
   if (plate) { // a soft dark plate behind small text, so it still reads on a bright picture
     ctx.fillStyle = plate;
     ctx.beginPath();
-    ctx.roundRect(margin / 2, margin / 2, canvas.width - margin, canvas.height - margin, 14);
+    ctx.roundRect(margin / 2, margin / 2, canvas.width - margin, canvas.height - margin, pad ? 22 : 14);
     ctx.fill();
   }
   lines.forEach((line, i) => {

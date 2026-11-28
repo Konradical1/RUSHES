@@ -48,12 +48,16 @@ async function fish(lines, cfgs, dir) {
   const out = await pool(lines, 2, async (line, i) => {
     if (!line) return null;
     const { id, speed = 1 } = cfgs[i].fish;
-    const res = await fetch('https://api.fish.audio/v1/tts', {
+    // The model goes in a header. A missing or misspelled one silently becomes the paid default, so it is always sent.
+    // s2.1-pro costs $15 per million bytes of text (about half a cent a reel); s2.1-pro-free is the same model at $0 with no speed promise.
+    const call = model => fetch('https://api.fish.audio/v1/tts', {
       method: 'POST',
-      headers: { authorization: `Bearer ${process.env.FISH_API_KEY}`, 'content-type': 'application/json', model: process.env.RUSHES_FISH_MODEL || 's1' },
+      headers: { authorization: `Bearer ${process.env.FISH_API_KEY}`, 'content-type': 'application/json', model },
       body: JSON.stringify({ text: line, reference_id: id, format: 'mp3', normalize: true, latency: 'normal', prosody: { speed, volume: 0 } }),
-      signal: AbortSignal.timeout(40000),
+      signal: AbortSignal.timeout(60000),
     });
+    let res = await call(process.env.RUSHES_FISH_MODEL || 's2.1-pro');
+    if (res.status === 402) res = await call('s2.1-pro-free'); // no API credit on the account yet
     if (!res.ok) throw new Error(`Fish Audio said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
     const file = path.join(dir, `vo-${pad(i)}.mp3`);
     await writeFile(file, Buffer.from(await res.arrayBuffer()));

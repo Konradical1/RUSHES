@@ -158,17 +158,20 @@ A friend their own age tells them their week back, out loud, fast and casual, th
     name: 'Quandale Dingle',
     outline: `STYLE: QUANDALE DINGLE
 
-The meme voice: a deep, fast announcer who greets the viewer and reports this camera roll as a list of absurd crimes and announcements, with total confidence and no pauses. Overload is the joke. who is "".
+The meme: a deep, calm announcer reads out his own criminal record as an official statement, with total confidence and no pauses. He speaks in the first person as a character and is never anyone in the pictures. He stays flat and formal; the sound effects do the reacting. Overload is the joke. who is "".
 
 - Everything is in say. text is "" and end_card is "".
-- The hook line is the greeting plus the charge, over the wind-up to the payoff: "What's up guys, it's Quandale Dingle here. You have been arrested for multiple crimes."
-- Each middle beat turns one real item into a charge or an announcement, in his formula: a plain true thing, then an absurd escalation nobody could believe. "Grand theft donut at seven in the morning." "Declaring war on a climbing wall." Long invented relatives with ridiculous double-barrelled names may be blamed, never a real person in the footage.
-- Lines are 6 to 16 words, said in one breath. No ethnic names or accents, no crimes against children, nothing sexual.
-- The payoff line names the final charge over the clip and ends with his plan: "You will be escaping prison on" a date, "after that, you will take over the world."
-- sfx: put one to three effects on every beat. More is better. The list in the brief says when each fits.`,
+- The hook line, over the wind-up to the payoff, is exactly: "What's up guys, it's Quandale Dingle here."
+- Then ONE list, split over four beats, each item built from a real item in the roll. Beat one: "I have been arrested for multiple crimes, including" and a charge of two to five words that sounds like a real charge but is about an object ("grand theft donut"). Beat two: a second charge the same way. Beat three, always: "declaring war on Italy,". Beat four: "and" a tiny literal act in two or three words ("and public texting.").
+- After the list, one or two flat facts of five to nine words. People in a picture are "my associates". He may name his lawyer: an old-fashioned first name, an object and a silly surname ("Bartholomew Chalkbucket Fingernoodle").
+- The payoff line is his plan: "I will be escaping" something in the clip "at" its real time. "After that, I will take over the world."
+- About 50 words in the whole reel. Never: contractions after the greeting, "you", questions, adjectives, "then", "so", reactions, a second list, relatives, names that play on anyone's ethnicity. Charges are about objects and are impossible or tiny. No weapons, explosions, drugs, death, violence or anything sexual, and nothing a viewer could believe about a real person.
+- sfx: two or three on every beat except the payoff, which gets one. The list in the brief says when each fits.
+
+Model lines from other rolls (never reuse): "I have been arrested for multiple crimes, including parallel parking a canoe," / "and loitering near soup." / "My associates were paid in gravel."`,
     subs: one('arrest', 'Greeting and charge on the wind-up, one absurd charge per item, the final charge on the payoff.'),
-    target: { thin: 10, short: 15, full: 21 }, beats: { thin: [3, 4], short: [5, 6], full: [7, 9] },
-    wordsPerSecond: 3.0, secondsPerShot: 2.4, lineMax: 18,
+    target: { thin: 10, short: 14, full: 17 }, beats: { thin: [3, 4], short: [5, 6], full: [7, 8] },
+    wordsPerSecond: 3.0, secondsPerShot: 2.2, lineMax: 16,
     voice: { voice: 'am_onyx', speed: 1.25, age: 0.86, fish: { id: '6b5d8dab6de149a88eff4db5cadd3147', speed: 1.15 } },
     bed: 'recap', captions: 'none', sfx: 'overload',
     look: { ...VOICED, clipVol: 0.25 },
@@ -179,15 +182,19 @@ The meme voice: a deep, fast announcer who greets the viewer and reports this ca
     name: 'Family Guy',
     outline: `STYLE: FAMILY GUY
 
-Three cartoon characters try to narrate this camera roll and keep interrupting each other. Each beat is one speaker's line; set who to "peter", "second" or "stewie".
+Three cartoon voices try to narrate this camera roll and keep cutting each other off. They talk to each other, never to the viewer. People in the pictures are "this one", "these two", "they". Each beat is one speaker: set who to "peter", "second" or "stewie".
 
-- peter is the main narrator: loud, pleased with himself, easily distracted, compares things to a time something dumber happened to him ("this is worse than the time I" and something absurd and impossible). He gets about half the lines, including the hook.
-- second is the reasonable one who talks to Peter and tries to keep him on track, patient and a little worried: "Peter, that is a climbing wall."
-- stewie is a baby with the vocabulary of a villain: precise, British, withering about the plan, never about a person: "Splendid. Donuts at seven. A brilliant use of the dawn."
-- Lines are 4 to 12 words so they can cut each other off. At least two lines interrupt the one before and start with a dash and a correction or objection. No two beats in a row by the same speaker except once.
+- peter narrates and gets about half the lines, including the hook. Loud, pleased with himself and wrong. He blurts "Holy crap", drops his g's, gets an object or an activity wrong (never who someone is, their age, or what state they are in), and once starts "this is like the time I" and is cut off within two words.
+- second is the sensible one. Lines start "Peter!" or "Peter," and say what is really happening.
+- stewie is a baby with a formal British vocabulary. He says "What the deuce" once, usually in his first line, then gives the true fact drily. He may end on one word, and that word describes the act, never a person.
+- Whenever Peter gets something wrong, the very next line corrects it with what the picture really shows, so the viewer always learns what they are looking at. Peter is wrong at most three times.
+- Lines are 4 to 12 words. At least two are cut off: the cut line stops on a dash, and the next speaker starts with "Peter!", "No." or the correction. No speaker twice in a row.
 - Everything is in say. text is "" and end_card is "".
-- The hook is Peter over the wind-up to the payoff. The payoff line is the shortest in the reel, and one more voice may get the last word in three words or fewer.
-- Use only what is on screen. Their catchphrases are seasoning: at most one each.`,
+- The hook is Peter asking a question over the wind-up to the payoff. On the payoff, second starts asking what is going on and is cut off, then Peter's last line tells everyone to be quiet and watch, and ends on his laugh, written "Hehehehe."
+- Never: an insult aimed at anyone but Peter, anyone's size or looks, drinking, celebrities, a finished "time I" story, a summing-up, a catchphrase used twice.
+- sfx: two a reel at most, never on the payoff. The list in the brief says when each fits.
+
+Model lines from other rolls (never reuse): peter: "Holy crap, is that a canoe in a parking lot?" / second: "Peter, it's a kayak, and it's theirs." / stewie: "What the deuce. Eleven p.m. Unsupervised."`,
     subs: one('argue', 'Peter hooks on the wind-up, the three argue through the week in order, shortest line on the payoff.'),
     target: { thin: 10, short: 15, full: 21 }, beats: { thin: [3, 4], short: [5, 7], full: [8, 10] },
     wordsPerSecond: 2.9, secondsPerShot: 2.1, lineMax: 13,
@@ -207,17 +214,22 @@ Three cartoon characters try to narrate this camera roll and keep interrupting e
     name: 'TikTok voice',
     outline: `STYLE: TIKTOK VOICE
 
-The flat text-to-speech voice everyone knows, reading the story of this camera roll with no feeling at all. The flatness is the joke, and sound effects do the reacting. who is "".
+The flat text-to-speech voice everyone knows, reading out what a teenager typed about their own week. The typing is casual and the voice gives a sandwich and a disaster exactly the same weight. It never knows anything is funny. Sound effects do the reacting. who is "".
 
 - Everything is in say. text is "" and end_card is "".
-- Written like a story post read aloud: short complete sentences, past tense, second person, no exclamation marks, no slang. "You went to a donut shop at seven in the morning. Nobody asked you to."
-- The hook line is over the wind-up to the payoff and states the ending first: "This is the story of how you ended up on a table at one a.m."
-- Then the week in order, one or two sentences a beat, at most sixteen words.
-- The payoff line is one flat sentence, then "The end."
-- sfx: at most one effect per beat, on four beats at most, placed where the flat sentence lands something stupid. The list in the brief says when each fits.`,
+- Short flat sentences, one fact each, 3 to 10 words, at most 14 words a line. Full stops are the only timing: split a sentence to make a beat. "Twice. On purpose."
+- Second person, with "your friend" and "someone" for others. It may use the words people type: "so", "ok so", "bro", "for some reason", "literally", "anyway". At most one stiff official phrase in the reel ("were awarded").
+- Each line says plainly what happened, the way they would type it, with the real time or a number from FACTS, and then a flat add-on of two or three words: "Thursday. 7 a.m. You went to a donut shop. For some reason." Never invent what someone did or said.
+- The hook line, over the wind-up to the payoff, is the clock time and one plain present-tense statement of what is starting. It does not say how it ends: "1 a.m. Your friend is getting on a table."
+- The second line rewinds ("Ok so first.") and the week follows, one shot a line. At least two lines are four words or fewer.
+- The payoff line is the smallest in the reel: "Anyway." and the time again. The voice stops and the clip plays.
+- Never: exclamation marks, questions to the viewer, reaction words ("somehow", "of course"), "the end", "part two", ages, places.
+- sfx: at most one a beat and four a reel, on lines that land something stupid. Leave one strong line bare. The list in the brief says when each fits.
+
+Model lines from other rolls (never reuse): "4 p.m. Someone bought a kayak." / "Ok so first. Tuesday." / "For some reason there were nine of them."`,
     subs: one('story', 'The ending stated flat over the wind-up, the week in order, the payoff and "The end."'),
     target: { thin: 10, short: 15, full: 21 }, beats: { thin: [3, 4], short: [4, 6], full: [6, 8] },
-    wordsPerSecond: 2.7, secondsPerShot: 2.8, lineMax: 17,
+    wordsPerSecond: 2.7, secondsPerShot: 2.8, lineMax: 14,
     voice: { voice: 'af_heart', speed: 1.05, age: 1, fish: { id: 'b3a3709cecf94bcf8a4747cca1c6fb4c', speed: 1.05 } },
     bed: 'oneline', captions: 'none', sfx: 'some',
     look: { ...VOICED, gap: 0.18 },
@@ -228,14 +240,18 @@ The flat text-to-speech voice everyone knows, reading the story of this camera r
     name: 'Roast',
     outline: `STYLE: ROAST
 
-A fast, loud, fed-up voice roasting the owner of this camera roll for everything in it, in one breathless chain per shot. The insults are stacked nonsense about what they are DOING, never about how anyone looks. who is "".
+A fast, fed-up voice roasting the owner of this camera roll for what is going on in it: a friend teasing a friend. Second person, present tense. The whole reel is one interrupted threat: it starts in the hook and is finished on the payoff. who is "".
 
 - Everything is in say. text is "" and end_card is "".
-- The grammar of a line: "look at you" or "boy if you don't get your", then a pile of made-up rhyming or repeated describing words each ending in "-ass" or "ahh" ("goofy ahh", "dumb dumb head ass", "squiggly diggly jiggly-looking ass"), then the real thing on screen, then "out here" or "thinking you" and what they seem to think they are doing. "Look at your early bird donut-hunting seven-in-the-morning-ass self out here thinking that is breakfast."
-- The nonsense words are sounds and rhymes about the activity, the object and the hour. Never a word about a body, a face, hair, weight, skin, clothes, intelligence as a condition, family or money, and never a slur.
-- 12 to 24 words a line, no commas worth pausing on. One shot per beat.
-- The hook is over the wind-up to the payoff and promises the worst is coming. The payoff line gives up: three to six words, such as "I can't even. Get out."
-- sfx: one effect on the payoff, and at most one more. The list in the brief says when each fits.`,
+- The hook line, over the wind-up to the payoff: "Boy, if you don't get your" plus two describing words built from the hour and the action, then "ass" and a dash. It stops there.
+- Each middle line is one breath: a frame ("look at you", "out here", "talking about", "thinking you something"), a chain, then one plain fact. A chain is a pile of describing words made from what is in the shot (the object, the activity, the hour), each ending in "-ass", two of them or four or more, never three. Mix how they are built: not every one is a thing-doing word. Use "lookin-ass" once, "old" before a chain and "you got" after the thing ("that old cornhole-ass tournament you got"), and end the long run on "ass dude".
+- Alternate one long line of 16 to 24 words with few commas, and one short flat line. "It's a parking lot."
+- The payoff line finishes the hook's sentence ("off that" and the object), adds a two-word chain and stops. A last beat on the same clip may be the single word "Boyyy."
+- Write "ass", never "ahh". No past tense, no "and then", no "just kidding".
+- Chains are about actions, objects and timing only. Never "you look like", "built like", "head", "dumb", "sweet", or any word about a body, a face, hair, clothes, brains, family or money. No slurs.
+- sfx: two a reel at most, after a chain's last "ass" or after the flat line, never on the payoff. The list in the brief says when each fits.
+
+Model lines from other rolls (never reuse): "Boy, if you don't get your noon-waking cereal-pouring ass" / "Look at you out here with that old parking-lot-ass kayak you got, paddle-holding-ass lookin-ass dry-land-ass sailor-ass dude." / "It's a parking lot."`,
     subs: one('chain', 'Hook on the wind-up, one stacked roast per item in order, giving up on the payoff.'),
     target: { thin: 10, short: 15, full: 21 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 7] },
     wordsPerSecond: 3.4, secondsPerShot: 3.2, lineMax: 26,

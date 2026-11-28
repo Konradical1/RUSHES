@@ -51,7 +51,8 @@ export function timeline(plan, items, vo, look, bed) {
     const dur = Math.max(MIN_SHOT, v ? lead + v.dur + look.gap / 2 : snap(beat.hold));
     const use = beat.shots.slice(0, Math.max(1, Math.floor(dur / MIN_SHOT)));
     if (v) vos.push({ file: v.file, rate: v.rate, age: v.age, t0: t + lead, dur: v.dur });
-    if (beat.text) texts.push({ role: 'caption', text: beat.text, t0: t + (look.textLead ?? 0.12), t1: t + dur - 0.08 });
+    const words = beat.text || (look.subtitles ? beat.say : ''); // a spoken style can show its lines as they are said
+    if (words) texts.push({ role: 'caption', text: words, t0: t + (look.textLead ?? 0.12), t1: t + dur - 0.08 });
     const its = use.map(s => byId.get(s.item));
     const lens = share(dur, its.map(it => (it.kind === 'video' ? Math.max(MIN_SHOT, it.dur) : Infinity)));
     use.forEach((s, k) => {
@@ -204,7 +205,8 @@ export async function render(tl, { dir, out, look, bed }) {
   }
   if (bed) {
     const k = add('-stream_loop', '-1', '-i', bed.file);
-    graph.push(`[${k}:a]atrim=duration=${sec(tl.total)},aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}[bed]`);
+    // Real songs are mastered at very different levels (an orchestra opens far quieter than a pop track), so each is brought to one loudness first.
+    graph.push(`[${k}:a]atrim=start=${sec(bed.start ?? 0)}:end=${sec((bed.start ?? 0) + tl.total)},asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}[bed]`);
     if (voices.length) {
       graph.push('[bed][key]sidechaincompress=threshold=0.06:ratio=2:attack=20:release=800[duck]');
       audio.push('[duck]');

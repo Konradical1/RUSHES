@@ -4,8 +4,8 @@ One command turns a folder of photos and clips into a finished vertical reel (10
 
 ```bash
 cd ~/Desktop/RUSHES/engine
-node rushes.mjs make ~/Downloads/CameraRollDemo --style funny
-node rushes.mjs make ~/Downloads/CameraRollDemo --style nature
+node rushes.mjs make ~/Downloads/CameraRollDemo --style recap      # or nature, story, oneline
+node rushes.mjs make ~/Downloads/CameraRollDemo --style oneline --music ~/Music/song.mp3
 ```
 
 The reel lands in `out/` next to a `.json` report with the script, per-stage timings and the AI cost.
@@ -18,7 +18,7 @@ The reel lands in `out/` next to a `.json` report with the script, per-stage tim
 | ingest | phone | reads dates and places, grabs small frames (up to 12 per clip). GPS becomes a vague label and is dropped |
 | describe | server, Claude Haiku 5.5 | writes notes on each item once, including what happens at which second of a clip. Cached per file in `cache/desc` |
 | story | server, Claude Sonnet 5.5 | fills an edit plan from the notes and a style outline. The plan is repaired, checked against the rules, and rewritten once if it breaks them |
-| voice | server, ElevenLabs | speaks the narration (nature style only). Falls back to a free local voice if ElevenLabs fails |
+| voice | server, ElevenLabs | speaks the narration (nature and story styles). Falls back to a free local voice if ElevenLabs fails |
 | cut | phone | trims only the chosen seconds, at most 1080 wide. This is what the phone would upload (7 to 15 MB) |
 | render | server | one ffmpeg run: layout, slow zoom on stills, text, music, sound mix |
 
@@ -26,14 +26,26 @@ The AI never edits video. It describes, then fills in a plan; code does the cutt
 
 ## The formulas
 
-`lib/styles.mjs` holds everything the writer is told, in plain language: shared craft rules (`WRITER`), one outline per style, and the variants. Edit it like notes to a human writer.
+`lib/styles.mjs` holds everything the writer is told, in plain language: shared rules (`WRITER`) and one outline per style. Edit it like notes to a human writer. The writer sees one picture of each item plus the notes on it.
 
-- **Nature documentary** (elderly British narrator): The Pack, The Specimen, The Ritual, The Expedition, The Traces, The Field Study.
-- **Funny recap** (captions cut to music): Deadpan, The Log, The Awards, The Tutorial, Top Plays.
+The rule of the second version: say plainly what happened, to "you", with times like "1 am". No wordplay, no callbacks, no formats. The footage and the music are the funny part.
 
-A variant can carry `needs` (for example `{ clips: 2 }`) so it is only offered when the roll can support it. `look` holds the numbers for text, timing and sound; `voice` picks the narrator.
+| Style | What it is | Music |
+|---|---|---|
+| `recap` | captions only: "you had coffee", "at 1 am you did this" | Monkeys Spinning Monkeys |
+| `nature` | elderly British narrator says what people are doing | Grieg, Morning Mood (real orchestra) |
+| `story` | a young voice tells you your week back, with the words on screen | Fluffing a Duck |
+| `oneline` | clips cut to the beat, one caption on the last clip | Sneaky Snitch |
 
-This formula won a blind contest against three others (`packs/p0..p3`, plans in `work/tourney`): two judges scored it about 8 out of 10 against 5.4 for the first draft.
+`look` holds the numbers for text, timing and sound; `voice` picks the narrator.
+
+The first version (`packs/`) won a blind contest between four joke formulas and still came out quirky and hard to follow on real viewing. It is kept for reference only.
+
+## Music
+
+`assets/music/` holds real recordings with their licences in `CREDITS.md`: three Kevin MacLeod tracks (CC BY 4.0, a credit line is required wherever a reel is posted) and a public-domain orchestra recording. `beds.json` gives each style its track, tempo and first beat. Caption styles cut on the beat.
+
+`--music song.mp3` cuts a reel to any song on your own machine (tempo found by `lib/beat.mjs`, or set `--bpm`). Chart songs and TikTok sounds cannot be baked into an exported video without a licence, so that flag is for testing at home; the plan for the app is to cut to a trending sound and have the user attach it inside TikTok or Instagram when posting.
 
 ## Settings
 
@@ -41,7 +53,8 @@ This formula won a blind contest against three others (`packs/p0..p3`, plans in 
 
 | Setting | Meaning |
 |---|---|
-| `--style nature\|funny` | which style |
+| `--style recap\|nature\|story\|oneline` | which style (default `recap`) |
+| `--music file`, `--bpm n` | cut to your own song instead of the style's track |
 | `--sub <id>` | force a variant instead of letting the writer choose |
 | `--avoid id,id` | variants this person had recently |
 | `--used "title\|word\|line"` | titles, planted words and closing lines of this person's earlier reels, so they are not repeated |
@@ -92,12 +105,12 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 
 ## Folders
 
-`lib/` the engine. `packs/` the contest formulas. `assets/music/` four generated music beds (`tools/make-beds.mjs` rebuilds them). `deploy/` the Dell deploy script and a render benchmark. `work/rolls/` test rolls. `out/` reels, `out/voice-samples/` narrator samples, `out/dell-final/` the reels made on the Dell.
+`lib/` the engine. `packs/` the contest formulas. `assets/music/` four real tracks and their credits. `deploy/` the Dell deploy script and a render benchmark. `work/rolls/` test rolls. `out/` reels, `out/voice-samples/` narrator samples, `out/dell-final/` the reels made on the Dell.
 
 ## Known limits
 
 - All test rolls are cut from the same 15 items. The formula is unproven on other people's rolls.
-- Nobody has listened to the music beds or judged the narrator voice by ear. Sound was tuned by measurement only.
+- Sound levels were set by measurement only. Timings and costs in the tables above were measured on the first version; the writer now also reads pictures (about 2 cents more per full reel, measured 5 to 6 cents).
 - Captions can still land on a face: the renderer does not know where faces are.
 - Saved memes can carry another creator's watermark.
 - Real iPhone HDR and HEVC clips were only tested with synthetic files.

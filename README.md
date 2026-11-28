@@ -2,10 +2,12 @@
 
 **Your day, cut into a 20-second reel. Every night.**
 
-RUSHES is an iPhone app that nudges you to film small moments during the day. Each night it turns your camera roll into a short highlight reel, cut to music in one of two styles:
+RUSHES is an iPhone app that nudges you to film small moments during the day. Each night it turns your camera roll into a short highlight reel, cut to music in one of four styles:
 
-- **Nature documentary**: an old British narrator studies you and your friends like wildlife.
-- **Funny recap**: bold captions cut to the beat.
+- **You recap**: plain captions that say what you did ("you got donuts at 7 am"), cut to the beat.
+- **Nature documentary**: an old British narrator says what you and your friends are doing, with total seriousness.
+- **Storytime**: a friend's voice tells you your week back.
+- **One line**: clips cut to music, with a single caption on the strangest one.
 
 Built solo for The Academy SF's Discord challenge.
 

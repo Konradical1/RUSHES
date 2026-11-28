@@ -1,7 +1,7 @@
 // SERVER-SIDE AI. Two jobs, both Claude:
 //   describe(): a cheap, fast model looks at each item once and writes notes (cached forever).
 //   story():    a writer model turns those notes plus a style outline into an edit plan.
-// The writer never sees pixels and never touches the edit itself. It only fills in a plan,
+// The writer sees one small picture of each item plus the notes, and never touches the edit itself. It only fills in a plan,
 // which repair() makes safe to render and lint() checks against the rules (one rewrite if it fails).
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
@@ -156,7 +156,12 @@ export const Plan = z.object({
 const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dateOf = taken => { const d = new Date(taken); return `${MONTH[d.getMonth()]} ${d.getDate()}`; };
-const whenOf = taken => `${DAY[new Date(taken).getDay()].slice(0, 3)} ${taken.slice(11, 16)}`;
+// The hour the way people say it: 01:15 is "1 am", 07:50 is "8 am". Nobody cares about the minutes.
+export const hourOf = taken => {
+  const h = (Number(taken.slice(11, 13)) + (Number(taken.slice(14, 16)) >= 45 ? 1 : 0)) % 24;
+  return h === 0 ? 'midnight' : h === 12 ? 'noon' : `${h % 12} ${h < 12 ? 'am' : 'pm'}`;
+};
+const whenOf = taken => `${DAY[new Date(taken).getDay()].slice(0, 3)}, about ${hourOf(taken)}`;
 const MAX_ITEMS = 24; // the writer reads the most interesting items; a bigger roll costs more to write and reads no better
 
 // Simple counts about the roll. Variants in styles.mjs can require them with `needs`, e.g. { clips: 2 }.
@@ -230,20 +235,19 @@ ${lines.join('\n')}`;
       words, maxWords: words ? Math.round(words * 1.15) : Infinity, minBeats, maxBeats: maxBeats + 2,
       subs: offered.map(s => s.id), names: style.subs.map(s => s.name.toLowerCase()),
       silent: !style.voice, target, tail: style.look?.tail ?? 2,
+      captions: style.captions ?? 'all', you: !!style.you, captionMax: style.captionMax ?? 9,
     },
   };
 }
 
 const wordsOf = s => s.split(' ').filter(w => /[\p{L}\p{N}]/u.test(w)).length; // a lone dash or colon is not a word
-const DAYS_RE = String.raw`(sun|mon|tues?|wed(nes)?|thu(rs?)?|fri|sat(ur)?)(day\b|(?=[.,]?\s+\d{1,2}:\d{2}))`;
+const DAYS_RE = String.raw`(sun|mon|tues?|wed(nes)?|thu(rs?)?|fri|sat(ur)?)day\b`;
 const MONTHS_RE = String.raw`(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)\.?\s+\d{1,2}(st|nd|rd|th)?\b`;
-// A time, a date or a weekday on a caption is a stamp, not part of the joke.
-const STAMP = new RegExp(String.raw`\b(\d{1,2}:\d{2}(\s*[ap]\.?m\b\.?)?|${MONTHS_RE}|${DAYS_RE})[.,:]?`, 'gi');
-const captionWords = s => wordsOf(s.replace(STAMP, ' '));
+const captionWords = wordsOf;
 
 // Make any plan safe to render: unknown or sensitive items out, numbers clamped, clip starts on a real moment,
 // lengths capped, and for caption styles enough time to read each caption.
-export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, target = 20, tail = 2 } = {}) {
+export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, target = 20, tail = 2, captions = 'all' } = {}) {
   const ok = new Map(usable.map(i => [i.id, i]));
   const tidy = s => String(s ?? '').replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[⃣‍️*_#`]/gu, '').replace(/\s+/g, ' ').trim();
   // Nothing with a link or a handle goes on screen or into the narrator's mouth, and no line is ever longer than n words.
@@ -261,7 +265,7 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
   };
   const beats = plan.beats.map(b => ({
     say: silent ? '' : clean(b.say, 16),
-    text: silent ? clean(b.text, 10).toLowerCase() : clean(b.text, 10),
+    text: captions === 'none' ? '' : silent ? clean(b.text, 10).toLowerCase() : clean(b.text, 10),
     hold: Math.min(6, Math.max(1, Number(b.hold) || 2)),
     shots: b.shots.filter(s => ok.has(s.item)).slice(0, silent ? 1 : 3).map(s => ({ item: s.item, start: startOf(ok.get(s.item), s.start) })),
   })).filter(b => b.shots.length);
@@ -278,7 +282,7 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
     const hero = clips.reduce((a, b) => (!a || (itemOf(b).desc?.interest ?? 0) >= (itemOf(a).desc?.interest ?? 0) ? b : a), null);
     const floor = new Map();
     beats.forEach((b, i) => {
-      let f = captionWords(b.text) >= 4 ? 2 : 1.5;
+      let f = captionWords(b.text) >= 7 ? 2.6 : captionWords(b.text) >= 4 ? 2 : 1.5;
       if (i === 0) f = Math.max(f, 2.5);
       if (b === hero) f = Math.max(f, Math.min(4, itemOf(b).dur));
       floor.set(b, f);
@@ -305,7 +309,7 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
     sub: subs.includes(plan.sub) ? plan.sub : subs[0] ?? plan.sub,
     title: clean(plan.title, 8).slice(0, 48),
     beats,
-    end_card: clean(plan.end_card, 12).slice(0, 90),
+    end_card: captions === 'all' ? clean(plan.end_card, 12).slice(0, 90) : '',
   };
 }
 
@@ -315,19 +319,17 @@ const DEAD = ['no regrets', 'no notes', 'no further questions', 'has seen things
   .map(d => [d, new RegExp(`(^|[^a-z])${d}([^a-z]|$)`, 'i')]); // whole phrases only: "that last slice" is fine
 const LOOKS = /\b(hair(ed|y|cut|s)?|curly|blonde?|bald|beard(ed)?|shirtless|topless|naked|skinny|chubby|muscl\w*)\b/i;
 
-// Any day, date or clock time in a line must be the real one of a picture it plays over.
+// Times are written the way people say them ("1 am"), and any hour, day or date must be the real one of a picture it plays over.
 function clock(where, line, its) {
   const known = its.filter(i => i.taken);
-  const real = known.map(i => `${DAY[new Date(i.taken).getDay()]} ${dateOf(i.taken)} ${i.taken.slice(11, 16)}`).join(' / ') || 'at an unknown time';
+  const real = known.map(i => `${DAY[new Date(i.taken).getDay()]} ${dateOf(i.taken)}, about ${hourOf(i.taken)}`).join(' / ') || 'at an unknown time';
   const out = [];
-  const wrong = said => out.push(`${where}: says "${said}" but its picture was taken ${real}. Copy the day and time exactly or leave them out`);
-  const mins = known.map(i => Number(i.taken.slice(11, 13)) * 60 + Number(i.taken.slice(14, 16)));
-  const hoursOf = (h, ap) => (ap ? [(h % 12) + (ap.toLowerCase() === 'p' ? 12 : 0)] : h <= 12 ? [h % 12, (h % 12) + 12, h] : [h]);
-  for (const m of line.matchAll(/\b(\d{1,2}):(\d{2})(?:\s*([ap])\.?m\b)?/gi)) {
-    if (!hoursOf(Number(m[1]), m[3]).some(x => mins.includes(x * 60 + Number(m[2])))) wrong(m[0]);
-  }
-  for (const m of line.matchAll(/(?<![:\d])\b(\d{1,2})\s*([ap])\.?m\b/gi)) { // "9pm": the hour has to be right
-    if (!mins.some(x => Math.floor(x / 60) === hoursOf(Number(m[1]), m[2])[0])) wrong(m[0]);
+  const wrong = said => out.push(`${where}: says "${said}" but its picture was taken ${real}. Use the real one or leave it out`);
+  if (/\b\d{1,2}:\d{2}\b/.test(line)) out.push(`${where}: write the time the way people say it ("1 am", "7 am"), never with a colon`);
+  const hours = known.map(i => Number(i.taken.slice(11, 13)) + Number(i.taken.slice(14, 16)) / 60);
+  for (const m of line.matchAll(/(?<![:\d])\b(\d{1,2})\s*([ap])\.?m\b/gi)) { // within an hour of the truth is right
+    const said = (Number(m[1]) % 12) + (m[2].toLowerCase() === 'p' ? 12 : 0);
+    if (!hours.some(h => Math.min(Math.abs(h - said), 24 - Math.abs(h - said)) <= 1)) wrong(m[0]);
   }
   for (const m of line.matchAll(new RegExp(String.raw`\b${DAYS_RE}`, 'gi'))) {
     if (!known.some(i => DAY[new Date(i.taken).getDay()].slice(0, 3).toLowerCase() === m[1].slice(0, 3).toLowerCase())) wrong(m[0]);
@@ -340,7 +342,7 @@ function clock(where, line, its) {
 }
 
 // Returns a list of broken rules in plain words (empty = clean). story() asks for one rewrite when it is not empty.
-export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, names = [] } = {}) {
+export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, names = [], captions = 'all', you = false, captionMax = 9 } = {}) {
   const byId = new Map(usable.map(i => [i.id, i]));
   const itemsOf = b => (b ? b.shots.map(s => byId.get(s.item)).filter(Boolean) : []);
   const out = [];
@@ -356,10 +358,13 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, na
     const where = `beat ${i + 1}`;
     check(where, b.say, itemsOf(b));
     check(where, b.text, itemsOf(b));
-    if (silent && !b.text) out.push(`${where}: has no caption`);
-    if (silent && captionWords(b.text) > 6) out.push(`${where}: the caption is ${captionWords(b.text)} words. Six is the limit, not counting a time stamp`);
-    if (!silent && wordsOf(b.say) > 12) out.push(`${where}: the line is ${wordsOf(b.say)} words. Ten is the limit`);
+    if (silent && captions === 'all' && !b.text) out.push(`${where}: has no caption`);
+    if (silent && captionWords(b.text) > captionMax) out.push(`${where}: the caption is ${captionWords(b.text)} words. ${captionMax} is the limit`);
+    if (you && b.text && !/\byou(r)?\b/i.test(b.text)) out.push(`${where}: the caption does not talk to "you"`);
+    if (!silent && wordsOf(b.say) > 13) out.push(`${where}: the line is ${wordsOf(b.say)} words. Twelve is the limit`);
   });
+  const shownCaptions = plan.beats.filter(b => b.text).length;
+  if (captions === 'one' && shownCaptions !== 1) out.push(`the plan has ${shownCaptions} captions. This style has exactly one, on the best clip near the end`);
   check('title', plan.title, itemsOf(plan.beats[0]));
   check('end card', plan.end_card, itemsOf(plan.beats.at(-1)));
   if (wordsOf(plan.title) > 4) out.push(`the title is ${wordsOf(plan.title)} words. Four is the limit`);
@@ -398,7 +403,15 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
   try {
     const b = brief(usable, style, { sub, avoid, used });
     // max_tokens 8000 includes the model's thinking; the longest measured draft used 4,700
-    const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [{ type: 'text', text: b.text + extra }], schema: Plan, effort: eff });
+    // The writer looks at one frame of each item (a clip's best moment), so it writes about what is there and not about a description of it.
+    // ponytail: about 1,000 input tokens a photo and 300 a clip frame, roughly 2 cents more per full reel. Shrink the frames if that matters.
+    const pictures = [];
+    for (const it of usable) {
+      const fr = it.kind === 'video' ? it.frames?.reduce((a, f) => (Math.abs(f.t - (it.desc.best_start ?? 0)) < Math.abs(a.t - (it.desc.best_start ?? 0)) ? f : a)) : it.frames?.[0];
+      if (!fr) continue;
+      pictures.push({ type: 'text', text: `Picture of ${it.id}:` }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await readFile(fr.file)).toString('base64') } });
+    }
+    const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text + extra }], schema: Plan, effort: eff });
     const first = await write('', effort);
     let plan = repair(first.data, usable, b.limits);
     let issues = lint(plan, usable, b.limits);

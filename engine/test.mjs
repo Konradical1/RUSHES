@@ -1,6 +1,6 @@
 // node test.mjs  — fails loudly if the edit maths or the plan safety net breaks. No network, no ffmpeg.
 import assert from 'node:assert/strict';
-import { repair, brief, fallbackPlan, lint } from './lib/ai.mjs';
+import { repair, brief, fallbackPlan, lint, hourOf } from './lib/ai.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { timeline, share, frameCount } from './lib/render.mjs';
@@ -54,8 +54,8 @@ assert.ok(tn.texts.some(x => x.role === 'title') && tn.texts.some(x => x.role ==
 
 // timeline, music-driven: every cut lands on a beat (0.5 s at 120 bpm) and no shot is shorter than 1.2 s
 const planF = { title: 't', end_card: 'done', beats: [1.4, 2.6, 0.2].map(hold => ({ say: '', text: 'c', hold, shots: [{ item: 'c03', start: 0 }] })) };
-const tf = timeline(planF, items, [], styles.funny.look, { bpm: 120 });
-assert.deepEqual(tf.shots.map(s => +s.dur.toFixed(2)), [1.5, 2.5, 1.5 + styles.funny.look.tail]);
+const tf = timeline(planF, items, [], styles.recap.look, { bpm: 120 });
+assert.deepEqual(tf.shots.map(s => +s.dur.toFixed(2)), [1.5, 2.5, 1.5 + styles.recap.look.tail]);
 assert.ok(tf.texts.find(x => x.role === 'end').t1 <= tf.total + 1e-6);
 
 // timeline: a clip too short for an equal share of its beat gives the rest to the other shot, instead of being stretched
@@ -63,14 +63,14 @@ assert.deepEqual(share(6, [2, Infinity]), [2, 4]);
 assert.deepEqual(share(6, [1.5, 1.5]), [3, 3], 'when every clip is short they all stretch equally');
 assert.deepEqual(tn.shots.slice(0, 2).map(s => +s.dur.toFixed(3)), [+(tn.shots[2].t0 - 2).toFixed(3), 2], 'the 2 s clip gets 2 s, the photo takes the rest');
 // timeline: the last shot is held for the end card, so it must start early enough to have footage for the hold
-const endOn = timeline({ title: '', end_card: 'done', beats: [{ say: '', text: '', hold: 2, shots: [{ item: 'c03', start: 19 }] }] }, items, [], styles.funny.look, null).shots[0];
+const endOn = timeline({ title: '', end_card: 'done', beats: [{ say: '', text: '', hold: 2, shots: [{ item: 'c03', start: 19 }] }] }, items, [], styles.recap.look, null).shots[0];
 assert.ok(endOn.start + endOn.dur <= 20 + 1e-6, 'the end-card hold does not run past the end of a 20 s clip');
 
 // render: ten 1.75 s shots are exactly 17.5 s of frames (each shot used to be rounded up, so cuts drifted late)
 assert.equal(Array.from({ length: 10 }, (_, k) => frameCount(k * 1.75, 1.75)).reduce((a, b) => a + b), 525);
 
 // text: one word wider than the frame is shrunk until it fits, never cut off at the edges
-const wide = await textPng(path.join(os.tmpdir(), 'rushes-test-text.png'), 'w'.repeat(40), styles.funny.look.caption);
+const wide = await textPng(path.join(os.tmpdir(), 'rushes-test-text.png'), 'w'.repeat(40), styles.recap.look.caption);
 assert.ok(wide.w <= 1080, 'a very long word still fits inside the frame');
 
 // brief: thin rolls get a shorter target; only safe fields are sent; variants the roll cannot support are not offered
@@ -93,13 +93,13 @@ const quick = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [
 assert.deepEqual(quick.beats.map(b => [b.say, b.text, b.hold, b.shots.length]), [['', 'four words right here', 2.5, 1], ['', 'go', 4, 1]]);
 
 // lint: a day or time must be the real one of the picture it plays over; dead lines, looks and long captions are caught
-assert.deepEqual(lint({ title: 'the table', end_card: 'table held', beats: [{ say: '', text: '19:40 chair secured', hold: 2, shots: [{ item: 'c03', start: 0 }] }] }, usable, { silent: true }), []);
+assert.deepEqual(lint({ title: 'the table', end_card: 'table held', beats: [{ say: '', text: 'at 8 pm you sat down', hold: 2, shots: [{ item: 'c03', start: 0 }] }] }, usable, { silent: true }), []);
 const found = lint({ title: '', end_card: 'no regrets', beats: [
   { say: '', text: 'monday was just coffee and nothing else at all', hold: 2, shots: [{ item: 'c01', start: 0 }] },
-  { say: '', text: '8:15 curly hair day', hold: 2, shots: [{ item: 'c03', start: 0 }] },
-] }, usable, { silent: true }).join('\n');
-for (const want of [/beat 1: says "monday"/, /caption is 8 words/, /beat 2: says "8:15"/, /how someone looks/, /dead line/]) assert.match(found, want);
-assert.match(lint({ title: '', end_card: '', beats: [{ say: 'w '.repeat(30).trim(), text: 'Wednesday, 9:10 a.m.', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { words: 20 }).join('\n'), /^beat 1: the line is 30 words.*\n.*budget is 20/);
+  { say: '', text: 'at 8 am curly hair day', hold: 2, shots: [{ item: 'c03', start: 0 }] },
+] }, usable, { silent: true, captionMax: 6 }).join('\n');
+for (const want of [/beat 1: says "monday"/, /caption is 9 words/, /beat 2: says "8 am"/, /how someone looks/, /dead line/]) assert.match(found, want);
+assert.match(lint({ title: '', end_card: '', beats: [{ say: 'w '.repeat(30).trim(), text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { words: 20 }).join('\n'), /^beat 1: the line is 30 words.*\n.*budget is 20/);
 
 // repair: nothing with a link or a handle is shown or spoken, and no line can be longer than its cap
 const wild = repair({ premise: '', sub: 'x', title: 'follow @someone', end_card: 'see https://x.y', beats: [{ say: 'w '.repeat(500), text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable);
@@ -112,15 +112,20 @@ assert.ok(five.beats.reduce((s, b) => s + b.hold, 2) <= 13 * 1.15 + 1e-9);
 
 // lint: short day names with a time are stamps, a wrong one is caught, dead lines match whole phrases only, casting rules are checked
 const cap1 = text => ({ title: '', end_card: '', beats: [{ say: '', text, hold: 2, shots: [{ item: 'c03', start: 0 }] }] });
-assert.deepEqual(lint(cap1('wed 19:40 one two three four five six'), usable, { silent: true }), []);
-assert.match(lint(cap1('fri 19:40 chair secured'), usable, { silent: true }).join(), /says "fri"/);
+assert.deepEqual(lint(cap1('wednesday at 8 pm you did this'), usable, { silent: true, you: true }), []);
+assert.match(lint(cap1('friday you did this'), usable, { silent: true }).join(), /says "friday"/);
+assert.match(lint(cap1('19:40 you did this'), usable, { silent: true }).join(), /never with a colon/);
+assert.match(lint(cap1('the chair won'), usable, { silent: true, you: true }).join(), /does not talk to "you"/);
+assert.match(lint(cap1(''), usable, { silent: true, captions: 'one' }).join(), /has 0 captions/);
+assert.deepEqual(['2026-11-25T01:15', '2026-11-25T07:50', '2026-11-25T12:10', '2026-11-25T23:50'].map(hourOf), ['1 am', '8 am', 'noon', 'midnight']);
+assert.equal(repair({ premise: '', sub: 'x', title: '', end_card: 'x', beats: [{ say: 'a', text: 'label', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { captions: 'none' }).beats[0].text, '', 'a spoken style carries no captions of its own');
 assert.match(lint(cap1('7pm chair secured'), usable, { silent: true }).join(), /^$/);
 assert.match(lint(cap1('9pm chair secured'), usable, { silent: true }).join(), /says "9pm"/);
 assert.deepEqual(lint(cap1('that last slice'), usable, { silent: true }), []);
 assert.match(lint({ title: 'The Pack', end_card: '', beats: [{ say: 'a', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { minBeats: 3, names: ['the pack'] }).join('\n'), /variant's name[\s\S]*asks for at least 3/);
 
 // timeline: a shot pointed at the start of a moment longer than the shot shows the middle of the moment
-assert.equal(timeline({ title: '', end_card: '', beats: [{ say: '', text: 'x', hold: 2, shots: [{ item: 'v1', start: 2 }] }, { say: '', text: 'y', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, [...items, clip], [], styles.funny.look, null).shots[0].start, 2.5);
+assert.equal(timeline({ title: '', end_card: '', beats: [{ say: '', text: 'x', hold: 2, shots: [{ item: 'v1', start: 2 }] }, { say: '', text: 'y', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, [...items, clip], [], styles.recap.look, null).shots[0].start, 2.5);
 
 // pool: after one failure no new work is started (a refused narrator line must not buy the rest of the reel)
 let started = 0;
@@ -128,7 +133,7 @@ await assert.rejects(pool([1, 2, 3, 4, 5, 6], 2, async n => { started++; if (n =
 assert.ok(started <= 3, 'work stops after the failure');
 
 // fallback plan uses only usable items and always renders something
-assert.ok(fallbackPlan(usable, styles.funny).beats.every(b => b.shots[0].item !== 'c04'));
+assert.ok(fallbackPlan(usable, styles.recap).beats.every(b => b.shots[0].item !== 'c04'));
 
 // places: coordinates are replaced by vague labels and removed
 const geo = [{ gps: { lat: 39.1, lon: -84.5 } }, { gps: { lat: 39.1001, lon: -84.5001 } }, { gps: { lat: 39.3, lon: -84.5 } }, {}];

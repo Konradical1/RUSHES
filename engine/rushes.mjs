@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // RUSHES engine: one command turns a folder of photos and clips into a finished reel.
 //
-//   node rushes.mjs make <folder> --style nature|funny [--sub auto|<id>] [--model sonnet|haiku|opus]
+//   node rushes.mjs make <folder> --style recap|nature|story|oneline [--music song.mp3 [--bpm 120]] [--model sonnet|haiku|opus]
 //                                 [--effort low|medium|high] [--avoid id,id] [--used "title|word|line"]
 //                                 [--fresh] [--clean] [--name x] [--pack file.mjs]
 //   node rushes.mjs plan <folder> ...   same, but stops after the story and prints the plan (no video)
@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { timer } from './lib/ff.mjs';
 import { ingest } from './lib/ingest.mjs';
 import { describe, story, spend, MODELS } from './lib/ai.mjs';
+import { beatOf } from './lib/beat.mjs';
 import { loadVoice, speak, unloadVoice, cloudVoice, voiceUse } from './lib/voice.mjs';
 import { timeline, cut, render } from './lib/render.mjs';
 
@@ -33,12 +34,12 @@ const [cmd, folderArg, ...rest] = process.argv.slice(2);
 const flag = (name, dflt) => { const i = rest.indexOf(`--${name}`); return i < 0 ? dflt : rest[i + 1]; };
 const has = name => rest.includes(`--${name}`);
 if (!['make', 'plan'].includes(cmd) || !folderArg) {
-  console.error('usage: node rushes.mjs make|plan <folder> --style nature|funny [--sub auto] [--model sonnet|haiku|opus] [--fresh]');
+  console.error('usage: node rushes.mjs make|plan <folder> --style recap|nature|story|oneline [--music song.mp3] [--model sonnet|haiku|opus] [--fresh]');
   process.exit(1);
 }
 
 const folder = path.resolve(folderArg);
-const styleId = flag('style', 'nature');
+const styleId = flag('style', 'recap');
 const packFile = path.resolve(flag('pack', path.join(here, 'lib', 'styles.mjs')));
 const pack = await import(pathToFileURL(packFile).href);
 const style = pack.styles[styleId];
@@ -103,12 +104,18 @@ if (style.voice) {
   t.mark('voice');
 }
 
+// Music: your own song with --music (tempo found by listening, or given with --bpm), otherwise the style's track.
 let bed = null;
-try {
-  const beds = JSON.parse(await readFile(path.join(here, 'assets', 'music', 'beds.json'), 'utf8'));
-  const b = beds[`${style.bed}-${plan.sub}`] ?? beds[style.bed];
-  if (b) bed = { ...b, file: path.join(here, 'assets', 'music', b.file) };
-} catch { /* no music yet: the reel is made without a bed */ }
+if (flag('music')) {
+  const file = path.resolve(flag('music'));
+  const beat = flag('bpm') ? { bpm: Number(flag('bpm')), first: 0 } : await beatOf(file);
+  bed = { file, bpm: beat.bpm, start: Number(flag('music-start', beat.first)), credit: path.basename(file) };
+} else {
+  try {
+    const b = JSON.parse(await readFile(path.join(here, 'assets', 'music', 'beds.json'), 'utf8'))[style.bed];
+    if (b) bed = { ...b, file: path.join(here, 'assets', 'music', b.file) };
+  } catch { /* no music file: the reel is made without a bed */ }
+}
 
 const tl = timeline(plan, items, vo, style.look, bed);
 const uploadBytes = await cut(tl, path.join(work, 'pieces'));
@@ -125,7 +132,7 @@ const report = {
   out, style: styleId, sub: plan.sub, title: plan.title, premise: plan.premise, seconds: tl.total, model,
   items: items.length, items_in_roll: inRoll, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
   ms: { ...t.ms, total }, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
-  usd: +spend.usd.toFixed(5), spend: spend.stages, music: bed ? path.basename(bed.file) : null, fallback: !!plan.fallback,
+  usd: +spend.usd.toFixed(5), spend: spend.stages, music: bed ? path.basename(bed.file) : null, music_credit: bed?.credit ?? null, music_bpm: bed?.bpm ?? null, fallback: !!plan.fallback,
   narrator: voiceUse.by || null, narrator_credits: voiceUse.credits,
   story_drafts: plan.drafts, story_effort: plan.effort ?? null, story_thought: plan.thought ?? null, rule_breaks_left: plan.issues ?? [],
   script: plan.beats.map(b => b.say || b.text).filter(Boolean), end_card: plan.end_card,
@@ -140,7 +147,7 @@ console.log('\nstage       ms  where');
 for (const [k, v] of Object.entries(t.ms)) console.log(`${k.padEnd(9)}${String(v).padStart(6)}  ${WHERE[k]}${k === 'describe' ? ` (${items.length - cached} new, ${cached} cached)` : ''}`);
 console.log(`${'total'.padEnd(9)}${String(total).padStart(6)}`);
 if (voiceLoadMs) console.log(`(narrator model load, once per server start: ${voiceLoadMs} ms)`);
-console.log(`upload from phone: ${(uploadBytes / 1e6).toFixed(1)} MB   music: ${bed ? path.basename(bed.file) : 'none yet'}`);
+console.log(`upload from phone: ${(uploadBytes / 1e6).toFixed(1)} MB   music: ${bed ? bed.credit : 'none'}`);
 console.log(cost());
 if (plan.drafts > 1 || plan.issues?.length) console.log(`story drafts: ${plan.drafts}${plan.issues?.length ? `, still breaks: ${plan.issues.join(' | ')}` : ', rule check clean'}`);
 if (voiceUse.by) console.log(`narrator: ${voiceUse.by}${voiceUse.credits ? `, ${voiceUse.credits} ElevenLabs credits` : ''}`);

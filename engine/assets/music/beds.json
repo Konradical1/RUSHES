@@ -1,18 +1,6 @@
 {
-  "nature": {
-    "file": "nature.wav",
-    "bpm": 60
-  },
-  "nature-den": {
-    "file": "nature-den.wav",
-    "bpm": 60
-  },
-  "funny": {
-    "file": "funny.wav",
-    "bpm": 120
-  },
-  "funny-topplays": {
-    "file": "funny-topplays.wav",
-    "bpm": 120
-  }
+  "recap":   { "file": "monkeys-spinning-monkeys.m4a", "bpm": 144, "start": 0.046, "credit": "\"Monkeys Spinning Monkeys\" by Kevin MacLeod (incompetech.com), CC BY 4.0" },
+  "oneline": { "file": "sneaky-snitch.m4a", "bpm": 87, "start": 0.023, "credit": "\"Sneaky Snitch\" by Kevin MacLeod (incompetech.com), CC BY 4.0" },
+  "story":   { "file": "fluffing-a-duck.m4a", "bpm": 122, "start": 0.023, "credit": "\"Fluffing a Duck\" by Kevin MacLeod (incompetech.com), CC BY 4.0" },
+  "nature":  { "file": "morning-mood.m4a", "bpm": 0, "start": 0, "credit": "Grieg, Peer Gynt Suite No. 1, \"Morning Mood\", Musopen Symphony recording, public domain" }
 }

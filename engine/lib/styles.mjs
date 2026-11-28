@@ -57,7 +57,7 @@ Weak and strong, from other people's rolls (never reuse these):
 
 const FACE = 'TikTok Sans';
 const CAPTION = { font: FACE, size: 72, weight: '700', stroke: 4, shadow: 8, y: 0.635, maxWidth: 760 }; // inside the area the apps leave clear: x 160-920, y 290-1250
-const HOOK = { font: FACE, size: 92, weight: '700', stroke: 5, shadow: 10, y: 0.4, maxWidth: 780 };
+const HOOK = { font: FACE, size: 92, weight: '700', stroke: 5, shadow: 10, y: 0.28, maxWidth: 780 };
 const END = { ...HOOK, y: 0.32 };
 // The other caption look: dark words on a white rounded plate, like text typed in the apps themselves. Chosen with --caps pill.
 export const pill = st => ({ ...st, color: '#111111', stroke: 0, shadow: 0, plate: '#ffffff', pad: 12 });

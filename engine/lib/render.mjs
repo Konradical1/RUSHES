@@ -96,9 +96,9 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
   if (look.musicStop && n > 1 && heard(last)) music.push({ t0: payoffAt, t1: payoffAt + snap(1, 0.8), gain: 0 });
   // A riser: one bar of rising noise that ends exactly on the cut into the payoff.
   const rise = look.riser && riser && n > 2 && payoffAt - shots[0].dur >= 1 ? { t1: payoffAt, dur: Math.min(Math.max(unit * 4 || 1.6, 1), 2, payoffAt - shots[0].dur) } : null;
-  // Overload: on top of the written cues, an effect roughly every 0.8 s, cycling through everything the style owns.
+  // Overload: on top of the written cues, an effect roughly every second, cycling through everything the style owns.
   const pool = Object.entries(sfx);
-  if (overload && pool.length) for (let x = 0.6, k = 0; x < t - 0.6; x += 0.8, k++) { const [name, e] = pool[(k * 7 + 3) % pool.length]; fx.push({ ...e, name, t: x, vol: (e.vol ?? 1) * 0.7 }); }
+  if (overload && pool.length) for (let x = 0.6, k = 0; x < t - 0.6; x += 1.1, k++) { const [name, e] = pool[(k * 7 + 3) % pool.length]; fx.push({ ...e, name, t: x, vol: (e.vol ?? 1) * 0.3 }); } // quiet enough that the voice stays on top
   return { total: +t.toFixed(3), shots, texts, vos, fx, faces, music, riser: rise };
 }
 

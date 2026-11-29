@@ -27,8 +27,8 @@ function track(stage, res) {
 }
 
 let client;
-// Four retries ride out a busy minute (the SDK waits longer each time); 60 s per try so a stalled call cannot hang a reel.
-const api = () => (client ??= new Anthropic({ maxRetries: 4, timeout: 60_000 }));
+// Four retries ride out a busy minute (the SDK waits longer each time); 150 s per try (the several-speaker scripts think longest) so a stalled call cannot hang a reel.
+const api = () => (client ??= new Anthropic({ maxRetries: 4, timeout: 150_000 }));
 
 async function ask(stage, { model, system, content, schema, effort, think = true, cache = false, max_tokens = 8000 }) {
   const req = {

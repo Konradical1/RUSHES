@@ -174,7 +174,7 @@ Model lines from other rolls (never reuse): "I have been arrested for multiple c
     wordsPerSecond: 3.0, secondsPerShot: 2.2, lineMax: 16,
     voice: { voice: 'am_onyx', speed: 1.25, age: 0.86, fish: { id: '6b5d8dab6de149a88eff4db5cadd3147', speed: 1.15 } },
     bed: 'recap', captions: 'none', sfx: 'overload',
-    look: { ...VOICED, clipVol: 0.25 },
+    look: { ...VOICED, clipVol: 0.25, voVol: 2.2, bedVol: 0.2 }, // the voice has to stay on top of the effects
   },
 
   // F. Family Guy: Peter narrates, the others argue with him.

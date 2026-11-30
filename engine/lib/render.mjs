@@ -3,12 +3,13 @@
 //   cut():      phone-side stand-in. Trims and shrinks only the chosen pieces (what the phone would upload).
 //   render():   the server. One ffmpeg run joins the pieces, lays text on top and mixes the sound.
 import path from 'node:path';
-import { mkdir } from 'node:fs/promises';
-import { ffmpeg, still, probe, pool } from './ff.mjs';
+import { mkdir, rename, unlink } from 'node:fs/promises';
+import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
 import { textPng } from './text.mjs';
 import { pad } from './ingest.mjs';
 
 export const W = 1080, H = 1920, FPS = 30;
+const VOICE_DB = -22, REEL_LUFS = -14; // each spoken line's average level, and the finished reel's loudness
 const MIN_SHOT = 1.2; // seconds; anything shorter reads as a glitch
 // Whole frames a shot gets, counted from the start of the reel so rounding never adds up and cuts stay on their planned times.
 export const frameCount = (t0, dur) => Math.round((t0 + dur) * FPS) - Math.round(t0 * FPS);
@@ -222,20 +223,25 @@ export async function render(tl, { dir, out, look, bed }) {
     last = `o${i}`;
   });
 
-  // A speaker's picture, bottom corner, while they talk.
+  // A speaker's picture while they talk: lower corner, under the caption line and above the app's own buttons.
   (tl.faces ?? []).forEach((f, i) => {
     const k = add('-loop', '1', '-framerate', String(FPS), '-t', sec(f.t1 - f.t0 + 0.1), '-i', f.file);
-    graph.push(`[${k}:v]scale=400:-2,setpts=PTS+${sec(f.t0)}/TB,format=rgba[f${i}]`);
-    graph.push(`[${last}][f${i}]overlay=${f.side ? W - 400 - 150 : 40}:${H - 560}-h:eof_action=pass:enable='between(t,${sec(f.t0)},${sec(f.t1)})'[fo${i}]`);
+    graph.push(`[${k}:v]scale=-2:440,setpts=PTS+${sec(f.t0)}/TB,format=rgba[f${i}]`);
+    graph.push(`[${last}][f${i}]overlay=${f.side ? `${W - 150}-w` : 40}:${H - 300}-h:eof_action=pass:enable='between(t,${sec(f.t0)},${sec(f.t1)})'[fo${i}]`);
     last = `fo${i}`;
   });
 
   // Sound: narrator (lowered and slowed by `age`), music ducked under the narrator, clip sound underneath.
   const sil = add('-f', 'lavfi', '-t', sec(tl.total), '-i', 'anullsrc=r=48000:cl=stereo');
   audio.push(`[${sil}:a]`);
+  // Cloned voices come back at very different levels, so each line is brought to the same average level first.
+  const lift = await Promise.all(tl.vos.map(async v => {
+    const db = await loudness(v.file).catch(() => NaN);
+    return Number.isFinite(db) ? 10 ** (Math.max(-6, Math.min(10, VOICE_DB - db)) / 20) : 1;
+  }));
   const voices = tl.vos.map((v, i) => {
     const k = add('-i', v.file);
-    graph.push(`[${k}:a]asetrate=${Math.round(v.rate * v.age)},aresample=48000,highpass=f=70,volume=${look.voVol},aformat=channel_layouts=stereo,adelay=${Math.round(v.t0 * 1000)}:all=1[vo${i}]`);
+    graph.push(`[${k}:a]asetrate=${Math.round(v.rate * v.age)},aresample=48000,highpass=f=70,volume=${(look.voVol * lift[i]).toFixed(3)},aformat=channel_layouts=stereo,adelay=${Math.round(v.t0 * 1000)}:all=1[vo${i}]`);
     return `[vo${i}]`;
   });
   if (voices.length) {
@@ -269,5 +275,14 @@ export async function render(tl, { dir, out, look, bed }) {
 
   await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', `[${last}]`, '-map', '[aout]',
     ...encoder(), '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-r', String(FPS), '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-t', sec(tl.total), out]);
+
+  // Every reel leaves at the same loudness, the level the apps play at: measure it, then one plain gain.
+  const off = REEL_LUFS - await loudness(out, true).catch(() => NaN);
+  if (Math.abs(off) > 0.5) {
+    const raw = `${out}.raw.mp4`;
+    await rename(out, raw);
+    await ffmpeg(['-i', raw, '-c:v', 'copy', '-af', `volume=${Math.max(-12, Math.min(12, off)).toFixed(1)}dB,alimiter=limit=0.89:level=false`, '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out]);
+    await unlink(raw);
+  }
   return out;
 }

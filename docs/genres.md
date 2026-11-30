@@ -181,13 +181,13 @@ Alive, as a commodity format. Generators were still being updated in 2026 and th
 | Who | Over | Line | Sounds |
 |---|---|---|---|
 | peter | 1 am table clip, the step up | "Holy crap, who climbs a table at one a.m.?" | |
-| second | hard cut to cornhole in the gym | "Peter! Start at the beginning." | |
+| cleveland | hard cut to cornhole in the gym | "Peter! Start at the beginning." | |
 | peter | cornhole | "Fine. They threw pillows at a door—" | |
 | stewie | cornhole, cuts in | "Beanbags at a plank, you oaf. Cornhole." | `vine-boom` |
 | peter | 7 am donut shop clip | "Donuts at seven a.m. This is like the time I—" | |
-| second | the latte, cuts in | "Peter! Nobody asked. Then a latte." | |
+| cleveland | the latte, cuts in | "Peter! Nobody asked. Then a latte." | |
 | stewie | climbing wall, one on a phone | "Halfway up a wall, answering a phone. Deliberately." | `god-damn` |
-| second | table clip from its start | "Peter, why are they climbing onto the—" | |
+| cleveland | table clip from its start | "Peter, why are they climbing onto the—" | |
 | peter | table clip continues, cuts in | "Shh, shh, shh. Watch this." | |
 | | table clip plays out, 3 to 4 seconds | no voice, no caption | the clip's own sound |
 

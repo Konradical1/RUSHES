@@ -432,7 +432,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
   }
   try {
     const b = brief(usable, style, { sub, avoid, used, sfx });
-    // max_tokens 8000 includes the model's thinking; the longest measured draft used 4,700
+    // The limit includes the model's thinking. One-voice drafts used up to 4,700; a three-speaker draft ran past 8,000, so the writer gets 16,000.
     // The writer looks at one frame of each item (a clip's best moment), so it writes about what is there and not about a description of it.
     // ponytail: about 1,000 input tokens a photo and 300 a clip frame, roughly 2 cents more per full reel. Shrink the frames if that matters.
     const pictures = [];
@@ -441,7 +441,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       if (!fr) continue;
       pictures.push({ type: 'text', text: `Picture of ${it.id}:` }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await readFile(fr.file)).toString('base64') } });
     }
-    const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text + extra }], schema: Plan, effort: eff });
+    const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text + extra }], schema: Plan, effort: eff, max_tokens: 16000 });
     const first = await write('', effort);
     let plan = repair(first.data, usable, b.limits);
     let issues = lint(plan, usable, b.limits);

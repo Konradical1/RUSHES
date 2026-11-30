@@ -4,7 +4,7 @@ One command turns a folder of photos and clips into a finished vertical reel (10
 
 ```bash
 cd ~/Desktop/RUSHES/engine
-node rushes.mjs make ~/Downloads/CameraRollDemo --style recap      # or nature, story, oneline
+node rushes.mjs make ~/Downloads/CameraRollDemo --style recap      # or oneline, nature, story, quandale, familyguy, tiktokvoice, roast
 node rushes.mjs make ~/Downloads/CameraRollDemo --style oneline --music ~/Music/song.mp3
 ```
 
@@ -18,7 +18,7 @@ The reel lands in `out/` next to a `.json` report with the script, per-stage tim
 | ingest | phone | reads dates and places, grabs small frames (up to 12 per clip). GPS becomes a vague label and is dropped |
 | describe | server, Claude Haiku 5.5 | writes notes on each item once, including what happens at which second of a clip. Cached per file in `cache/desc` |
 | story | server, Claude Sonnet 5.5 | fills an edit plan from the notes and a style outline. The plan is repaired, checked against the rules, and rewritten once if it breaks them |
-| voice | server, ElevenLabs | speaks the narration (nature and story styles). Falls back to a free local voice if ElevenLabs fails |
+| voice | server, ElevenLabs or Fish Audio | speaks the narration. Nature and story use ElevenLabs; the four meme styles (quandale, familyguy, tiktokvoice, roast) use Fish Audio voices. Falls back to a free local voice if the cloud voice fails or its key is missing |
 | cut | phone | trims only the chosen seconds, at most 1080 wide. This is what the phone would upload (7 to 15 MB) |
 | render | server | one ffmpeg run: layout, slow zoom on stills, text, music, sound mix |
 
@@ -49,11 +49,16 @@ The first version (`packs/`) won a blind contest between four joke formulas and 
 
 ## Settings
 
-`.env` (never committed): `ANTHROPIC_API_KEY`, and `ELEVENLABS_API_KEY` for the cloud narrator.
+`.env` (never committed): `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` for the cloud narrator, and `FISH_API_KEY` for the meme-style voices.
+
+Two local folders are never committed: `assets/sfx-local/` (sound effects and `sfx.json`, which says when each may be used) and `assets/characters-local/` (one transparent PNG per speaker, e.g. `peter.png`, shown while that speaker talks).
+
+Every spoken line is brought to the same level before mixing, and every finished reel leaves at -14 LUFS.
 
 | Setting | Meaning |
 |---|---|
-| `--style recap\|nature\|story\|oneline` | which style (default `recap`) |
+| `--style recap\|oneline\|nature\|story\|quandale\|familyguy\|tiktokvoice\|roast` | which style (default `recap`) |
+| `--caps pill`, `--no-riser` | dark text on a white plate instead of outlined captions; leave out the rising sound before the payoff |
 | `--music file`, `--bpm n` | cut to your own song instead of the style's track |
 | `--sub <id>` | force a variant instead of letting the writer choose |
 | `--avoid id,id` | variants this person had recently |

@@ -174,7 +174,7 @@ if (voiceLoadMs) console.log(`(narrator model load, once per server start: ${voi
 console.log(`upload from phone: ${(uploadBytes / 1e6).toFixed(1)} MB   music: ${bed ? bed.credit : 'none'}`);
 console.log(cost());
 if (plan.drafts > 1 || plan.issues?.length) console.log(`story drafts: ${plan.drafts}${plan.issues?.length ? `, still breaks: ${plan.issues.join(' | ')}` : ', rule check clean'}`);
-if (voiceUse.by) console.log(`narrator: ${voiceUse.by}${voiceUse.credits ? `, ${voiceUse.credits} ElevenLabs credits` : ''}`);
+if (voiceUse.by) console.log(`narrator: ${voiceUse.by}${voiceUse.credits ? `, ${voiceUse.credits} ${voiceUse.by.startsWith('fish') ? 'Fish Audio bytes' : 'ElevenLabs credits'}` : ''}`);
 if (skipped.length) console.log('skipped files:', skipped.map(s => `${s.name} (${s.why})`).join(', '));
 if (sensitive.length) console.log('left out as sensitive:', sensitive.map(i => `${i.name} (${i.desc.sensitive_why})`).join(', '));
 console.log(`\n${out}`);

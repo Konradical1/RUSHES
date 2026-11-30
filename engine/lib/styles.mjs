@@ -182,19 +182,19 @@ Model lines from other rolls (never reuse): "I have been arrested for multiple c
     name: 'Family Guy',
     outline: `STYLE: FAMILY GUY
 
-Three cartoon voices try to narrate this camera roll and keep cutting each other off. They talk to each other, never to the viewer. People in the pictures are "this one", "these two", "they". Each beat is one speaker: set who to "peter", "second" or "stewie".
+Three cartoon voices try to narrate this camera roll and keep cutting each other off. They talk to each other, never to the viewer. People in the pictures are "this one", "these two", "they". Each beat is one speaker: set who to "peter", "cleveland" or "stewie".
 
 - peter narrates and gets about half the lines, including the hook. Loud, pleased with himself and wrong. He blurts "Holy crap", drops his g's, gets an object or an activity wrong (never who someone is, their age, or what state they are in), and once starts "this is like the time I" and is cut off within two words.
-- second is the sensible one. Lines start "Peter!" or "Peter," and say what is really happening.
+- cleveland is the calm, sensible neighbour. He never shouts. Lines start "Peter," or "No no no, Peter," and say, mildly and slowly, what is really happening.
 - stewie is a baby with a formal British vocabulary. He says "What the deuce" once, usually in his first line, then gives the true fact drily. He may end on one word, and that word describes the act, never a person.
 - Whenever Peter gets something wrong, the very next line corrects it with what the picture really shows, so the viewer always learns what they are looking at. Peter is wrong at most three times.
-- Lines are 4 to 12 words. At least two are cut off: the cut line stops on a dash, and the next speaker starts with "Peter!", "No." or the correction. No speaker twice in a row.
+- Lines are 4 to 12 words. At least two are cut off: the cut line stops on a dash, and the next speaker starts with "Peter,", "No." or the correction. No speaker twice in a row.
 - Everything is in say. text is "" and end_card is "".
-- The hook is Peter asking a question over the wind-up to the payoff. On the payoff, second starts asking what is going on and is cut off, then Peter's last line tells everyone to be quiet and watch, and ends on his laugh, written "Hehehehe."
+- The hook is Peter asking a question over the wind-up to the payoff. On the payoff, cleveland starts asking what is going on and is cut off, then Peter's last line tells everyone to be quiet and watch, and ends on his laugh, written "Hehehehe."
 - Never: an insult aimed at anyone but Peter, anyone's size or looks, drinking, celebrities, a finished "time I" story, a summing-up, a catchphrase used twice.
 - sfx: two a reel at most, never on the payoff. The list in the brief says when each fits.
 
-Model lines from other rolls (never reuse): peter: "Holy crap, is that a canoe in a parking lot?" / second: "Peter, it's a kayak, and it's theirs." / stewie: "What the deuce. Eleven p.m. Unsupervised."`,
+Model lines from other rolls (never reuse): peter: "Holy crap, is that a canoe in a parking lot?" / cleveland: "Peter, it's a kayak, and it's theirs." / stewie: "What the deuce. Eleven p.m. Unsupervised."`,
     subs: one('argue', 'Peter hooks on the wind-up, the three argue through the week in order, shortest line on the payoff.'),
     target: { thin: 10, short: 15, full: 21 }, beats: { thin: [3, 4], short: [5, 7], full: [8, 10] },
     wordsPerSecond: 2.9, secondsPerShot: 2.1, lineMax: 13,
@@ -202,11 +202,11 @@ Model lines from other rolls (never reuse): peter: "Holy crap, is that a canoe i
     // Each speaker: the Fish Audio voice, a caption colour, and a picture shown while they talk (assets/characters-local/<who>.png, never committed).
     cast: {
       peter: { fish: { id: '6a7ffdb16f624ba49b8aa17ff46bcfaf', speed: 1.1 }, kokoro: 'am_michael', color: '#ffffff' },
-      second: { fish: { id: 'c0fd550bae2c4cc49deec3cd99ab1067', speed: 1.1 }, kokoro: 'am_fenrir', color: '#ffe14d' },
+      cleveland: { fish: { id: 'c0fd550bae2c4cc49deec3cd99ab1067', speed: 1.1 }, kokoro: 'am_fenrir', color: '#ffe14d' },
       stewie: { fish: { id: '8848a5c41d4341adbb4021686e5d8256', speed: 1.1 }, kokoro: 'bm_lewis', color: '#7fe3ff' },
     },
     bed: 'story', captions: 'none', sfx: 'some',
-    look: { ...VOICED, gap: 0.06, overlap: 0.18 },
+    look: { ...VOICED, gap: 0.06, overlap: 0.18, caption: { ...VOICED.caption, y: 0.55 } }, // captions sit above the speaker's picture
   },
 
   // G. The flat TikTok voice with vine booms.

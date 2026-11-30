@@ -4,5 +4,5 @@ work/
 out/
 cache/
 .DS_Store
-assets/sfx-local/
-assets/characters-local/
+**/assets/sfx-local/
+**/assets/characters-local/

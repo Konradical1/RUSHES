@@ -1,5 +1,7 @@
 # Genres: four meme voices that narrate a camera roll
 
+> Round 6 (2026-11-29): the example lines below are from the first test reels. Since then the notes no longer call the bagel counter a donut shop, nobody on screen is called "you", and the Family Guy and TikTok voice outlines were rewritten (see `engine/lib/styles.mjs` and `engine/README.md`).
+
 Written 2026-11-28. Four researchers each took one meme voice and traced where it comes from, how it talks, how its videos are built and what in it we cannot use. This is the style bible the writer outlines in `engine/lib/styles.mjs` are built from. It sits next to [engagement-research.md](engagement-research.md), which every genre still has to obey.
 
 How to read it:

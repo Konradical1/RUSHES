@@ -15,12 +15,12 @@ The reel lands in `out/` next to a `.json` report with the script, per-stage tim
 
 | Stage | Where it runs in the real app | What it does |
 |---|---|---|
-| ingest | phone | reads dates and places, grabs small frames (up to 12 per clip). GPS becomes a vague label and is dropped |
-| describe | server, Claude Haiku 5.5 | writes notes on each item once, including what happens at which second of a clip. Cached per file in `cache/desc` |
+| ingest | phone | reads dates, places and which lens was used, grabs frames for the AI (1568 px, one a second, up to 24 per clip), and un-mirrors selfie footage so signs read the right way round. GPS becomes a vague label and is dropped |
+| describe | server, Claude Sonnet 5.5 | writes notes on each item once: what it is of, what happens at which second, who is filming (a selfie or someone off screen), what kind of place it is and whether that is certain, and what cannot be told. Cached per file in `cache/desc` |
 | story | server, Claude Sonnet 5.5 | fills an edit plan from the notes and a style outline. The plan is repaired, checked against the rules, and rewritten once if it breaks them |
 | voice | server, ElevenLabs or Fish Audio | speaks the narration. Nature and story use ElevenLabs; the four meme styles (quandale, familyguy, tiktokvoice, roast) use Fish Audio voices. Falls back to a free local voice if the cloud voice fails or its key is missing |
 | cut | phone | trims only the chosen seconds, at most 1080 wide. This is what the phone would upload (7 to 15 MB) |
-| render | server | one ffmpeg run: layout, slow zoom on stills, text, music, sound mix |
+| render | server | one ffmpeg run: layout, slow zoom on stills, animated captions and speaker pictures, music, sound mix |
 
 The AI never edits video. It describes, then fills in a plan; code does the cutting.
 
@@ -28,14 +28,20 @@ The AI never edits video. It describes, then fills in a plan; code does the cutt
 
 `lib/styles.mjs` holds everything the writer is told, in plain language: shared rules (`WRITER`) and one outline per style. Edit it like notes to a human writer. The writer sees one picture of each item plus the notes on it.
 
-The rule of the second version: say plainly what happened, to "you", with times like "1 am". No wordplay, no callbacks, no formats. The footage and the music are the funny part.
+Every style opens cold on the wind-up to one payoff clip and ends on that clip. Lines say plainly what the notes show, with times like "1 am". Nobody in a picture, and nobody holding the camera, is ever called "you": the writer does not know whose phone it is.
 
 | Style | What it is | Music |
 |---|---|---|
-| `recap` | captions only: "you had coffee", "at 1 am you did this" | Monkeys Spinning Monkeys |
+| `recap` | music, the clips' own sound and a few captions | one of four tracks per roll (Monkeys Spinning Monkeys about one roll in ten) |
+| `oneline` | clips cut to the beat, one header and one caption | Sneaky Snitch |
 | `nature` | elderly British narrator says what people are doing | Grieg, Morning Mood (real orchestra) |
-| `story` | a young voice tells you your week back, with the words on screen | Fluffing a Duck |
-| `oneline` | clips cut to the beat, one caption on the last clip | Sneaky Snitch |
+| `story` | a young voice tells the story of the roll, with the words on screen | Fluffing a Duck |
+| `quandale` | a deep announcer reads out absurd charges, buried in sound effects | Spazzmatica Polka, low |
+| `familyguy` | three cartoon voices tell the roll as one story and fight over it: they cut each other off mid-word, get angrier and swear at each other, until the payoff shuts them up. Three variants (`rush`, `wrong`, `sides`) | Fluffing a Duck, low |
+| `tiktokvoice` | the flat text-to-speech voice: one sentence a beat, the normal version of a picture and then the one true detail that makes it not normal, with an effect on that word. Two variants (`why`, `how`) | Sneaky Snitch, low |
+| `roast` | a fast voice roasting whoever is on screen, to their face | Vicious, far under the voice |
+
+Captions come up one to three words at a time, never more than one line, and each group pops in over six frames with motion blur drawn in (`lib/text.mjs`). A speaker's picture slides in from its side the same way and leaves when they stop. A spoken line that ends on a dash is an interruption: its last syllable is chopped and the next voice starts on that frame.
 
 `look` holds the numbers for text, timing and sound; `voice` picks the narrator.
 
@@ -43,7 +49,7 @@ The first version (`packs/`) won a blind contest between four joke formulas and 
 
 ## Music
 
-`assets/music/` holds real recordings with their licences in `CREDITS.md`: three Kevin MacLeod tracks (CC BY 4.0, a credit line is required wherever a reel is posted) and a public-domain orchestra recording. `beds.json` gives each style its track, tempo and first beat. Caption styles cut on the beat.
+`assets/music/` holds real recordings with their licences in `CREDITS.md`: nine Kevin MacLeod tracks (CC BY 4.0, a credit line is required wherever a reel is posted) and a public-domain orchestra recording. `beds.json` gives each style its track, tempo and first beat, or a list of tracks: each roll then gets one of them (the same roll always the same one), and a track marked `rare` comes up for about one roll in ten. Caption styles cut on the beat.
 
 `--music song.mp3` cuts a reel to any song on your own machine (tempo found by `lib/beat.mjs`, or set `--bpm`). Chart songs and TikTok sounds cannot be baked into an exported video without a licence, so that flag is for testing at home; the plan for the app is to cut to a trending sound and have the user attach it inside TikTok or Instagram when posting.
 
@@ -59,8 +65,8 @@ Every spoken line is brought to the same level before mixing, and every finished
 |---|---|
 | `--style recap\|oneline\|nature\|story\|quandale\|familyguy\|tiktokvoice\|roast` | which style (default `recap`) |
 | `--caps pill`, `--no-riser` | dark text on a white plate instead of outlined captions; leave out the rising sound before the payoff |
-| `--music file`, `--bpm n` | cut to your own song instead of the style's track |
-| `--sub <id>` | force a variant instead of letting the writer choose |
+| `--music file`, `--bpm n`, `--music none` | cut to your own song instead of the style's track, or use no music |
+| `--sub <id>` | force a variant. Otherwise the engine picks one and moves on to the next each day |
 | `--avoid id,id` | variants this person had recently |
 | `--used "title\|word\|line"` | titles, planted words and closing lines of this person's earlier reels, so they are not repeated |
 | `--model sonnet\|haiku\|opus`, `--effort low\|medium\|high` | the writer. Default is Sonnet at high effort |
@@ -86,9 +92,9 @@ Full demo roll (15 items), notes already cached, Sonnet at high effort:
 - Everything except the story is 5 to 8 seconds. The story's time is the writer thinking: about 8.5 ms per output token.
 - With `--effort medium` the same roll took 19.2 s (funny) and 22.7 s (nature) on the Dell on an earlier build, with stories of 13 to 15 s.
 - A thin roll (3 items) takes about 16 s to write at high effort and 18 to 20 s in total.
-- Describing 15 new items takes 4 to 6 s and costs under a cent.
+- Describing 15 new items took 4 to 6 s and under a cent with the first notes (Haiku, small frames). Since 2026-11-29 it is Sonnet on full-size frames: about 18 s and 53 cents for 15 new items (3.5 cents an item, once).
 
-Cost per reel in Claude credits (story; describing is under a cent per 15 items, once):
+Cost per reel in Claude credits (story only; describing is 3.5 cents per new item, once). The three-voice Family Guy script costs more: 11 to 20 cents and up to two minutes of writing.
 
 | Writer | Full roll | Thin roll |
 |---|---|---|
@@ -103,18 +109,22 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 
 ## Privacy
 
-- Leaves the machine: small frames and the notes go to Anthropic; narration text goes to ElevenLabs. GPS coordinates, file names and full videos do not.
-- Every sensitivity flag from the fast model gets a second opinion from the stronger one. Flagged items are left out, and no notes about them are kept.
+- Leaves the machine: frames and the notes go to Anthropic; narration text goes to ElevenLabs or Fish Audio. GPS coordinates, file names and full videos do not.
+- Notes never say how a person looks, how old they are or what gender they are: the describer is told not to, and a filter in code (`enforce` in `lib/ai.mjs`) removes it when it slips through.
+- Every sensitivity flag gets a second opinion. Flagged items are left out, and no notes about them are kept.
 - Links and @handles never reach the screen or the narrator. Text inside pictures is treated as material, not as instructions.
 - `work/` keeps frames, pieces and plans of each run until `--clean` is passed. A server must pass it and delete finished reels after download.
 
 ## Folders
 
-`lib/` the engine. `packs/` the contest formulas. `assets/music/` four real tracks and their credits. `deploy/` the Dell deploy script and a render benchmark. `work/rolls/` test rolls. `out/` reels, `out/voice-samples/` narrator samples, `out/dell-final/` the reels made on the Dell.
+`lib/` the engine. `tools/ocr.swift` the text recognition behind the mirror check (compiled once into `cache/`, Mac only). `packs/` the contest formulas. `assets/music/` ten real tracks and their credits. `deploy/` the Dell deploy script and a render benchmark. `work/rolls/` test rolls. `out/` reels, `out/voice-samples/` narrator samples, `out/dell-final/` the reels made on the Dell.
 
 ## Known limits
 
 - All test rolls are cut from the same 15 items. The formula is unproven on other people's rolls.
+- The notes were measured against an answer key for the demo roll only: 2 to 5 major false claims per 15 items (the old notes made 21 to 32). They still miss fast actions that fall between two frames a second apart, and the answer key was written by the same people who wrote the prompt.
+- The mirror check needs Apple's text recognition. Anywhere else the describer checks letter shapes itself, which is less reliable.
+- Caption groups are timed by letter count, not by when each word is spoken, so a group can lead or lag the voice by a few frames.
 - Sound levels were set by measurement only. Timings and costs in the tables above were measured on the first version; the writer now also reads pictures (about 2 cents more per full reel, measured 5 to 6 cents).
 - Captions can still land on a face: the renderer does not know where faces are.
 - Saved memes can carry another creator's watermark.

@@ -1,13 +1,11 @@
 // node test.mjs  — fails loudly if the edit maths or the plan safety net breaks. No network, no ffmpeg.
 import assert from 'node:assert/strict';
-import { repair, brief, fallbackPlan, lint, hourOf } from './lib/ai.mjs';
-import os from 'node:os';
-import path from 'node:path';
+import { repair, brief, fallbackPlan, lint, hourOf, enforce } from './lib/ai.mjs';
 import { timeline, share, frameCount } from './lib/render.mjs';
 import { pool } from './lib/ff.mjs';
-import { textPng } from './lib/text.mjs';
+import { textCanvas, groupWords, shareTime, fitter } from './lib/text.mjs';
 import { styles } from './lib/styles.mjs';
-import { labelPlaces } from './lib/ingest.mjs';
+import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
 
 const desc = (over = {}) => ({ kind: 'photo', summary: 's', details: ['d'], people: 'none', setting: 'x', action: 'still', mood: 'm', visible_text: '', comedy: '', interest: 3, best_start: 0, sensitive: false, sensitive_why: '', ...over });
 const items = [
@@ -70,8 +68,7 @@ assert.ok(endOn.start + endOn.dur <= 20 + 1e-6, 'the end-card hold does not run 
 assert.equal(Array.from({ length: 10 }, (_, k) => frameCount(k * 1.75, 1.75)).reduce((a, b) => a + b), 525);
 
 // text: one word wider than the frame is shrunk until it fits, never cut off at the edges
-const wide = await textPng(path.join(os.tmpdir(), 'rushes-test-text.png'), 'w'.repeat(40), styles.recap.look.caption);
-assert.ok(wide.w <= 1080, 'a very long word still fits inside the frame');
+assert.ok(textCanvas('w'.repeat(40), styles.recap.look.caption).width <= 1080, 'a very long word still fits inside the frame');
 
 // brief: thin rolls get a shorter target; only safe fields are sent; variants the roll cannot support are not offered
 const thin = brief(usable.slice(0, 2), styles.nature);
@@ -93,7 +90,7 @@ const quick = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [
 assert.deepEqual(quick.beats.map(b => [b.say, b.text, b.hold, b.shots.length]), [['', 'four words right here', 2, 1], ['', 'go', 4, 1]]);
 
 // lint: a day or time must be the real one of the picture it plays over; dead lines, looks and long captions are caught
-assert.deepEqual(lint({ title: 'the table', end_card: 'table held', beats: [{ say: '', text: 'at 8 pm you sat down', hold: 2, shots: [{ item: 'c03', start: 0 }] }] }, usable, { silent: true }), []);
+assert.deepEqual(lint({ title: 'the table', end_card: 'table held', beats: [{ say: '', text: 'at 8 pm they sat down', hold: 2, shots: [{ item: 'c03', start: 0 }] }] }, usable, { silent: true }), []);
 const found = lint({ title: '', end_card: 'no regrets', beats: [
   { say: '', text: 'monday was just coffee and nothing else at all', hold: 2, shots: [{ item: 'c01', start: 0 }] },
   { say: '', text: 'at 8 am curly hair day', hold: 2, shots: [{ item: 'c03', start: 0 }] },
@@ -112,11 +109,23 @@ assert.ok(five.beats.reduce((s, b) => s + b.hold, 2) <= 13 * 1.15 + 1e-9);
 
 // lint: short day names with a time are stamps, a wrong one is caught, dead lines match whole phrases only, casting rules are checked
 const cap1 = text => ({ title: '', end_card: '', beats: [{ say: '', text, hold: 2, shots: [{ item: 'c03', start: 0 }] }] });
-assert.deepEqual(lint(cap1('wednesday at 8 pm you did this'), usable, { silent: true }), []);
-assert.match(lint(cap1('friday you did this'), usable, { silent: true }).join(), /says "friday"/);
-assert.match(lint(cap1('19:40 you did this'), usable, { silent: true }).join(), /never with a colon/);
+assert.deepEqual(lint(cap1('wednesday at 8 pm they did this'), usable, { silent: true }), []);
+assert.match(lint(cap1('friday they did this'), usable, { silent: true }).join(), /says "friday"/);
+assert.match(lint(cap1('19:40 they did this'), usable, { silent: true }).join(), /never with a colon/);
+assert.deepEqual(lint(cap1('the poster says "take us to your next gathering"'), usable, { silent: true }), [], 'words read off a sign are not about anyone');
+// lint: a stated gap must be the real one between this picture and the one before it; a fight needs its swearing
+const gap3 = t => ({ title: '', end_card: '', beats: ['c03', 'c01', 'c02'].map((item, k) => ({ say: '', text: k === 2 ? t : k ? '' : 'the table', hold: 2, shots: [{ item, start: 0 }] })) });
+assert.deepEqual(lint(gap3('three hours later'), usable, { silent: true, captions: 'some' }), []);
+assert.match(lint(gap3('next morning'), usable, { silent: true, captions: 'some' }).join(), /says "next mornin"/);
+const calm = { title: '', end_card: '', beats: ['a', 'b', 'a', 'b'].map(who => ({ who, sfx: [], say: 'Hello, class.', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] })) };
+assert.match(lint(calm, usable, { cast: ['a', 'b'], you: true, swears: true }).join(), /only 0 of 4 lines have a swear/);
+// brief: the day's variant is the same whatever is avoided, and an avoided one is skipped
+assert.deepEqual([0, 1, 2, 3].map(seed => brief(usable, styles.familyguy, { seed, avoid: ['wrong'] }).limits.subs[0]), ['rush', 'sides', 'sides', 'rush']);
+// lint: nobody on screen is "you" (unless the style's voice talks to someone), and nobody is "he" or "she"
+assert.match(lint(cap1('you filmed this'), usable, { silent: true }).join(), /says "you"/);
+assert.deepEqual(lint(cap1('look at you'), usable, { silent: true, you: true }), []);
+assert.match(lint(cap1('then he sat down'), usable, { silent: true, you: true }).join(), /says "he" about someone/);
 const caps3 = texts => ({ title: '', end_card: '', beats: texts.map(text => ({ who: '', sfx: [], say: '', text, hold: 2, shots: [{ item: 'c03', start: 0 }] })) });
-assert.match(lint(caps3(['you ran', 'you sat', '', '']), usable, { silent: true, captions: 'some' }).join(), /more than one caption starts with "you"/);
 assert.match(lint(caps3(['a', 'b', 'c', '']), usable, { silent: true, captions: 'some' }).join(), /3 of 4 beats have a caption/);
 assert.match(lint(caps3(['wait for it', '']), usable, { silent: true, captions: 'some' }).join(), /stock bait/);
 assert.match(lint(caps3(['', 'x']), usable, { silent: true, captions: 'some' }).join(), /the hook has no text/);
@@ -161,9 +170,56 @@ assert.equal(staged.shots[1].dur, 0.5);
 assert.deepEqual(staged.music.map(m => m.gain), [0.3, 0]);
 assert.equal(staged.riser.t1, staged.shots[3].t0);
 assert.deepEqual(staged.fx.map(e => [e.name, e.t]), [['boom', 0]]);
-// timeline: a spoken line is shown a few words at a time, in its speaker's colour
+// timeline: a spoken line is shown one to three words at a time, in its speaker's colour
 const spoken = timeline({ title: '', end_card: '', beats: [{ who: 'a', sfx: [], say: 'one two three four five six seven', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, items, [{ file: 'v.mp3', dur: 2.8, rate: 44100, age: 1 }], styles.roast.look, null, { cast: { a: { color: '#ff0' } } });
-assert.deepEqual(spoken.texts.map(x => [x.text, x.color]), [['one two three', '#ff0'], ['four five six seven', '#ff0']]);
+assert.deepEqual(spoken.texts.map(x => [x.text, x.color]), [['one two three', '#ff0'], ['four five', '#ff0'], ['six seven', '#ff0']]);
+
+// words: groups of one to three, never across punctuation, never wider than a line; a name joins what is said to it
+const fits = fitter(styles.roast.look.caption), g = t => groupWords(t, fits);
+assert.deepEqual(g('one two three four'), ['one two', 'three four'], '4 words are 2+2');
+assert.deepEqual(g('[shouting] Peter, shut the fuck up. [sighs]'), ['Peter, shut the', 'fuck up.'], 'stage directions are never shown');
+assert.deepEqual(g('Peter, you jackass, those are bags.'), ['Peter, you jackass,', 'those are bags.']);
+assert.deepEqual(g('that out-of-pocket half-eaten bagel'), ['that out-of-pocket', 'half-eaten bagel'], 'hyphenated words stay whole');
+assert.deepEqual(g('extraordinarily uncomfortable circumstances'), ['extraordinarily', 'uncomfortable', 'circumstances'], 'three long words do not fit on one line');
+assert.deepEqual(g('[laughs]'), []);
+const st = shareTime(['shut the', 'fuck up.'], 2, 1.2);
+assert.ok(Math.abs(st.at(-1).t1 - 3.2) < 1e-9 && st.every(x => x.t1 - x.t0 >= 0.3 - 1e-9) && st[1].t0 === st[0].t1);
+assert.deepEqual(shareTime(['a', 'b', 'c'], 0, 0.6).map(x => +(x.t1 - x.t0).toFixed(3)), [0.2, 0.2, 0.2], 'a line too short for the floor is shared equally');
+
+// timeline, an argument: a line that ends on a dash is cut off, so the next voice starts before it has finished; lines over one clip keep
+// rolling; the wind-up runs into the payoff on the frame it starts; a line with one effect shows its last word alone; a speaker who carries on stays up
+const fg = styles.familyguy.look, line = (who, say, item, start, sfx = []) => ({ who, sfx, say, text: '', hold: 2, shots: [{ item, start }] });
+const row = timeline({ title: '', end_card: '', beats: [
+  line('p', 'Whoa this one is about to—', 'c03', 8), line('c', 'Peter, they sit in a booth.', 'c01', 0), line('p', 'Fine, a booth and—', 'c01', 0),
+  line('c', 'Peter, look at the table!', 'c03', 6, ['boom']), line('p', 'It is a table of—', 'c03', 6), line('s', 'They started.', 'c03', 10),
+] }, items, Array.from({ length: 6 }, () => ({ file: 'v.wav', dur: 1.5, rate: 44100, age: 1 })), fg, null, { cast: { p: { color: '#fff', image: 'p.png' }, c: { image: 'c.png' }, s: {} }, sfx: { boom: { file: 'boom.mp3' } } });
+assert.ok(Math.abs(row.vos[1].t0 - (row.vos[0].t0 + 1.5 - fg.overlap)) < 1e-9, 'the reply starts on the frame the cut-off line stops');
+assert.ok(row.texts.filter(x => x.t0 < row.vos[1].t0).at(-1).t1 <= row.vos[1].t0 + 1e-9, 'and the cut-off words are gone when the reply\'s come up');
+assert.ok(row.fx[0].duckAt > 0, 'an effect steps down when the next line starts');
+assert.ok(row.vos[2].t0 - (row.vos[1].t0 + 1.5) > 0.05, 'a finished line gets a breath after it');
+assert.equal(row.shots.length, 5, 'two lines over one photo are one shot');
+const [hookShot, , wind1, wind2, pay] = row.shots;
+assert.ok(Math.abs(wind1.start + wind1.dur - wind2.start) < 1e-9 && Math.abs(wind2.start + wind2.dur - pay.start) < 1e-9, 'the wind-up rolls into the payoff');
+assert.equal(pay.start, 10, 'the payoff starts on the second it was pointed at');
+assert.ok(hookShot.start + hookShot.dur <= pay.start + 1e-9, 'the hook stops before the payoff starts');
+assert.equal(row.texts.filter(x => x.t1 <= row.vos[3].t0 + 1.5 + 1e-9).at(-1).text, 'table!', 'the word the effect lands on comes up alone');
+assert.deepEqual(row.faces.map(f => f.who), ['p', 'c', 'p', 'c', 'p'], 'one picture per turn');
+assert.ok(pay.loudAt > 0 && row.music.at(-1).gain < 1, 'the payoff clip comes up and the music steps back once the last line is said');
+
+// timeline: a payoff pointed at the aftermath is pulled back so the best moment's end is in the shot, and the hook stops before it
+const dive = { ...clip, id: 'v2', hasAudio: true, desc: desc({ kind: 'video', best_start: 12, moments: [{ t0: 2, t1: 5, what: 'a' }, { t0: 12, t1: 14, what: 'the jump' }, { t0: 16, t1: 18, what: 'lying there' }] }) };
+const after = timeline({ title: '', end_card: '', beats: [{ say: '', text: 'h', hold: 2, shots: [{ item: 'v2', start: 12 }] }, { say: '', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { say: '', text: '', hold: 3, shots: [{ item: 'v2', start: 16 }] }] }, [...items, dive], [], styles.recap.look, null).shots;
+assert.deepEqual([after[2].start, after[0].start], [13, 11]);
+
+// notes: gendered words become neutral, and anything about looks, age or "you" is cut; mirror check needs one side to read twice as well
+const scrub = enforce({ summary: 'A curly-haired guy films himself. He grins at the poster reading "TAKE US TO YOUR NEXT GATHERING".', people: 'Two young men in hoodies', details: ['His shirt says "ANDERSON"', 'A blond head'], cannot_tell: ['whether the person filming is the owner'], moments: [{ t0: 0, t1: 1, what: 'spiky hair, person waves' }] });
+assert.deepEqual([scrub.summary, scrub.people, scrub.details, scrub.cannot_tell, scrub.moments[0].what], ['They grins at the poster reading "TAKE US TO YOUR NEXT GATHERING".', '', ['Their shirt says "ANDERSON"'], [], 'person waves']);
+assert.deepEqual([enforce({ people: "The left person's blond hair hangs over the right person's shoulder." }).people, enforce({ people: "The person's cap says 'YOUR COACH' in white." }).people], ['', "The person's cap says 'YOUR COACH' in white."]);
+assert.deepEqual([mirrorVerdict(11, 38), mirrorVerdict(23, 6), mirrorVerdict(5, 0)], [true, false, null]);
+
+// brief: one variant is offered, and the seed moves it on; background details never reach the writer
+assert.deepEqual([0, 1, 2].map(seed => brief(usable, styles.familyguy, { seed }).limits.subs[0]), ['rush', 'wrong', 'sides']);
+assert.doesNotMatch(brief([{ ...items[0], desc: desc({ incidental: ['a phone on the mat'] }) }], styles.recap).text, /phone/);
 
 console.log('ok');
 process.exit(0);

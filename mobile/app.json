@@ -1,0 +1,63 @@
+{
+  "expo": {
+    "name": "RUSHES",
+    "slug": "rushes",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "rushes",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.konradfischer.rushes",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "com.konradfischer.rushes",
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#14110F",
+          "image": "./assets/images/dot.png",
+          "imageWidth": 28
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "RUSHES uses the camera to film photos and clips for your day.",
+          "microphonePermission": "RUSHES uses the microphone to record sound with your clips.",
+          "barcodeScannerEnabled": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "RUSHES uses the microphone to record sound with your clips.",
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "RUSHES shows photos and videos from your last 7 days so you can add them to today's reel.",
+          "savePhotosPermission": "RUSHES saves reels to your photo library when you choose to."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ],
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

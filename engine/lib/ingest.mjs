@@ -4,6 +4,9 @@
 // turned into vague labels ("place A", "place B, about 12 km from place A") and dropped.
 import { readdir, stat, mkdir, open, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import exifr from 'exifr';
 import { ffmpeg, still, probe, pool } from './ff.mjs';
@@ -53,6 +56,15 @@ async function readVideo(file, item) {
   const loc = /^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/.exec(tags['com.apple.quicktime.location.ISO6709'] || '');
   if (loc) item.gps = { lat: Number(loc[1]), lon: Number(loc[2]) };
   item.origin = apple || tags['com.apple.quicktime.make'] ? 'camera' : 'saved';
+  // iPhones write which lens was used ("iPhone 15 back camera 6.86mm") in a metadata track ffprobe does not print, so the bytes are searched.
+  // ponytail: first and last megabyte only (the metadata sits at one end of the file). PhotoKit gives this directly on the phone.
+  const fh = await open(file);
+  try {
+    const { size } = await fh.stat(), n = Math.min(size, 1 << 20), buf = Buffer.alloc(n * 2);
+    await fh.read(buf, 0, n, 0);
+    await fh.read(buf, n, n, Math.max(0, size - n));
+    item.lens = /(front|back)[ \w]{0,24}camera/i.exec(buf.toString('latin1'))?.[1].toLowerCase() ?? null;
+  } finally { await fh.close(); }
 }
 
 async function readImage(file, item, ext, head) {
@@ -69,32 +81,69 @@ async function readImage(file, item, ext, head) {
   if (Number.isFinite(x?.latitude) && Number.isFinite(x?.longitude)) item.gps = { lat: x.latitude, lon: x.longitude };
   const tall = Math.max(v.width, v.height) / Math.min(v.width, v.height);
   item.origin = x?.Make ? 'camera' : ext === '.png' && tall > 1.9 && tall < 2.4 ? 'screenshot' : 'saved';
+  const lens = String(x?.LensModel ?? '');
+  item.lens = /front/i.test(lens) ? 'front' : /back|rear/i.test(lens) ? 'back' : x?.Make && !/apple|samsung|google|huawei|xiaomi|oneplus|motorola|oppo|nothing/i.test(x.Make) ? 'dedicated' : null;
 }
 
-// Small JPEG frames for the AI: one per photo, up to twelve spread across each video.
+// Frames for the AI: one per photo, about one a second (at most 24) across each video, 1568 pixels on the long side.
+// Measured on a roll with an answer key: at 640 pixels every model invented the words on a menu board it could not read
+// (a bagel shop became a donut shop); from 1024 up they read it. Frames two seconds apart also hid a one-second jump.
+const LONG = 1568;
+const fit = (n, flip) => `scale='min(${n},iw)':'min(${n},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2${flip ? ',hflip' : ''}`;
+async function shoot(item, base, flip = false) {
+  if (item.kind === 'photo') {
+    await still(item.file, fit(LONG, flip), `${base}.jpg`, 2);
+    return [{ file: `${base}.jpg`, t: 0 }];
+  }
+  const n = Math.max(3, Math.min(24, Math.ceil(item.dur) + 1));
+  const times = Array.from({ length: n }, (_, i) => +(item.dur * (0.08 + (0.84 * i) / (n - 1))).toFixed(2));
+  return pool(times, 8, async (t, i) => {
+    const out = `${base}-${i}.jpg`;
+    try {
+      await ffmpeg(['-ss', String(t), '-i', item.file, '-frames:v', '1', '-vf', fit(LONG, flip), '-q:v', '2', out]);
+      await stat(out);
+      return { file: out, t };
+    } catch { return null; } // no picture at this point in the file
+  });
+}
+
+// MIRROR CHECK. Front cameras and some apps save footage flipped left to right, so every sign in it reads backwards.
+// Text recognition on the device (Apple Vision here, the same call the phone makes) only reads words that face the right way,
+// so each frame is read as recorded and flipped: when the flipped copy is the readable one, the AI is shown the flipped frames.
+// ponytail: tools/ocr.swift is compiled once into cache/ocr. Not on a Mac, or no Swift compiler: no verdict, and the describer checks letter shapes itself.
+const exec = promisify(execFile);
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+let ocr;
+const ocrTool = () => (ocr ??= (async () => {
+  if (process.platform !== 'darwin') return null;
+  const bin = path.join(ROOT, 'cache', 'ocr');
+  try { await stat(bin); return bin; } catch { /* not built yet */ }
+  try {
+    await mkdir(path.dirname(bin), { recursive: true });
+    await exec('swiftc', ['-O', path.join(ROOT, 'tools', 'ocr.swift'), '-o', bin], { timeout: 180_000 });
+    return bin;
+  } catch { return null; }
+})());
+const readable = async (tool, frames) => (await exec(tool, frames.map(f => f.file), { timeout: 60_000, maxBuffer: 1 << 24 })).stdout.trim().split('\n').reduce((s, l) => s + JSON.parse(l).score, 0);
+// true = mirrored, false = reads normally, null = no text to judge by. One side has to read at least twice as well as the other.
+export const mirrorVerdict = (recorded, flipped) => (flipped >= 2 * recorded + 8 ? true : recorded >= 2 * flipped + 8 ? false : null);
+
 async function grab(item, dir) {
   const base = path.join(dir, item.id);
-  const fit = n => `scale='min(${n},iw)':'min(${n},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`;
-  if (item.kind === 'photo') {
-    const out = `${base}.jpg`;
-    await still(item.file, fit(1024), out, 4);
-    item.frames = [{ file: out, t: 0 }];
-  } else {
-    // About one frame every 1.5 s, so a moment that lasts a second is seen and can be timed.
-    const n = Math.max(3, Math.min(12, Math.ceil(item.dur / 1.5) + 1));
-    const times = Array.from({ length: n }, (_, i) => +(item.dur * (0.08 + (0.84 * i) / (n - 1))).toFixed(2));
-    const got = await Promise.all(times.map(async (t, i) => {
-      const out = `${base}-${i}.jpg`;
-      try {
-        await ffmpeg(['-ss', String(t), '-i', item.file, '-frames:v', '1', '-vf', fit(640), '-q:v', '5', out]);
-        await stat(out);
-        return { file: out, t };
-      } catch { return null; } // no picture at this point in the file
-    }));
-    item.frames = got.filter(Boolean);
-    if (!item.frames.length) throw new Error('no picture in this video');
-    // A file that was cut off promises more than it holds: keep only the part that plays.
-    if (!got.at(-1)) item.dur = item.frames.at(-1).t;
+  const got = await shoot(item, base);
+  item.frames = got.filter(Boolean);
+  if (!item.frames.length) throw new Error('no picture in this video');
+  // A file that was cut off promises more than it holds: keep only the part that plays.
+  if (!got.at(-1)) item.dur = item.frames.at(-1).t;
+  // A back camera, a dedicated camera and a screen capture never mirror. Everything else is checked.
+  item.mirrored = item.origin === 'screenshot' || item.lens === 'back' || item.lens === 'dedicated' ? false : null;
+  const tool = item.mirrored === null && await ocrTool();
+  if (tool) {
+    try {
+      const flipped = (await shoot(item, `${base}-m`, true)).filter(Boolean);
+      item.mirrored = mirrorVerdict(await readable(tool, item.frames), await readable(tool, flipped));
+      if (item.mirrored) item.frames = flipped; // the AI (and nobody else) sees it the right way round
+    } catch { /* no verdict */ }
   }
   // The frame is already upright (rotation applied), so its shape is the true shape.
   const v = (await probe(item.frames[0].file)).streams[0];
@@ -143,7 +192,7 @@ export async function ingest(folder, workDir) {
       if (!st.isFile()) throw new Error('not a file');
       if (st.size < 64) throw new Error('empty file');
       const head = await readHead(file, st.size);
-      const item = { name, file, kind, hash: fingerprint(head, st.size), epoch: st.mtimeMs, taken: null, origin: 'saved', place: null };
+      const item = { name, file, kind, hash: fingerprint(head, st.size), epoch: st.mtimeMs, taken: null, origin: 'saved', place: null, lens: null };
       await (kind === 'video' ? readVideo(file, item) : readImage(file, item, ext, head));
       return item;
     } catch (e) {

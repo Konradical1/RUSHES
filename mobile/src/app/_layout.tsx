@@ -1,0 +1,68 @@
+import { useFonts } from 'expo-font';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { useEffect } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+
+import { StoreProvider, useStore } from '@/data/store';
+import { fonts, useTheme, videoChrome } from '@/theme';
+
+SplashScreen.preventAutoHideAsync();
+
+export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({ [fonts.display]: require('../../assets/fonts/TikTokSans-Bold.ttf') });
+  return (
+    <StoreProvider>
+      <App fontsReady={fontsLoaded || !!fontError} />
+    </StoreProvider>
+  );
+}
+
+function App({ fontsReady }: { fontsReady: boolean }) {
+  const { ready, me } = useStore();
+  const { colors, isDark } = useTheme();
+  const shown = ready && fontsReady;
+
+  useEffect(() => {
+    if (shown) SplashScreen.hideAsync();
+  }, [shown]);
+
+  if (!shown) return null;
+
+  const base = isDark ? DarkTheme : DefaultTheme;
+  const navTheme = {
+    ...base,
+    colors: { ...base.colors, primary: colors.text, background: colors.bg, card: colors.bg, text: colors.text, border: colors.line },
+  };
+
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider value={navTheme}>
+        <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal' }}>
+          <Stack.Protected guard={me.onboarded} redirectTo="/onboarding">
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="profile" options={{ headerShown: true, title: 'Profile' }} />
+            <Stack.Screen name="privacy" options={{ headerShown: true, title: 'Privacy' }} />
+            <Stack.Screen name="user/[id]" options={{ headerShown: true, title: '' }} />
+            <Stack.Screen
+              name="reel/[id]"
+              options={{ headerShown: true, headerTransparent: true, title: '', headerTintColor: videoChrome.text }}
+            />
+            <Stack.Screen
+              name="comments/[reelId]"
+              options={{
+                presentation: 'formSheet',
+                sheetAllowedDetents: [0.6, 1],
+                sheetGrabberVisible: true,
+                contentStyle: { backgroundColor: colors.bg },
+              }}
+            />
+          </Stack.Protected>
+          <Stack.Protected guard={!me.onboarded}>
+            <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+          </Stack.Protected>
+        </Stack>
+      </ThemeProvider>
+    </GestureHandlerRootView>
+  );
+}

@@ -6,3 +6,6 @@ cache/
 .DS_Store
 **/assets/sfx-local/
 **/assets/characters-local/
+
+# local only
+docs/video-transcripts-local/

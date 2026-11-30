@@ -35,6 +35,8 @@ Not in this build (do not stub, scaffold or leave hooks for these):
 - `expo-video` (reels), `expo-image`, `expo-camera`, `expo-media-library`, `expo-haptics`,
   `expo-audio` (UI sounds), `expo-symbols` (SF Symbols), `expo-glass-effect`, `expo-blur`,
   `expo-font`, `expo-notifications` (permission prompt only), `expo-sharing`,
+  `expo-image-picker` (the system photo picker), `expo-linear-gradient` (scrim under text on
+  video), `@expo/ui` (native date picker and menus), `expo-splash-screen`,
   `@react-native-async-storage/async-storage`.
 - State: one React context (`src/data/store.tsx`). No state library.
 
@@ -309,4 +311,5 @@ change, make the smallest additive edit and list it in the report.
 
 Privacy policy and terms pages; Sign in with Apple; server with row-level security and no keys
 in the app; report and block that reach a human; account deletion; rate limits; spending caps
-on the server and AI keys; no face recognition of people in clips.
+on the server and AI keys; no face recognition of people in clips; the under-13 stop must
+survive a relaunch (store a non-identifying flag) so the age cannot simply be re-entered.

@@ -2,7 +2,7 @@
 // RUSHES engine: one command turns a folder of photos and clips into a finished reel.
 //
 //   node rushes.mjs make <folder> --style recap|oneline|nature|story|quandale|familyguy|tiktokvoice|roast
-//                                 [--music song.mp3 [--bpm 120]] [--caps pill] [--no-riser] [--model sonnet|haiku|opus]
+//                                 [--music song.mp3|none [--bpm 120]] [--sub id] [--caps pill] [--no-riser] [--model sonnet|haiku|opus]
 //                                 [--effort low|medium|high] [--avoid id,id] [--used "title|word|line"]
 //                                 [--fresh] [--clean] [--name x] [--pack file.mjs]
 //   node rushes.mjs plan <folder> ...   same, but stops after the story and prints the plan (no video)
@@ -45,6 +45,8 @@ const packFile = path.resolve(flag('pack', path.join(here, 'lib', 'styles.mjs'))
 const pack = await import(pathToFileURL(packFile).href);
 const style = pack.styles[styleId];
 if (!style) { console.error(`no style "${styleId}" in ${packFile}. Styles: ${Object.keys(pack.styles).join(', ')}`); process.exit(1); }
+const subFlag = flag('sub', 'auto');
+if (subFlag !== 'auto' && !style.subs.some(s => s.id === subFlag)) { console.error(`no variant "${subFlag}" in style "${styleId}". Variants: ${style.subs.map(s => s.id).join(', ')}`); process.exit(1); }
 if (flag('caps') === 'pill') for (const role of ['hook', 'caption', 'end']) style.look[role] = pack.pill(style.look[role]);
 
 // Your own sound effects and speaker pictures live in folders that are never committed (see .gitignore).
@@ -102,7 +104,8 @@ const warm = style.voice && cmd === 'make' && !usesFish && (!cloudVoice() || sty
 warm?.catch(() => {});
 
 const plan = await story(items, style, {
-  sub: flag('sub', 'auto'), model, effort: flag('effort', 'high'),
+  sub: subFlag, model, effort: flag('effort', 'high'),
+  seed: Math.floor(Date.now() / 864e5), // a style with several variants moves to the next one each day
   used: flag('used', '').split('|').filter(Boolean),
   sfx: Object.entries(sfx).map(([name, e]) => ({ name, when: e.when ?? '' })),
   avoid: flag('avoid', '').split(',').filter(Boolean),
@@ -127,15 +130,18 @@ if (style.voice) {
   t.mark('voice');
 }
 
-// Music: your own song with --music (tempo found by listening, or given with --bpm), otherwise the style's track.
+// Music: your own song with --music (tempo found by listening, or given with --bpm), none with --music none, otherwise the style's track.
 let bed = null;
-if (flag('music')) {
+if (flag('music') === 'none') { /* no music */ } else if (flag('music')) {
   const file = path.resolve(flag('music'));
   const beat = flag('bpm') ? { bpm: Number(flag('bpm')), first: 0 } : await beatOf(file);
   bed = { file, bpm: beat.bpm, start: Number(flag('music-start', beat.first)), credit: path.basename(file) };
 } else {
   try {
-    const b = JSON.parse(await readFile(path.join(here, 'assets', 'music', 'beds.json'), 'utf8'))[style.bed];
+    // A bed is one track or a list. From a list each roll gets one track (the same roll keeps it), and a track marked rare comes up for about one roll in ten.
+    const all = [JSON.parse(await readFile(path.join(here, 'assets', 'music', 'beds.json'), 'utf8'))[style.bed] ?? []].flat();
+    const h = [...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7), usual = all.filter(x => !x.rare), rare = all.filter(x => x.rare);
+    const b = rare.length && (h % 10 === 0 || !usual.length) ? rare[h % rare.length] : usual[h % usual.length];
     if (b) bed = { ...b, file: path.join(here, 'assets', 'music', b.file) };
   } catch { /* no music file: the reel is made without a bed */ }
 }

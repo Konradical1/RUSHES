@@ -1,6 +1,14 @@
 {
-  "recap":   { "file": "monkeys-spinning-monkeys.m4a", "bpm": 144, "start": 0.046, "credit": "\"Monkeys Spinning Monkeys\" by Kevin MacLeod (incompetech.com), CC BY 4.0" },
-  "oneline": { "file": "sneaky-snitch.m4a", "bpm": 87, "start": 0.023, "credit": "\"Sneaky Snitch\" by Kevin MacLeod (incompetech.com), CC BY 4.0" },
-  "story":   { "file": "fluffing-a-duck.m4a", "bpm": 122, "start": 0.023, "credit": "\"Fluffing a Duck\" by Kevin MacLeod (incompetech.com), CC BY 4.0" },
-  "nature":  { "file": "morning-mood.m4a", "bpm": 0, "start": 0, "credit": "Grieg, Peer Gynt Suite No. 1, \"Morning Mood\", Musopen Symphony recording, public domain" }
+  "recap": [
+    {"file": "scheming-weasel-faster.m4a", "bpm": 168, "start": 0.023, "credit": "\"Scheming Weasel (faster version)\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
+    {"file": "run-amok.m4a", "bpm": 148, "start": 1.66, "credit": "\"Run Amok\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
+    {"file": "cipher.m4a", "bpm": 150, "start": 13.62, "credit": "\"Cipher\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
+    {"file": "investigations.m4a", "bpm": 95, "start": 0.035, "credit": "\"Investigations\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
+    {"file": "monkeys-spinning-monkeys.m4a", "bpm": 144, "start": 0.046, "rare": true, "credit": "\"Monkeys Spinning Monkeys\" by Kevin MacLeod (incompetech.com), CC BY 4.0"}
+  ],
+  "oneline": {"file": "sneaky-snitch.m4a", "bpm": 87, "start": 0.023, "credit": "\"Sneaky Snitch\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
+  "story": {"file": "fluffing-a-duck.m4a", "bpm": 122, "start": 0.023, "credit": "\"Fluffing a Duck\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
+  "nature": {"file": "morning-mood.m4a", "bpm": 0, "start": 0, "credit": "Grieg, Peer Gynt Suite No. 1, \"Morning Mood\", Musopen Symphony recording, public domain"},
+  "quandale": {"file": "spazzmatica-polka.m4a", "bpm": 140, "start": 0.023, "credit": "\"Spazzmatica Polka\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
+  "roast": {"file": "vicious.m4a", "bpm": 80, "start": 0.023, "credit": "\"Vicious\" by Kevin MacLeod (incompetech.com), CC BY 4.0"}
 }

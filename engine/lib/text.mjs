@@ -1,6 +1,8 @@
-// On-screen text is drawn to transparent PNGs here and laid over the video by ffmpeg.
+// On-screen text and speaker pictures are drawn here, as short PNG sequences that ffmpeg lays over the video.
 // This avoids depending on ffmpeg's own text filters, which many builds (including Homebrew's) lack.
-import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
+//   words:   shown(), groupWords(), shareTime()   a line becomes groups of one to three words, each with its time on screen
+//   drawing: textCanvas(), captionSprite(), faceSprite()   a pop-in or slide-in with the motion blur drawn into the frames
+import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,17 +12,85 @@ import { fileURLToPath } from 'node:url';
 const FONT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'fonts', 'TikTokSans-Bold.ttf');
 if (!GlobalFonts.registerFromPath(FONT, 'TikTok Sans') || !GlobalFonts.has('TikTok Sans')) throw new Error(`caption font did not load: ${FONT}`);
 
-export async function textPng(file, text, st, tries = 2) {
+// ---------------------------------------------------------------- words: which are on screen, and when
+
+// What is shown of a line: stage directions for the voice ("[shouting]") are never drawn.
+export const shown = text => text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Does this text fit on one line in this caption style?
+export function fitter(st) {
+  const ctx = createCanvas(8, 8).getContext('2d');
+  ctx.font = `${st.italic ? 'italic ' : ''}${st.weight ?? '400'} ${st.size}px "${st.font}", "Helvetica Neue", Arial, sans-serif`;
+  if (st.spacing) ctx.letterSpacing = `${st.spacing}px`;
+  return text => ctx.measureText(st.upper ? text.toUpperCase() : text).width <= (st.maxWidth ?? 760);
+}
+
+const WEAK = new Set('a an the to of and or but in on at for with from my your his her our their its is are was were so that this it\'s i\'m'.split(' '));
+const ENDS = /[.,!?;:…—–]["'”’)]*$/; // a word that closes a clause
+
+// A line as groups of 1 to 3 words. A group never runs past punctuation, never needs a second line,
+// and a word is left alone only when its clause has no other (4 words are 2+2, never 3+1).
+// Words are split at spaces only, so a hyphenated word is never broken.
+// A single word before a comma ("Peter,") joins the next group when that makes three words or fewer, so a name is never
+// shown apart from what is being said to it.
+export function groupWords(text, fits = () => true) {
+  const words = [];
+  for (const w of shown(text).split(' ').filter(Boolean)) {
+    if (words.length && !/[\p{L}\p{N}]/u.test(w)) words[words.length - 1] += ` ${w}`; // a dash standing alone belongs to the word before it
+    else words.push(w);
+  }
+  const clauses = [[]];
+  for (const w of words) { clauses.at(-1).push(w); if (ENDS.test(w)) clauses.push([]); }
+  const groups = clauses.filter(c => c.length).flatMap(c => {
+    let best = null;
+    const walk = (i, groups, cost) => { // every way to cut the clause into groups of 1-3 words; at most 13 words, so a few hundred ways
+      if (best && cost >= best.cost) return;
+      if (i === c.length) { best = { groups, cost }; return; }
+      for (const n of [3, 2, 1]) {
+        if (i + n > c.length) continue;
+        const g = c.slice(i, i + n).join(' '), end = c[i + n - 1].toLowerCase();
+        if (n > 1 && !fits(g)) continue;
+        walk(i + n, [...groups, g], cost + 4 + (n === 1 && c.length > 1 ? 3 : 0) + (i + n < c.length && WEAK.has(end) ? 2 : 0));
+      }
+    };
+    walk(0, [], 0);
+    return best.groups;
+  });
+  for (let i = 0; i < groups.length - 1; i++) {
+    const both = `${groups[i]} ${groups[i + 1]}`;
+    if (/^\S+,$/.test(groups[i]) && both.split(' ').length <= 3 && fits(both)) groups.splice(i, 2, both);
+  }
+  return groups;
+}
+
+// When each group is up. Time is shared by letters (plus the pause a comma or a full stop takes in speech),
+// and no group gets less than `min` seconds while the line has room for that: 0.3 for a spoken line, SILENT_MIN for a caption nobody reads aloud.
+export const SILENT_MIN = 0.6;
+export function shareTime(groups, t0, dur, min = 0.3) {
+  const n = groups.length, floor = Math.min(min, dur / n);
+  const wt = groups.map((g, i) => g.replace(/[^\p{L}\p{N}]/gu, '').length + 1 + (i < n - 1 && /[.!?…]\W*$/.test(g) ? 4 : i < n - 1 && ENDS.test(g) ? 2 : 0));
+  const d = new Array(n).fill(0), free = new Set(wt.keys());
+  let left = dur;
+  for (;;) { // groups whose share is under the floor get the floor; the others share what is left
+    const sum = [...free].reduce((a, i) => a + wt[i], 0);
+    const low = [...free].filter(i => (left * wt[i]) / sum < floor - 1e-9);
+    if (!low.length) { for (const i of free) d[i] = (left * wt[i]) / sum; break; }
+    for (const i of low) { d[i] = floor; left -= floor; free.delete(i); }
+  }
+  let at = t0;
+  return groups.map((text, i) => ({ text, t0: at, t1: (at += d[i]) }));
+}
+
+// ---------------------------------------------------------------- drawing
+
+// One caption, title or end card drawn on a transparent canvas: wrapped, balanced, and shrunk until it fits.
+export function textCanvas(text, st, tries = 2) {
   const { font = 'Georgia', size = 64, weight = '400', italic = false, color = '#ffffff', stroke = 0, strokeColor = '#000000', shadow = 0, maxWidth = 920, lineHeight = 1.2, upper = false, spacing = 0, maxLines = 3, plate = null, pad = 0 } = st;
   const str = upper ? text.toUpperCase() : text;
   const css = `${italic ? 'italic ' : ''}${weight} ${size}px "${font}", "Helvetica Neue", Arial, sans-serif`;
-  const setup = ctx => {
-    ctx.font = css;
-    if (spacing) ctx.letterSpacing = `${spacing}px`;
-  };
+  const setup = ctx => { ctx.font = css; if (spacing) ctx.letterSpacing = `${spacing}px`; };
   const measure = createCanvas(8, 8).getContext('2d');
   setup(measure);
-
   const wrap = limit => {
     const out = [];
     let cur = '';
@@ -32,18 +102,14 @@ export async function textPng(file, text, st, tries = 2) {
     return out;
   };
   let lines = wrap(maxWidth);
-  // Balance: the narrowest wrap with the same number of lines, so no word is left alone on the last line.
   for (let limit = maxWidth * 0.5; lines.length > 1 && limit < maxWidth; limit += maxWidth * 0.05) {
     const tighter = wrap(limit);
     if (tighter.length === lines.length) { lines = tighter; break; }
   }
   const widest = Math.max(...lines.map(l => measure.measureText(l).width));
-  // Too many lines, or one word wider than the screen: shrink and try again.
-  if (tries > 0 && (lines.length > maxLines || widest > maxWidth)) return textPng(file, text, { ...st, size: Math.round(size * 0.82) }, tries - 1);
-  // Out of tries and one word (a link, a long hashtag) is still wider than the frame: shrink it exactly to fit.
-  if (widest > maxWidth && size > 16) return textPng(file, text, { ...st, size: Math.max(16, Math.floor(size * maxWidth / widest)) }, 0);
-
-  const margin = Math.ceil(stroke + shadow * 2 + 6 + pad * 2); // pad: room between the words and the edge of a plate
+  if (tries > 0 && (lines.length > maxLines || widest > maxWidth)) return textCanvas(text, { ...st, size: Math.round(size * 0.82) }, tries - 1);
+  if (widest > maxWidth && size > 16) return textCanvas(text, { ...st, size: Math.max(16, Math.floor(size * maxWidth / widest)) }, 0);
+  const margin = Math.ceil(stroke + shadow * 2 + 6 + pad * 2);
   const lh = Math.round(size * lineHeight);
   const w = Math.ceil(widest) + margin * 2;
   const h = lh * lines.length + margin * 2;
@@ -53,7 +119,7 @@ export async function textPng(file, text, st, tries = 2) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  if (plate) { // a soft dark plate behind small text, so it still reads on a bright picture
+  if (plate) {
     ctx.fillStyle = plate;
     ctx.beginPath();
     ctx.roundRect(margin / 2, margin / 2, canvas.width - margin, canvas.height - margin, pad ? 22 : 14);
@@ -67,6 +133,86 @@ export async function textPng(file, text, st, tries = 2) {
     ctx.fillStyle = color;
     ctx.fillText(line, x, y);
   });
-  await writeFile(file, canvas.toBuffer('image/png'));
-  return { file, w: canvas.width, h: canvas.height };
+  return canvas;
+}
+
+// Ease out past the target by a little and come back: arrives at exactly 1 with no speed left, so the last moving frame meets the held one.
+const back = (p, s) => 1 + (s + 1) * (p - 1) ** 3 + s * (p - 1) ** 2;
+const even = x => Math.ceil(x / 2) * 2;
+const pad2 = n => String(n).padStart(2, '0');
+
+// The motion, in numbers. Frames are 1/30 s. SHUTTER is the part of each frame the "camera" is open: more is more blur.
+export const SHUTTER = 0.75;
+export const POP = { frames: 6, from: 0.55, over: 2.2, rise: 0.3, fade: 0.18 }; // scale 0.55 -> 1.08 -> 1 in 0.2 s, rising 0.3 of the font size, solid after the first 0.04 s
+export const SLIDE = { frames: 7, over: 1.4, from: 0.8, pop: 2.4, exit: 3, height: 440 }; // from off its own edge, 7 % past its place and back, growing 0.8 -> 1.04 -> 1; leaves in 0.1 s
+
+// Draws `img` (a canvas) as a numbered PNG sequence: `intro.frames` moving frames, one frame at rest, then `exit.frames` moving frames.
+// pose(p) says where the picture's anchor (ax, ay) is on the sprite canvas, its scale and its opacity, for p from 0 to 1.
+// Motion blur is real: each moving frame is the average of the picture at up to 64 moments inside that frame's exposure.
+async function sequence(base, img, { cw, ch, ax, ay, rest, intro, exit }) {
+  const draw = (ctx, { x, y, s = 1, a = 1 }, share) => {
+    ctx.globalAlpha = Math.max(0, Math.min(1, a)) * share;
+    ctx.setTransform(s, 0, 0, s, x, y);
+    ctx.drawImage(img, -ax, -ay);
+  };
+  const moving = ({ frames, pose }, k) => {
+    const c = createCanvas(cw, ch), ctx = c.getContext('2d');
+    ctx.globalCompositeOperation = 'lighter'; // adds up: N copies at 1/N each is the average
+    const a = pose(k / frames), b = pose((k + SHUTTER) / frames);
+    const travel = Math.hypot(b.x - a.x, b.y - a.y) + Math.abs((b.s ?? 1) - (a.s ?? 1)) * Math.max(img.width, img.height) / 2;
+    const N = 2 ** Math.ceil(Math.log2(Math.max(4, Math.min(64, travel / 2.4)))); // a copy every 2 px or so (at 4 px the blur shows as stripes); each copy costs 0.15 ms; a power of two keeps solid white solid after rounding
+    // More than 16 copies are added up in two steps (16 at a time, then the sums), or rounding each faint copy to 8 bits would eat the dark colours.
+    const inner = Math.min(N, 16), outer = N / inner;
+    const sum = outer > 1 ? createCanvas(cw, ch).getContext('2d') : ctx;
+    sum.globalCompositeOperation = 'lighter';
+    for (let o = 0; o < outer; o++) {
+      if (sum !== ctx) { sum.setTransform(1, 0, 0, 1, 0, 0); sum.clearRect(0, 0, cw, ch); }
+      for (let j = 0; j < inner; j++) draw(sum, pose((k + ((o * inner + j + 0.5) / N) * SHUTTER) / frames), 1 / inner);
+      if (sum !== ctx) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1 / outer; ctx.drawImage(sum.canvas, 0, 0); }
+    }
+    return c;
+  };
+  const still = createCanvas(cw, ch);
+  draw(still.getContext('2d'), rest, 1);
+  const all = [
+    ...Array.from({ length: intro?.frames ?? 0 }, (_, k) => moving(intro, k)),
+    still,
+    ...Array.from({ length: exit?.frames ?? 0 }, (_, k) => moving(exit, k)),
+  ];
+  await Promise.all(all.map(async (c, i) => writeFile(`${base}_${pad2(i)}.png`, await c.encode('png'))));
+  return { pattern: `${base}_%02d.png`, w: cw, h: ch, intro: intro?.frames ?? 0, exit: exit?.frames ?? 0 };
+}
+
+// A caption that pops in about its centre. The returned w and h are the card itself (what the layout places);
+// the images are padX and padY larger on every side, so the overlay goes at (card x - padX, card y - padY).
+// pop = null draws the card with no entrance (a card that is up on the reel's first frame).
+export async function captionSprite(base, text, st, pop = POP) {
+  const img = textCanvas(shown(text), st);
+  if (!pop) return { ...await sequence(base, img, { cw: img.width, ch: img.height, ax: 0, ay: 0, rest: { x: 0, y: 0 } }), w: img.width, h: img.height, padX: 0, padY: 0 };
+  const rise = Math.round((st.size ?? 64) * pop.rise);
+  const peak = Math.max(...Array.from({ length: 50 }, (_, i) => pop.from + (1 - pop.from) * back(i / 49, pop.over)));
+  const padX = even(img.width * (peak - 1) / 2 + 2), padY = even(img.height * (peak - 1) / 2 + rise + 2);
+  const cx = img.width / 2 + padX, cy = img.height / 2 + padY;
+  const pose = p => { const e = back(p, pop.over); return { x: cx, y: cy + rise * (1 - e), s: pop.from + (1 - pop.from) * e, a: p / pop.fade }; };
+  const seq = await sequence(base, img, { cw: img.width + padX * 2, ch: img.height + padY * 2, ax: img.width / 2, ay: img.height / 2, rest: { x: cx, y: cy }, intro: { frames: pop.frames, pose } });
+  return { ...seq, w: img.width, h: img.height, padX, padY };
+}
+
+// A speaker's picture that slides in from its own edge of the screen (side 0 left, 1 right), overshoots and settles, and leaves the same way.
+// The sprite is drawn in screen terms: its outer edge is the screen's edge, its bottom edge is the picture's feet.
+// Overlay it at x = side ? W - w : 0, y = feet - h. One sprite per speaker serves every time that speaker comes in.
+// margin is the gap between the screen edge and the picture at rest: 40 on the left, 150 on the right to stay clear of the app's buttons.
+export async function faceSprite(base, file, side, opts = {}) {
+  const m = { ...SLIDE, margin: side ? 150 : 40, ...opts };
+  const src = await loadImage(file);
+  const ih = m.height, iw = even(src.width * ih / src.height);
+  const img = createCanvas(iw, ih), ictx = img.getContext('2d');
+  ictx.imageSmoothingQuality = 'high';
+  ictx.drawImage(src, 0, 0, iw, ih);
+  const off = -iw / 2 - 8, home = m.margin + iw / 2, peakX = Math.max(...Array.from({ length: 50 }, (_, i) => back(i / 49, m.over))), peakS = Math.max(...Array.from({ length: 50 }, (_, i) => m.from + (1 - m.from) * back(i / 49, m.pop)));
+  const cw = even(off + (home - off) * peakX + iw * peakS / 2 + 2), ch = even(ih * peakS + 2);
+  const flip = x => (side ? cw - x : x);
+  const intro = p => ({ x: flip(off + (home - off) * back(p, m.over)), y: ch, s: m.from + (1 - m.from) * back(p, m.pop) });
+  const exit = q => ({ x: flip(home + (off - home) * 0.8 * q ** 1.5), y: ch, a: 1 - q ** 1.5 }); // speeds up as it goes, fading
+  return sequence(base, img, { cw, ch, ax: iw / 2, ay: ih, rest: { x: flip(home), y: ch }, intro: { frames: m.frames, pose: intro }, exit: m.exit ? { frames: m.exit, pose: exit } : null });
 }

@@ -6,7 +6,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pad } from './ingest.mjs';
-import { probe, pool } from './ff.mjs';
+import { ffmpeg, probe, pool } from './ff.mjs';
 
 // The cloud narrator. A style can override any of these with voice.eleven = { voiceId, model, age }.
 const ELEVEN = {
@@ -90,7 +90,29 @@ export async function unloadVoice() {
 // lines: one string per beat ('' = no spoken line). whos: the speaker of each line, cast: { who: { fish, kokoro } } for styles with several voices.
 // Returns one entry per beat: null or { file, dur, rate, age }.
 // `age` below 1 lowers and slows the voice (the renderer applies it); dur already accounts for that.
-export async function speak(lines, { voice, speed = 1, age = 1, eleven: cloud, fish: fishCfg, dir }, whos = [], cast = {}) {
+export async function speak(lines, opts, whos = [], cast = {}) {
+  const out = await raw(lines, opts, whos, cast);
+  return Promise.all(out.map((v, i) => tidy(v, lines[i], i, opts.dir)));
+}
+
+// A line the writer ended on a dash is an interruption: the next speaker cuts in on that frame.
+export const cutOff = line => /[—–-]\s*$/.test(line ?? '');
+
+// Every engine pads its lines with silence, and a pause before each reply is what makes an argument drag,
+// so each line is trimmed to the speech itself. An interrupted line also loses its last syllable: it stops mid-word.
+async function tidy(v, line, i, dir) {
+  if (!v) return v;
+  const edge = 'silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.02';
+  const chop = cutOff(line) ? `,atrim=start=${Math.min(0.12, v.dur * v.age * 0.12).toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=0.015` : '';
+  const file = path.join(dir, `line-${pad(i)}.wav`);
+  try {
+    await ffmpeg(['-i', v.file, '-af', `${edge},areverse,${edge}${chop},areverse`, file]);
+    const dur = Number((await probe(file)).format.duration) / v.age;
+    return dur > 0.15 ? { ...v, file, dur } : v; // trimmed to nothing: the line was nearly silent, keep it as it came
+  } catch { return v; }
+}
+
+async function raw(lines, { voice, speed = 1, age = 1, eleven: cloud, fish: fishCfg, dir }, whos = [], cast = {}) {
   await mkdir(dir, { recursive: true });
   voiceUse.by = '';
   voiceUse.credits = 0;

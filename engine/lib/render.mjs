@@ -3,14 +3,15 @@
 //   cut():      phone-side stand-in. Trims and shrinks only the chosen pieces (what the phone would upload).
 //   render():   the server. One ffmpeg run joins the pieces, lays text on top and mixes the sound.
 import path from 'node:path';
-import { mkdir, rename, unlink } from 'node:fs/promises';
+import { mkdir, rename, unlink, rm } from 'node:fs/promises';
 import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
-import { textPng } from './text.mjs';
+import { captionSprite, faceSprite, groupWords, shareTime, fitter, SILENT_MIN, POP } from './text.mjs';
 import { pad } from './ingest.mjs';
 
 export const W = 1080, H = 1920, FPS = 30;
 const VOICE_DB = -22, REEL_LUFS = -14; // each spoken line's average level, and the finished reel's loudness
 const MIN_SHOT = 1.2; // seconds; anything shorter reads as a glitch
+const CUT_OFF = /[—–-]\s*$/; // how the writer marks an interrupted line (the same test as cutOff in voice.mjs)
 // Whole frames a shot gets, counted from the start of the reel so rounding never adds up and cuts stay on their planned times.
 export const frameCount = (t0, dur) => Math.round((t0 + dur) * FPS) - Math.round(t0 * FPS);
 
@@ -48,58 +49,94 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
   const snap = (s, min = MIN_SHOT) => (unit ? Math.max(Math.ceil(min / unit - 1e-6) * unit, Math.round(s / unit) * unit) : Math.max(min, s));
   const shots = [], texts = [], vos = [], fx = [], faces = [];
   const n = plan.beats.length;
+  const fits = fitter(look.caption);
+  // Captions are on screen one to three words at a time (never more than one line), each group up for its share of the line.
+  const say = (line, t0, dur, min, more, alone = false) => {
+    const gs = groupWords(line, fits), words = (gs.at(-1) ?? '').split(' ');
+    // A line with one effect lands on its last word, so that word comes up alone ("pigs." yes, "am." no), if every group still gets its minimum.
+    if (alone && words.length > 1 && words.at(-1).replace(/[^\p{L}\p{N}]/gu, '').length > 3 && dur >= min * (gs.length + 1)) gs.splice(-1, 1, words.slice(0, -1).join(' '), words.at(-1));
+    for (const g of shareTime(gs, t0, dur, min)) texts.push({ role: 'caption', ...g, ...more });
+  };
   let t = 0;
   plan.beats.forEach((beat, b) => {
     const v = vo[b] ?? null;
     const hook = b === 0 && n > 1, payoff = b === n - 1 && n > 1;
-    const lead = v ? (b === 0 ? look.lead : look.gap / 2) : 0; // a breath before the voice
-    const next = plan.beats[b + 1];
-    const cutIn = v && next && vo[b + 1] && next.who !== beat.who ? look.overlap ?? 0 : 0; // the next speaker cuts this one off
+    const prev = plan.beats[b - 1], next = plan.beats[b + 1];
+    // A line that ends on a dash is cut off: the next voice starts on the frame it stops, with no breath on either side.
+    const cutsIn = v && prev && vo[b - 1] && CUT_OFF.test(prev.say), cutOff = v && next && vo[b + 1] && CUT_OFF.test(beat.say);
+    const lead = v ? (b === 0 ? look.lead : cutsIn ? 0 : look.gap / 2) : 0; // a breath before the voice
     const quick = !v && !beat.text && byId.get(beat.shots[0].item).kind !== 'video'; // a plain photo with no words may flash by
-    const dur = v ? Math.max(MIN_SHOT, lead + v.dur + look.gap / 2 - cutIn) : snap(beat.hold, quick ? 0.4 : MIN_SHOT);
+    // Lines argued over one picture share its shot, so a one-word reply can be as short as it is spoken.
+    const shared = [prev, next].some(o => o && o.shots[0].item === beat.shots[0].item);
+    const dur = v ? Math.max(shared || cutOff ? 0.3 : 0.6, lead + v.dur + (cutOff ? -(look.overlap ?? 0) : look.gap / 2)) : snap(beat.hold, quick ? 0.4 : MIN_SHOT);
     const use = beat.shots.slice(0, Math.max(1, Math.floor(dur / MIN_SHOT)));
     if (v) vos.push({ file: v.file, rate: v.rate, age: v.age, t0: t + lead, dur: v.dur });
     const color = cast[beat.who]?.color;
-    if (beat.text) texts.push({ role: hook ? 'hook' : 'caption', text: beat.text, t0: t + (hook ? 0 : look.textLead ?? 0.12), t1: t + dur - 0.08 });
-    else if (look.subtitles && v && beat.say) {
-      // The spoken line on screen, three words at a time, each group up for its share of the line.
-      const words = beat.say.split(' '), groups = [];
-      for (let i = 0; i < words.length; i += 3) groups.push(words.slice(i, i + 3).join(' '));
-      if (groups.length > 1 && !groups.at(-1).includes(' ')) groups.splice(-2, 2, `${groups.at(-2)} ${groups.at(-1)}`); // no word left alone at the end
-      const all = groups.reduce((a, g) => a + g.length, 0);
-      let at = t + lead;
-      for (const g of groups) { const d = (v.dur * g.length) / all; texts.push({ role: 'caption', text: g, t0: at, t1: at + d, ...(color ? { color } : {}) }); at += d; }
-    }
-    if (v && cast[beat.who]?.image) faces.push({ file: cast[beat.who].image, side: Object.keys(cast).indexOf(beat.who) % 2, t0: t + lead, t1: t + lead + v.dur });
-    // One effect lands where the line lands (its end); several are spread through the beat.
     const cues = (beat.sfx ?? []).filter(name => sfx[name]);
+    // The hook line is the thumbnail, so it stays whole. A caption nobody reads aloud gets longer per group than a spoken one.
+    if (beat.text && hook) texts.push({ role: 'hook', text: beat.text, t0: t, t1: t + dur - 0.08 });
+    else if (beat.text) { const t0 = t + (look.textLead ?? 0.12); say(beat.text, t0, t + dur - 0.08 - t0, SILENT_MIN); }
+    // A cut-off line's words leave on the frame the next speaker's arrive (the voices overlap by a few frames; two captions must not).
+    else if (look.subtitles && v && beat.say) say(beat.say, t + lead, v.dur - (cutOff ? look.overlap ?? 0 : 0), 0.3, color ? { color } : {}, cues.length === 1 && !overload);
+    if (v && cast[beat.who]?.image) {
+      // A speaker who carries on (or comes straight back) stays on screen instead of sliding out and in again.
+      const was = faces.at(-1), f = { who: beat.who, file: cast[beat.who].image, side: Object.keys(cast).indexOf(beat.who) % 2, t0: t + lead, t1: t + lead + v.dur };
+      if (was?.who === f.who && f.t0 - was.t1 < 0.35) was.t1 = f.t1; else faces.push(f);
+    }
+    // One effect lands where the line lands (its end); several are spread through the beat.
     cues.forEach((name, k) => fx.push({ ...sfx[name], name, t: Math.max(0, !v ? t : cues.length === 1 ? t + lead + v.dur - 0.12 : t + (dur * (k + 0.6)) / cues.length) }));
     const its = use.map(s => byId.get(s.item));
     const lens = share(dur, its.map(it => (it.kind === 'video' ? Math.max(MIN_SHOT, it.dur) : Infinity)));
     use.forEach((s, k) => {
       const it = its[k], each = lens[k];
       // The hook and the payoff play from the second they were pointed at; other shots show the middle of their moment.
-      const from = hook || payoff ? s.start : windowStart(it, s.start, each);
-      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - each)) : 0, hook, payoff, ...((hook || payoff) && !v ? { vol: 1 } : {}) });
+      const before = shots.at(-1), same = before && !before.hook && before.item === it.id;
+      // Several lines over one photo are one shot, so its slow zoom carries on instead of jumping back at every sentence.
+      if (same && it.kind !== 'video' && !payoff) { before.dur += each; t += each; return; }
+      // Lines in a row over one clip, pointed at the same second, keep rolling: the next carries on from the frame the last stopped on.
+      // The payoff never rolls: it starts on the second it was pointed at.
+      const rolls = same && it.kind === 'video' && !payoff && Math.abs(before.asked - s.start) < 0.05;
+      const from = rolls ? before.start + before.dur : hook || payoff ? s.start : windowStart(it, s.start, each);
+      // A run of lines that would pass the clip's end is pulled back as a whole, so no second of the clip plays twice.
+      const over = rolls ? from - Math.max(0, it.dur - each) : 0;
+      for (let i = shots.length - 1; over > 0.01 && i >= 0 && shots[i].item === it.id && !shots[i].hook && Math.abs(shots[i].asked - s.start) < 0.05; i--) shots[i].start = Math.max(0, shots[i].start - over);
+      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - each)) : 0, hook, payoff, ...((hook || payoff) && !v ? { vol: 1 } : {}) });
       t += each;
     });
   });
+  // Whatever is left of an effect steps down as the next spoken line starts, so its tail never sits on top of that line. (The overload style is left as it is.)
+  if (!overload) for (const e of fx) { const nxt = vos.find(x => x.t0 > e.t + 0.05); if (nxt) e.duckAt = nxt.t0 - e.t; }
   const tail = plan.end_card ? look.tail || 1.6 : look.outro; // the last shot holds while the end card or the sound rings out
   if (plan.end_card) texts.push({ role: 'end', text: plan.end_card, t0: t + 0.1, t1: t + tail });
   const last = shots.at(-1);
   const payoffAt = last.t0;
   last.dur += tail;
   if (last.kind === 'video') last.start = Math.max(0, Math.min(last.start, byId.get(last.item).dur - last.dur)); // the hold needs footage too
+  if (last.kind === 'video' && n > 1) {
+    // The wind-up lines right before the payoff are timed backwards from it, so the clip rolls into the payoff on the frame the last line starts.
+    let run = shots.length - 1;
+    for (; run > 1 && shots[run - 1].item === last.item; run--) shots[run - 1].start = Math.max(0, shots[run].start - shots[run - 1].dur);
+    // A payoff pointed past the clip's best moment shows only the aftermath (someone already lying there): it is pulled back to start a second before that moment ends.
+    const it = byId.get(last.item), best = it.desc?.moments?.find(m => Math.abs(m.t0 - it.desc.best_start) < 0.6);
+    const late = best ? shots[run].start - (best.t1 - 1) : 0;
+    if (best && shots[run].start > best.t1) for (let i = run; i < shots.length; i++) shots[i].start = Math.max(0, shots[i].start - late);
+    // A hook that teases the payoff clip stops before any of that starts.
+    if (shots[0].item === last.item) shots[0].start = Math.max(0, Math.min(shots[0].start, shots[run].start - shots[0].dur));
+    // A voiced payoff that plays on after the last word: the clip's own sound comes up as the voice stops, and the music steps back for it.
+    const spoken = vos.at(-1), quiet = spoken && vo[n - 1] ? spoken.t0 + spoken.dur : null;
+    if (quiet !== null && tail >= 2 && byId.get(last.item).hasAudio) { last.loudAt = Math.max(0, quiet - last.t0); }
+  }
   t += tail;
   // Sound staging. Music ducks under the hook clip's own sound, and stops dead for about a second when the payoff starts.
   const music = [], heard = s => s.kind === 'video' && byId.get(s.item).hasAudio;
   if (n > 1 && !vo[0] && heard(shots[0])) music.push({ t0: 0, t1: shots[0].dur, gain: 0.3 });
   if (look.musicStop && n > 1 && heard(last)) music.push({ t0: payoffAt, t1: payoffAt + snap(1, 0.8), gain: 0 });
+  if (last.loudAt != null) music.push({ t0: last.t0 + last.loudAt, t1: t, gain: 0.4 });
   // A riser: one bar of rising noise that ends exactly on the cut into the payoff.
   const rise = look.riser && riser && n > 2 && payoffAt - shots[0].dur >= 1 ? { t1: payoffAt, dur: Math.min(Math.max(unit * 4 || 1.6, 1), 2, payoffAt - shots[0].dur) } : null;
   // Overload: on top of the written cues, an effect roughly every second, cycling through everything the style owns.
   const pool = Object.entries(sfx);
-  if (overload && pool.length) for (let x = 0.6, k = 0; x < t - 0.6; x += 1.1, k++) { const [name, e] = pool[(k * 7 + 3) % pool.length]; fx.push({ ...e, name, t: x, vol: (e.vol ?? 1) * 0.3 }); } // quiet enough that the voice stays on top
+  if (overload && pool.length) for (let x = 0.6, k = 0; x < t - 0.6; x += 1.1, k++) { const [name, e] = pool[(k * 7 + 3) % pool.length]; fx.push({ ...e, name, t: x, vol: (e.vol ?? 1) * 0.28 }); } // quiet enough that the voice stays on top
   return { total: +t.toFixed(3), shots, texts, vos, fx, faces, music, riser: rise };
 }
 
@@ -159,7 +196,20 @@ function layout(src, tag, w, h, ow, oh) {
     + `[bg${tag}][fg${tag}]overlay=(W-w)/2:(H-h)/2[lay${tag}]`;
 }
 
+// The two filter lines that put a sprite (a PNG sequence, input k) on the video from t0 to t1, moved to whole frames.
+// Its moving frames play once, the frame at rest is repeated until t1, then any exit frames play.
+function overlay(sp, k, from, to, { x, y, t0, t1, fadeOut = 0 }) {
+  const n0 = Math.round(t0 * FPS), n1 = Math.max(n0 + 1, Math.round(t1 * FPS));
+  const at = n => (n / FPS).toFixed(4);
+  const fade = fadeOut > 0 ? `,fade=t=out:st=${at(Math.max(n0, n1 - fadeOut * FPS))}:d=${fadeOut}:alpha=1` : '';
+  return [
+    `[${k}:v]format=rgba,loop=loop=${Math.max(0, n1 - n0 - sp.intro - 1)}:size=1:start=${sp.intro},setpts=(N+${n0})/${FPS}/TB${fade}[s${to}]`,
+    `[${from}][s${to}]overlay=${x}:${y}:eof_action=pass:enable='between(t,${at(n0 - 0.5)},${at(n1 + sp.exit - 0.5)})'[${to}]`,
+  ];
+}
+
 export async function render(tl, { dir, out, look, bed }) {
+  await rm(dir, { recursive: true, force: true }); // everything in it is redrawn: a longer run of caption frames left by an earlier reel would be read on
   await mkdir(dir, { recursive: true });
   const sec = x => x.toFixed(3);
 
@@ -170,14 +220,19 @@ export async function render(tl, { dir, out, look, bed }) {
     await ffmpeg(['-i', s.piece, '-filter_complex', layout('[0:v]', 's', s.w, s.h, W * 2, H * 2), '-map', '[lays]', '-frames:v', '1', '-q:v', '3', s.comp]);
   });
 
-  // 2. Text: draw every title and caption to its own transparent PNG.
+  // 2. Text: every title and caption is drawn as a short run of frames that pops in (scale and rise, motion blur drawn in), then holds.
+  // A card that is up on the reel's first frame has no entrance, so the thumbnail is solid.
   const cards = await Promise.all(tl.texts.map(async (x, i) => {
     const st = { ...(look[x.role] ?? look.caption), ...(x.color ? { color: x.color } : {}) };
-    const png = await textPng(path.join(dir, `text${pad(i)}.png`), x.text, st);
+    const sp = await captionSprite(path.join(dir, `text${pad(i)}`), x.text, st, x.t0 > 0.01 ? POP : null);
     // y is the card's centre unless the style anchors it by its top or bottom edge (so a second line cannot push it into the app's own buttons)
-    const top = st.anchor === 'top' ? H * st.y : st.anchor === 'bottom' ? H * st.y - png.h : H * st.y - png.h / 2;
-    return { ...x, ...png, x: Math.round((W - png.w) / 2), y: Math.max(0, Math.min(H - png.h, Math.round(top))) };
+    const top = st.anchor === 'top' ? H * st.y : st.anchor === 'bottom' ? H * st.y - sp.h : H * st.y - sp.h / 2;
+    // The frames are larger than the card by the room its overshoot needs, so they sit that much up and left of it.
+    return { ...x, ...sp, x: Math.round((W - sp.w) / 2) - sp.padX, y: Math.max(0, Math.min(H - sp.h, Math.round(top))) - sp.padY };
   }));
+  // One sprite per speaker, however often they come in: the picture slides in from its own edge, overshoots, settles, and leaves the same way.
+  const pics = {};
+  for (const f of tl.faces ?? []) pics[f.file] ??= await faceSprite(path.join(dir, `face${Object.keys(pics).length}`), f.file, f.side, look.face);
 
   // 3. One ffmpeg run.
   const inputs = [], graph = [], audio = [];
@@ -199,7 +254,7 @@ export async function render(tl, { dir, out, look, bed }) {
       // tpad holds the last frame for the few frames a clip can still be short of its slot
       graph.push(`[lay${i}]tpad=stop_mode=clone:stop=-1,trim=end_frame=${frames},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[v${i}]`);
       if (s.hasAudio && (s.vol ?? look.clipVol) > 0) {
-        graph.push(`[${k}:a]atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (i === tl.shots.length - 1 ? 1.2 : 0.08)))}:d=${i === tl.shots.length - 1 ? 1.2 : 0.08},volume=${s.vol ?? look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`);
+        graph.push(`[${k}:a]atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (i === tl.shots.length - 1 ? 1.2 : 0.08)))}:d=${i === tl.shots.length - 1 ? 1.2 : 0.08},volume=${s.loudAt != null ? `eval=frame:volume='${look.clipVol}+${(1 - look.clipVol).toFixed(3)}*clip((t-${sec(s.loudAt)})/0.25,0,1)'` : s.vol ?? look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`);
         audio.push(`[ca${i}]`);
       }
     }
@@ -212,22 +267,18 @@ export async function render(tl, { dir, out, look, bed }) {
   }
   const tf = look.textFade ?? 0.18;
   cards.forEach((c, i) => {
-    // Each card is fed only for the seconds it is visible, shifted to its place in the reel.
-    // (Feeding every card for the whole reel made caption-heavy reels the slowest renders.)
-    const k = add('-loop', '1', '-framerate', String(FPS), '-t', sec(c.t1 - c.t0 + 0.1), '-i', c.file);
-    // A card that is up on the first frame or stays to the last one is solid there (thumbnails and paused players show those frames).
-    const fadeIn = c.t0 > 0.01 ? `,fade=t=in:st=${sec(c.t0)}:d=${tf}:alpha=1` : '';
-    const fadeOut = c.t1 < tl.total - 0.01 ? `,fade=t=out:st=${sec(Math.max(c.t0, c.t1 - tf))}:d=${tf}:alpha=1` : '';
-    graph.push(`[${k}:v]setpts=PTS+${sec(c.t0)}/TB,format=rgba${fadeIn}${fadeOut}[t${i}]`);
-    graph.push(`[${last}][t${i}]overlay=${c.x}:${c.y}:eof_action=pass:enable='between(t,${sec(c.t0)},${sec(c.t1)})'[o${i}]`);
+    // Each card is fed only for the frames it is visible. The next group of a line replaces it on the same frame (a hard swap);
+    // a card with nothing after it fades out, unless it stays to the last frame (paused players show that one).
+    const swapped = cards.some(o => o !== c && Math.abs(o.t0 - c.t1) < 0.02);
+    const k = add('-framerate', String(FPS), '-i', c.pattern);
+    graph.push(...overlay(c, k, last, `o${i}`, { x: c.x, y: c.y, t0: c.t0, t1: c.t1, fadeOut: swapped || c.t1 >= tl.total - 0.01 ? 0 : tf }));
     last = `o${i}`;
   });
 
   // A speaker's picture while they talk: lower corner, under the caption line and above the app's own buttons.
   (tl.faces ?? []).forEach((f, i) => {
-    const k = add('-loop', '1', '-framerate', String(FPS), '-t', sec(f.t1 - f.t0 + 0.1), '-i', f.file);
-    graph.push(`[${k}:v]scale=-2:440,setpts=PTS+${sec(f.t0)}/TB,format=rgba[f${i}]`);
-    graph.push(`[${last}][f${i}]overlay=${f.side ? `${W - 150}-w` : 40}:${H - 300}-h:eof_action=pass:enable='between(t,${sec(f.t0)},${sec(f.t1)})'[fo${i}]`);
+    const sp = pics[f.file], k = add('-framerate', String(FPS), '-i', sp.pattern);
+    graph.push(...overlay(sp, k, last, `fo${i}`, { x: f.side ? W - sp.w : 0, y: H - (look.face?.feet ?? 300) - sp.h, t0: f.t0, t1: f.t1 }));
     last = `fo${i}`;
   });
 
@@ -237,7 +288,7 @@ export async function render(tl, { dir, out, look, bed }) {
   // Cloned voices come back at very different levels, so each line is brought to the same average level first.
   const lift = await Promise.all(tl.vos.map(async v => {
     const db = await loudness(v.file).catch(() => NaN);
-    return Number.isFinite(db) ? 10 ** (Math.max(-6, Math.min(10, VOICE_DB - db)) / 20) : 1;
+    return Number.isFinite(db) ? 10 ** (Math.max(-12, Math.min(10, VOICE_DB - db)) / 20) : 1;
   }));
   const voices = tl.vos.map((v, i) => {
     const k = add('-i', v.file);
@@ -268,10 +319,10 @@ export async function render(tl, { dir, out, look, bed }) {
   }
   (tl.fx ?? []).forEach((e, i) => {
     const k = add('-i', e.file);
-    graph.push(`[${k}:a]aresample=48000,volume=${e.vol ?? 1},aformat=channel_layouts=stereo,adelay=${Math.round(e.t * 1000)}:all=1[fx${i}]`);
+    graph.push(`[${k}:a]aresample=48000,volume=${((e.vol ?? 1) * (look.fxVol ?? 1)).toFixed(3)}${e.duckAt != null ? `,volume=eval=frame:volume='1-0.9*clip((t-${sec(e.duckAt)})/0.08,0,1)'` : ''},aformat=channel_layouts=stereo,adelay=${Math.round(e.t * 1000)}:all=1[fx${i}]`);
     audio.push(`[fx${i}]`);
   });
-  graph.push(`${audio.join('')}amix=inputs=${audio.length}:normalize=0:dropout_transition=0,alimiter=limit=0.89:level=false,atrim=duration=${sec(tl.total)}[aout]`);
+  graph.push(`${audio.join('')}amix=inputs=${audio.length}:normalize=0:dropout_transition=0,alimiter=limit=0.89:level=false,afade=t=out:st=${sec(Math.max(0, tl.total - 0.4))}:d=0.4,atrim=duration=${sec(tl.total)}[aout]`);
 
   await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', `[${last}]`, '-map', '[aout]',
     ...encoder(), '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-r', String(FPS), '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-t', sec(tl.total), out]);

@@ -4,201 +4,80 @@ import { requestPermissionsAsync as askPhotos } from 'expo-media-library';
 import { requestPermissionsAsync as askNotifications } from 'expo-notifications';
 import { Stack } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Keyboard, KeyboardAvoidingView, Linking, Pressable, StyleSheet, useWindowDimensions, View, type HostInstance } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { Keyboard, KeyboardAvoidingView, Linking, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
-import { Dot, useDot, useStageRect, type Frame, type Shape } from '@/components/onboarding/Dot';
-import { Lens } from '@/components/onboarding/Lens';
-import { NameField } from '@/components/onboarding/NameField';
+import { Glow, Grain } from '@/components/film';
+import { Channels } from '@/components/onboarding/Channels';
+import { Buzz, Cover, Credit, Rating, Stage, Steps } from '@/components/onboarding/Pictures';
 import { Premiere } from '@/components/onboarding/Premiere';
-import { isoDate, isUnder13, usernameProblem } from '@/lib/rules';
-import { Samples } from '@/components/onboarding/Samples';
-import { MeasureWords, Words, type Copy, type Stop } from '@/components/onboarding/Words';
-import { Button, Text } from '@/components/ui';
+import { Roll } from '@/components/onboarding/Roll';
+import { BigWords, Button, Press, Text } from '@/components/ui';
+import { genre } from '@/data/mock';
 import { useStore } from '@/data/store';
 import type { Style } from '@/data/types';
-import { pop, success, tap } from '@/lib/feedback';
-import { light, motion, space, statusBar, useTheme } from '@/theme';
+import { success } from '@/lib/feedback';
+import { isoDate, isUnder13, usernameProblem } from '@/lib/rules';
+import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, fonts, light, motion, radius, space, statusBar, useTheme } from '@/theme';
 
-// Each entry in `words` is a unit that never breaks, which sets the line breaks.
-const PAGES: Copy[] = [
-  { words: ['rushes.'], line: 'your day, cut into a trailer. you did nothing.' },
-  { words: ['film.', 'cut.', 'premiere.'], lines: ['dumb stuff, all day', 'we do that part', "9 pm. everyone's at once."] },
-  { words: ['how old', 'are you.'], line: "we have to ask. it's the law, not us." },
-  { words: ['brace', 'yourself.'], line: "we're about to go through your camera roll. last 7 days only." },
-  { words: ['pick your', 'poison.'], line: "tap the ones you'd actually post." },
-  { words: ['one buzz', 'a day.'], line: "everyone gets it at the same moment. you get two minutes to film whatever you're doing." },
-  { words: [] }, // 3. 2. 1. is drawn by <Premiere> on the flooded screen
-  { words: ['name', 'yourself.'], line: 'this is how friends find you.' },
-];
-const UNDER_13: Copy = { words: ['come back', 'at 13.'], line: 'rushes is for 13 and up. nothing was saved.' };
-const NO_PHOTOS: Copy = { words: ['fine.', 'be', 'mysterious.'], line: 'film clips in the app instead. you can turn photos on later in Settings.' };
-const EMPTY_ROLL: Copy = { ...PAGES[3], line: 'nothing in 7 days. impressive.' }; // same words, so only the line swaps
-const ALL_WORDS = [...new Set([...PAGES, UNDER_13, NO_PHOTOS].flatMap((c) => c.words))];
-
-const CUT_MS = 6000; // the fake "cutting" that starts on the photos page
-const TRANSITION_MS = 650; // taps are ignored this long after a page change
-const LAND_DELAY = 220; // the dot leaves for the new full stop as the new words rise
-const JOB_DELAY = 420; // a beat on the full stop before the dot does the page's job
+const STEPS = 8;
+const HEADER = 44; // the row with the progress bar and the back button
 const DEFAULT_BIRTHDAY = new Date(2010, 5, 15);
+const SNAP = motion.snap;
 
 type Photos = 'ask' | 'allowed' | 'denied';
 
+const yearsOld = (born: Date, now = new Date()) =>
+  now.getFullYear() - born.getFullYear() - (now < new Date(now.getFullYear(), born.getMonth(), born.getDate()) ? 1 : 0);
+
+/** The day someone turns 13, as "15 June 2037". Worked out from the wheels for the stop page; never stored. */
+const thirteenth = (born: Date) =>
+  new Date(born.getFullYear() + 13, born.getMonth(), born.getDate()).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+
+/**
+ * Eight pages on one screen. A page change is a cut: the new page is simply there and its button can be pressed from
+ * the first frame, so nothing ever waits for an animation; only its picture lands. Every page has a live picture
+ * of what its words say; the orange dot is the full stop of the big words and turns up again as the pick stamp, the
+ * notification's icon, the flood before the premiere and the caret of the name field.
+ */
 export default function Onboarding() {
   const { me, setMe } = useStore();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const stage = useRef<HostInstance>(null);
-  const dot = useDot();
 
   const [page, setPage] = useState(me.onboardingPage);
-  const [dir, setDir] = useState<1 | -1>(1);
-  const [moved, setMoved] = useState(me.onboardingPage === 0);
   const [under13, setUnder13] = useState(false);
   const [photos, setPhotos] = useState<Photos>('ask');
   const [emptyRoll, setEmptyRoll] = useState(false);
   const [birthday, setBirthday] = useState(() => (me.birthday ? new Date(`${me.birthday}T12:00`) : DEFAULT_BIRTHDAY));
+  // "That's me" waits until the wheels have been turned, so a double tap on "Got it" cannot answer with the default.
+  const [answered, setAnswered] = useState(me.birthday !== null);
   const [liked, setLiked] = useState<Style[]>(me.likedStyles);
   const [name, setName] = useState(me.username);
   const [reelOn, setReelOn] = useState(false);
-  const [leaving, setLeaving] = useState(false);
-  const [keyboard, setKeyboard] = useState(false);
-  const [measured, setMeasured] = useState(false);
-  const [stops, setStops] = useState<{ id: string; list: Stop[] } | null>(null);
-  const [job, setJob] = useState<{ id: string; shape: Shape } | null>(null);
-  const busy = useRef(false);
-  const cutReadyAt = useRef(me.onboardingPage > 3 ? 0 : Infinity);
 
-  const denied = page === 3 && photos === 'denied';
   const blocked = page === 2 && under13;
-  // With the keyboard up on the last page the small line steps aside, so the field and button both fit.
-  const copy = blocked ? UNDER_13
-    : denied ? NO_PHOTOS
-    : page === 3 && emptyRoll ? EMPTY_ROLL
-    : page === 7 && keyboard ? { words: PAGES[7].words }
-    : PAGES[page];
+  const denied = page === 3 && photos === 'denied';
+  const flooded = page === 6;
+  const canBack = page >= 1 && page <= 5 && !blocked;
   const id = `${page}${blocked ? '-13' : ''}${denied ? '-denied' : ''}`;
-  const pageStops = stops?.id === id ? stops.list : copy.words.length ? null : [];
-  const stop = pageStops?.[pageStops.length - 1];
-  const canBack = page >= 1 && page <= 5 && !blocked && !leaving;
+  const first = liked[0] ?? 'nature'; // the genre of the first reel and of the poster on the last page
 
-  /** Every page change and swap of words goes through here. Taps on `go` mid-transition are ignored. */
-  const change = (next: () => void, back = false) => {
-    busy.current = true;
-    setTimeout(() => (busy.current = false), TRANSITION_MS);
-    pop();
-    setMoved(true);
-    setDir(back ? -1 : 1);
-    // One frame later, so the outgoing words have re-rendered with the right exit direction.
-    requestAnimationFrame(next);
-  };
-  const toPage = (next: number) =>
-    change(() => {
-      setPage(next);
-      setMe({ onboardingPage: next });
-    }, next < page);
   const go = (next: number) => {
-    if (!busy.current) toPage(next);
+    setPage(next);
+    setMe({ onboardingPage: next });
   };
-
-  const reportJob = (shape: Shape) =>
-    setJob((j) => (j?.id === id && JSON.stringify(j.shape) === JSON.stringify(shape) ? j : { id, shape }));
-
-  // ---------- the dot: land on the new full stop, then do this page's job ----------
-
-  const atStop = (s: Stop): Shape => ({ x: s.x, y: s.y, w: s.d, h: s.d });
-  const target = ((): Shape | null => {
-    if (!pageStops) return null;
-    if (page === 6) {
-      const d = 24;
-      return { x: width / 2, y: height / 2, w: d, h: d, scale: (Math.hypot(width, height) / d) * 1.05 };
-    }
-    if (!stop) return null;
-    if (id === '2' || id === '3' || id === '7') return job?.id === id ? job.shape : null;
-    if (page === 5) {
-      // A notification badge on the top-right corner of the last word.
-      const d = Math.round(stop.size * 0.3);
-      return { x: stop.right - d * 0.35, y: stop.top + stop.size * 0.17, w: d, h: d };
-    }
-    return atStop(stop);
-  })();
-
-  const landed = useRef<string | null>(null);
-  const targetKey = target && `${id}|${JSON.stringify(target)}|${JSON.stringify(pageStops)}`;
-  useEffect(() => {
-    if (!target || leaving) return;
-    const first = landed.current === null;
-    const fresh = landed.current !== id;
-    landed.current = id;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const later = (fn: () => void, ms: number) => timers.push(setTimeout(fn, Math.max(0, ms)));
-
-    let done: number;
-    if (first) {
-      if (page === 0 && moved) {
-        // A first-ever launch: the words rise, then the dot drops in as their full stop.
-        dot.play([{ shape: { ...target, w: 0, h: 0 } }], true);
-        done = dot.play([{ shape: target, delay: 520 }]);
-      } else done = dot.play([{ shape: target }], true);
-    } else if (!fresh) {
-      done = dot.play([{ shape: target, quick: page === 7 }]);
-    } else {
-      const frames: Frame[] = [];
-      const jobDiffers = stop && JSON.stringify(atStop(stop)) !== JSON.stringify(target);
-      if (stop) frames.push({ shape: atStop(stop), delay: LAND_DELAY });
-      if (!stop || jobDiffers) frames.push({ shape: target, delay: stop ? JOB_DELAY : LAND_DELAY });
-      done = dot.play(frames);
-      if (jobDiffers && page !== 5) later(pop, done - 380);
-    }
-    if (page === 0) dot.pulse(done);
-    if (page === 1 && pageStops && stop) {
-      dot.split(atStop(stop), pageStops.slice(0, -1), first ? 0 : done + 120, first && !moved);
-      if (!first || moved) later(pop, done + 120);
-    }
-    if (page === 5) {
-      for (const k of [0, 1, 2]) {
-        later(() => {
-          dot.shake();
-          tap();
-        }, done + 150 + k * 2200);
-      }
-    }
-    if (page === 7) dot.blink();
-    return () => timers.forEach(clearTimeout);
-  }, [targetKey, leaving]);
-
-  useEffect(() => {
-    const show = Keyboard.addListener('keyboardWillShow', () => setKeyboard(true));
-    const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboard(false));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-
-  // ---------- actions ----------
-
-  const back = () => {
-    if (canBack) go(page - 1);
-  };
-  const edge = usePanGesture({
-    enabled: canBack,
-    runOnJS: true,
-    activeOffsetX: 16,
-    failOffsetY: [-24, 24],
-    onDeactivate: (e) => {
-      if (!e.canceled && e.translationX > 56) back();
-    },
-  });
+  const back = () => go(page - 1);
 
   const confirmAge = () => {
     if (isUnder13(birthday, new Date())) {
       setMe({ birthday: null }); // an earlier, older answer must not survive either
-      change(() => setUnder13(true));
+      setUnder13(true);
     } else {
       setMe({ birthday: isoDate(birthday) });
       go(3);
@@ -207,53 +86,146 @@ export default function Onboarding() {
 
   const allowPhotos = async () => {
     const res = await askPhotos().catch(() => null);
-    if (cutReadyAt.current === Infinity) cutReadyAt.current = Date.now() + CUT_MS;
-    if (res?.granted) setPhotos('allowed');
-    else change(() => setPhotos('denied'));
+    setPhotos(res?.granted ? 'allowed' : 'denied');
   };
 
   const toggleStyle = (style: Style) => {
-    const next = liked.includes(style) ? liked.filter((s) => s !== style) : [...liked, style];
+    const next = liked.includes(style) ? liked.filter((x) => x !== style) : [...liked, style];
     setLiked(next);
     setMe({ likedStyles: next });
   };
 
   const allowNotifications = async () => {
     await askNotifications().catch(() => null);
-    toPage(6);
+    go(6);
   };
 
-  const valid = name.length > 0 && !usernameProblem(name);
+  const problem = usernameProblem(name);
+  const valid = name.length > 0 && !problem;
   const finish = () => {
-    if (!valid || busy.current) return;
-    busy.current = true;
+    if (!valid) return;
     Keyboard.dismiss();
     success();
-    setLeaving(true);
-    // The dot shrinks toward the top centre, where Home's countdown pill lives.
-    dot.play([{ shape: { x: width / 2, y: insets.top + 22, w: 0, h: 0 } }]);
-    setTimeout(() => setMe({ username: name, onboarded: true, onboardingPage: 0 }), 480);
+    setMe({ username: name, onboarded: true, onboardingPage: 0 });
   };
 
-  // ---------- page bodies and controls ----------
+  // ---------- each page: its words and its picture ----------
 
   const body = (() => {
-    if (page === 2 && !under13) return <Birthday stage={stage} value={birthday} onChange={setBirthday} onJob={reportJob} />;
-    if (page === 3 && !denied) {
-      return <Lens stage={stage} allowed={photos === 'allowed'} onJob={reportJob} onNone={() => !emptyRoll && change(() => setEmptyRoll(true))} />;
+    switch (page) {
+      case 0:
+        return (
+          <>
+            <Stage>{(w, h) => <Cover w={w} h={h} />}</Stage>
+            <View style={s.words}>
+              <BigWords words={['rushes.']} />
+              <Line>your day, cut into a trailer. you did nothing.</Line>
+            </View>
+          </>
+        );
+      case 1:
+        return <Stage>{(w, h) => <Steps w={w} h={h} />}</Stage>;
+      case 2:
+        if (under13) {
+          return (
+            <>
+              <Words words={['come back', 'at 13.']} line="rushes is for 13 and up. nothing was saved." />
+              <Stage>{(w, h) => <Rating w={w} h={h} strip={['Doors open', thirteenth(birthday)]} />}</Stage>
+            </>
+          );
+        }
+        return (
+          <>
+            <Words words={['how old', 'are you.']} line="we have to ask. it's the law, not us." />
+            <Stage>{(w, h) => <Rating w={w} h={h} strip={['Your age', answered ? String(yearsOld(birthday)) : '?']} />}</Stage>
+            <Host matchContents={{ vertical: true }} alignment="top" colorScheme={isDark ? 'dark' : 'light'} style={s.wheels}>
+              <DatePicker
+                title="Birthday"
+                selection={birthday}
+                range={{ start: new Date(1900, 0, 1), end: new Date() }}
+                displayedComponents={['date']}
+                onDateChange={(d) => {
+                  setBirthday(d);
+                  setAnswered(true);
+                }}
+                modifiers={[datePickerStyle('wheel'), labelsHidden()]}
+              />
+            </Host>
+          </>
+        );
+      case 3:
+        return (
+          <>
+            {denied ? (
+              <Words words={['fine. be', 'mysterious.']} line="film clips in the app instead. you can turn photos on later in Settings." />
+            ) : (
+              <Words
+                words={['brace', 'yourself.']}
+                line={emptyRoll ? 'nothing in 7 days. impressive.' : "we're about to go through your camera roll. last 7 days only."}
+              />
+            )}
+            <Stage>{(w, h) => <Roll w={w} h={h} photos={photos} onNone={() => setEmptyRoll(true)} />}</Stage>
+          </>
+        );
+      case 4:
+        return (
+          <>
+            <Words words={['pick your', 'poison.']} line="swipe to flip channels. tap the ones you'd post." />
+            <Stage>{(w, h) => <Channels w={w} h={h} liked={liked} onToggle={toggleStyle} />}</Stage>
+          </>
+        );
+      case 5:
+        return (
+          <>
+            <Words words={['one buzz', 'a day.']} line="everyone gets it at the same moment. you get two minutes to film whatever you're doing." />
+            <Stage>{(w, h) => <Buzz w={w} h={h} />}</Stage>
+          </>
+        );
+      case 7:
+        return (
+          <View style={s.namePage}>
+            <View style={s.nameRow}>
+              <Credit name={name} height={Math.round(Math.min(250, height * (height < 700 ? 0.2 : 0.24)))} source={genre[first].poster} />
+              <View style={s.nameWords}>
+                <BigWords words={['name', 'yourself.']} variant="displaySmall" style={s.column} />
+                <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={1.3}>this is how friends find you.</Text>
+              </View>
+            </View>
+            <TextInput
+              value={name}
+              onChangeText={(t) => setName(t.toLowerCase())}
+              onSubmitEditing={finish}
+              autoFocus
+              selectionColor={colors.accent} // the dot's last job: it is the caret
+              autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              autoComplete="off"
+              keyboardType="ascii-capable"
+              returnKeyType="done"
+              submitBehavior="blurAndSubmit"
+              maxFontSizeMultiplier={DISPLAY_MAX_SCALE}
+              accessibilityLabel="Username"
+              accessibilityHint="3 to 20 letters, numbers, dots or underscores."
+              style={[s.field, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.line }]}
+            />
+            <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3} style={s.under}>
+              {problem ?? 'By continuing you agree to the Terms and Privacy Policy.'}
+            </Text>
+          </View>
+        );
+      default:
+        return null; // page 7 is all <Premiere>
     }
-    if (page === 4) return <Samples stage={stage} stop={stop} liked={liked} onToggle={toggleStyle} />;
-    if (page === 7) {
-      return <NameField stage={stage} value={name} onChange={setName} onSubmit={finish} onJob={reportJob} focusAfter={TRANSITION_MS + 150} />;
-    }
-    return null;
   })();
 
   const controls = (() => {
     switch (page) {
       case 0: return <Button title="ok go" onPress={() => go(1)} />;
       case 1: return <Button title="Got it" onPress={() => go(2)} />;
-      case 2: return under13 ? null : <Button title="That's me" onPress={confirmAge} />;
+      case 2:
+        if (under13) return null;
+        return <Button title="That's me" onPress={confirmAge} disabled={!answered} accessibilityHint={answered ? undefined : 'Turn the wheels to your birthday first.'} />;
       case 3:
         if (photos === 'ask') return <Button title="Allow photos" onPress={allowPhotos} />;
         return (
@@ -270,115 +242,114 @@ export default function Onboarding() {
             <Button variant="quiet" title="Not now" onPress={() => go(6)} />
           </>
         );
-      case 7:
-        return (
-          <>
-            <Button title="Start my streak" onPress={finish} disabled={!valid} />
-            <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.4} style={s.legal}>
-              By continuing you agree to the Terms and Privacy Policy.
-            </Text>
-          </>
-        );
+      case 7: return <Button title="Start my streak" onPress={finish} disabled={!valid} />;
       default: return null;
     }
   })();
 
-  const flooded = page === 6;
+  const filled = flooded ? colors.onAccent : colors.accent;
+  const unfilled = flooded ? light.line : colors.line;
+
   return (
-    <View ref={stage} style={[s.fill, { backgroundColor: colors.bg }]}>
+    <View style={[s.fill, { backgroundColor: colors.bg }]}>
       <Stack.Screen options={statusBar(flooded ? (reelOn ? 'light' : 'dark') : 'auto')} />
-      <Animated.View style={[s.fill, s.fade, { opacity: leaving ? 0 : 1 }]}>
-        <GestureDetector gesture={edge}>
-          <View style={s.edge} />
-        </GestureDetector>
-        {/* The keyboard covers the home indicator, so take back the safe-area padding the controls add. */}
-        <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={s.fill}>
-          {/* Page 1 is the title card: its words sit just above the button. Its own view, so they leave from
-              there instead of jumping to the top with the next page's layout. */}
-          <View key={page === 0 ? 'cover' : 'page'} style={[s.content, { paddingTop: insets.top + (page === 7 ? 48 : 88) }, page === 0 && s.cover]}>
-            {measured ? (
-              <>
-                <Words copy={copy} id={id} stage={stage} animate={moved} dir={dir} onStops={(k, list) => setStops({ id: k, list })} />
-                {body}
-              </>
-            ) : (
-              <MeasureWords words={ALL_WORDS} onReady={() => setMeasured(true)} />
-            )}
+      {/* The picker tints the room itself. */}
+      {page !== 4 && !flooded && <Glow size={width * 1.6} style={[s.glow, { left: -width * 0.3, top: height * 0.4 - width * 0.8 }]} />}
+      {/* The keyboard covers the home indicator, so take back the safe-area padding the controls add. */}
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={s.fill}>
+        <Page key={id} top={insets.top + HEADER} canBack={canBack} onBack={back}>{body}</Page>
+        <View key={`${id}-controls`} style={[s.controls, { paddingBottom: insets.bottom + space.s }]}>{controls}</View>
+      </KeyboardAvoidingView>
+      <Grain />
+      {flooded && <Premiere style={first} onPlaying={setReelOn} onKeep={() => go(7)} />}
+      {/* Page 1 is the reel, the wordmark and one button: no progress bar yet. */}
+      {page > 0 && !reelOn && (
+        <View pointerEvents="box-none" style={[s.header, { top: insets.top }]}>
+          {canBack && (
+            <Press onPress={back} accessibilityLabel="Back" style={s.back}>
+              <SymbolView name="chevron.left" size={20} weight="semibold" tintColor={colors.text} />
+            </Press>
+          )}
+          <View accessible accessibilityRole="progressbar" accessibilityLabel={`Step ${page + 1} of ${STEPS}`} style={[s.progress, !canBack && s.progressAlone]}>
+            {Array.from({ length: STEPS }, (_, i) => (
+              <View key={i} style={[s.segment, { backgroundColor: i <= page ? filled : unfilled }]} />
+            ))}
           </View>
-          <View style={[s.controls, { paddingBottom: insets.bottom + space.s }]}>{controls}</View>
-        </KeyboardAvoidingView>
-        {canBack && (
-          <Pressable onPress={back} accessibilityRole="button" accessibilityLabel="Back" style={[s.back, { top: insets.top + 20 }]}>
-            <SymbolView name="chevron.left" size={22} weight="semibold" tintColor={colors.text} />
-          </Pressable>
-        )}
-      </Animated.View>
-      <Dot dot={dot} />
-      {!reelOn && <Progress page={page} ink={flooded} top={insets.top + space.s} hidden={leaving} />}
-      {flooded && <Premiere readyAt={cutReadyAt.current} onPlaying={setReelOn} onKeep={() => go(7)} />}
+        </View>
+      )}
     </View>
   );
 }
 
-/** Eight thin story-style segments; reached ones are filled. Ink on the orange page. */
-function Progress({ page, ink, top, hidden }: { page: number; ink: boolean; top: number; hidden: boolean }) {
-  const { colors } = useTheme();
+/**
+ * A page's words and picture, which follow the finger from the left edge. Let go past a third of the way (or with a
+ * flick) and it cuts to the page before; short of that it springs back. Keyed by page, so a dragged page stays where
+ * the finger left it until the page before replaces it, which arrives undragged.
+ */
+function Page({ top, canBack, onBack, children }: { top: number; canBack: boolean; onBack: () => void; children: ReactNode }) {
+  const { width } = useWindowDimensions();
+  const drag = useSharedValue(0);
+  const edge = usePanGesture({
+    enabled: canBack,
+    activeOffsetX: 12,
+    failOffsetY: [-24, 24],
+    onUpdate: (e) => {
+      drag.set(Math.max(0, e.translationX));
+    },
+    onDeactivate: (e) => {
+      if (!e.canceled && (e.translationX > width / 3 || e.velocityX > 600)) scheduleOnRN(onBack);
+      else drag.set(withSpring(0, { ...SNAP, velocity: e.velocityX }));
+    },
+  });
+  const dragging = useAnimatedStyle(() => ({ transform: [{ translateX: drag.get() }] }));
   return (
-    <Animated.View
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel={`Step ${page + 1} of ${PAGES.length}`}
-      style={[s.progress, s.fade, { top, opacity: hidden ? 0 : 1 }]}
-    >
-      {PAGES.map((_, i) => (
-        <Animated.View
-          key={i}
-          style={[
-            s.segment,
-            { backgroundColor: i <= page ? (ink ? colors.onAccent : colors.accent) : ink ? light.line : colors.line },
-          ]}
-        />
-      ))}
-    </Animated.View>
+    <>
+      <Animated.View style={[s.fill, { paddingTop: top }, dragging]}>{children}</Animated.View>
+      <GestureDetector gesture={edge}>
+        <View pointerEvents={canBack ? 'auto' : 'none'} style={[s.edge, { top }]} />
+      </GestureDetector>
+    </>
   );
 }
 
-/** Page 3: the system date picker as wheels; the dot becomes a short underline beneath it. */
-function Birthday({ stage, value, onChange, onJob }: {
-  stage: RefObject<HostInstance | null>; value: Date; onChange: (d: Date) => void; onJob: (s: Shape) => void;
-}) {
-  const { isDark } = useTheme();
-  const { ref, rect, onLayout } = useStageRect(stage);
-  useEffect(() => {
-    if (rect) onJob({ x: rect.x + rect.w / 2, y: rect.y + rect.h + space.xs, w: 56, h: 4 });
-  }, [rect]);
+/** A page's big words, one entry per line, and the small line under them. */
+function Words({ words, line }: { words: string[]; line: string }) {
   return (
-    <View ref={ref} onLayout={onLayout} style={s.picker}>
-      <Host matchContents={{ vertical: true }} alignment="top" colorScheme={isDark ? 'dark' : 'light'} style={s.host}>
-        <DatePicker
-          title="Birthday"
-          selection={value}
-          range={{ start: new Date(1900, 0, 1), end: new Date() }}
-          displayedComponents={['date']}
-          onDateChange={onChange}
-          modifiers={[datePickerStyle('wheel'), labelsHidden()]}
-        />
-      </Host>
+    <View style={s.words}>
+      <BigWords words={words} variant="displayMedium" style={s.column} />
+      <Line>{line}</Line>
     </View>
+  );
+}
+
+function Line({ children }: { children: string }) {
+  return (
+    <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} lineBreakStrategyIOS="push-out" style={s.line}>
+      {children}
+    </Text>
   );
 }
 
 const s = StyleSheet.create({
   fill: { flex: 1 },
-  fade: { transitionProperty: 'opacity', transitionDuration: motion.fadeMs },
-  edge: { position: 'absolute', left: 0, top: 0, bottom: 0, width: space.l, zIndex: 1 },
-  content: { flex: 1, paddingHorizontal: space.side },
-  cover: { justifyContent: 'flex-end', paddingBottom: space.xxl },
-  controls: { paddingHorizontal: space.side, paddingTop: space.l, gap: space.xs },
-  legal: { textAlign: 'center', marginTop: space.s },
-  progress: { position: 'absolute', left: space.side, right: space.side, flexDirection: 'row', gap: space.xs },
-  segment: { flex: 1, height: 3, borderRadius: 1.5, transitionProperty: 'backgroundColor', transitionDuration: motion.fadeMs },
-  back: { position: 'absolute', left: 4, width: 44, height: 44, alignItems: 'center', justifyContent: 'center', zIndex: 2 },
-  picker: { marginTop: space.xl },
-  host: { alignSelf: 'stretch' },
+  glow: { position: 'absolute' },
+  header: { position: 'absolute', left: 0, right: 0, height: HEADER, flexDirection: 'row', alignItems: 'center', paddingRight: space.side },
+  back: { width: 44, height: HEADER, alignItems: 'center', justifyContent: 'center' },
+  progress: { flex: 1, flexDirection: 'row', gap: space.xs },
+  progressAlone: { marginLeft: space.side },
+  segment: { flex: 1, height: 3, borderRadius: 1.5 },
+  edge: { position: 'absolute', left: 0, bottom: 0, width: space.xl },
+  words: { paddingHorizontal: space.side, paddingTop: space.s },
+  column: { flexDirection: 'column' },
+  line: { marginTop: space.s },
+  controls: { paddingHorizontal: space.side, paddingTop: space.m, gap: space.xs },
+  wheels: { alignSelf: 'stretch', marginHorizontal: space.side },
+  namePage: { flex: 1, paddingHorizontal: space.side, paddingTop: space.s },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.l },
+  nameWords: { flex: 1, gap: space.s },
+  field: {
+    marginTop: space.l, minHeight: 56, paddingHorizontal: space.l, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth,
+    fontFamily: fonts.display, fontSize: 26,
+  },
+  under: { marginTop: space.s },
 });

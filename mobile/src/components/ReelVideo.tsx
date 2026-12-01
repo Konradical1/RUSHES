@@ -1,6 +1,6 @@
 import { useEvent } from 'expo';
 import { useIsFocused } from 'expo-router';
-import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';
+import { createVideoPlayer, useVideoPlayer, VideoView, type VideoSource, type VideoThumbnail } from 'expo-video';
 import { useEffect, useState } from 'react';
 import { AppState, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
@@ -68,6 +68,46 @@ export function ReelVideo({ source, active, muted = true, fill = false, posterCo
       )}
     </View>
   );
+}
+
+// One first frame per video (a require()'d reel or a clip's file uri), made once per session.
+const frames = new Map<number | string, Promise<VideoThumbnail | null>>();
+
+function firstFrame(video: number | string) {
+  let frame = frames.get(video);
+  if (!frame) {
+    const player = createVideoPlayer(video);
+    const settled = (status: string) => status === 'readyToPlay' || status === 'error';
+    // Wait for the item to load: before that, iOS has nothing to read a frame from and returns none.
+    frame = new Promise<void>((resolve) => {
+      if (settled(player.status)) return resolve();
+      const sub = player.addListener('statusChange', ({ status }) => {
+        if (settled(status)) {
+          sub.remove();
+          resolve();
+        }
+      });
+    })
+      .then(() => player.generateThumbnailsAsync(0, { maxWidth: 360 }))
+      .then(([t]) => t ?? null, () => null)
+      .finally(() => player.release());
+    frames.set(video, frame);
+  }
+  return frame;
+}
+
+/** A video's first frame for a thumbnail: undefined while it loads, null if it can't be read. Pass null to skip. */
+export function useFirstFrame(video: number | string | null) {
+  const [frame, setFrame] = useState<VideoThumbnail | null | undefined>(undefined);
+  useEffect(() => {
+    if (video === null) return;
+    let live = true;
+    firstFrame(video).then((f) => live && setFrame(f));
+    return () => {
+      live = false;
+    };
+  }, [video]);
+  return frame;
 }
 
 const s = StyleSheet.create({

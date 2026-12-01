@@ -1,6 +1,7 @@
 // Invented people and synthetic reels for the fake-data build. No real people, photos or footage.
 import { Image } from 'react-native';
 
+import { isoDate } from '@/lib/rules';
 import type { Clip, Comment, Reel, Style, User } from './types';
 
 export const ME_ID = 'me';
@@ -44,7 +45,7 @@ export const requests: User[] = [
 const isoDaysAgo = (n: number) => {
   const d = new Date();
   d.setDate(d.getDate() - n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return isoDate(d);
 };
 const minsAgo = (n: number) => Date.now() - n * 60_000;
 const c = (id: string, userId: string, text: string, mins: number): Comment => ({ id, userId, text, at: minsAgo(mins) });

@@ -32,7 +32,7 @@ xcrun simctl launch booted com.konradfischer.rushes
 
 ```sh
 npm run typecheck   # tsc --noEmit
-npm test            # node --test src/lib/ (premiere times)
+npm test            # node --test src/lib/ (premiere times, age and username rules)
 npx expo-doctor
 ```
 

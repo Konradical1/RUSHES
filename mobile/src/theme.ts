@@ -34,10 +34,13 @@ export type TypeVariant = keyof typeof type;
 
 /** Largest Dynamic Type multiplier for display text, so big words never push the main button off screen. */
 export const DISPLAY_MAX_SCALE = 1.15;
+/** Text on a screen that cannot scroll (Home's pages, the viewfinder, the comment composer) stops growing here. */
+export const FIXED_MAX_SCALE = 1.5;
 
 export const space = { xs: 4, s: 8, m: 12, l: 16, xl: 24, xxl: 32, side: 20 } as const;
 export const radius = { card: 14, pill: 999 } as const;
-export const motion = { spring: { damping: 16, stiffness: 180 }, fadeMs: 220 } as const;
+// mass 1: Reanimated 4's withSpring defaults to mass 4, which overshoots this spring by about a third.
+export const motion = { spring: { damping: 16, stiffness: 180, mass: 1 }, fadeMs: 220 } as const;
 
 const ForceDark = createContext(false);
 

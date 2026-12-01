@@ -38,7 +38,8 @@ function App({ fontsReady }: { fontsReady: boolean }) {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={navTheme}>
-        <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal' }}>
+        {/* Screen titles use the display face, like the Friends tab's large title. */}
+        <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal', headerTitleStyle: { fontFamily: fonts.display } }}>
           <Stack.Protected guard={me.onboarded} redirectTo="/onboarding">
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="profile" options={{ headerShown: true, title: 'Profile' }} />

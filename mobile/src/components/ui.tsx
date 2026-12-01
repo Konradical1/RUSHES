@@ -9,7 +9,7 @@ import { SafeAreaView } from 'react-native-screens/experimental';
 import type { User } from '@/data/types';
 import { tap } from '@/lib/feedback';
 import { formatCountdown, nextPremiere } from '@/lib/premiere';
-import { DISPLAY_MAX_SCALE, fonts, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
+import { DISPLAY_MAX_SCALE, fonts, light, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
 
 const isDisplay = (v: TypeVariant) => v.startsWith('display');
 
@@ -94,7 +94,7 @@ export function Avatar({ user, size = 40 }: { user: Pick<User, 'username' | 'col
       importantForAccessibility="no-hide-descendants"
       style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: user.color, alignItems: 'center', justifyContent: 'center' }}
     >
-      <RNText allowFontScaling={false} style={{ fontFamily: fonts.display, fontSize: size * 0.48, lineHeight: size * 0.6, color: '#14110F' }}>
+      <RNText allowFontScaling={false} style={{ fontFamily: fonts.display, fontSize: size * 0.48, lineHeight: size * 0.6, color: light.text }}>
         {letter}
       </RNText>
     </View>

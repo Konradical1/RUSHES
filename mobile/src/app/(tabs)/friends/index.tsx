@@ -2,12 +2,13 @@ import { Stack, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { Chip, SectionLabel, Streak, useStackedRows } from '@/components/friends/pieces';
 import { Avatar, BigWords, Button, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { User } from '@/data/types';
-import { pop, success, tap } from '@/lib/feedback';
+import { success, tap } from '@/lib/feedback';
 import { fonts, space, useTheme } from '@/theme';
 
 const INVITE =
@@ -32,85 +33,90 @@ export default function Friends() {
   const open = (u: User) => router.push({ pathname: '/user/[id]', params: { id: u.id } });
 
   return (
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardDismissMode="on-drag"
-      style={{ backgroundColor: colors.bg }}
-      contentContainerStyle={s.content}
-    >
-      <Stack.Title large style={{ fontFamily: fonts.display }} largeStyle={{ fontFamily: fonts.display }}>
-        Friends
-      </Stack.Title>
-      <Stack.SearchBar
-        placeholder="Search by username"
-        autoCapitalize="none"
-        hideWhenScrolling={false}
-        onChangeText={(e) => setQuery(e.nativeEvent.text)}
-        onCancelButtonPress={() => setQuery('')}
-      />
+    // A fragment, not a wrapper view: the native large title only tracks a scroll view that is the screen's first child.
+    <>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardDismissMode="on-drag"
+        style={{ backgroundColor: colors.bg }}
+        contentContainerStyle={s.content}
+      >
+        <Stack.Title large style={{ fontFamily: fonts.display }} largeStyle={{ fontFamily: fonts.display }}>
+          Friends
+        </Stack.Title>
+        <Stack.SearchBar
+          placeholder="Search by username"
+          autoCapitalize="none"
+          hideWhenScrolling={false}
+          onChangeText={(e) => setQuery(e.nativeEvent.text)}
+          onCancelButtonPress={() => setQuery('')}
+        />
 
-      <Button title="Invite friends" onPress={() => Share.share({ message: INVITE })} style={s.invite} />
+        {nobody && (
+          <View style={s.empty}>
+            <BigWords words={['no', 'friends', 'yet.']} variant="displayMedium" />
+            <Text color="textMuted">it's better with witnesses. invite a few.</Text>
+          </View>
+        )}
+        {noMatch && (
+          <Text color="textMuted" numberOfLines={2} style={s.noMatch}>
+            nobody called “{query.trim()}”.
+          </Text>
+        )}
 
-      {nobody && (
-        <View style={s.empty}>
-          <BigWords words={['no', 'friends', 'yet.']} variant="displayMedium" />
-          <Text color="textMuted">it's better with witnesses. invite a few.</Text>
-        </View>
-      )}
-      {noMatch && (
-        <Text color="textMuted" numberOfLines={2} style={s.noMatch}>
-          nobody called “{query.trim()}”.
-        </Text>
-      )}
-
-      {asks.length > 0 && <SectionLabel>Requests</SectionLabel>}
-      {asks.map((u) => (
-        <Row key={u.id} user={u} line="wants to be friends">
-          <Chip
-            title="Accept"
-            accessibilityLabel={`Accept ${u.username}`}
-            onPress={() => {
-              success();
-              acceptRequest(u.id);
-            }}
-          />
-          <Pressable
-            onPress={() => {
-              tap();
-              ignoreRequest(u.id);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Ignore ${u.username}`}
-            style={({ pressed }) => [s.dismiss, pressed && s.pressed]}
-          >
-            <SymbolView name="xmark" size={15} weight="semibold" tintColor={colors.textMuted} />
-          </Pressable>
-        </Row>
-      ))}
-
-      {filming.length > 0 && <SectionLabel>In tonight's premiere</SectionLabel>}
-      {filming.map((u) => (
-        <Row key={u.id} user={u} line={`${u.clipsToday} ${u.clipsToday === 1 ? 'clip' : 'clips'} today`} streak={u.streak} onPress={() => open(u)} />
-      ))}
-
-      {quiet.length > 0 && <SectionLabel>Nothing yet today</SectionLabel>}
-      {quiet.map((u) => {
-        const done = nudged.includes(u.id);
-        return (
-          <Row key={u.id} user={u} line="nothing yet" onPress={() => open(u)}>
+        {asks.length > 0 && <SectionLabel>Requests</SectionLabel>}
+        {asks.map((u) => (
+          <Row key={u.id} user={u} line="wants to be friends">
             <Chip
-              title={done ? 'Nudged' : 'Nudge'}
-              disabled={done}
-              accessibilityLabel={done ? `Nudged ${u.username}` : `Nudge ${u.username}`}
+              title="Accept"
+              accessibilityLabel={`Accept ${u.username}`}
               onPress={() => {
-                pop();
-                setNudged((ids) => [...ids, u.id]);
+                success();
+                acceptRequest(u.id);
               }}
             />
+            <Pressable
+              onPress={() => {
+                tap();
+                ignoreRequest(u.id);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Ignore ${u.username}`}
+              style={({ pressed }) => [s.dismiss, pressed && s.pressed]}
+            >
+              <SymbolView name="xmark" size={15} weight="semibold" tintColor={colors.textMuted} />
+            </Pressable>
           </Row>
-        );
-      })}
-    </ScrollView>
+        ))}
+
+        {filming.length > 0 && <SectionLabel>In tonight's premiere</SectionLabel>}
+        {filming.map((u) => (
+          <Row key={u.id} user={u} line={`${u.clipsToday} ${u.clipsToday === 1 ? 'clip' : 'clips'} today`} streak={u.streak} onPress={() => open(u)} />
+        ))}
+
+        {quiet.length > 0 && <SectionLabel>Nothing yet today</SectionLabel>}
+        {quiet.map((u) => {
+          const done = nudged.includes(u.id);
+          return (
+            <Row key={u.id} user={u} line="nothing yet" onPress={() => open(u)}>
+              <Chip
+                title={done ? 'Nudged' : 'Nudge'}
+                disabled={done}
+                accessibilityLabel={done ? `Nudged ${u.username}` : `Nudge ${u.username}`}
+                onPress={() => {
+                  tap();
+                  setNudged((ids) => [...ids, u.id]);
+                }}
+              />
+            </Row>
+          );
+        })}
+      </ScrollView>
+      {/* Above the tab bar: this bottom safe area includes it. */}
+      <SafeAreaView edges={{ bottom: true }} style={s.bar}>
+        <Button title="Invite friends" onPress={() => Share.share({ message: INVITE })} />
+      </SafeAreaView>
+    </>
   );
 }
 
@@ -126,11 +132,10 @@ function Row({ user, line, streak = 0, onPress, children }: RowProps) {
     <View style={stacked ? s.rowStacked : s.row}>
       <Pressable
         onPress={onPress}
-        disabled={!onPress}
         accessibilityRole={onPress ? 'button' : undefined}
         accessibilityLabel={`${user.username}, ${line}${streak ? `, ${streak} day streak` : ''}`}
         accessibilityHint={onPress ? 'Opens their page' : undefined}
-        style={({ pressed }) => [s.who, stacked && s.top, pressed && s.pressed]}
+        style={({ pressed }) => [s.who, stacked && s.top, pressed && onPress && s.pressed]}
       >
         <Avatar user={user} size={AVATAR} />
         <View style={s.names}>
@@ -149,7 +154,7 @@ function Row({ user, line, streak = 0, onPress, children }: RowProps) {
 
 const s = StyleSheet.create({
   content: { paddingHorizontal: space.side, paddingTop: space.m, paddingBottom: space.xxl },
-  invite: { marginBottom: space.s },
+  bar: { flex: 0, paddingHorizontal: space.side, paddingVertical: space.s }, // SafeAreaView defaults to flex 1
   empty: { gap: space.m, marginTop: space.xxl },
   noMatch: { marginTop: space.xl },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 64 },

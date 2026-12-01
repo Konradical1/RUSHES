@@ -2,23 +2,21 @@ import { useEvent } from 'expo';
 import { useIsFocused } from 'expo-router';
 import { createVideoPlayer, useVideoPlayer, VideoView, type VideoSource, type VideoThumbnail } from 'expo-video';
 import { useEffect, useState } from 'react';
-import { AppState, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/ui';
 import { videoChrome } from '@/theme';
 
-export type ReelVideoProps = {
+type ReelVideoProps = {
   source: VideoSource; // a require()'d mp4, or a file/remote uri
   active: boolean; // plays only while true (and the app is in front and this screen is focused)
   muted?: boolean; // default true
-  fill?: boolean; // absolutely fill the parent; otherwise size it with `style`
   posterColor?: string; // shown until the first frame and when loading fails
-  style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
 };
 
-/** One looping reel, always cover-fit, no native controls. Pauses in the background and off-screen. */
-export function ReelVideo({ source, active, muted = true, fill = false, posterColor = videoChrome.surface, style, accessibilityLabel }: ReelVideoProps) {
+/** One looping reel filling its parent, always cover-fit, no native controls. Pauses in the background and off-screen. */
+export function ReelVideo({ source, active, muted = true, posterColor = videoChrome.surface, accessibilityLabel }: ReelVideoProps) {
   const player = useVideoPlayer(source, (p) => {
     p.loop = true;
     p.muted = muted;
@@ -47,7 +45,7 @@ export function ReelVideo({ source, active, muted = true, fill = false, posterCo
     <View
       accessible={!!accessibilityLabel}
       accessibilityLabel={accessibilityLabel}
-      style={[fill ? StyleSheet.absoluteFill : null, { backgroundColor: posterColor, overflow: 'hidden' }, style]}
+      style={[StyleSheet.absoluteFill, { backgroundColor: posterColor, overflow: 'hidden' }]}
     >
       <VideoView
         player={player}

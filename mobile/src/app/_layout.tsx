@@ -9,6 +9,9 @@ import { fonts, useTheme, videoChrome } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
 
+// A deep link straight to a pushed screen (rushes://user/u1) still gets the tabs underneath, so Back has somewhere to go.
+export const unstable_settings = { anchor: '(tabs)' };
+
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({ [fonts.display]: require('../../assets/fonts/TikTokSans-Bold.ttf') });
   return (

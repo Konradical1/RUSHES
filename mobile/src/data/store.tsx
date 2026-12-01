@@ -7,7 +7,7 @@ import * as mock from './mock';
 import type { Clip, Demo, Me, Reel, User } from './types';
 
 const KEY = 'rushes.me.v1';
-const COMMENT_MAX = 300;
+export const COMMENT_MAX = 300;
 const MOMENT_MS = 2 * 60_000;
 
 const defaultMe: Me = { username: '', birthday: null, onboarded: false, onboardingPage: 0, likedStyles: [], style: 'surprise' };
@@ -31,14 +31,14 @@ type Store = {
   /** Every reel, without blocked users' reels and comments. */
   reels: Reel[];
   toggleLike: (reelId: string) => void;
-  /** Trims, caps at 300 characters, posts as you. Returns false (and posts nothing) when empty. */
+  /** Collapses whitespace, trims, caps at 300 characters, posts as you. Returns false (and posts nothing) when empty. */
   addComment: (reelId: string, text: string) => boolean;
   blocked: User[];
   block: (userId: string) => void;
   unblock: (userId: string) => void;
   demo: Demo;
   setDemo: (patch: Partial<Demo>) => void;
-  /** Starts "the moment": two minutes from now. */
+  /** Starts "the moment": two minutes from now. `demo.momentEndsAt` goes back to null when they are up. */
   startMoment: () => void;
 };
 
@@ -101,7 +101,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toggleLike: (reelId) =>
       updateReel(reelId, (r) => ({ ...r, likedByMe: !r.likedByMe, likes: r.likes + (r.likedByMe ? -1 : 1) })),
     addComment: (reelId, text) => {
-      const clean = Array.from(text.trim()).slice(0, COMMENT_MAX).join('').trim(); // Array.from keeps emoji whole
+      const clean = Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, COMMENT_MAX).join('').trim(); // Array.from keeps emoji whole
       if (!clean) return false;
       const comment = { id: `c-${Date.now()}`, userId: mock.ME_ID, text: clean, at: Date.now() };
       updateReel(reelId, (r) => ({ ...r, comments: [...r.comments, comment] }));
@@ -112,7 +112,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     unblock: (userId) => setBlockedIds((ids) => ids.filter((id) => id !== userId)),
     demo,
     setDemo: (patch) => setDemoState((d) => ({ ...d, ...patch })),
-    startMoment: () => setDemoState((d) => ({ ...d, momentEndsAt: Date.now() + MOMENT_MS })),
+    startMoment: () => {
+      const end = Date.now() + MOMENT_MS;
+      setDemoState((d) => ({ ...d, momentEndsAt: end }));
+      // A restart moves the end, so an earlier timer finds a different value and leaves it alone.
+      setTimeout(() => setDemoState((d) => (d.momentEndsAt === end ? { ...d, momentEndsAt: null } : d)), MOMENT_MS);
+    },
   };
 
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;

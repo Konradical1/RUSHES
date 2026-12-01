@@ -8,13 +8,11 @@ import { reportOrBlock } from '@/components/home/moderation';
 import { REEL_GONE } from '@/components/home/ReelPage';
 import { Avatar, BigWords, Text } from '@/components/ui';
 import { ME_ID } from '@/data/mock';
-import { useStore } from '@/data/store';
+import { COMMENT_MAX, useStore } from '@/data/store';
 import type { Comment } from '@/data/types';
 import { tap } from '@/lib/feedback';
 // The heading and the field stay put while the thread scrolls, so they stop growing and leave room for it.
 import { FIXED_MAX_SCALE, radius, space, type, useTheme } from '@/theme';
-
-const MAX = 300;
 
 /** "4m" for the row, "4 minutes ago" for VoiceOver. */
 function ago(at: number): [string, string] {
@@ -115,7 +113,7 @@ export default function Comments() {
           onChangeText={setText}
           placeholder="Add a comment"
           placeholderTextColor={colors.textMuted}
-          maxLength={MAX}
+          maxLength={COMMENT_MAX}
           maxFontSizeMultiplier={FIXED_MAX_SCALE}
           multiline
           keyboardAppearance={isDark ? 'dark' : 'light'}

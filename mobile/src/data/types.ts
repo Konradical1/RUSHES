@@ -27,5 +27,5 @@ export type Me = {
 export type Demo = {
   hasReelTonight: boolean;
   afterPremiere: boolean;
-  momentEndsAt: number | null; // epoch ms; "the moment" is live while Date.now() < momentEndsAt
+  momentEndsAt: number | null; // epoch ms; "the moment" is live while this is set (the store clears it at the end)
 };

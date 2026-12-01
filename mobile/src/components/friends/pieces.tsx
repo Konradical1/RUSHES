@@ -62,19 +62,18 @@ export function Chip({ title, onPress, disabled = false, accessibilityLabel }: C
   );
 }
 
-/** Big avatar, username in the display face, streak. An empty username reads "no name yet". */
+/** Big avatar, username in the display face, streak. */
 export function ProfileHeader({ user }: { user: Pick<User, 'username' | 'color' | 'streak'> }) {
-  const named = user.username !== '';
   return (
     <View
       accessible
       accessibilityRole="header"
-      accessibilityLabel={`${named ? user.username : 'No name yet'}${user.streak ? `, ${user.streak} day streak` : ''}`}
+      accessibilityLabel={`${user.username}${user.streak ? `, ${user.streak} day streak` : ''}`}
       style={s.header}
     >
-      <Avatar user={named ? user : { ...user, username: 'you' }} size={96} />
-      <Text variant="displaySmall" color={named ? 'text' : 'textMuted'} style={s.centered}>
-        {named ? user.username : 'no name yet'}
+      <Avatar user={user} size={96} />
+      <Text variant="displaySmall" style={s.centered}>
+        {user.username}
       </Text>
       <Streak days={user.streak} />
     </View>
@@ -113,7 +112,7 @@ function Tile({ reel, width, locked }: { reel: Reel; width: number; locked: bool
   const date = premiereLabel(reel.premiere);
   return (
     <Pressable
-      onPress={() => (locked ? router.navigate('/camera') : router.push({ pathname: '/reel/[id]', params: { id: reel.id } }))}
+      onPress={() => (locked ? router.dismissTo('/camera') : router.push({ pathname: '/reel/[id]', params: { id: reel.id } }))}
       accessibilityRole="button"
       accessibilityLabel={locked ? `Reel from ${date}, locked` : `${styleNames[reel.style]} reel, ${date}`}
       accessibilityHint={locked ? 'Post your own reel to see it. Opens the camera.' : 'Plays the reel'}

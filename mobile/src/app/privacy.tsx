@@ -15,7 +15,8 @@ export default function Privacy() {
 
       <SectionLabel>What stays on this phone</SectionLabel>
       <Text style={s.p}>Your username, birthday and chosen style are stored only on this device.</Text>
-      <Text style={s.p}>Today's clips, likes, comments and blocks are kept in memory and are gone when you close the app.</Text>
+      <Text style={s.p}>Photos and clips you film are saved in the app's own storage on this phone.</Text>
+      <Text style={s.p}>Today's clip list, likes, comments and blocks are kept in memory and are gone when you close the app.</Text>
       <Text style={s.p}>The friends and reels you see are made up for this build. They are not real people.</Text>
 
       <SectionLabel>What will change</SectionLabel>

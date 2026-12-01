@@ -148,7 +148,7 @@ export function Words({ copy, id, stage, animate, dir, onStops }: Props) {
                 )}
               </View>
               {copy.lines?.[i] && (
-                <Text color="textMuted" maxFontSizeMultiplier={2} lineBreakStrategyIOS="push-out" style={s.subline}>{copy.lines[i]}</Text>
+                <Text color="textMuted" maxFontSizeMultiplier={2} lineBreakStrategyIOS="push-out">{copy.lines[i]}</Text>
               )}
             </Animated.View>
           ))}
@@ -169,6 +169,5 @@ const s = StyleSheet.create({
   column: { rowGap: space.xl },
   row: { flexDirection: 'row' },
   hidden: { color: 'transparent' },
-  subline: { marginTop: 0 },
   line: { marginTop: space.m },
 });

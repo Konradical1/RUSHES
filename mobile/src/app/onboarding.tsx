@@ -283,7 +283,8 @@ export default function Onboarding() {
         <GestureDetector gesture={edge}>
           <View style={s.edge} />
         </GestureDetector>
-        <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.bottom - space.s} style={s.fill}>
+        {/* The keyboard covers the home indicator, so take back the safe-area padding the controls add. */}
+        <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={s.fill}>
           <View style={[s.content, { paddingTop: insets.top + (page === 7 ? 48 : 88) }]}>
             {measured ? (
               <>
@@ -317,7 +318,6 @@ function Progress({ page, ink, top, hidden }: { page: number; ink: boolean; top:
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel={`Step ${page + 1} of ${PAGES.length}`}
-      accessibilityValue={{ min: 1, max: PAGES.length, now: page + 1 }}
       style={[s.progress, s.fade, { top, opacity: hidden ? 0 : 1 }]}
     >
       {PAGES.map((_, i) => (

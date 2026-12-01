@@ -25,12 +25,12 @@ type Props = {
   onToggle: (style: Style) => void;
 };
 
-/** Page 5: a 2 by 2 grid of 9:16 sample reels, playing muted, as large as the space allows. */
+/** Page 5: a 2 by 2 grid of sample reels, playing muted, filling the space above the button (never taller than 9:16). */
 export function Samples({ stage, stop, liked, onToggle }: Props) {
   const [box, setBox] = useState<{ width: number; height: number } | null>(null);
   const gap = space.m;
-  const tileH = box ? Math.floor(Math.min((box.height - gap) / 2, ((box.width - gap) / 2) * (16 / 9))) : 0;
-  const tileW = Math.floor((tileH * 9) / 16);
+  const tileW = box ? Math.floor((box.width - gap) / 2) : 0;
+  const tileH = box ? Math.floor(Math.min((box.height - gap) / 2, (tileW * 16) / 9)) : 0;
 
   return (
     <View style={s.area} onLayout={(e) => setBox(e.nativeEvent.layout)}>
@@ -120,7 +120,7 @@ function Tile({ style, video, w, h, on, stage, stop, onToggle }: TileProps) {
     >
       {/* Clipped separately, so the stamp can fly in from outside the tile. */}
       <View style={s.tile}>
-        <ReelVideo source={video} active fill />
+        <ReelVideo source={video} active />
         <LinearGradient colors={['transparent', `${videoChrome.bg}B3`]} style={s.scrim} pointerEvents="none" />
         <Text variant="caption" maxFontSizeMultiplier={1.4} numberOfLines={2} style={s.name}>{styleNames[style]}</Text>
       </View>
@@ -130,7 +130,7 @@ function Tile({ style, video, w, h, on, stage, stop, onToggle }: TileProps) {
 }
 
 const s = StyleSheet.create({
-  area: { flex: 1, justifyContent: 'center', paddingTop: space.xl },
+  area: { flex: 1, justifyContent: 'center', marginTop: space.xl }, // a margin, so the measured height is all grid
   grid: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'center' },
   tile: { flex: 1, borderRadius: radius.card, overflow: 'hidden', backgroundColor: videoChrome.surface },
   pressed: { opacity: 0.85 },

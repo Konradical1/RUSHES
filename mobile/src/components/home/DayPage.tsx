@@ -5,14 +5,13 @@ import { type VideoThumbnail } from 'expo-video';
 import { useRef, useState } from 'react';
 import { ActionSheetIOS, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
-import { Scrim, type Insets } from '@/components/home/ReelPage';
+import { countdownPremiere, Scrim, type Insets } from '@/components/home/ReelPage';
 import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
-import { Avatar, BigWords, Button, Countdown, Text } from '@/components/ui';
+import { Avatar, BigWords, Button, Countdown, Text, useNow } from '@/components/ui';
 import { ME_ID, sampleVideos, styleNames, styles } from '@/data/mock';
 import { useStore } from '@/data/store';
 import type { Clip, Reel } from '@/data/types';
 import { success, tap } from '@/lib/feedback';
-import { nextPremiere } from '@/lib/premiere';
 import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 // Width of "00:00:00" in em, from Countdown's fixed boxes: six digits at 0.66 and two colons at 0.3.
@@ -33,6 +32,8 @@ export function DayPage({ height, insets, near, active, muted, onToggleMute, fri
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const { clips, demo, reels } = useStore();
+  const now = new Date(useNow()); // "tonight's" or "tomorrow's" turns over at 21:00 and midnight with the countdown
+  const premiere = countdownPremiere(now, demo);
   const myReel = demo.afterPremiere && demo.hasReelTonight ? reels.find((r) => r.userId === ME_ID && r.premiere === 'tonight') : undefined;
 
   if (myReel) return <MyReel reel={myReel} {...{ height, insets, near, active, muted, onToggleMute }} />;
@@ -63,16 +64,15 @@ export function DayPage({ height, insets, near, active, muted, onToggleMute, fri
     );
   }
 
-  const now = new Date();
   const countdownSize = Math.floor((width - 2 * space.side) / (COUNTDOWN_EM * Math.min(fontScale, DISPLAY_MAX_SCALE)));
   return (
     <View style={[s.page, pad]}>
       <TopBar />
       <View style={s.middle}>
         <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-          {nextPremiere(now).getDate() === now.getDate() ? "tonight's premiere in" : "tomorrow's premiere in"}
+          {premiere.getDate() === now.getDate() ? "tonight's premiere in" : "tomorrow's premiere in"}
         </Text>
-        <Countdown size={countdownSize} />
+        <Countdown to={premiere.getTime()} size={countdownSize} />
       </View>
       <Text style={s.clipCount} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
         {clips.length} {clips.length === 1 ? 'clip' : 'clips'} so far
@@ -171,7 +171,7 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute }: MyR
   return (
     <OnVideo>
       <View style={[s.page, { height, backgroundColor: videoChrome.bg }]}>
-        {near && <ReelVideo key={video} source={video} active={active} muted={muted} fill />}
+        {near && <ReelVideo key={video} source={video} active={active} muted={muted} />}
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onToggleMute}
@@ -186,7 +186,7 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute }: MyR
           <View pointerEvents="none" style={s.middle} />
           <View style={s.mineInfo}>
             <BigWords words={['your', 'reel.']} variant="displaySmall" />
-            <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+            <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE}>
               {styleNames[style]} · tonight
             </Text>
           </View>

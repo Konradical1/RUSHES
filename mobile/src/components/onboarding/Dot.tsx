@@ -7,13 +7,20 @@ import Animated, {
 
 import { motion, useTheme } from '@/theme';
 
-export type Rect = { x: number; y: number; w: number; h: number };
+type Rect = { x: number; y: number; w: number; h: number };
 /** Where the dot should be: centre, size, and whether it is a hollow ring. `scale` only grows it (the flood). */
 export type Shape = { x: number; y: number; w: number; h: number; ring?: boolean; scale?: number };
 export type Frame = { shape: Shape; delay?: number; quick?: boolean };
 
 const RING_STROKE = 3;
 const never = ReduceMotion.Never;
+const half = { duration: motion.fadeMs / 2, reduceMotion: never };
+
+/** Reduce Motion: hold, then jump halfway through a fade, while the dot is invisible. */
+const jumpHalfway = (t: number) => {
+  'worklet';
+  return t < 0.5 ? 0 : 1;
+};
 
 /** A view's frame in the stage's coordinates, re-measured whenever its layout changes. */
 export function useStageRect(stage: RefObject<HostInstance | null>) {
@@ -27,7 +34,8 @@ export function useStageRect(stage: RefObject<HostInstance | null>) {
 
 /**
  * The one orange dot of onboarding and its two copies (page 2's bullets). The screen drives it with
- * `play`; it never unmounts. With Reduce Motion it moves on a plain curve and never wobbles.
+ * `play`; it never unmounts. With Reduce Motion it fades out, jumps and fades back in instead of moving,
+ * and never wobbles.
  */
 export function useDot() {
   const reduced = useReducedMotion();
@@ -37,7 +45,8 @@ export function useDot() {
   const h = useSharedValue(12);
   const ring = useSharedValue(0);
   const scale = useSharedValue(1);
-  const opacity = useSharedValue(1);
+  const opacity = useSharedValue(1); // pulses and blinks
+  const fade = useSharedValue(1); // Reduce Motion's cross-fade, apart so a pulse or blink cannot cancel it
   const shakeX = useSharedValue(0);
   const copies = [
     { x: useSharedValue(-40), y: useSharedValue(-40) },
@@ -50,7 +59,7 @@ export function useDot() {
     quick
       ? withTiming(to, { duration: 90, reduceMotion: never })
       : reduced
-        ? withTiming(to, { duration: 320, easing: Easing.out(Easing.cubic), reduceMotion: never })
+        ? withTiming(to, { duration: motion.fadeMs, easing: jumpHalfway, reduceMotion: never })
         : withSpring(to, { ...motion.spring, reduceMotion: never });
 
   const seq = (sv: SharedValue<number>, frames: Frame[], pick: (s: Shape) => number) => {
@@ -81,8 +90,12 @@ export function useDot() {
       seq(h, frames, (s) => s.h);
       seq(ring, frames, (s) => (s.ring ? 1 : 0));
       seq(scale, frames, (s) => s.scale ?? 1);
+      // Reduce Motion: each frame fades out, jumps while invisible (see `anim`) and fades back in.
+      if (reduced && !frames[0].quick) {
+        fade.value = withSequence(never, ...frames.flatMap((f) => [withDelay(f.delay ?? 0, withTiming(0, half), never), withTiming(1, half)]));
+      }
     }
-    // Copies that are out (page 2) fly back into the dot on its first move and vanish there.
+    // Copies that are out (page 2) fly back into the dot on its first move and vanish there (or fade with it).
     if (copiesOut.current) {
       copiesOut.current = false;
       const first = frames[0];
@@ -90,25 +103,28 @@ export function useDot() {
         c.x.value = withDelay(first.delay ?? 0, anim(first.shape.x), never);
         c.y.value = withDelay(first.delay ?? 0, anim(first.shape.y), never);
       }
-      copiesOpacity.value = withDelay((first.delay ?? 0) + 260, withTiming(0, { duration: 120, reduceMotion: never }), never);
+      copiesOpacity.value = reduced
+        ? withDelay(first.delay ?? 0, withTiming(0, half), never)
+        : withDelay((first.delay ?? 0) + 260, withTiming(0, { duration: 120, reduceMotion: never }), never);
     }
     return instant ? 0 : duration(frames);
   };
 
-  /** Page 2: the dot splits; one copy flies to each point, starting from where the dot is. */
+  /** Page 2: the dot splits; one copy flies to each point, starting from where the dot is. With Reduce Motion they fade in there. */
   const split = (from: Shape, points: { x: number; y: number }[], delay: number, instant = false) => {
     copiesOut.current = true;
+    const placed = instant || reduced;
     copies.forEach((c, i) => {
       const p = points[i];
       if (!p) return;
-      c.x.value = instant ? p.x : from.x;
-      c.y.value = instant ? p.y : from.y;
-      if (!instant) {
+      c.x.value = placed ? p.x : from.x;
+      c.y.value = placed ? p.y : from.y;
+      if (!placed) {
         c.x.value = withDelay(delay + i * 90, anim(p.x), never);
         c.y.value = withDelay(delay + i * 90, anim(p.y), never);
       }
     });
-    copiesOpacity.value = instant ? 1 : withDelay(delay, withTiming(1, { duration: 0 }), never);
+    copiesOpacity.value = instant ? 1 : withDelay(delay, withTiming(1, { duration: reduced ? motion.fadeMs : 0, reduceMotion: never }), never);
   };
 
   /** Page 1: a slow record-light pulse. */
@@ -137,7 +153,7 @@ export function useDot() {
     shakeX.value = withSequence(never, t(-5), t(5), t(-5), t(5), t(-3), t(0));
   };
 
-  return { reduced, x, y, w, h, ring, scale, opacity, shakeX, copies, copiesOpacity, play, split, pulse, blink, shake, still };
+  return { x, y, w, h, ring, scale, opacity, fade, shakeX, copies, copiesOpacity, play, split, pulse, blink, shake };
 }
 
 export type DotControl = ReturnType<typeof useDot>;
@@ -145,7 +161,7 @@ export type DotControl = ReturnType<typeof useDot>;
 export function Dot({ dot }: { dot: DotControl }) {
   const { colors } = useTheme();
   // Worklets capture only shared values, never the whole control object.
-  const { x, y, w, h, ring, scale, opacity, shakeX, copies, copiesOpacity } = dot;
+  const { x, y, w, h, ring, scale, opacity, fade, shakeX, copies, copiesOpacity } = dot;
   const fill = colors.accent;
   const clear = `${colors.accent}00`;
   const main = useAnimatedStyle(() => {
@@ -158,7 +174,7 @@ export function Dot({ dot }: { dot: DotControl }) {
       borderRadius: solid,
       borderWidth: Math.min(RING_STROKE, solid) * ring.value,
       backgroundColor: interpolateColor(ring.value, [0, 1], [fill, clear]),
-      opacity: opacity.value,
+      opacity: opacity.value * fade.value,
       transform: [
         { translateX: x.value - width / 2 + shakeX.value },
         { translateY: y.value - height / 2 },

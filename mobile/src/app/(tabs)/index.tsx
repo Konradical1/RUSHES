@@ -8,8 +8,8 @@ import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { Glass } from '@/components/Glass';
 import { DayPage } from '@/components/home/DayPage';
-import { feedPremiere, isLocked, ReelPage, type Insets } from '@/components/home/ReelPage';
-import { Countdown, Text } from '@/components/ui';
+import { countdownPremiere, feedPremiere, isLocked, ReelPage, type Insets } from '@/components/home/ReelPage';
+import { Countdown, Text, useNow } from '@/components/ui';
 import { ME_ID, myProfile } from '@/data/mock';
 import { useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
@@ -74,6 +74,7 @@ export default function Home() {
           }}
           getItemLayout={(_, i) => ({ length: height, offset: height * i, index: i })}
           pagingEnabled
+          bounces={false} // a pull past the cream day page in light mode showed the ink screen behind it
           showsVerticalScrollIndicator={false}
           scrollsToTop={false}
           onScroll={(e) => {
@@ -97,11 +98,13 @@ export default function Home() {
 
 /** Countdown and streak on liquid glass. */
 function PremierePill({ onPress }: { onPress: () => void }) {
+  const { demo } = useStore();
+  const premiere = countdownPremiere(new Date(useNow()), demo);
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Back to your day" accessibilityHint="Shows the countdown to the premiere">
       <OnVideo>
         <Glass interactive style={s.pill}>
-          <Countdown size={17} />
+          <Countdown to={premiere.getTime()} size={17} />
           <View style={s.divider} />
           <SymbolView name="flame.fill" size={15} tintColor={videoChrome.yellow} />
           <Text variant="subhead" style={s.streak} maxFontSizeMultiplier={FIXED_MAX_SCALE}>

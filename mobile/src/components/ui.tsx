@@ -1,10 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  AppState, Pressable, Text as RNText, ScrollView, StyleSheet, useWindowDimensions, View,
+  AppState, Pressable, Text as RNText, StyleSheet, useWindowDimensions, View,
   type StyleProp, type TextProps as RNTextProps, type ViewStyle,
 } from 'react-native';
-// The native tabs docs point here: unlike react-native-safe-area-context, its insets include the tab bar.
-import { SafeAreaView } from 'react-native-screens/experimental';
 
 import type { User } from '@/data/types';
 import { tap } from '@/lib/feedback';
@@ -15,7 +13,7 @@ const isDisplay = (v: TypeVariant) => v.startsWith('display');
 
 // ---------- Text ----------
 
-export type TextProps = RNTextProps & { variant?: TypeVariant; color?: ColorToken };
+type TextProps = RNTextProps & { variant?: TypeVariant; color?: ColorToken };
 
 /** Themed text. Display variants use TikTok Sans and cap Dynamic Type at 1.15x; the rest scale freely. */
 export function Text({ variant = 'body', color = 'text', style, ...rest }: TextProps) {
@@ -25,14 +23,14 @@ export function Text({ variant = 'body', color = 'text', style, ...rest }: TextP
     <RNText
       maxFontSizeMultiplier={display ? DISPLAY_MAX_SCALE : undefined}
       {...rest}
-      style={[type[variant], display ? s.display : variant === 'title' ? s.title : null, { color: colors[color] }, style]}
+      style={[type[variant], display && s.display, { color: colors[color] }, style]}
     />
   );
 }
 
 // ---------- Button ----------
 
-export type ButtonProps = {
+type ButtonProps = {
   title: string;
   onPress: () => unknown; // may return a promise; the button stays locked until it settles
   variant?: 'main' | 'quiet';
@@ -103,15 +101,14 @@ export function Avatar({ user, size = 40 }: { user: Pick<User, 'username' | 'col
 
 // ---------- BigWords ----------
 
-export type BigWordsProps = {
+type BigWordsProps = {
   words: string[]; // e.g. ['film.', 'cut.', 'premiere.']; forced to lowercase
   variant?: 'display' | 'displayMedium' | 'displaySmall';
-  color?: ColorToken;
   style?: StyleProp<ViewStyle>;
 };
 
 /** The huge lowercase words. The last full stop is the orange dot. Static; onboarding animates its own. */
-export function BigWords({ words, variant = 'display', color = 'text', style }: BigWordsProps) {
+export function BigWords({ words, variant = 'display', style }: BigWordsProps) {
   const { colors } = useTheme();
   const last = words.length - 1;
   return (
@@ -120,7 +117,7 @@ export function BigWords({ words, variant = 'display', color = 'text', style }: 
         const word = raw.toLowerCase();
         const dotted = i === last && word.endsWith('.');
         return (
-          <Text key={i} variant={variant} color={color} style={{ marginRight: type[variant].fontSize * 0.22 }}>
+          <Text key={i} variant={variant} style={{ marginRight: type[variant].fontSize * 0.22 }}>
             {dotted ? word.slice(0, -1) : word}
             {dotted && <RNText style={{ color: colors.accent }}>.</RNText>}
           </Text>
@@ -132,27 +129,37 @@ export function BigWords({ words, variant = 'display', color = 'text', style }: 
 
 // ---------- Countdown ----------
 
-export type CountdownProps = {
-  to?: number; // epoch ms; defaults to the next 21:00 premiere
-  size?: number; // font size in pt, default 64
-  color?: string; // default accent orange
-  style?: StyleProp<ViewStyle>;
-};
-
-/** Time left in fixed-width digit boxes, recomputed from the clock every second and on return to the app. */
-export function Countdown({ to, size = 64, color, style }: CountdownProps) {
-  const { colors } = useTheme();
-  const { fontScale } = useWindowDimensions();
+/**
+ * The clock in epoch ms, read again every 250 ms and on return to the app. A 1 s timer drifts later each tick,
+ * so a countdown fed by it skips a second every minute or two.
+ */
+export function useNow() {
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    const sub = AppState.addEventListener('change', () => setNow(Date.now()));
+    const read = () => setNow(Date.now());
+    const id = setInterval(read, 250);
+    const sub = AppState.addEventListener('change', read);
     return () => {
       clearInterval(id);
       sub.remove();
     };
   }, []);
+
+  return now;
+}
+
+type CountdownProps = {
+  to?: number; // epoch ms; defaults to the next 21:00 premiere
+  size?: number; // font size in pt, default 64
+  color?: string; // default orange (accentText: deep orange on the light background, accent in dark and on video)
+};
+
+/** Time left in fixed-width digit boxes, recomputed from the clock on every tick. */
+export function Countdown({ to, size = 64, color }: CountdownProps) {
+  const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  const now = useNow();
 
   const left = Math.max(0, (to ?? nextPremiere(new Date(now)).getTime()) - now);
   const fs = size * Math.min(fontScale, size >= type.displaySmall.fontSize ? DISPLAY_MAX_SCALE : 1.6);
@@ -161,11 +168,11 @@ export function Countdown({ to, size = 64, color, style }: CountdownProps) {
   const label = `${mins >= 60 ? `${plural(Math.floor(mins / 60), 'hour')} ` : ''}${plural(mins % 60, 'minute')} left`;
 
   return (
-    <View accessible accessibilityRole="timer" accessibilityLabel={label} style={[s.row, style]}>
+    <View accessible accessibilityRole="timer" accessibilityLabel={label} style={s.row}>
       {formatCountdown(left).split('').map((ch, i) => (
         // Boxes are as wide as TikTok Sans's widest digit ('4' is 0.647 em), so no digit is squeezed.
         <View key={i} style={{ width: fs * (ch === ':' ? 0.3 : 0.66), alignItems: 'center' }}>
-          <RNText allowFontScaling={false} style={{ fontFamily: fonts.display, fontSize: fs, lineHeight: fs, color: color ?? colors.accent }}>
+          <RNText allowFontScaling={false} style={{ fontFamily: fonts.display, fontSize: fs, lineHeight: fs, color: color ?? colors.accentText }}>
             {ch}
           </RNText>
         </View>
@@ -174,39 +181,8 @@ export function Countdown({ to, size = 64, color, style }: CountdownProps) {
   );
 }
 
-// ---------- Screen ----------
-
-export type ScreenProps = {
-  children: ReactNode;
-  edges?: ('top' | 'bottom' | 'left' | 'right')[]; // safe-area edges to pad, default top and bottom
-  scroll?: boolean; // wrap in a ScrollView so huge Dynamic Type never clips
-  padded?: boolean; // 20 pt side padding, default true
-  style?: StyleProp<ViewStyle>;
-};
-
-/** Themed, safe-area screen container. Inside a tab, the bottom edge sits above the tab bar. */
-export function Screen({ children, edges = ['top', 'bottom'], scroll = false, padded = true, style }: ScreenProps) {
-  const { colors } = useTheme();
-  const pad = padded ? s.padded : null;
-  return (
-    <SafeAreaView
-      edges={Object.fromEntries(edges.map((e) => [e, true]))}
-      style={[{ flex: 1, backgroundColor: colors.bg }, !scroll && pad, style]}
-    >
-      {scroll ? (
-        <ScrollView contentContainerStyle={[s.grow, pad]} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
-          {children}
-        </ScrollView>
-      ) : (
-        children
-      )}
-    </SafeAreaView>
-  );
-}
-
 const s = StyleSheet.create({
   display: { fontFamily: fonts.display },
-  title: { fontWeight: '700' },
   main: { minHeight: 56, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl, paddingVertical: space.s, alignSelf: 'stretch' },
   quiet: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.m },
   pressed: { opacity: 0.75 },
@@ -214,6 +190,4 @@ const s = StyleSheet.create({
   label: { fontSize: type.body.fontSize, lineHeight: type.body.lineHeight, fontWeight: '600', textAlign: 'center' },
   words: { flexDirection: 'row', flexWrap: 'wrap' },
   row: { flexDirection: 'row', alignItems: 'center' },
-  grow: { flexGrow: 1 },
-  padded: { paddingHorizontal: space.side },
 });

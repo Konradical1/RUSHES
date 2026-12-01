@@ -2,9 +2,10 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { isLocked, REEL_GONE, ReelPage } from '@/components/home/ReelPage';
-import { BigWords, Screen, Text } from '@/components/ui';
+import { BigWords, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import { space, useTheme } from '@/theme';
 
@@ -20,11 +21,12 @@ export default function ReelScreen() {
 
   if (!reel) {
     return (
-      <Screen style={{ justifyContent: 'center', gap: space.m }}>
+      // No background: the stack's theme already paints colors.bg under the bars too.
+      <SafeAreaView edges={{ top: true, bottom: true }} style={{ flex: 1, justifyContent: 'center', gap: space.m, paddingHorizontal: space.side }}>
         <Stack.Screen options={{ headerTintColor: colors.text }} />
         <BigWords words={['not', 'here.']} />
         <Text color="textMuted">{REEL_GONE}</Text>
-      </Screen>
+      </SafeAreaView>
     );
   }
 

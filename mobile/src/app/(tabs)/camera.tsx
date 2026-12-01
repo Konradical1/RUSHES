@@ -14,7 +14,7 @@ import { Glass, GlassButton } from '@/components/Glass';
 import { BigWords, Button, Countdown, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { Clip } from '@/data/types';
-import { shutter } from '@/lib/feedback';
+import { tap } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, videoChrome } from '@/theme';
 
 export default function CameraScreen() {
@@ -74,9 +74,10 @@ export default function CameraScreen() {
   const takePhoto = async () => {
     if (!ready || busy.current) return;
     busy.current = true;
-    shutter();
+    tap();
     try {
-      const photo = await camera.current?.takePictureAsync({ shutterSound: false });
+      // The system shutter sound: our own click would switch the audio session under the camera's mic.
+      const photo = await camera.current?.takePictureAsync();
       if (photo) addClip({ uri: photo.uri, kind: 'photo' });
     } catch {
       Alert.alert("That photo didn't save", 'Try again.');
@@ -92,7 +93,7 @@ export default function CameraScreen() {
     }
     if (!ready || recording) return;
     holding.current = true;
-    shutter(); // before the clip starts: it switches the audio session
+    tap();
     setSeconds(0);
     setRecording(true);
     try {
@@ -120,8 +121,13 @@ export default function CameraScreen() {
     if (picking.current) return;
     picking.current = true;
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], allowsMultipleSelection: true });
-      res.assets?.forEach((a) => addClip({ uri: a.uri, kind: a.type === 'video' ? 'video' : 'photo' }));
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], allowsMultipleSelection: true, exif: true });
+      const d = new Date();
+      const today = `${d.getFullYear()}:${String(d.getMonth() + 1).padStart(2, '0')}:${String(d.getDate()).padStart(2, '0')}`;
+      // EXIF dates are "YYYY:MM:DD hh:mm:ss" in local time. Videos and some screenshots have none: those go in.
+      const old = res.assets?.filter((a) => typeof a.exif?.DateTimeOriginal === 'string' && !a.exif.DateTimeOriginal.startsWith(today)) ?? [];
+      res.assets?.forEach((a) => !old.includes(a) && addClip({ uri: a.uri, kind: a.type === 'video' ? 'video' : 'photo' }));
+      if (old.length) Alert.alert("Only today's photos go in", `${old.length === 1 ? '1 photo was' : `${old.length} photos were`} shot on another day.`);
     } catch {
       Alert.alert("Your library didn't open", 'Try again.');
     } finally {
@@ -141,7 +147,6 @@ export default function CameraScreen() {
     return (
       <OnVideo>
         <View style={s.root}>
-          {/* Not <Screen>: its insets sit outside its background, which shows cream here in light mode. */}
           <SafeAreaView edges={{ top: true, bottom: true }} style={s.chrome}>
             <ScrollView contentContainerStyle={s.ask}>
               <View style={s.top}>
@@ -182,7 +187,8 @@ export default function CameraScreen() {
           />
         )}
         <LinearGradient colors={[`${videoChrome.bg}99`, `${videoChrome.bg}00`]} style={s.scrimTop} />
-        <LinearGradient colors={[`${videoChrome.bg}00`, `${videoChrome.bg}CC`]} style={s.scrimBottom} />
+        {/* Solid by the time it reaches the strip, so its words stay readable over a white wall. */}
+        <LinearGradient colors={[`${videoChrome.bg}00`, `${videoChrome.bg}E6`]} locations={[0, 0.25]} style={s.scrimBottom} />
 
         <SafeAreaView edges={{ top: true, bottom: true }} style={s.chrome}>
           <View style={s.top}>
@@ -266,17 +272,9 @@ export default function CameraScreen() {
   );
 }
 
-/** "The moment": "film now" and the time left while demo.momentEndsAt is ahead; gone at zero. */
+/** "The moment": "film now" and the time left while demo.momentEndsAt is set; the store clears it at zero. */
 function MomentPill({ endsAt }: { endsAt: number | null }) {
-  const [now, setNow] = useState(Date.now);
-
-  useEffect(() => {
-    if (!endsAt) return;
-    const id = setTimeout(() => setNow(Date.now()), Math.max(0, endsAt - Date.now()));
-    return () => clearTimeout(id);
-  }, [endsAt]);
-
-  if (!endsAt || endsAt <= now) return null;
+  if (endsAt === null) return null;
   return (
     <Glass style={s.pill}>
       <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.bold}>
@@ -291,7 +289,7 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: videoChrome.bg },
   chrome: { flex: 1 },
   scrimTop: { position: 'absolute', top: 0, left: 0, right: 0, height: 140, pointerEvents: 'none' },
-  scrimBottom: { position: 'absolute', bottom: 0, left: 0, right: 0, height: '45%', pointerEvents: 'none' },
+  scrimBottom: { position: 'absolute', bottom: 0, left: 0, right: 0, height: '50%', pointerEvents: 'none' },
   top: { alignItems: 'center', gap: space.s, paddingTop: space.s, paddingHorizontal: space.side },
   pill: {
     flexDirection: 'row', alignItems: 'baseline', gap: space.s, minHeight: 44,

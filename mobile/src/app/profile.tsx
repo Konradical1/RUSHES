@@ -7,6 +7,7 @@ import { Children, useEffect, useState, type ReactNode } from 'react';
 import { AppState, Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { Chip, ProfileHeader, ReelGrid, SectionLabel, useStackedRows } from '@/components/friends/pieces';
+import { feedPremiere } from '@/components/home/ReelPage';
 import { Avatar, Countdown, Text } from '@/components/ui';
 import { ME_ID, myProfile, styleNames, styles } from '@/data/mock';
 import { useStore } from '@/data/store';
@@ -19,7 +20,6 @@ export default function Profile() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
   const { me, setMe, reels, clips, blocked, unblock, demo, setDemo, startMoment } = useStore();
-  const [now, setNow] = useState(Date.now);
   const [notif, setNotif] = useState<Notifications.NotificationPermissionsStatus | null>(null);
 
   useEffect(() => {
@@ -31,15 +31,8 @@ export default function Profile() {
     return () => sub.remove();
   }, []);
 
-  const momentEndsAt = demo.momentEndsAt ?? 0;
-  const momentLive = momentEndsAt > now;
-  useEffect(() => {
-    if (!momentLive) return;
-    const t = setTimeout(() => setNow(Date.now()), momentEndsAt - Date.now());
-    return () => clearTimeout(t);
-  }, [momentLive, momentEndsAt]);
-
-  const mine = reels.filter((r) => r.userId === ME_ID && (r.premiere !== 'tonight' || (demo.hasReelTonight && demo.afterPremiere)));
+  // Same rule as the post-to-see lock: your reel for the latest premiere exists only when the demo says so.
+  const mine = reels.filter((r) => r.userId === ME_ID && (r.premiere === feedPremiere(demo) ? demo.hasReelTonight : r.premiere !== 'tonight'));
 
   // A day is collected once something was filmed on it: a reel premiered that night, or clips today.
   const today = new Date();
@@ -141,7 +134,7 @@ export default function Profile() {
               startMoment();
             }}
           >
-            {momentLive && <Countdown to={momentEndsAt} size={17} color={colors.textMuted} />}
+            {demo.momentEndsAt !== null && <Countdown to={demo.momentEndsAt} size={17} color={colors.textMuted} />}
           </Row>
           <Row label="Replay onboarding" hint="Goes back to the first onboarding page" onPress={() => setMe({ onboarded: false, onboardingPage: 0 })} />
         </Group>

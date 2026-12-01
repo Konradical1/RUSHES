@@ -1,4 +1,4 @@
-import { useEventListener } from 'expo';
+import { useEvent, useEventListener } from 'expo';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState } from 'react';
@@ -37,6 +37,9 @@ export function Premiere({ readyAt, onPlaying, onKeep }: Props) {
     p.muted = false;
   });
   useEventListener(player, 'playToEnd', () => setKeep(true));
+  // A reel that fails to load never ends, so it says so and offers "Keep it" straight away.
+  const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const failed = status === 'error';
 
   useEffect(() => {
     riser();
@@ -105,13 +108,24 @@ export function Premiere({ readyAt, onPlaying, onKeep }: Props) {
       {phase === 'reel' && (
         <OnVideo>
           <Animated.View entering={FadeIn.duration(220).reduceMotion(never)} style={[StyleSheet.absoluteFill, { backgroundColor: videoChrome.bg }]}>
-            <Pressable style={StyleSheet.absoluteFill} onPress={() => setKeep(true)} accessibilityLabel="Your first reel" accessibilityHint="Shows the Keep it button.">
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setKeep(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Your first reel"
+              accessibilityHint="Shows the Keep it button."
+            >
               <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsVideoFrameAnalysis={false} />
             </Pressable>
-            {keep && (
+            {failed && (
+              <View style={[StyleSheet.absoluteFill, s.failed]} pointerEvents="none">
+                <Text variant="subhead" style={{ color: videoChrome.textMuted }}>This reel didn't load.</Text>
+              </View>
+            )}
+            {(keep || failed) && (
               <LinearGradient colors={['transparent', `${videoChrome.bg}99`]} style={s.scrim} pointerEvents="none" />
             )}
-            {keep && (
+            {(keep || failed) && (
               <Animated.View
                 entering={FadeIn.duration(220).reduceMotion(never)}
                 style={[s.keep, { paddingBottom: insets.bottom + space.s }]}
@@ -128,6 +142,8 @@ export function Premiere({ readyAt, onPlaying, onKeep }: Props) {
 
 const s = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  // Opaque, so it also covers the player's own "can't play" glyph.
+  failed: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.side, backgroundColor: videoChrome.bg },
   cutting: { position: 'absolute', left: space.side, right: space.side, top: '50%' },
   cuttingText: { textAlign: 'center', fontWeight: '600' },
   keep: { position: 'absolute', left: space.side, right: space.side, bottom: 0 },

@@ -27,7 +27,7 @@ export function ClipStrip({ clips, emptyText, onOpen }: ClipStripProps) {
 
   return (
     <View style={s.strip}>
-      <Text variant="caption" color={clips.length ? 'text' : 'textMuted'} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.count}>
+      <Text variant="caption" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.count}>
         {clips.length ? `${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} so far` : emptyText}
       </Text>
       {clips.length > 0 && (
@@ -74,7 +74,7 @@ export function ClipPreview({ clip, onClose, onDelete }: { clip: Clip; onClose: 
   const [failed, setFailed] = useState(false);
 
   const confirmDelete = () =>
-    Alert.alert('Delete this clip?', "It won't be in tonight's reel.", [
+    Alert.alert('Delete this clip?', "It won't be in your next reel.", [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: onDelete },
     ]);
@@ -84,7 +84,7 @@ export function ClipPreview({ clip, onClose, onDelete }: { clip: Clip; onClose: 
       <OnVideo>
         <View style={s.preview}>
           {clip.kind === 'video' ? (
-            <ReelVideo source={clip.uri} active fill muted={false} posterColor={videoChrome.bg} accessibilityLabel={describe(clip)} />
+            <ReelVideo source={clip.uri} active muted={false} posterColor={videoChrome.bg} accessibilityLabel={describe(clip)} />
           ) : failed ? (
             <View style={[StyleSheet.absoluteFill, s.center]}>
               <Text variant="subhead" color="textMuted">This clip didn't load.</Text>

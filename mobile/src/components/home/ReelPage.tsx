@@ -16,6 +16,7 @@ import { ME_ID, styleNames } from '@/data/mock';
 import { useStore } from '@/data/store';
 import type { Demo, Reel } from '@/data/types';
 import { tap } from '@/lib/feedback';
+import { nextPremiere } from '@/lib/premiere';
 // Pages are exactly one window tall and never scroll, so their text stops growing at FIXED_MAX_SCALE.
 import { FIXED_MAX_SCALE, OnVideo, space, videoChrome } from '@/theme';
 
@@ -23,6 +24,12 @@ export type Insets = { top: number; bottom: number };
 
 /** Which premiere the friends feed shows: tonight's once it has happened, otherwise last night's. */
 export const feedPremiere = (demo: Demo): Reel['premiere'] => (demo.afterPremiere ? 'tonight' : 'lastNight');
+
+/** The 21:00 the countdowns run to. With "It's after the premiere" on, today's has happened, so it is tomorrow's. */
+export function countdownPremiere(now: Date, demo: Demo) {
+  const next = nextPremiere(now);
+  return demo.afterPremiere && next.getDate() === now.getDate() ? nextPremiere(next) : next;
+}
 
 /** The line under "not here." wherever a reel is missing. */
 export const REEL_GONE = "this reel was removed, or it's from someone you blocked.";
@@ -125,17 +132,20 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
   return (
     <OnVideo>
       <View style={[s.page, { height }]}>
-        {near && <ReelVideo source={reel.video} active={active && !locked} muted={muted} fill />}
+        {near && <ReelVideo source={reel.video} active={active && !locked} muted={muted} />}
         {locked ? (
           <>
             <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill} />
+            {/* The blur alone stays light brown over orange footage; this ink keeps the muted lines above 4.5:1. */}
+            <View style={s.lockInk} />
             <View style={[s.lock, { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.l }]}>
               <View style={s.lockWords}>
                 <View style={s.lockByline}>{byline}</View>
                 <BigWords words={['post', 'to', 'see.']} />
                 <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>your friends' reels unlock when yours exists.</Text>
               </View>
-              <Button title="Open camera" onPress={() => router.navigate('/camera')} />
+              {/* Shown full screen (reel/[id]) it must pop back to the tabs first; on Home, dismissTo does nothing. */}
+              <Button title="Open camera" onPress={() => (router.canDismiss() ? router.dismissTo('/camera') : router.navigate('/camera'))} />
             </View>
           </>
         ) : (
@@ -242,6 +252,7 @@ const s = StyleSheet.create({
   pressed: { opacity: 0.6 },
   count: { fontWeight: '600', marginTop: 2 },
   burst: { position: 'absolute', width: BURST, height: BURST },
+  lockInk: { ...StyleSheet.absoluteFill, backgroundColor: `${videoChrome.bg}99` },
   lock: { ...StyleSheet.absoluteFill, paddingHorizontal: space.side, gap: space.xl },
   lockWords: { flex: 1, justifyContent: 'center', gap: space.m },
   lockByline: { marginBottom: space.l },

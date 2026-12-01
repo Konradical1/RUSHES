@@ -19,6 +19,7 @@ import { radius, space, useTheme } from '@/theme';
 export default function Profile() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
+  const stacked = useStackedRows();
   const { me, setMe, reels, clips, blocked, unblock, demo, setDemo, startMoment } = useStore();
   const [notif, setNotif] = useState<Notifications.NotificationPermissionsStatus | null>(null);
 
@@ -43,9 +44,14 @@ export default function Profile() {
   const days = new Set(mine.map((r) => (r.premiere === 'tonight' ? isoDate(today) : r.premiere === 'lastNight' ? isoDate(yesterday) : r.premiere)));
   if (clips.length) days.add(isoDate(today));
   const year = today.getFullYear();
-  const weekDays = [...days].filter((d) => d >= isoDate(monday) && d <= isoDate(today)).length;
+  // Monday to Sunday, true where that day was collected.
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + i);
+    return days.has(isoDate(d));
+  });
+  const weekDays = week.filter(Boolean).length;
   const yearDays = [...days].filter((d) => d.startsWith(`${year}-`)).length;
-  const daysInYear = new Date(year, 1, 29).getMonth() === 1 ? 366 : 365;
 
   const notifValue = !notif ? '' : notif.granted ? 'On' : notif.status === 'denied' ? 'Off' : 'Not set';
   const openNotifications = async () => {
@@ -56,14 +62,39 @@ export default function Profile() {
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={s.content}>
       <ProfileHeader user={{ username: me.username, color: myProfile.color, streak: myProfile.streak }} />
+      <View style={s.trailers}>
+        <Group>
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="This week's trailer"
+            accessibilityValue={{ min: 0, max: 7, now: weekDays, text: `${weekDays} of 7 days` }}
+            style={s.progress}
+          >
+            <View style={[s.rowBody, stacked && s.stacked]}>
+              <Text maxFontSizeMultiplier={2.5} style={s.rowLabel}>
+                This week's trailer
+              </Text>
+              <Text variant="subhead" color="textMuted">
+                {weekDays} of 7 days
+              </Text>
+            </View>
+            <View style={s.week}>
+              {week.map((done, i) => (
+                <View key={i} style={[s.day, { backgroundColor: done ? colors.text : colors.line }]} />
+              ))}
+            </View>
+          </View>
+          <Row label={`${year}: the trailer`}>
+            <Text variant="subhead" color="textMuted">
+              {yearDays} {yearDays === 1 ? 'day' : 'days'}
+            </Text>
+          </Row>
+        </Group>
+      </View>
       <ReelGrid reels={mine} />
 
       <View style={s.below}>
-        <Group>
-          <Progress label="This week's trailer" done={weekDays} of={7} />
-          <Progress label={`${year}: the trailer`} done={yearDays} of={daysInYear} />
-        </Group>
-
         <Group title="Settings">
           <Row label="Style">
             <Host matchContents colorScheme={isDark ? 'dark' : 'light'} alignment="trailing">
@@ -206,33 +237,9 @@ function Row({ label, lead, chevron, onPress, hint, children }: RowProps) {
   );
 }
 
-function Progress({ label, done, of }: { label: string; done: number; of: number }) {
-  const { colors } = useTheme();
-  const stacked = useStackedRows();
-  return (
-    <View
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel={label}
-      accessibilityValue={{ min: 0, max: of, now: done, text: `${done} of ${of} days` }}
-      style={s.progress}
-    >
-      <View style={[s.rowBody, stacked && s.stacked]}>
-        <Text style={s.rowLabel}>{label}</Text>
-        <Text variant="subhead" color="textMuted">
-          {done} of {of} days
-        </Text>
-      </View>
-      <View style={[s.track, { backgroundColor: colors.line }]}>
-        <View style={[s.fill, { width: `${(done / of) * 100}%`, backgroundColor: colors.text }]} />
-      </View>
-    </View>
-  );
-}
-
 const s = StyleSheet.create({
   content: { paddingBottom: space.xxl },
-  below: { paddingHorizontal: space.side, paddingTop: space.xl },
+  below: { paddingHorizontal: space.side, paddingTop: space.s }, // plus the Settings label's own 24 above it
   groupHead: { paddingHorizontal: space.l, marginBottom: space.s },
   note: { marginTop: space.xs },
   card: { borderRadius: radius.card, overflow: 'hidden' },
@@ -244,7 +251,8 @@ const s = StyleSheet.create({
   rowLabel: { flexShrink: 1 },
   trail: { flexDirection: 'row', alignItems: 'center', gap: space.m },
   footer: { paddingHorizontal: space.l, marginTop: space.s },
+  trailers: { paddingHorizontal: space.side, paddingBottom: space.xl },
   progress: { gap: space.s, paddingHorizontal: space.l, paddingVertical: space.m },
-  track: { height: 4, borderRadius: 2, overflow: 'hidden' },
-  fill: { height: 4, borderRadius: 2 },
+  week: { flexDirection: 'row', gap: space.xs },
+  day: { flex: 1, height: 4, borderRadius: 2 },
 });

@@ -13,7 +13,8 @@ export const dark: Colors = {
 };
 export const light: Colors = {
   bg: '#F6EFE4', surface: '#FFFBF4', text: '#14110F', textMuted: '#6B635A', line: 'rgba(20,17,15,0.12)',
-  accent: '#FF6A13', onAccent: '#14110F', accentText: '#B8430A', yellow: '#FFD23F', red: '#FF3B30',
+  // Deep amber, not the dark set's yellow: #FFD23F on cream is about 1.3:1 and the streak flame disappears.
+  accent: '#FF6A13', onAccent: '#14110F', accentText: '#B8430A', yellow: '#B87A00', red: '#FF3B30',
 };
 /** Anything drawn over a playing reel or the viewfinder uses this set, in light mode too. */
 export const videoChrome = dark;

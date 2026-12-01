@@ -8,7 +8,7 @@ export default function Privacy() {
   const { colors } = useTheme();
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={s.content}>
-      <BigWords words={['nothing', 'leaves', 'this', 'phone.']} variant="displaySmall" style={s.words} />
+      <BigWords words={['nothing', 'leaves', 'this', 'phone.']} variant="displayMedium" style={s.words} />
       <Text style={s.p}>
         This is a test build of RUSHES. There are no accounts and no servers yet, so nothing you do here is sent anywhere.
       </Text>

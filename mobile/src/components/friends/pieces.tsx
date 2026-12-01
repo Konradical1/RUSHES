@@ -1,4 +1,5 @@
 // Pieces shared by the Friends tab, a friend's page, Profile and Privacy.
+import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
@@ -84,7 +85,7 @@ const GAP = 2;
 
 /**
  * Three columns of 9:16 tiles, each showing the reel's first frame and its date. A tile opens the reel.
- * A post-to-see reel shows no frame, only a lock, and a tap opens the camera.
+ * A post-to-see reel shows its first frame blurred past reading under a lock, and a tap opens the camera.
  */
 export function ReelGrid({ reels }: { reels: Reel[] }) {
   const { width } = useWindowDimensions();
@@ -119,12 +120,17 @@ function Tile({ reel, width, locked }: { reel: Reel; width: number; locked: bool
       style={({ pressed }) => [{ width, height: (width * 16) / 9 }, s.tile, pressed && s.pressed]}
     >
       {locked ? (
-        <View style={s.lock}>
-          <SymbolView name="lock.fill" size={22} tintColor={videoChrome.textMuted} />
-          <Text variant="caption" maxFontSizeMultiplier={1.6} style={{ color: videoChrome.textMuted }}>
-            post to see.
-          </Text>
-        </View>
+        <>
+          {/* expo-image's blurRadius skips a video thumbnail source, so the blur is a view over the frame. */}
+          {frame && <Image source={frame} style={StyleSheet.absoluteFill} contentFit="cover" />}
+          <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill} />
+          <View style={[s.lock, s.lockShade]}>
+            <SymbolView name="lock.fill" size={22} tintColor={videoChrome.text} />
+            <Text variant="caption" maxFontSizeMultiplier={1.6} style={[s.semibold, { color: videoChrome.text }]}>
+              post to see.
+            </Text>
+          </View>
+        </>
       ) : frame ? (
         <Image source={frame} style={StyleSheet.absoluteFill} contentFit="cover" transition={220} />
       ) : (
@@ -154,5 +160,6 @@ const s = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
   tile: { backgroundColor: videoChrome.surface, overflow: 'hidden' },
   lock: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: space.s, padding: space.s },
+  lockShade: { backgroundColor: `${videoChrome.bg}66` },
   scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: space.s, paddingTop: space.xl, paddingBottom: space.s },
 });

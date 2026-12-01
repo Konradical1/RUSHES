@@ -1,3 +1,4 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useState, type ReactNode } from 'react';
@@ -47,7 +48,6 @@ export default function Friends() {
         <Stack.SearchBar
           placeholder="Search by username"
           autoCapitalize="none"
-          hideWhenScrolling={false}
           onChangeText={(e) => setQuery(e.nativeEvent.text)}
           onCancelButtonPress={() => setQuery('')}
         />
@@ -114,6 +114,8 @@ export default function Friends() {
       </ScrollView>
       {/* Above the tab bar: this bottom safe area includes it. */}
       <SafeAreaView edges={{ bottom: true }} style={s.bar}>
+        {/* The list fades out above the button instead of stopping at a hard edge. */}
+        <LinearGradient colors={[`${colors.bg}00`, colors.bg]} pointerEvents="none" style={s.fade} />
         <Button title="Invite friends" onPress={() => Share.share({ message: INVITE })} />
       </SafeAreaView>
     </>
@@ -123,6 +125,7 @@ export default function Friends() {
 type RowProps = { user: User; line: string; streak?: number; onPress?: () => void; children?: ReactNode };
 
 const AVATAR = 44;
+const FADE = space.xxl;
 
 /** Avatar, username and one muted line; the row opens their page. Trailing controls sit outside the
  *  pressable so VoiceOver reaches them on their own. */
@@ -153,8 +156,9 @@ function Row({ user, line, streak = 0, onPress, children }: RowProps) {
 }
 
 const s = StyleSheet.create({
-  content: { paddingHorizontal: space.side, paddingTop: space.m, paddingBottom: space.xxl },
+  content: { paddingHorizontal: space.side, paddingTop: space.m, paddingBottom: FADE + space.s }, // the last row clears the fade
   bar: { flex: 0, paddingHorizontal: space.side, paddingVertical: space.s }, // SafeAreaView defaults to flex 1
+  fade: { position: 'absolute', left: 0, right: 0, top: -FADE, height: FADE },
   empty: { gap: space.m, marginTop: space.xxl },
   noMatch: { marginTop: space.xl },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 64 },

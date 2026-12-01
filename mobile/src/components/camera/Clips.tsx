@@ -7,10 +7,11 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { GlassButton } from '@/components/Glass';
+import { Scrim } from '@/components/home/ReelPage';
 import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
 import { Text } from '@/components/ui';
 import type { Clip } from '@/data/types';
-import { FIXED_MAX_SCALE, OnVideo, radius, space, videoChrome } from '@/theme';
+import { FIXED_MAX_SCALE, OnVideo, space, videoChrome } from '@/theme';
 
 const TILE_W = 48;
 const TILE_H = 64;
@@ -92,13 +93,15 @@ export function ClipPreview({ clip, onClose, onDelete }: { clip: Clip; onClose: 
           ) : (
             <Image
               source={clip.uri}
-              contentFit="contain"
+              contentFit="cover"
               style={StyleSheet.absoluteFill}
               onError={() => setFailed(true)}
               accessible
               accessibilityLabel={describe(clip)}
             />
           )}
+          {/* Cover-fit puts the photo under the status bar; the scrim keeps the clock and Done readable. */}
+          <Scrim from="top" height={120} />
           <SafeAreaView edges={['top', 'bottom']} style={s.previewChrome}>
             <View style={s.previewTop}>
               <GlassButton label="Done" title="Done" onPress={onClose} />
@@ -116,7 +119,7 @@ const s = StyleSheet.create({
   count: { paddingHorizontal: space.side, fontWeight: '600' },
   row: { gap: space.s, paddingHorizontal: space.side, minHeight: TILE_H },
   tile: {
-    width: TILE_W, height: TILE_H, borderRadius: radius.card, overflow: 'hidden', backgroundColor: videoChrome.surface,
+    width: TILE_W, height: TILE_H, borderRadius: space.s, overflow: 'hidden', backgroundColor: videoChrome.surface,
     borderWidth: StyleSheet.hairlineWidth, borderColor: videoChrome.line, alignItems: 'center', justifyContent: 'center',
   },
   badge: {

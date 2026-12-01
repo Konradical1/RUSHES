@@ -101,10 +101,10 @@ with TikTok Sans Bold as the wordmark face (the same face the reels use for capt
 | `text` | `#F6EFE4` | `#14110F` | main text |
 | `textMuted` | `#A69E94` | `#6B635A` | supporting text |
 | `line` | `rgba(246,239,228,0.14)` | `rgba(20,17,15,0.12)` | hairlines |
-| `accent` | `#FF6A13` | `#FF6A13` | fills, the dot, big display text |
+| `accent` | `#FF6A13` | `#FF6A13` | fills, the dot, the countdown on dark and on video |
 | `onAccent` | `#14110F` | `#14110F` | text on an orange fill |
-| `accentText` | `#FF6A13` | `#B8430A` | small orange text (contrast-safe on cream) |
-| `yellow` | `#FFD23F` | `#FFD23F` | streak flame |
+| `accentText` | `#FF6A13` | `#B8430A` | orange text on the plain background, including the countdown (4.8:1 on cream) |
+| `yellow` | `#FFD23F` | `#B87A00` | streak flame (amber on cream so it stays visible; bright yellow on video) |
 | `red` | `#FF3B30` | `#FF3B30` | recording, destructive |
 
 Video chrome (anything drawn over a playing reel or the viewfinder) always uses the dark set.

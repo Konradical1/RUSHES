@@ -1,9 +1,9 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { type VideoThumbnail } from 'expo-video';
-import { useRef, useState } from 'react';
-import { ActionSheetIOS, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { useState } from 'react';
+import { AccessibilityInfo, ActionSheetIOS, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { countdownPremiere, Scrim, type Insets } from '@/components/home/ReelPage';
 import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
@@ -12,10 +12,8 @@ import { ME_ID, sampleVideos, styleNames, styles } from '@/data/mock';
 import { useStore } from '@/data/store';
 import type { Clip, Reel } from '@/data/types';
 import { success, tap } from '@/lib/feedback';
-import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
-
-// Width of "00:00:00" in em, from Countdown's fixed boxes: six digits at 0.66 and two colons at 0.3.
-const COUNTDOWN_EM = 6 * 0.66 + 2 * 0.3;
+import { formatCountdown } from '@/lib/premiere';
+import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, type, useTheme, videoChrome } from '@/theme';
 
 type Props = {
   height: number;
@@ -48,36 +46,49 @@ export function DayPage({ height, insets, near, active, muted, onToggleMute, fri
     </View>
   );
 
-  if (clips.length === 0) {
-    return (
-      <View style={[s.page, pad]}>
-        <TopBar />
-        <View style={s.middle}>
-          <BigWords words={['nothing', 'yet.']} />
-          <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>film something. anything.</Text>
-          <View style={s.emptyPlus}>
-            <PlusTile />
-          </View>
-        </View>
-        {hint}
-      </View>
-    );
-  }
+  // The countdown's ink fills the content width for the string it shows (Countdown's boxes: 0.66 em a digit, 0.3 a
+  // colon, and a digit's ink starts about 0.065 em into its box), so it only resizes when the hours group comes or
+  // goes. The hero (small line and countdown) stays under 30% of the page.
+  const shown = formatCountdown(premiere.getTime() - now.getTime());
+  const em = [...shown].reduce((w, ch) => w + (ch === ':' ? 0.3 : 0.66), 0) - 2 * 0.065;
+  const smallLine = type.subhead.lineHeight * Math.min(fontScale, FIXED_MAX_SCALE) + space.xs;
+  const scale = Math.min(fontScale, DISPLAY_MAX_SCALE); // Countdown scales its size by this itself
+  const size = Math.floor(Math.min((width - 2 * space.side) / em, height * 0.3 - smallLine) / scale);
+  const fs = size * scale;
 
-  const countdownSize = Math.floor((width - 2 * space.side) / (COUNTDOWN_EM * Math.min(fontScale, DISPLAY_MAX_SCALE)));
   return (
     <View style={[s.page, pad]}>
       <TopBar />
-      <View style={s.middle}>
+      {/* TikTok Sans digits stand 0.29 em above the bottom of Countdown's 1 em line box; the hero ends on their baseline. */}
+      <View style={[s.hero, { marginBottom: -0.29 * fs }]}>
         <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>
           {premiere.getDate() === now.getDate() ? "tonight's premiere in" : "tomorrow's premiere in"}
         </Text>
-        <Countdown to={premiere.getTime()} size={countdownSize} />
+        <View style={{ marginLeft: -0.065 * fs }}>
+          <Countdown to={premiere.getTime()} size={size} />
+        </View>
       </View>
-      <Text style={s.clipCount} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-        {clips.length} {clips.length === 1 ? 'clip' : 'clips'} so far
-      </Text>
-      <ClipRow clips={clips} />
+      {/* Tiles take the strip's full height (stretch) and their width from 9:16, so the footage fills what is left. */}
+      {clips.length > 0 ? (
+        <>
+          <Text style={s.label} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+            {clips.length} {clips.length === 1 ? 'clip' : 'clips'} so far
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.strip} contentContainerStyle={s.row}>
+            <PlusTile />
+            {[...clips].reverse().map((c) => <ClipTile key={c.id} clip={c} />)}
+          </ScrollView>
+        </>
+      ) : (
+        // The words stand where the first clip will land.
+        <View style={[s.strip, s.row, s.empty]}>
+          <PlusTile />
+          <View style={s.emptyWords}>
+            <BigWords words={['nothing', 'yet.']} variant="displayMedium" />
+            <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>film something. anything.</Text>
+          </View>
+        </View>
+      )}
       {hint}
     </View>
   );
@@ -103,36 +114,29 @@ function TopBar() {
   );
 }
 
-function ClipRow({ clips }: { clips: Clip[] }) {
-  const row = useRef<ScrollViewInstance>(null);
-  return (
-    <ScrollView
-      ref={row}
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={s.rowBleed}
-      contentContainerStyle={s.row}
-      onContentSizeChange={() => row.current?.scrollToEnd({ animated: false })}
-    >
-      {clips.map((c) => (c.kind === 'video' ? <VideoThumb key={c.id} uri={c.uri} /> : <Thumb key={c.id} source={c.uri} />))}
-      <PlusTile />
-    </ScrollView>
-  );
-}
-
-function Thumb({ source, video = false }: { source: string | VideoThumbnail | null; video?: boolean }) {
+/** One of today's clips with the time it was shot. A video shows its first frame; until (or unless) that loads, the quiet surface. */
+function ClipTile({ clip }: { clip: Clip }) {
   const { colors } = useTheme();
+  const video = clip.kind === 'video';
+  const frame = useFirstFrame(video ? clip.uri : null);
+  const time = new Date(clip.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).toLowerCase();
   return (
-    <View style={[s.tile, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-      <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" transition={120} />
-      {video && <SymbolView name="play.fill" size={12} tintColor={videoChrome.text} style={s.play} />}
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${video ? 'Video' : 'Photo'}, ${time}`}
+      style={[s.tile, { backgroundColor: colors.surface, borderColor: colors.line }]}
+    >
+      <Image source={video ? (frame ?? null) : clip.uri} style={StyleSheet.absoluteFill} contentFit="cover" transition={120} />
+      <Scrim height={56} />
+      <View style={s.stamp}>
+        {video && <SymbolView name="play.fill" size={11} tintColor={videoChrome.text} />}
+        <Text variant="caption" style={s.time} numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+          {time}
+        </Text>
+      </View>
     </View>
   );
-}
-
-/** A video clip's first frame; the tile keeps its quiet placeholder colour until (or unless) it loads. */
-function VideoThumb({ uri }: { uri: string }) {
-  return <Thumb source={useFirstFrame(uri) ?? null} video />;
 }
 
 function PlusTile() {
@@ -180,25 +184,35 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute }: MyR
           accessibilityHint={`Turns sound ${muted ? 'on' : 'off'}`}
         />
         <Scrim from="top" height={insets.top + 96} />
-        <Scrim height={Math.round(height * 0.45)} />
+        <Scrim height={Math.round(height * 0.4)} />
         <View pointerEvents="box-none" style={[s.overlay, { paddingTop: insets.top, paddingBottom: insets.bottom + space.l }]}>
           <TopBar />
           <View pointerEvents="none" style={s.middle} />
-          <View style={s.mineInfo}>
-            <BigWords words={['your', 'reel.']} variant="displaySmall" />
-            <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-              {styleNames[style]} · tonight
-            </Text>
+          {/* Remake rides on the title row, so the stack stays clear of the reel's burned-in captions. */}
+          <View style={s.mine}>
+            <View style={s.mineInfo}>
+              <BigWords words={['your', 'reel.']} variant="displaySmall" />
+              <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+                {styleNames[style]} · tonight
+              </Text>
+            </View>
+            <Button variant="quiet" title="Remake" onPress={remake} accessibilityHint="Pick another style" style={s.remake} />
           </View>
-          <Button variant="quiet" title="Remake" onPress={remake} accessibilityHint="Pick another style" />
-          <Button
-            title={posted ? 'Posted' : 'Post'}
-            disabled={posted}
-            onPress={() => {
-              success();
-              setPosted(true);
-            }}
-          />
+          {posted ? (
+            <Animated.View entering={FadeIn.duration(motion.fadeMs)} style={s.posted} accessible accessibilityLabel="Posted">
+              <SymbolView name="checkmark.circle.fill" size={22} tintColor={videoChrome.text} />
+              <Text style={s.bold} maxFontSizeMultiplier={FIXED_MAX_SCALE}>Posted</Text>
+            </Animated.View>
+          ) : (
+            <Button
+              title="Post"
+              onPress={() => {
+                success();
+                setPosted(true);
+                AccessibilityInfo.announceForAccessibility('Posted');
+              }}
+            />
+          )}
         </View>
       </View>
     </OnVideo>
@@ -213,15 +227,22 @@ const s = StyleSheet.create({
   streak: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   bold: { fontWeight: '600' },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  middle: { flex: 1, justifyContent: 'center', gap: space.s },
-  clipCount: { marginBottom: space.m },
-  emptyPlus: { marginTop: space.l, flexDirection: 'row' },
-  rowBleed: { marginHorizontal: -space.side, flexGrow: 0 },
+  middle: { flex: 1 },
+  hero: { marginTop: space.xl, gap: space.xs },
+  label: { marginTop: space.xxl, marginBottom: space.m },
+  strip: { flex: 1, minHeight: 140, marginHorizontal: -space.side },
   row: { paddingHorizontal: space.side, gap: space.s },
-  tile: { width: 64, height: 112, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  plus: { alignItems: 'center', justifyContent: 'center' },
-  play: { position: 'absolute', left: space.s, bottom: space.s, width: 12, height: 12 },
+  empty: { flexDirection: 'row', marginTop: space.xxl },
+  emptyWords: { flex: 1, justifyContent: 'center', gap: space.xs, paddingLeft: space.s },
+  tile: { aspectRatio: 9 / 16, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  plus: { aspectRatio: 9 / 32, alignItems: 'center', justifyContent: 'center' },
+  stamp: { position: 'absolute', left: space.s, right: space.s, bottom: space.s, flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  time: { color: videoChrome.text, fontWeight: '600', flexShrink: 1 },
   pressed: { opacity: 0.6 },
-  hint: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xl, minHeight: 20 },
-  mineInfo: { gap: space.xs, marginBottom: space.s },
+  hint: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.l, minHeight: 20 },
+  mine: { flexDirection: 'row', alignItems: 'flex-end', gap: space.m, marginBottom: space.l },
+  mineInfo: { flex: 1, gap: space.xs },
+  // The label, not its 44 pt tap area, sits on the right margin and on the style line.
+  remake: { marginRight: -space.m, marginBottom: -space.m },
+  posted: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.s },
 });

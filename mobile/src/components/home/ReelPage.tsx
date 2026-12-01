@@ -45,7 +45,7 @@ export function premiereLabel(premiere: Reel['premiere']) {
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-/** Soft dark scrim under text on video, so it reads on any footage. */
+/** Soft dark scrim under text on video, so it reads on any footage. From the bottom it is mid-dark 30% of the way up. */
 export function Scrim({ height, from = 'bottom' }: { height: number; from?: 'top' | 'bottom' }) {
   const clear = `${videoChrome.bg}00`;
   const mid = `${videoChrome.bg}A6`;
@@ -54,6 +54,7 @@ export function Scrim({ height, from = 'bottom' }: { height: number; from?: 'top
     <LinearGradient
       pointerEvents="none"
       colors={from === 'bottom' ? [clear, mid, deep] : [deep, mid, clear]}
+      locations={from === 'bottom' ? [0, 0.3, 1] : null}
       style={[s.scrim, from === 'bottom' ? { bottom: 0 } : { top: 0 }, { height }]}
     />
   );
@@ -162,16 +163,21 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
             </GestureDetector>
             {/* Same top scrim as your own reel: the status bar, the pill and a back button read on bright footage. */}
             <Scrim from="top" height={insets.top + 96} />
-            <Scrim height={Math.round(height * 0.45)} />
+            {/* Starts under the captions' band and is mid-dark by the top of the action column. */}
+            <Scrim height={Math.round(height * 0.4)} />
             {burst && <HeartBurst key={burst.id} x={burst.x} y={burst.y} />}
+            {/* Sound sits up top, level with the pill: the reels' burned-in captions fill the middle band of the frame
+                (about 54-65% of its height, nearly edge to edge), so the column below stays short enough to start under it. */}
+            <View style={[s.sound, { top: insets.top + space.xs }]}>
+              <Action
+                icon={muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'}
+                label={muted ? 'Turn sound on' : 'Turn sound off'}
+                onPress={onToggleMute}
+              />
+            </View>
             <View pointerEvents="box-none" style={[s.chrome, { paddingBottom: insets.bottom + space.l }]}>
               <View style={s.grow}>{byline}</View>
               <View style={s.actions}>
-                <Action
-                  icon={muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'}
-                  label={muted ? 'Turn sound on' : 'Turn sound off'}
-                  onPress={onToggleMute}
-                />
                 <Action
                   icon="heart.fill"
                   tint={reel.likedByMe ? videoChrome.red : undefined}
@@ -246,9 +252,10 @@ const s = StyleSheet.create({
   byline: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 44, paddingBottom: space.xs },
   shrink: { flexShrink: 1 },
   name: { fontWeight: '600' },
-  actions: { alignItems: 'center', gap: space.s },
+  actions: { alignItems: 'center' },
+  sound: { position: 'absolute', right: space.s },
   // No shadow: the bottom scrim already sits behind this column, and a shadow on a clear view is slow to draw.
-  action: { minWidth: 52, minHeight: 52, alignItems: 'center', justifyContent: 'center' },
+  action: { minWidth: 52, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
   count: { fontWeight: '600', marginTop: 2 },
   burst: { position: 'absolute', width: BURST, height: BURST },

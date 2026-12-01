@@ -41,8 +41,16 @@ function App({ fontsReady }: { fontsReady: boolean }) {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={navTheme}>
-        {/* Screen titles use the display face, like the Friends tab's large title. */}
-        <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal', headerTitleStyle: { fontFamily: fonts.display } }}>
+        {/* Screen titles use the display face, like the Friends tab's large title. On Liquid Glass the title takes its
+            colour from headerTintColor (system white or black without it); it also tints the header buttons. */}
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            headerBackButtonDisplayMode: 'minimal',
+            headerTitleStyle: { fontFamily: fonts.display },
+            headerTintColor: colors.text,
+          }}
+        >
           <Stack.Protected guard={me.onboarded} redirectTo="/onboarding">
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="profile" options={{ headerShown: true, title: 'Profile' }} />

@@ -1,165 +1,153 @@
 // Pieces shared by the Friends tab, a friend's page, Profile and Privacy.
-import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { Billing, GenreTag, Glow, Laurels, Poster, Shade } from '@/components/film';
 import { isLocked, premiereLabel } from '@/components/home/ReelPage';
-import { useFirstFrame } from '@/components/ReelVideo';
-import { Avatar, Text } from '@/components/ui';
-import { styleNames } from '@/data/mock';
+import { BigWords, Press, Text } from '@/components/ui';
+import { genre } from '@/data/mock';
 import { useStore } from '@/data/store';
-import type { Reel, User } from '@/data/types';
+import type { Reel } from '@/data/types';
 import { radius, space, useTheme, videoChrome } from '@/theme';
 
 /** True at the accessibility text sizes, where rows stack their controls under the label instead of squeezing it. */
 export const useStackedRows = () => useWindowDimensions().fontScale >= 1.5;
 
-/** Quiet sentence-case label above a list section. */
-export function SectionLabel({ children }: { children: string }) {
-  return (
-    <Text variant="subhead" color="textMuted" accessibilityRole="header" style={s.label}>
-      {children}
-    </Text>
-  );
-}
+// A heading grows as iOS's own 22 pt Title 2 does (58 pt at the largest size), so it stays bigger than the body text
+// under it (53 pt there). The display cap is for big words on screens that cannot scroll; these screens scroll.
+const HEADING_SCALE = 58 / 22;
 
-/** Yellow flame and the number of days. Nothing for a streak of 0. */
-export function Streak({ days }: { days: number }) {
-  const { colors } = useTheme();
-  const { fontScale } = useWindowDimensions();
-  if (!days) return null;
+/** A section heading: TikTok Sans, lowercase, with a quiet count after it when there is one (5, "2 of 7"). */
+export function Heading({ children, count }: { children: string; count?: number | string }) {
   return (
-    <View accessible accessibilityLabel={`${days} day streak`} style={s.streak}>
-      <SymbolView name="flame.fill" size={15 * fontScale} tintColor={colors.yellow} />
-      <Text variant="subhead" style={s.semibold}>
-        {days}
-      </Text>
+    <View accessible accessibilityRole="header" accessibilityLabel={count === undefined ? children : `${children}, ${count}`} style={s.heading}>
+      <Text variant="displaySmall" maxFontSizeMultiplier={HEADING_SCALE} style={s.headingText}>{children}</Text>
+      {count !== undefined && <Text variant="displaySmall" color="textMuted" maxFontSizeMultiplier={HEADING_SCALE} style={s.headingText}>{count}</Text>}
     </View>
   );
 }
 
-type ChipProps = { title: string; onPress: () => void; disabled?: boolean; accessibilityLabel: string };
+type ChipProps = { title: string; onPress: () => void; disabled?: boolean; haptic?: boolean; accessibilityLabel: string };
 
-/** Small filled pill for row actions (Accept, Nudge, Unblock). 36 pt plus hitSlop makes a 44 pt target. */
-export function Chip({ title, onPress, disabled = false, accessibilityLabel }: ChipProps) {
+/** Small quiet pill for row actions (Accept, Knock, Unblock). 36 pt plus hitSlop makes a 44 pt target. */
+export function Chip({ title, onPress, disabled, haptic, accessibilityLabel }: ChipProps) {
   const { colors } = useTheme();
   return (
-    <Pressable
+    <Press
       onPress={onPress}
       disabled={disabled}
+      haptic={haptic}
       hitSlop={4}
-      accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled }}
-      style={({ pressed }) => [s.chip, !disabled && { backgroundColor: colors.line }, pressed && s.pressed]}
+      style={[s.chip, { backgroundColor: colors.line }]}
     >
-      <Text variant="subhead" color={disabled ? 'textMuted' : 'text'} maxFontSizeMultiplier={1.4} style={s.semibold}>
-        {title}
-      </Text>
-    </Pressable>
+      <Text variant="subhead" maxFontSizeMultiplier={1.4} style={s.semibold}>{title}</Text>
+    </Press>
   );
 }
 
-/** Big avatar, username in the display face, streak. */
-export function ProfileHeader({ user }: { user: Pick<User, 'username' | 'color' | 'streak'> }) {
+/** A name in the display face with the streak in laurels under it. */
+export function NameAndStreak({ name, streak }: { name: string; streak: number }) {
+  const nights = `${streak} ${streak === 1 ? 'night' : 'nights'}`;
   return (
-    <View
-      accessible
-      accessibilityRole="header"
-      accessibilityLabel={`${user.username}${user.streak ? `, ${user.streak} day streak` : ''}`}
-      style={s.header}
-    >
-      <Avatar user={user} size={96} />
-      <Text variant="displaySmall" style={s.centered}>
-        {user.username}
-      </Text>
-      <Streak days={user.streak} />
+    <View accessible accessibilityRole="header" accessibilityLabel={streak ? `${name}, ${nights} in a row` : name} style={s.name}>
+      <Text variant="displayMedium" numberOfLines={1} adjustsFontSizeToFit>{name}</Text>
+      {streak > 0 ? <Laurels size={22}>{nights}</Laurels> : <Text variant="subhead" color="textMuted">no streak. yet.</Text>}
     </View>
   );
 }
 
-const GAP = 2;
+const GAP = space.m;
 
 /**
- * Three columns of 9:16 tiles, each showing the reel's first frame and its date. A tile opens the reel.
- * A post-to-see reel shows its first frame blurred past reading under a lock, and a tap opens the camera.
+ * Split a list into the rows of a poster wall: the first item alone at the top, then rows of two, then rows of
+ * three, sized so that no row is left short. (Two items are one row of two.)
  */
-export function ReelGrid({ reels }: { reels: Reel[] }) {
+function billed<T>(items: T[]): T[][] {
+  const n = items.length;
+  const rest = n - 1;
+  const twos = (3 - (rest % 3)) % 3; // rows of two needed before the rest divides by three
+  const sizes = n < 3 ? [n] : [1, ...Array<number>(twos).fill(2), ...Array<number>((rest - twos * 2) / 3).fill(3)];
+  let at = 0;
+  return sizes.filter(Boolean).map((size) => items.slice(at, (at += size)));
+}
+if (__DEV__) {
+  for (let n = 0; n < 40; n++) {
+    const rows = billed(Array.from({ length: n }, (_, i) => i));
+    console.assert(rows.flat().length === n && rows.every((r, i) => r.length >= 1 && r.length <= 3 && (i === 0 || r.length > 1)), `billed(${n})`);
+  }
+}
+
+/**
+ * Reels as a wall of posters, newest first: the newest gets top billing on its own with the glow behind it, the next
+ * ones go two to a row, older ones three, and the last row is always full. A poster opens its reel. A post-to-see
+ * reel shows its poster blurred past reading, and a tap opens the camera.
+ */
+export function Filmography({ reels }: { reels: Reel[] }) {
   const { width } = useWindowDimensions();
   const { demo } = useStore();
-  if (!reels.length) {
-    return (
-      <Text color="textMuted" style={s.centered}>
-        no reels yet.
-      </Text>
-    );
-  }
-  const tile = (width - GAP * 2) / 3;
+  const inner = width - space.side * 2;
   return (
-    <View style={s.grid}>
-      {reels.map((r) => (
-        <Tile key={r.id} reel={r} width={tile} locked={isLocked(r, demo)} />
-      ))}
+    <View style={s.wall}>
+      {billed(reels).map((row, i) => {
+        const top = row.length === 1;
+        const w = top ? Math.round(inner * 0.62) : (inner - GAP * (row.length - 1)) / row.length;
+        return (
+          <View key={i} style={s.wallRow}>
+            {/* Centred behind the top poster, which is about 1.1 x the column tall. */}
+            {top && <Glow size={inner * 1.5} style={{ position: 'absolute', left: -inner * 0.25, top: -inner * 0.2 }} />}
+            {row.map((r) => (
+              <ReelPoster key={r.id} reel={r} width={w} top={top} locked={isLocked(r, demo)} />
+            ))}
+          </View>
+        );
+      })}
     </View>
   );
 }
 
-function Tile({ reel, width, locked }: { reel: Reel; width: number; locked: boolean }) {
+function ReelPoster({ reel, width, top, locked }: { reel: Reel; width: number; top: boolean; locked: boolean }) {
   const router = useRouter();
-  const frame = useFirstFrame(reel.video);
+  const g = genre[reel.style];
   const date = premiereLabel(reel.premiere);
   return (
-    <Pressable
+    <Press
       onPress={() => (locked ? router.dismissTo('/camera') : router.push({ pathname: '/reel/[id]', params: { id: reel.id } }))}
-      accessibilityRole="button"
-      accessibilityLabel={locked ? `Reel from ${date}, locked` : `${styleNames[reel.style]} reel, ${date}`}
+      accessibilityLabel={locked ? `Reel from ${date}, locked` : `${g.name} reel, ${date}`}
       accessibilityHint={locked ? 'Post your own reel to see it. Opens the camera.' : 'Plays the reel'}
-      style={({ pressed }) => [{ width, height: (width * 16) / 9 }, s.tile, pressed && s.pressed]}
     >
-      {locked ? (
-        <>
-          {/* expo-image's blurRadius skips a video thumbnail source, so the blur is a view over the frame. */}
-          {frame && <Image source={frame} style={StyleSheet.absoluteFill} contentFit="cover" />}
-          <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill} />
-          <View style={[s.lock, s.lockShade]}>
-            <SymbolView name="lock.fill" size={22} tintColor={videoChrome.text} />
-            <Text variant="caption" maxFontSizeMultiplier={1.6} style={[s.semibold, { color: videoChrome.text }]}>
-              post to see.
-            </Text>
-          </View>
-        </>
-      ) : frame ? (
-        <Image source={frame} style={StyleSheet.absoluteFill} contentFit="cover" transition={220} />
-      ) : (
-        <View style={s.lock}>
-          <Text variant="caption" maxFontSizeMultiplier={1.6} style={{ color: videoChrome.textMuted }}>
-            {styleNames[reel.style]}
-          </Text>
+      <Poster source={locked ? null : reel.poster} tilt={top ? -1.5 : 0} still style={{ width }}>
+        {locked && <Image source={reel.poster} blurRadius={40} contentFit="cover" style={StyleSheet.absoluteFill} />}
+        <Shade />
+        {/* The top poster's title already names its genre, so it carries no tag. */}
+        {locked ? (
+          <SymbolView name="lock.fill" size={15} tintColor={videoChrome.text} style={s.tag} />
+        ) : (
+          !top && <GenreTag id={reel.style} style={s.tag} />
+        )}
+        <View style={s.credits}>
+          {locked ? (
+            <BigWords words={['post', 'to', 'see.']} size={top ? 28 : 17} />
+          ) : (
+            top && <BigWords words={`${g.name}.`.split(' ')} size={Math.round(width * 0.15)} dot={g.color} />
+          )}
+          <Billing size={top ? 20 : 15} color="bulb">{date}</Billing>
         </View>
-      )}
-      <LinearGradient colors={['transparent', `${videoChrome.bg}B3`]} style={s.scrim}>
-        <Text variant="caption" maxFontSizeMultiplier={1.6} style={[s.semibold, { color: videoChrome.text }]}>
-          {date}
-        </Text>
-      </LinearGradient>
-    </Pressable>
+      </Poster>
+    </Press>
   );
 }
 
 const s = StyleSheet.create({
-  label: { fontWeight: '600', marginTop: space.xl, marginBottom: space.xs },
-  streak: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space.s, marginTop: space.xl, marginBottom: space.m },
+  headingText: { fontSize: 22 },
   semibold: { fontWeight: '600' },
   chip: { minHeight: 36, minWidth: 44, borderRadius: radius.pill, paddingHorizontal: space.l, alignItems: 'center', justifyContent: 'center' },
-  pressed: { opacity: 0.6 },
-  header: { alignItems: 'center', gap: space.s, paddingHorizontal: space.side, paddingTop: space.l, paddingBottom: space.xl },
-  centered: { textAlign: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
-  tile: { backgroundColor: videoChrome.surface, overflow: 'hidden' },
-  lock: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: space.s, padding: space.s },
-  lockShade: { backgroundColor: `${videoChrome.bg}66` },
-  scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: space.s, paddingTop: space.xl, paddingBottom: space.s },
+  name: { alignItems: 'flex-start', gap: space.s, paddingTop: space.l },
+  wall: { gap: GAP },
+  wallRow: { flexDirection: 'row', justifyContent: 'center', gap: GAP },
+  tag: { position: 'absolute', top: space.s, left: space.s },
+  credits: { position: 'absolute', left: space.s, right: space.s, bottom: space.s, gap: space.xs },
 });

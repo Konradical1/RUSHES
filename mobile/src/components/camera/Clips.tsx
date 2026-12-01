@@ -1,133 +1,227 @@
 import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import { useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import { useEffect, useState, type ComponentProps } from 'react';
+import { Alert, Modal, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation, FadeIn, interpolate, LayoutAnimationConfig, useAnimatedStyle, useReducedMotion, useSharedValue,
+  withSpring, withTiming,
+} from 'react-native-reanimated';
 // Not the react-native-screens one used elsewhere: inside a Modal it reports no insets.
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
+import { Billing, Poster, Shade } from '@/components/film';
 import { GlassButton } from '@/components/Glass';
-import { Scrim } from '@/components/home/ReelPage';
 import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
-import { Text } from '@/components/ui';
+import { Press, Text } from '@/components/ui';
 import type { Clip } from '@/data/types';
-import { FIXED_MAX_SCALE, OnVideo, space, videoChrome } from '@/theme';
+import { motion, OnVideo, radius, space, videoChrome } from '@/theme';
 
-const TILE_W = 48;
-const TILE_H = 64;
+const OBJECT = motion.object;
+const SNAP = motion.snap;
+// Plain objects, so a worklet that uses them captures them alone and not all of `motion` (its CSS easing cannot be copied to the UI thread).
+const ENTER = { duration: motion.screenMs, easing: motion.ease };
+const LEAVE = { duration: motion.swapMs, easing: motion.ease };
 
-const describe = (clip: Clip) =>
-  `${clip.kind === 'video' ? 'Clip' : 'Photo'} from ${new Date(clip.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+const describe = (clip: Clip, take: number) =>
+  `Take ${take}, a ${clip.kind === 'video' ? 'clip' : 'photo'} from ${new Date(clip.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 
-type ClipStripProps = { clips: Clip[]; emptyText: string; onOpen: (clip: Clip) => void };
-
-/** Today's clips, newest last, with a count above. Scrolls to the newest when one is added. */
-export function ClipStrip({ clips, emptyText, onOpen }: ClipStripProps) {
-  const scroll = useRef<ScrollViewInstance>(null);
-  const reduceMotion = useReducedMotion();
-
+/** One of today's clips as a poster: the photo itself, or a clip's first frame. A file that will not load leaves the quiet dark frame. */
+export function ClipPoster({ clip, children, ...poster }: { clip: Clip } & Omit<ComponentProps<typeof Poster>, 'source'>) {
+  const frame = useFirstFrame(clip.kind === 'video' ? clip.uri : null);
   return (
-    <View style={s.strip}>
-      <Text variant="caption" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.count}>
-        {clips.length ? `${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} so far` : emptyText}
-      </Text>
-      {clips.length > 0 && (
-        <ScrollView
-          ref={scroll}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={s.row}
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: !reduceMotion })}
-        >
-          {clips.map((clip) => (
-            <Tile key={clip.id} clip={clip} onPress={() => onOpen(clip)} />
-          ))}
-        </ScrollView>
-      )}
-    </View>
+    <Poster {...poster}>
+      <Image source={clip.kind === 'video' ? frame : clip.uri} contentFit="cover" style={StyleSheet.absoluteFill} />
+      {children}
+    </Poster>
   );
 }
 
-function Tile({ clip, onPress }: { clip: Clip; onPress: () => void }) {
-  const thumb = useFirstFrame(clip.kind === 'video' ? clip.uri : null);
-  const [imageFailed, setFailed] = useState(false);
-  const failed = imageFailed || thumb === null;
-  const source = clip.kind === 'video' ? thumb : clip.uri;
+// Front to back: degrees of tilt, and an offset as a share of the poster's width. The front one stands straight: it is
+// the one that flies in, and a tilted card has to be drawn into a bitmap to keep its edges smooth, which would blur in flight.
+const FAN = [{ tilt: 0, x: 0, y: 0 }, { tilt: -5, x: -0.14, y: 0.03 }, { tilt: 7, x: 0.16, y: 0.05 }];
+
+type ClipStackProps = {
+  clips: Clip[]; // oldest first
+  width: number; // of one poster
+  /** Where a new clip flies in from, relative to its place on the stack: an offset in pt and a starting scale. */
+  from: { x: number; y: number; scale: number };
+  onOpen: () => void;
+};
+
+/**
+ * Today's clips as a fanned stack, newest on top; a tap opens the newest. A clip added while the stack is on screen
+ * flies in and lands with the object spring (it fades in with Reduce Motion). With no clips it is an empty space of the same size.
+ */
+export function ClipStack({ clips, width, from, onOpen }: ClipStackProps) {
+  const reduced = useReducedMotion();
+  const top = clips.slice(-FAN.length);
+
+  const flyIn = () => {
+    'worklet';
+    return {
+      initialValues: { transform: [{ translateX: from.x }, { translateY: from.y }, { scale: from.scale }, { rotate: '-8deg' }] },
+      animations: {
+        transform: [
+          { translateX: withSpring(0, OBJECT) }, { translateY: withSpring(0, OBJECT) },
+          { scale: withSpring(1, OBJECT) }, { rotate: withSpring('0deg', OBJECT) },
+        ],
+      },
+    };
+  };
 
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={describe(clip)} accessibilityHint="Opens it full screen" style={s.tile}>
-      {failed ? (
-        <SymbolView name="exclamationmark.triangle" size={16} tintColor={videoChrome.textMuted} />
-      ) : (
-        source && <Image source={source} contentFit="cover" style={StyleSheet.absoluteFill} onError={() => setFailed(true)} />
-      )}
-      {clip.kind === 'video' && (
-        <View style={s.badge}>
-          <SymbolView name="play.fill" size={9} tintColor={videoChrome.text} />
-        </View>
-      )}
-    </Pressable>
+    <Press
+      onPress={onOpen}
+      disabled={!clips.length}
+      accessibilityElementsHidden={!clips.length} // empty, it is only room for the first take, and VoiceOver skips it
+      accessibilityLabel={`${clips.length} ${clips.length === 1 ? 'take' : 'takes'} today`}
+      accessibilityHint="Opens the newest one"
+      style={[s.stack, { width }]}
+    >
+      {/* Nothing flies when the stack first appears, only when a clip joins it. */}
+      <LayoutAnimationConfig skipEntering>
+        {top.map((clip, i) => {
+          const place = FAN[top.length - 1 - i];
+          return (
+            <Animated.View key={clip.id} entering={reduced ? FadeIn.duration(motion.swapMs) : flyIn} style={StyleSheet.absoluteFill}>
+              {/* An older clip slides back as a newer one lands on it. A tilted one is drawn once into a bitmap with a
+                  clear margin, so its edges come out smooth instead of stepped. */}
+              <Animated.View
+                shouldRasterizeIOS={place.tilt !== 0 && !reduced}
+                style={[s.margin, {
+                  transform: [{ translateX: place.x * width }, { translateY: place.y * width }, { rotate: reduced ? '0deg' : `${place.tilt}deg` }],
+                  transitionProperty: 'transform', transitionDuration: motion.screenMs, transitionTimingFunction: motion.easeCss,
+                }]}
+              >
+                <ClipPoster clip={clip} style={{ width }} />
+              </Animated.View>
+            </Animated.View>
+          );
+        })}
+      </LayoutAnimationConfig>
+    </Press>
   );
 }
 
-/** Full-screen look at one clip, with Done and Delete (confirmed by a system alert). Mount it only while open. */
-export function ClipPreview({ clip, onClose, onDelete }: { clip: Clip; onClose: () => void; onDelete: () => void }) {
-  const [failed, setFailed] = useState(false);
+type ClipPreviewProps = {
+  clips: Clip[]; // oldest first, never empty
+  onClose: () => void;
+  onDelete: (clip: Clip) => void; // after the system alert confirms it
+};
+
+/**
+ * Today's takes full screen, opened on the newest: swipe sideways for the others, drag down (or Done) to put them
+ * away. The drag is followed 1:1 and released with its own speed. Mount it only while open.
+ */
+export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
+  const { width, height } = useWindowDimensions();
+  const [index, setIndex] = useState(clips.length - 1);
+  const [failed, setFailed] = useState<string[]>([]);
+  const shown = useSharedValue(0); // 0 to 1: in on mount, out on close
+  const y = useSharedValue(0); // how far it has been dragged down
+  const grabbedAt = useSharedValue(0);
+  const clip = clips[Math.min(index, clips.length - 1)];
+
+  useEffect(() => {
+    shown.set(withTiming(1, ENTER));
+  }, [shown]);
+
+  const close = () => {
+    shown.set(withTiming(0, LEAVE, () => scheduleOnRN(onClose)));
+  };
+
+  const drag = usePanGesture({
+    activeOffsetY: 12,
+    failOffsetX: [-16, 16],
+    onBegin: () => {
+      cancelAnimation(y); // a finger catches it on its way back up
+    },
+    onActivate: () => {
+      grabbedAt.set(y.get());
+    },
+    onUpdate: (e) => {
+      y.set(Math.max(0, grabbedAt.get() + e.translationY));
+    },
+    onDeactivate: (e) => {
+      if (!e.canceled && (y.get() > height * 0.18 || e.velocityY > 900)) {
+        y.set(withSpring(height, { ...SNAP, velocity: e.velocityY }));
+        shown.set(withTiming(0, ENTER, () => scheduleOnRN(onClose)));
+      } else {
+        y.set(withSpring(0, { ...SNAP, velocity: e.velocityY }));
+      }
+    },
+  });
+
+  const backdrop = useAnimatedStyle(() => ({ opacity: shown.get() * interpolate(y.get(), [0, height * 0.6], [1, 0.3], 'clamp') }));
+  const card = useAnimatedStyle(() => ({
+    opacity: shown.get(),
+    transform: [{ translateY: y.get() }, { scale: (0.94 + 0.06 * shown.get()) * (1 - (0.3 * y.get()) / height) }],
+  }));
 
   const confirmDelete = () =>
-    Alert.alert('Delete this clip?', "It won't be in your next reel.", [
+    Alert.alert('Delete this take?', "It won't be in tonight's reel.", [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: onDelete },
+      { text: 'Delete', style: 'destructive', onPress: () => onDelete(clip) },
     ]);
 
   return (
-    <Modal visible animationType="fade" presentationStyle="fullScreen" supportedOrientations={['portrait']} onRequestClose={onClose}>
+    <Modal visible transparent animationType="none" supportedOrientations={['portrait']} onRequestClose={close}>
       <OnVideo>
-        <View style={s.preview}>
-          {clip.kind === 'video' ? (
-            <ReelVideo source={clip.uri} active muted={false} posterColor={videoChrome.bg} accessibilityLabel={describe(clip)} />
-          ) : failed ? (
-            <View style={[StyleSheet.absoluteFill, s.center]}>
-              <Text variant="subhead" color="textMuted">This clip didn't load.</Text>
-            </View>
-          ) : (
-            <Image
-              source={clip.uri}
-              contentFit="cover"
-              style={StyleSheet.absoluteFill}
-              onError={() => setFailed(true)}
-              accessible
-              accessibilityLabel={describe(clip)}
-            />
-          )}
-          {/* Cover-fit puts the photo under the status bar; the scrim keeps the clock and Done readable. */}
-          <Scrim from="top" height={120} />
-          <SafeAreaView edges={['top', 'bottom']} style={s.previewChrome}>
-            <View style={s.previewTop}>
-              <GlassButton label="Done" title="Done" onPress={onClose} />
-            </View>
-            <GlassButton label="Delete" title="Delete" icon="trash" iconColor={videoChrome.red} onPress={confirmDelete} />
-          </SafeAreaView>
-        </View>
+        <Animated.View style={[StyleSheet.absoluteFill, s.backdrop, backdrop]} />
+        <GestureDetector gesture={drag}>
+          <Animated.View style={[s.card, card]}>
+            <ScrollView
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              contentOffset={{ x: (clips.length - 1) * width, y: 0 }}
+              // The take turns over as the page crosses the middle, so the slate, Delete and the playing clip follow the finger.
+              scrollEventThrottle={16}
+              onScroll={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
+            >
+              {clips.map((c, i) => (
+                <View key={c.id} accessible accessibilityRole="image" accessibilityLabel={describe(c, i + 1)} style={{ width, height }}>
+                  {failed.includes(c.id) ? (
+                    <View style={[StyleSheet.absoluteFill, s.center]}>
+                      <Text variant="subhead" color="textMuted">This take didn't load.</Text>
+                    </View>
+                  ) : c.kind === 'video' && c === clip ? (
+                    <ReelVideo source={c.uri} active muted={false} posterColor={videoChrome.bg} />
+                  ) : (
+                    <StillOf clip={c} onError={() => setFailed((ids) => [...ids, c.id])} />
+                  )}
+                </View>
+              ))}
+            </ScrollView>
+            {/* Cover-fit puts the picture under the status bar; the shade keeps the clock, the take and Done readable. */}
+            <Shade from="top" height={150} />
+            <SafeAreaView edges={['top', 'bottom']} pointerEvents="box-none" style={s.chrome}>
+              <View pointerEvents="box-none" style={s.top}>
+                <Billing size={28} color="bulb">{`Take ${index + 1}`}</Billing>
+                <GlassButton label="Done" title="Done" onPress={close} />
+              </View>
+              <GlassButton label="Delete this take" title="Delete" icon="trash" iconColor={videoChrome.red} onPress={confirmDelete} />
+            </SafeAreaView>
+          </Animated.View>
+        </GestureDetector>
       </OnVideo>
     </Modal>
   );
 }
 
+/** A photo, or the first frame of a clip that is not the one playing. */
+function StillOf({ clip, onError }: { clip: Clip; onError: () => void }) {
+  const frame = useFirstFrame(clip.kind === 'video' ? clip.uri : null);
+  return <Image source={clip.kind === 'video' ? frame : clip.uri} contentFit="cover" style={StyleSheet.absoluteFill} onError={onError} />;
+}
+
 const s = StyleSheet.create({
-  strip: { gap: space.s },
-  count: { paddingHorizontal: space.side, fontWeight: '600' },
-  row: { gap: space.s, paddingHorizontal: space.side, minHeight: TILE_H },
-  tile: {
-    width: TILE_W, height: TILE_H, borderRadius: space.s, overflow: 'hidden', backgroundColor: videoChrome.surface,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: videoChrome.line, alignItems: 'center', justifyContent: 'center',
-  },
-  badge: {
-    position: 'absolute', left: space.xs, bottom: space.xs, width: 18, height: 18, borderRadius: 9,
-    backgroundColor: videoChrome.bg, alignItems: 'center', justifyContent: 'center',
-  },
-  preview: { flex: 1, backgroundColor: videoChrome.bg },
+  stack: { aspectRatio: 9 / 16, zIndex: 1 }, // over its neighbours while a new clip flies in
+  margin: { padding: 2, margin: -2 },
+  backdrop: { backgroundColor: videoChrome.bg },
+  card: { flex: 1, borderRadius: radius.poster, overflow: 'hidden', backgroundColor: videoChrome.bg },
   center: { alignItems: 'center', justifyContent: 'center' },
-  previewChrome: { flex: 1, justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space.side, paddingBottom: space.l },
-  previewTop: { alignSelf: 'stretch', alignItems: 'flex-end', paddingTop: space.s },
+  chrome: { ...StyleSheet.absoluteFill, justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space.side, paddingBottom: space.l },
+  top: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: space.s },
 });

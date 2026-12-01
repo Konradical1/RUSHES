@@ -1,0 +1,248 @@
+import { BlurView } from 'expo-blur';
+import { Asset } from 'expo-asset';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router } from 'expo-router';
+import * as Sharing from 'expo-sharing';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { GestureDetector, useExclusiveGestures, useTapGesture } from 'react-native-gesture-handler';
+import Animated, { interpolate, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+
+import { reportOrBlock } from '@/components/home/moderation';
+import { ReelVideo } from '@/components/ReelVideo';
+import { Avatar, BigWords, Button, Text } from '@/components/ui';
+import { ME_ID, styleNames } from '@/data/mock';
+import { useStore } from '@/data/store';
+import type { Demo, Reel } from '@/data/types';
+import { tap } from '@/lib/feedback';
+// Pages are exactly one window tall and never scroll, so their text stops growing at FIXED_MAX_SCALE.
+import { FIXED_MAX_SCALE, OnVideo, space, videoChrome } from '@/theme';
+
+export type Insets = { top: number; bottom: number };
+
+/** Which premiere the friends feed shows: tonight's once it has happened, otherwise last night's. */
+export const feedPremiere = (demo: Demo): Reel['premiere'] => (demo.afterPremiere ? 'tonight' : 'lastNight');
+
+/** The line under "not here." wherever a reel is missing. */
+export const REEL_GONE = "this reel was removed, or it's from someone you blocked.";
+
+/** Post-to-see: friends' reels from the latest premiere stay locked until you have a reel for it. */
+export const isLocked = (reel: Reel, demo: Demo) =>
+  !demo.hasReelTonight && reel.userId !== ME_ID && reel.premiere === feedPremiere(demo);
+
+export function premiereLabel(premiere: Reel['premiere']) {
+  if (premiere === 'tonight') return 'tonight';
+  if (premiere === 'lastNight') return 'last night';
+  const [y, m, d] = premiere.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+/** Soft dark scrim under text on video, so it reads on any footage. */
+export function Scrim({ height, from = 'bottom' }: { height: number; from?: 'top' | 'bottom' }) {
+  const clear = `${videoChrome.bg}00`;
+  const mid = `${videoChrome.bg}A6`;
+  const deep = `${videoChrome.bg}E6`;
+  return (
+    <LinearGradient
+      pointerEvents="none"
+      colors={from === 'bottom' ? [clear, mid, deep] : [deep, mid, clear]}
+      style={[s.scrim, from === 'bottom' ? { bottom: 0 } : { top: 0 }, { height }]}
+    />
+  );
+}
+
+type Props = {
+  reel: Reel;
+  height: number;
+  insets: Insets;
+  near: boolean; // mount the player (the visible page and its neighbours)
+  active: boolean; // the visible page
+  muted: boolean;
+  onToggleMute: () => void;
+  locked: boolean;
+};
+
+/** One friend reel, full bleed: tap for sound, double-tap to like, actions on the right. */
+export function ReelPage({ reel, height, insets, near, active, muted, onToggleMute, locked }: Props) {
+  const { user, toggleLike, block } = useStore();
+  const author = user(reel.userId);
+  const name = author?.username ?? 'someone';
+  const mine = reel.userId === ME_ID;
+  const [burst, setBurst] = useState<{ id: number; x: number; y: number } | null>(null);
+  const sharing = useRef(false);
+
+  const like = () => {
+    tap();
+    toggleLike(reel.id);
+  };
+  const doubleTap = useTapGesture({
+    numberOfTaps: 2,
+    maxDelay: 300, // a single tap (sound) waits this long to rule out a second one
+    runOnJS: true,
+    onActivate: (e) => {
+      tap();
+      if (!reel.likedByMe) toggleLike(reel.id);
+      setBurst({ id: Date.now(), x: e.x, y: e.y });
+    },
+  });
+  const singleTap = useTapGesture({ runOnJS: true, onActivate: onToggleMute });
+  const taps = useExclusiveGestures(doubleTap, singleTap);
+
+  const share = async () => {
+    if (sharing.current) return;
+    sharing.current = true;
+    try {
+      // The share sheet needs a file on disk; a bundled reel is copied to the cache first.
+      const [file] = await Asset.loadAsync(reel.video);
+      if (!file.localUri) throw new Error('no local file');
+      await Sharing.shareAsync(file.localUri);
+    } catch {
+      Alert.alert("Couldn't share this reel", 'Try again in a moment.');
+    } finally {
+      sharing.current = false;
+    }
+  };
+
+  const byline = (
+    <Pressable
+      onPress={() => router.push(mine ? '/profile' : `/user/${reel.userId}`)}
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, ${styleNames[reel.style]}, ${premiereLabel(reel.premiere)}`}
+      accessibilityHint={mine ? 'Opens your profile' : 'Opens their page'}
+      style={s.byline}
+    >
+      {author && <Avatar user={author} size={40} />}
+      <View style={s.shrink}>
+        <Text style={s.name} numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{name}</Text>
+        <Text variant="subhead" color="textMuted" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+          {styleNames[reel.style]} · {premiereLabel(reel.premiere)}
+        </Text>
+      </View>
+    </Pressable>
+  );
+
+  return (
+    <OnVideo>
+      <View style={[s.page, { height }]}>
+        {near && <ReelVideo source={reel.video} active={active && !locked} muted={muted} fill />}
+        {locked ? (
+          <>
+            <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill} />
+            <View style={[s.lock, { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.l }]}>
+              <View style={s.lockWords}>
+                <View style={s.lockByline}>{byline}</View>
+                <BigWords words={['post', 'to', 'see.']} />
+                <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>your friends' reels unlock when yours exists.</Text>
+              </View>
+              <Button title="Open camera" onPress={() => router.navigate('/camera')} />
+            </View>
+          </>
+        ) : (
+          <>
+            <GestureDetector gesture={taps}>
+              <View
+                style={StyleSheet.absoluteFill}
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={`${name}'s reel, sound ${muted ? 'off' : 'on'}`}
+                accessibilityHint={`Turns sound ${muted ? 'on' : 'off'}`}
+                onAccessibilityTap={onToggleMute}
+              />
+            </GestureDetector>
+            {/* Same top scrim as your own reel: the status bar, the pill and a back button read on bright footage. */}
+            <Scrim from="top" height={insets.top + 96} />
+            <Scrim height={Math.round(height * 0.45)} />
+            {burst && <HeartBurst key={burst.id} x={burst.x} y={burst.y} />}
+            <View pointerEvents="box-none" style={[s.chrome, { paddingBottom: insets.bottom + space.l }]}>
+              <View style={s.grow}>{byline}</View>
+              <View style={s.actions}>
+                <Action
+                  icon={muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'}
+                  label={muted ? 'Turn sound on' : 'Turn sound off'}
+                  onPress={onToggleMute}
+                />
+                <Action
+                  icon="heart.fill"
+                  tint={reel.likedByMe ? videoChrome.red : undefined}
+                  count={reel.likes}
+                  label={`Like, ${reel.likes} likes`}
+                  selected={reel.likedByMe}
+                  onPress={like}
+                />
+                <Action
+                  icon="bubble.right.fill"
+                  count={reel.comments.length}
+                  label={`Comments, ${reel.comments.length}`}
+                  onPress={() => router.push(`/comments/${reel.id}`)}
+                />
+                <Action icon="arrowshape.turn.up.right.fill" label="Share reel" onPress={share} />
+                {!mine && <Action icon="ellipsis" label="More" onPress={() => reportOrBlock('reel', name, () => block(reel.userId))} />}
+              </View>
+            </View>
+          </>
+        )}
+      </View>
+    </OnVideo>
+  );
+}
+
+type ActionProps = { icon: SFSymbol; label: string; onPress: () => void; count?: number; tint?: string; selected?: boolean };
+
+function Action({ icon, label, onPress, count, tint = videoChrome.text, selected }: ActionProps) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={selected === undefined ? undefined : { selected }}
+      style={({ pressed }) => [s.action, pressed && s.pressed]}
+    >
+      <SymbolView name={icon} size={28} tintColor={tint} />
+      {count !== undefined && (
+        <Text variant="caption" style={s.count} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+          {count}
+        </Text>
+      )}
+    </Pressable>
+  );
+}
+
+/** The one flourish: a heart that pops at the double-tap point. With Reduce Motion it only fades. */
+function HeartBurst({ x, y }: { x: number; y: number }) {
+  const reduced = useReducedMotion();
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.set(withTiming(1, { duration: 700, reduceMotion: ReduceMotion.Never }));
+  }, [t]);
+  const style = useAnimatedStyle(() => ({
+    opacity: interpolate(t.get(), [0, 0.15, 0.6, 1], [0, 1, 1, 0]),
+    transform: [{ scale: reduced ? 1 : interpolate(t.get(), [0, 0.25, 0.4, 1], [0.4, 1.2, 1, 1.1]) }],
+  }));
+  return (
+    <Animated.View pointerEvents="none" style={[s.burst, { left: x - BURST / 2, top: y - BURST / 2 }, style]}>
+      <SymbolView name="heart.fill" size={BURST} tintColor={videoChrome.red} />
+    </Animated.View>
+  );
+}
+
+const BURST = 96;
+
+const s = StyleSheet.create({
+  page: { backgroundColor: videoChrome.bg, overflow: 'hidden' },
+  scrim: { position: 'absolute', left: 0, right: 0 },
+  chrome: { ...StyleSheet.absoluteFill, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: space.side, paddingRight: space.s, gap: space.m },
+  grow: { flex: 1 },
+  byline: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 44, paddingBottom: space.xs },
+  shrink: { flexShrink: 1 },
+  name: { fontWeight: '600' },
+  actions: { alignItems: 'center', gap: space.s },
+  // No shadow: the bottom scrim already sits behind this column, and a shadow on a clear view is slow to draw.
+  action: { minWidth: 52, minHeight: 52, alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.6 },
+  count: { fontWeight: '600', marginTop: 2 },
+  burst: { position: 'absolute', width: BURST, height: BURST },
+  lock: { ...StyleSheet.absoluteFill, paddingHorizontal: space.side, gap: space.xl },
+  lockWords: { flex: 1, justifyContent: 'center', gap: space.m },
+  lockByline: { marginBottom: space.l },
+});

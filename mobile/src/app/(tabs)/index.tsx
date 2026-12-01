@@ -13,7 +13,7 @@ import { Countdown, Text, useNow } from '@/components/ui';
 import { ME_ID, myProfile } from '@/data/mock';
 import { useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
-import { FIXED_MAX_SCALE, OnVideo, radius, space, videoChrome } from '@/theme';
+import { FIXED_MAX_SCALE, OnVideo, radius, space, statusBar, videoChrome } from '@/theme';
 
 type Page = 'day' | Reel;
 
@@ -39,7 +39,7 @@ export default function Home() {
   // when they take focus (see (tabs)/_layout), so nothing resets it here; a sheet over Home keeps it light.
   useFocusEffect(
     useCallback(() => {
-      navigation.getParent()?.setOptions({ statusBarStyle: onVideo ? 'light' : 'auto', scrollEdgeEffects: { top: 'hidden', bottom: 'hidden' } });
+      navigation.getParent()?.setOptions({ ...statusBar(onVideo ? 'light' : 'auto'), scrollEdgeEffects: { top: 'hidden', bottom: 'hidden' } });
     }, [navigation, onVideo]),
   );
 

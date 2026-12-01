@@ -21,7 +21,7 @@ import { Button, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { Style } from '@/data/types';
 import { pop, success, tap } from '@/lib/feedback';
-import { light, motion, space, useTheme } from '@/theme';
+import { light, motion, space, statusBar, useTheme } from '@/theme';
 
 // Each entry in `words` is a unit that never breaks, which sets the line breaks.
 const PAGES: Copy[] = [
@@ -286,7 +286,7 @@ export default function Onboarding() {
   const flooded = page === 6;
   return (
     <View ref={stage} style={[s.fill, { backgroundColor: colors.bg }]}>
-      <Stack.Screen options={{ statusBarStyle: flooded ? (reelOn ? 'light' : 'dark') : 'auto' }} />
+      <Stack.Screen options={statusBar(flooded ? (reelOn ? 'light' : 'dark') : 'auto')} />
       <Animated.View style={[s.fill, s.fade, { opacity: leaving ? 0 : 1 }]}>
         <GestureDetector gesture={edge}>
           <View style={s.edge} />

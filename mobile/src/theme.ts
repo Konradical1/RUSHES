@@ -1,3 +1,4 @@
+import { isRunningInExpoGo } from 'expo';
 import { createContext, createElement, useContext, type ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
 
@@ -18,6 +19,12 @@ export const light: Colors = {
 };
 /** Anything drawn over a playing reel or the viewfinder uses this set, in light mode too. */
 export const videoChrome = dark;
+
+/**
+ * Screen options for the status bar text. Expo Go's Info.plist sets UIViewControllerBasedStatusBarAppearance to NO,
+ * and react-native-screens answers the option there with a red error, so in Expo Go it is left out and iOS picks.
+ */
+export const statusBar = (style: 'light' | 'dark' | 'auto') => (isRunningInExpoGo() ? {} : { statusBarStyle: style });
 
 export const fonts = { display: 'TikTokSans-Bold' } as const;
 

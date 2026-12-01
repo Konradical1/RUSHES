@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-screens/experimental';
 import { isLocked, REEL_GONE, ReelPage } from '@/components/home/ReelPage';
 import { BigWords, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
-import { space, useTheme } from '@/theme';
+import { space, statusBar, useTheme } from '@/theme';
 
 /** One reel full screen, opened from the reel grids. Same overlay and lock as Home. */
 export default function ReelScreen() {
@@ -33,7 +33,7 @@ export default function ReelScreen() {
   const locked = isLocked(reel, demo);
   return (
     <>
-      <Stack.Screen options={{ statusBarStyle: 'light' }} />
+      <Stack.Screen options={statusBar('light')} />
       <ReelPage
         reel={reel}
         height={height}

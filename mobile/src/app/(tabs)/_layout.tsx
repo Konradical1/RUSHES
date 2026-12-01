@@ -3,7 +3,7 @@ import { NativeTabs } from 'expo-router/native-tabs';
 import { useEffect } from 'react';
 import { DynamicColorIOS, Platform } from 'react-native';
 
-import { dark, light } from '@/theme';
+import { dark, light, statusBar } from '@/theme';
 
 // The real system tab bar (Liquid Glass on iOS 26+). The selected tint is ink or cream, picked by the
 // glass itself (it turns dark over video), so orange stays for the dot, the main button and the countdown.
@@ -16,8 +16,8 @@ export default function TabsLayout() {
   const navigation = useNavigation();
   const path = usePathname();
   useEffect(() => {
-    if (path === '/camera') navigation.setOptions({ statusBarStyle: 'light' });
-    else if (path.startsWith('/friends')) navigation.setOptions({ statusBarStyle: 'auto' });
+    if (path === '/camera') navigation.setOptions(statusBar('light'));
+    else if (path.startsWith('/friends')) navigation.setOptions(statusBar('auto'));
   }, [navigation, path]);
 
   return (

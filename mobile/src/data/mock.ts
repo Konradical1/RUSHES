@@ -1,4 +1,4 @@
-// Invented people and synthetic reels for the fake-data build. No real people, photos or footage.
+// Invented people and sample reels for the fake-data build. The footage is AI-generated: no real people, photos or places.
 import { Image } from 'react-native';
 
 import { isoDate } from '@/lib/rules';
@@ -12,13 +12,17 @@ export const styleNames: Record<Style, string> = {
 };
 export const styles = Object.keys(styleNames) as Style[];
 
-/** Five synthetic 9:16 sample reels (540x960, 4 s, looping). */
+/**
+ * Six sample reels (540x960, 6.4 s, four shots each), cut from AI-generated stills.
+ * Index 1 is the "at home" reel so your own tonight reel (the first one made below) matches today's clips.
+ */
 export const sampleVideos: number[] = [
-  require('../../assets/reels/reel1.mp4'),
-  require('../../assets/reels/reel2.mp4'),
-  require('../../assets/reels/reel3.mp4'),
-  require('../../assets/reels/reel4.mp4'),
-  require('../../assets/reels/reel5.mp4'),
+  require('../../assets/reels/reel1.mp4'), // skatepark
+  require('../../assets/reels/reel3.mp4'), // at home
+  require('../../assets/reels/reel2.mp4'), // school
+  require('../../assets/reels/reel4.mp4'), // city night
+  require('../../assets/reels/reel5.mp4'), // beach
+  require('../../assets/reels/reel6.mp4'), // basketball
 ];
 
 /** Your avatar colour and streak (username lives in the store). */

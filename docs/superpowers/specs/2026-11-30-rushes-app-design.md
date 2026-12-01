@@ -89,55 +89,8 @@ and install with `xcrun simctl install`.
 
 ## 4. Look
 
-Konrad picked the "film stock orange" set from `rushes-colors.html`: orange, warm ink, cream,
-with TikTok Sans Bold as the wordmark face (the same face the reels use for captions).
-
-### Colour
-
-| Token | Dark | Light | Use |
-|---|---|---|---|
-| `bg` | `#14110F` | `#F6EFE4` | screen background |
-| `surface` | `#211C19` | `#FFFBF4` | cards, fields, sheets |
-| `text` | `#F6EFE4` | `#14110F` | main text |
-| `textMuted` | `#A69E94` | `#6B635A` | supporting text |
-| `line` | `rgba(246,239,228,0.14)` | `rgba(20,17,15,0.12)` | hairlines |
-| `accent` | `#FF6A13` | `#FF6A13` | fills, the dot, the countdown on dark and on video |
-| `onAccent` | `#14110F` | `#14110F` | text on an orange fill |
-| `accentText` | `#FF6A13` | `#B8430A` | orange text on the plain background, including the countdown (4.8:1 on cream) |
-| `yellow` | `#FFD23F` | `#B87A00` | streak flame (amber on cream so it stays visible; bright yellow on video) |
-| `red` | `#FF3B30` | `#FF3B30` | recording, destructive |
-
-Video chrome (anything drawn over a playing reel or the viewfinder) always uses the dark set.
-Orange is spent on three things only: the dot, the one main button on a screen, and the
-countdown. Everything else is ink, cream and system materials.
-
-### Type
-
-- **Display**: TikTok Sans Bold (copy `engine/assets/fonts/TikTokSans-Bold.ttf` and its
-  `OFL.txt` into `mobile/assets/fonts/`). Used for big words, the countdown, the wordmark and
-  screen titles. Big words are lowercase and end in a full stop.
-- **Everything else**: the system font (SF Pro), so native bars and sheets match.
-- Scale (pt): display 64 / 48 / 34, title 22, body 17, subhead 15, caption 13. Display
-  line-height 0.95 to 1.0, letter-spacing -1 at 48 and above.
-- Countdown digits sit in fixed-width boxes so the time does not jitter as digits change.
-
-### Shape and motion
-
-- Spacing on a 4 pt grid: 4, 8, 12, 16, 24, 32. Screen side padding 20.
-- Radius: 14 for cards and fields, full pill for buttons and chips.
-- One main button per screen: full-width orange pill, ink text, 56 pt tall, bottom of the
-  screen above the safe area.
-- Morphs use springs (roughly damping 16, stiffness 180); fades are 220 ms.
-- Use system components wherever one exists: native tab bar, native headers, native form
-  sheets, context menus, the share sheet, the date picker. Do not redraw them.
-- Liquid glass (`expo-glass-effect`) only for controls that float over video: the countdown
-  pill and the camera's round buttons. Fall back to a blur when glass is unavailable.
-
-### Voice
-
-Screens are quiet; the words are not. Big words and notifications are lowercase, short and
-teasing. Buttons and settings are plain sentence case and say exactly what they do. No emoji
-in the interface. Never joke in an error or a permission explanation's factual part.
+Replaced by part 3 of `../../design-research.md` ("every day gets a premiere"): palette, type, posters, motion, sound.
+The voice still holds: big words lowercase with the orange full stop, buttons in plain sentence case, no emoji, no jokes in errors.
 
 ## 5. Screens
 

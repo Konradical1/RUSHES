@@ -2,13 +2,28 @@
 
 The iPhone app for RUSHES: film dumb stuff all day, the app cuts it into a 20 second reel, and
 everybody's reel premieres at 9 pm. This build runs on fake data only (no server, no accounts,
-no reel making). Design: `../docs/superpowers/specs/2026-11-30-rushes-app-design.md`.
+no reel making). The look (palette, type, posters, motion, sound) is part 3 of
+`../docs/design-research.md`; screens, rules and data are in
+`../docs/superpowers/specs/2026-11-30-rushes-app-design.md`.
 
 Expo SDK 58, Expo Router with native tabs, TypeScript. Routes live in `src/app`.
 
+## Assets
+
+- `assets/previews/`: one eight-second reel per genre with its poster frame, made by
+  `engine/tools/preview.mjs` from AI-generated stills. Every fake reel plays its genre's preview.
+  Sources and licences: `assets/previews/CREDITS.md`.
+- `assets/clips/`: four stills of a boring day, today's fake clips.
+- `assets/sounds/`: six recorded CC0 samples (shutter, projector, clap, pop, stamp, knock), played
+  only through `src/lib/feedback.ts`. Sources: `assets/sounds/CREDITS.md`. Nobody has listened to
+  them yet; Profile > Sound check plays each one.
+
 ## Run it
 
-Needs Xcode and CocoaPods. Expo Go may lag SDK 58, so it runs as a development build.
+It runs in Expo Go 58 (`npx expo start`, then open it in Expo Go) and as a development build.
+Expo Go's own floating button covers the Profile avatar and the reel sound button, permission
+prompts and Open Settings belong to Expo Go, and the status bar style is left to iOS there. The
+development build needs Xcode and CocoaPods.
 
 ```sh
 npm install
@@ -37,4 +52,4 @@ npx expo-doctor
 ```
 
 Profile > Demo has switches for the fake-data states (a reel tonight, after the premiere,
-the moment, replay onboarding).
+start the moment, premiere in 15 seconds, replay onboarding).

@@ -154,7 +154,8 @@ export function Words({ copy, id, stage, animate, dir, onStops }: Props) {
           ))}
       </View>
       {copy.line && (
-        <Animated.View key={`${id}:line`} entering={enter(copy.words.length)} exiting={exit(copy.words.length)}>
+        // Keyed by its text too, so a new line under the same words swaps on its own.
+        <Animated.View key={`${id}:${copy.line}`} entering={enter(copy.words.length)} exiting={exit(copy.words.length)}>
           <Text color="textMuted" maxFontSizeMultiplier={2} lineBreakStrategyIOS="push-out" style={s.line}>{copy.line}</Text>
         </Animated.View>
       )}

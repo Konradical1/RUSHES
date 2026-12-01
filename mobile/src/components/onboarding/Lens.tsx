@@ -18,13 +18,14 @@ type Props = {
   stage: RefObject<HostInstance | null>;
   allowed: boolean; // photo access granted (all or limited)
   onJob: (ring: Shape) => void;
+  onNone: () => void; // allowed, and nothing from the last seven days
 };
 
 /**
  * Page 4's lens: the dot opens into a ring in the middle of this area, and once photos are allowed up to
  * eight from the last seven days pop out of it at slight angles. They are read here and nowhere else.
  */
-export function Lens({ stage, allowed, onJob }: Props) {
+export function Lens({ stage, allowed, onJob, onNone }: Props) {
   const { ref, rect, onLayout } = useStageRect(stage);
   const [ids, setIds] = useState<string[]>([]);
   const ring = rect ? Math.round(Math.max(88, Math.min(140, Math.min(rect.w, rect.h) * 0.34))) : 0;
@@ -42,11 +43,12 @@ export function Lens({ stage, allowed, onJob }: Props) {
       .limit(8)
       .exeForMetadata()
       .then((items) => {
-        if (!live || !items.length) return;
+        if (!live) return;
+        if (!items.length) return onNone();
         setIds(items.map((a) => a.id));
         shutter();
       })
-      .catch(() => {}); // nothing to show is fine: the ring stays empty
+      .catch(() => {}); // a failed read is not "nothing": the ring just stays empty
     return () => {
       live = false;
     };

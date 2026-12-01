@@ -10,7 +10,7 @@ import { Text } from '@/components/ui';
 import { sampleVideos, styleNames } from '@/data/mock';
 import type { Style } from '@/data/types';
 import { pop, tap } from '@/lib/feedback';
-import { radius, space, videoChrome } from '@/theme';
+import { radius, space, type, videoChrome } from '@/theme';
 import type { Stop } from './Words';
 
 /** The four sample reels and the style each one shows off. */
@@ -121,7 +121,7 @@ function Tile({ style, video, w, h, on, stage, stop, onToggle }: TileProps) {
       {/* Clipped separately, so the stamp can fly in from outside the tile. */}
       <View style={s.tile}>
         <ReelVideo source={video} active />
-        <LinearGradient colors={['transparent', `${videoChrome.bg}B3`]} style={s.scrim} pointerEvents="none" />
+        <LinearGradient colors={[`${videoChrome.bg}E6`, `${videoChrome.bg}A6`, `${videoChrome.bg}00`]} style={s.scrim} pointerEvents="none" />
         <Text variant="caption" maxFontSizeMultiplier={1.4} numberOfLines={2} style={s.name}>{styleNames[style]}</Text>
       </View>
       <Animated.View pointerEvents="none" style={[s.stamp, { left: cx - STAMP / 2, top: cy - STAMP / 2 }, stamp]} />
@@ -134,8 +134,13 @@ const s = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'center' },
   tile: { flex: 1, borderRadius: radius.card, overflow: 'hidden', backgroundColor: videoChrome.surface },
   pressed: { opacity: 0.85 },
-  scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '35%' },
-  name: { position: 'absolute', left: space.m, right: space.m, bottom: space.s + 2, color: videoChrome.text, fontWeight: '600' },
+  // The label rides at the top, level with the stamp. The reel's own caption sits a little below the
+  // middle, and once large text makes the tiles wide, a label at the bottom runs into it.
+  scrim: { position: 'absolute', left: 0, right: 0, top: 0, height: '30%' },
+  name: {
+    position: 'absolute', left: space.m, right: space.m + STAMP + space.s, top: space.m + (STAMP - type.caption.lineHeight) / 2,
+    color: videoChrome.text, fontWeight: '600',
+  },
   stamp: {
     position: 'absolute', width: STAMP, height: STAMP, borderRadius: STAMP / 2,
     backgroundColor: videoChrome.accent, borderWidth: 2, borderColor: videoChrome.text,

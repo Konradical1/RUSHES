@@ -117,13 +117,20 @@ export function Premiere({ readyAt, onPlaying, onKeep }: Props) {
             >
               <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsVideoFrameAnalysis={false} />
             </Pressable>
+            {/* So the status bar reads over a bright sky. */}
+            <LinearGradient
+              colors={[`${videoChrome.bg}E6`, `${videoChrome.bg}A6`, `${videoChrome.bg}00`]}
+              style={[s.scrimTop, { height: insets.top + space.xxl }]}
+              pointerEvents="none"
+            />
             {failed && (
               <View style={[StyleSheet.absoluteFill, s.failed]} pointerEvents="none">
                 <Text variant="subhead" style={{ color: videoChrome.textMuted }}>This reel didn't load.</Text>
               </View>
             )}
             {(keep || failed) && (
-              <LinearGradient colors={['transparent', `${videoChrome.bg}99`]} style={s.scrim} pointerEvents="none" />
+              // Deep where the button sits, clear before the reel's caption in the middle of the frame.
+              <LinearGradient colors={[`${videoChrome.bg}00`, `${videoChrome.bg}A6`, `${videoChrome.bg}E6`]} style={s.scrim} pointerEvents="none" />
             )}
             {(keep || failed) && (
               <Animated.View
@@ -148,4 +155,5 @@ const s = StyleSheet.create({
   cuttingText: { textAlign: 'center', fontWeight: '600' },
   keep: { position: 'absolute', left: space.side, right: space.side, bottom: 0 },
   scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '30%' },
+  scrimTop: { position: 'absolute', left: 0, right: 0, top: 0 },
 });

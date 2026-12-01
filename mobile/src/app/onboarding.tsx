@@ -36,6 +36,7 @@ const PAGES: Copy[] = [
 ];
 const UNDER_13: Copy = { words: ['come back', 'at 13.'], line: 'rushes is for 13 and up. nothing was saved.' };
 const NO_PHOTOS: Copy = { words: ['fine.', 'be', 'mysterious.'], line: 'film clips in the app instead. you can turn photos on later in Settings.' };
+const EMPTY_ROLL: Copy = { ...PAGES[3], line: 'nothing in 7 days. impressive.' }; // same words, so only the line swaps
 const ALL_WORDS = [...new Set([...PAGES, UNDER_13, NO_PHOTOS].flatMap((c) => c.words))];
 
 const CUT_MS = 6000; // the fake "cutting" that starts on the photos page
@@ -59,6 +60,7 @@ export default function Onboarding() {
   const [moved, setMoved] = useState(me.onboardingPage === 0);
   const [under13, setUnder13] = useState(false);
   const [photos, setPhotos] = useState<Photos>('ask');
+  const [emptyRoll, setEmptyRoll] = useState(false);
   const [birthday, setBirthday] = useState(() => (me.birthday ? new Date(`${me.birthday}T12:00`) : DEFAULT_BIRTHDAY));
   const [liked, setLiked] = useState<Style[]>(me.likedStyles);
   const [name, setName] = useState(me.username);
@@ -74,7 +76,11 @@ export default function Onboarding() {
   const denied = page === 3 && photos === 'denied';
   const blocked = page === 2 && under13;
   // With the keyboard up on the last page the small line steps aside, so the field and button both fit.
-  const copy = blocked ? UNDER_13 : denied ? NO_PHOTOS : page === 7 && keyboard ? { words: PAGES[7].words } : PAGES[page];
+  const copy = blocked ? UNDER_13
+    : denied ? NO_PHOTOS
+    : page === 3 && emptyRoll ? EMPTY_ROLL
+    : page === 7 && keyboard ? { words: PAGES[7].words }
+    : PAGES[page];
   const id = `${page}${blocked ? '-13' : ''}${denied ? '-denied' : ''}`;
   const pageStops = stops?.id === id ? stops.list : copy.words.length ? null : [];
   const stop = pageStops?.[pageStops.length - 1];
@@ -233,7 +239,9 @@ export default function Onboarding() {
 
   const body = (() => {
     if (page === 2 && !under13) return <Birthday stage={stage} value={birthday} onChange={setBirthday} onJob={reportJob} />;
-    if (page === 3 && !denied) return <Lens stage={stage} allowed={photos === 'allowed'} onJob={reportJob} />;
+    if (page === 3 && !denied) {
+      return <Lens stage={stage} allowed={photos === 'allowed'} onJob={reportJob} onNone={() => !emptyRoll && change(() => setEmptyRoll(true))} />;
+    }
     if (page === 4) return <Samples stage={stage} stop={stop} liked={liked} onToggle={toggleStyle} />;
     if (page === 7) {
       return <NameField stage={stage} value={name} onChange={setName} onSubmit={finish} onJob={reportJob} focusAfter={TRANSITION_MS + 150} />;
@@ -285,7 +293,9 @@ export default function Onboarding() {
         </GestureDetector>
         {/* The keyboard covers the home indicator, so take back the safe-area padding the controls add. */}
         <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={s.fill}>
-          <View style={[s.content, { paddingTop: insets.top + (page === 7 ? 48 : 88) }]}>
+          {/* Page 1 is the title card: its words sit just above the button. Its own view, so they leave from
+              there instead of jumping to the top with the next page's layout. */}
+          <View key={page === 0 ? 'cover' : 'page'} style={[s.content, { paddingTop: insets.top + (page === 7 ? 48 : 88) }, page === 0 && s.cover]}>
             {measured ? (
               <>
                 <Words copy={copy} id={id} stage={stage} animate={moved} dir={dir} onStops={(k, list) => setStops({ id: k, list })} />
@@ -363,6 +373,7 @@ const s = StyleSheet.create({
   fade: { transitionProperty: 'opacity', transitionDuration: motion.fadeMs },
   edge: { position: 'absolute', left: 0, top: 0, bottom: 0, width: space.l, zIndex: 1 },
   content: { flex: 1, paddingHorizontal: space.side },
+  cover: { justifyContent: 'flex-end', paddingBottom: space.xxl },
   controls: { paddingHorizontal: space.side, paddingTop: space.l, gap: space.xs },
   legal: { textAlign: 'center', marginTop: space.s },
   progress: { position: 'absolute', left: space.side, right: space.side, flexDirection: 'row', gap: space.xs },

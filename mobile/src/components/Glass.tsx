@@ -42,14 +42,15 @@ type GlassButtonProps = {
   onPress: () => void;
 };
 
-/** A 52 pt round glass icon button, or a glass pill when it has a title. */
+/**
+ * A 52 pt round glass icon button, or a glass pill when it has a title. A plain Pressable, not Press: interactive glass
+ * answers the finger natively, and Press's scale (or its dimming with Reduce Motion) would fight it.
+ */
 export function GlassButton({ label, icon, title, iconColor = videoChrome.text, onPress }: GlassButtonProps) {
   return (
     <Pressable
-      onPress={() => {
-        tap();
-        onPress();
-      }}
+      onPressIn={tap}
+      onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
     >

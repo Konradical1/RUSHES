@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   AppState, Pressable, Text as RNText, StyleSheet, useWindowDimensions, View,
-  type StyleProp, type TextProps as RNTextProps, type ViewStyle,
+  type PressableProps, type StyleProp, type TextProps as RNTextProps, type ViewStyle,
 } from 'react-native';
+import Animated, {
+  LayoutAnimationConfig, useReducedMotion, withTiming, type EntryAnimationsValues, type ExitAnimationsValues,
+} from 'react-native-reanimated';
 
+import { premiereTime, useStore } from '@/data/store';
 import type { User } from '@/data/types';
 import { tap } from '@/lib/feedback';
-import { formatCountdown, nextPremiere } from '@/lib/premiere';
-import { DISPLAY_MAX_SCALE, fonts, light, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
+import { formatCountdown } from '@/lib/premiere';
+import { DISPLAY_MAX_SCALE, displayType, light, motion, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
 
 const isDisplay = (v: TypeVariant) => v.startsWith('display');
 
@@ -15,24 +19,82 @@ const isDisplay = (v: TypeVariant) => v.startsWith('display');
 
 type TextProps = RNTextProps & { variant?: TypeVariant; color?: ColorToken };
 
-/** Themed text. Display variants use TikTok Sans and cap Dynamic Type at 1.15x; the rest scale freely. */
+/**
+ * Themed text. Display variants are TikTok Sans, capped at 1.15x Dynamic Type, and set with `displayType`: a line
+ * tall enough that glyph tops are never clipped, pulled back up by a negative top margin. For a display size off
+ * the scale pass `style={{ fontSize }}`; a `marginTop` in `style` is added to the built-in one. Other variants are
+ * SF Pro and scale freely.
+ */
 export function Text({ variant = 'body', color = 'text', style, ...rest }: TextProps) {
   const { colors } = useTheme();
-  const display = isDisplay(variant);
+  const { fontScale } = useWindowDimensions();
+  if (!isDisplay(variant)) return <RNText {...rest} style={[type[variant], { color: colors[color] }, style]} />;
+
+  const flat = StyleSheet.flatten(style) ?? {};
+  const cap = rest.allowFontScaling === false ? 1 : (rest.maxFontSizeMultiplier ?? DISPLAY_MAX_SCALE);
+  const set = displayType(flat.fontSize ?? type[variant].fontSize, Math.min(fontScale, cap));
+  const above = flat.marginTop ?? flat.marginVertical ?? flat.margin;
   return (
     <RNText
-      maxFontSizeMultiplier={display ? DISPLAY_MAX_SCALE : undefined}
+      maxFontSizeMultiplier={DISPLAY_MAX_SCALE}
       {...rest}
-      style={[type[variant], display && s.display, { color: colors[color] }, style]}
+      style={[{ color: colors[color] }, style, set, { marginTop: set.marginTop + (typeof above === 'number' ? above : 0) }]}
     />
   );
 }
+
+// ---------- Press ----------
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+type PressProps = Omit<PressableProps, 'style' | 'children'> & {
+  /** Light haptic on touch-down. Default true; turn it off when the press fires its own on touch-down. */
+  haptic?: boolean;
+  style?: StyleProp<ViewStyle>;
+  children?: ReactNode;
+};
+
+/**
+ * The one pressable. It shrinks to 0.96 the moment a finger lands, on the UI thread (no JavaScript in between), gives
+ * a light haptic on touch-down and calls `onPress` on release. No timers and no locks: guard a double fire with your
+ * own state. Takes every Pressable prop (hitSlop, onLongPress, accessibility props); the role defaults to button, so
+ * give it an `accessibilityLabel` and at least 44 pt. With Reduce Motion it dims instead of shrinking.
+ */
+export function Press({ haptic = true, disabled, onPressIn, accessibilityState, style, ...rest }: PressProps) {
+  const reduced = useReducedMotion();
+  return (
+    <AnimatedPressable
+      accessibilityRole="button"
+      {...rest}
+      disabled={disabled}
+      accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
+      onPressIn={(e) => {
+        if (haptic) tap();
+        onPressIn?.(e);
+      }}
+      style={[disabled ? s.disabled : reduced ? pressDim : pressShrink, style]}
+    />
+  );
+}
+
+// Reanimated's ':active' selector: the native side swaps the value while a finger is down, with no round trip.
+const pressShrink = {
+  transform: { default: [{ scale: 1 }], ':active': [{ scale: motion.press.scale }] },
+  transitionProperty: 'transform',
+  transitionDuration: motion.press.ms,
+  transitionTimingFunction: motion.easeCss,
+} as const;
+const pressDim = {
+  opacity: { default: 1, ':active': 0.6 },
+  transitionProperty: 'opacity',
+  transitionDuration: motion.press.ms,
+} as const;
 
 // ---------- Button ----------
 
 type ButtonProps = {
   title: string;
-  onPress: () => unknown; // may return a promise; the button stays locked until it settles
+  onPress: () => unknown; // may return a promise: the button takes no presses until it settles
   variant?: 'main' | 'quiet';
   disabled?: boolean;
   accessibilityHint?: string;
@@ -41,43 +103,34 @@ type ButtonProps = {
 
 /**
  * `main`: the one full-width orange pill per screen, 56 pt. `quiet`: plain text, 44 pt tap target.
- * Both give a light haptic and ignore presses while the last one is still running (plus 600 ms).
+ * Sentence-case titles that say what the button does. While an async `onPress` is pending the button ignores presses
+ * (and looks the same); a synchronous one can be pressed again at once, so make the action safe to repeat.
  */
 export function Button({ title, onPress, variant = 'main', disabled = false, accessibilityHint, style }: ButtonProps) {
   const { colors } = useTheme();
-  const busy = useRef(false);
+  const [pending, setPending] = useState(false);
   const main = variant === 'main';
 
-  const press = async () => {
-    if (busy.current || disabled) return;
-    busy.current = true;
-    tap();
-    try {
-      await onPress();
-    } finally {
-      setTimeout(() => (busy.current = false), 600);
+  const press = () => {
+    const result = onPress();
+    if (result instanceof Promise) {
+      setPending(true);
+      result.finally(() => setPending(false));
     }
   };
 
   return (
-    <Pressable
+    <Press
       onPress={press}
-      disabled={disabled}
-      accessibilityRole="button"
+      disabled={disabled || pending}
       accessibilityLabel={title}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled }}
-      style={({ pressed }) => [
-        main ? [s.main, { backgroundColor: colors.accent }] : s.quiet,
-        pressed && s.pressed,
-        disabled && s.disabled,
-        style,
-      ]}
+      style={[main ? [s.main, { backgroundColor: colors.accent }] : s.quiet, pending && !disabled && s.pending, style]}
     >
       <RNText maxFontSizeMultiplier={1.4} style={[s.label, { color: main ? colors.onAccent : colors.text }]}>
         {title}
       </RNText>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -86,13 +139,15 @@ export function Button({ title, onPress, variant = 'main', disabled = false, acc
 /** Coloured circle with the first letter of the username. Decorative: label the control around it. */
 export function Avatar({ user, size = 40 }: { user: Pick<User, 'username' | 'color'>; size?: number }) {
   const letter = user.username.match(/[\p{L}\p{N}]/u)?.[0]?.toLowerCase() ?? '?';
+  const fs = size * 0.48;
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: user.color, alignItems: 'center', justifyContent: 'center' }}
     >
-      <RNText allowFontScaling={false} style={{ fontFamily: fonts.display, fontSize: size * 0.48, lineHeight: size * 0.6, color: light.text }}>
+      {/* Centred on its line, a lowercase letter sits a little low in the circle; the bottom margin lifts it back. */}
+      <RNText allowFontScaling={false} style={[displayType(fs), { marginTop: 0, marginBottom: fs * 0.06, letterSpacing: 0, color: light.text }]}>
         {letter}
       </RNText>
     </View>
@@ -104,22 +159,25 @@ export function Avatar({ user, size = 40 }: { user: Pick<User, 'username' | 'col
 type BigWordsProps = {
   words: string[]; // e.g. ['film.', 'cut.', 'premiere.']; forced to lowercase
   variant?: 'display' | 'displayMedium' | 'displaySmall';
+  size?: number; // font size in pt, instead of a variant's (a title on a poster)
+  dot?: string; // colour of the full stop; default orange (a genre's name takes its channel colour)
   style?: StyleProp<ViewStyle>;
 };
 
-/** The huge lowercase words. The last full stop is the orange dot. Static; onboarding animates its own. */
-export function BigWords({ words, variant = 'display', style }: BigWordsProps) {
+/** The big lowercase words. The last full stop is the orange dot. Static; onboarding animates its own. */
+export function BigWords({ words, variant = 'display', size, dot, style }: BigWordsProps) {
   const { colors } = useTheme();
+  const fontSize = size ?? type[variant].fontSize;
   const last = words.length - 1;
   return (
-    <View accessible accessibilityRole="header" accessibilityLabel={words.join(' ')} style={[s.words, style]}>
+    <View accessible accessibilityRole="header" accessibilityLabel={words.join(' ')} style={[s.words, { columnGap: fontSize * 0.22 }, style]}>
       {words.map((raw, i) => {
         const word = raw.toLowerCase();
         const dotted = i === last && word.endsWith('.');
         return (
-          <Text key={i} variant={variant} style={{ marginRight: type[variant].fontSize * 0.22 }}>
+          <Text key={i} variant={variant} style={{ fontSize }}>
             {dotted ? word.slice(0, -1) : word}
-            {dotted && <RNText style={{ color: colors.accent }}>.</RNText>}
+            {dotted && <RNText style={{ color: dot ?? colors.accent }}>.</RNText>}
           </Text>
         );
       })}
@@ -127,69 +185,140 @@ export function BigWords({ words, variant = 'display', style }: BigWordsProps) {
   );
 }
 
-// ---------- Countdown ----------
+// ---------- The clock and the countdown ----------
+
+// One clock for the whole app. Each tick is aimed at the next whole second, so it cannot drift the way a plain 1 s
+// interval does, and every countdown on screen changes in the same frame.
+const listeners = new Set<(now: number) => void>();
+let timer: ReturnType<typeof setTimeout> | undefined;
+const aim = () => {
+  timer = setTimeout(tick, 1000 - (Date.now() % 1000) + 10);
+};
+function tick() {
+  const now = Date.now();
+  listeners.forEach((tell) => tell(now));
+  aim();
+}
+AppState.addEventListener('change', (state) => {
+  if (state !== 'active' || !listeners.size) return;
+  clearTimeout(timer);
+  tick(); // straight after coming back, not up to a second later
+});
 
 /**
- * The clock in epoch ms, read again every 250 ms and on return to the app. A 1 s timer drifts later each tick,
- * so a countdown fed by it skips a second every minute or two.
+ * The time in epoch ms, read from the clock once a second, on the second (and on return to the app). Whatever calls
+ * this re-renders every second, so call it in a small leaf component, never in a screen.
  */
 export function useNow() {
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
-    const read = () => setNow(Date.now());
-    const id = setInterval(read, 250);
-    const sub = AppState.addEventListener('change', read);
+    listeners.add(setNow);
+    if (listeners.size === 1) aim();
     return () => {
-      clearInterval(id);
-      sub.remove();
+      listeners.delete(setNow);
+      if (!listeners.size) clearTimeout(timer);
     };
   }, []);
 
   return now;
 }
 
+// Box widths in em. TikTok Sans's widest digit ('4') is 0.647 em, so no digit is squeezed and none moves its neighbours.
+const DIGIT = 0.66;
+const COLON = 0.3;
+/** Digits stand 0.72 em above the baseline and nothing hangs below it, so this is the whole height of the ink. */
+const DIGIT_HEIGHT = 0.74;
+
+const ROLL = { duration: 120, easing: motion.ease };
+// The seconds digit rolls down: the old one leaves downwards as the new one arrives from above.
+function rollIn(v: EntryAnimationsValues) {
+  'worklet';
+  return {
+    initialValues: { opacity: 0, transform: [{ translateY: -0.45 * v.targetHeight }] },
+    animations: { opacity: withTiming(1, ROLL), transform: [{ translateY: withTiming(0, ROLL) }] },
+  };
+}
+function rollOut(v: ExitAnimationsValues) {
+  'worklet';
+  return {
+    initialValues: { opacity: 1, transform: [{ translateY: 0 }] },
+    animations: { opacity: withTiming(0, ROLL), transform: [{ translateY: withTiming(0.45 * v.currentHeight, ROLL) }] },
+  };
+}
+
 type CountdownProps = {
-  to?: number; // epoch ms; defaults to the next 21:00 premiere
-  now?: number; // epoch ms from the caller's useNow, so a caller that sizes or labels around it draws the same second
-  size?: number; // font size in pt, default 64
+  to?: number; // epoch ms; default tonight's premiere (premiereTime, so the Demo switches apply)
+  size?: number; // font size in pt, default 64, scaled with Dynamic Type. With `width` it is the largest allowed (default none)
+  width?: number; // the digits fill this width whatever the time reads ("08:17:34" or "17:34"), up to `size`
   color?: string; // default orange (accentText: deep orange on the light background, accent in dark and on video)
 };
 
-/** Time left in fixed-width digit boxes, recomputed from the clock on every tick. */
-export function Countdown({ to, now: given, size = 64, color }: CountdownProps) {
+/**
+ * Time left, in fixed-width digit boxes, worked out from the clock on every tick. It ticks by itself: the parent
+ * does not re-render. Its box is exactly the ink: `Countdown.height(size)` tall with the digits standing on the
+ * bottom edge, and `Countdown.width(text, size)` wide. Only the last digit moves (it rolls, unless Reduce Motion is on).
+ */
+export function Countdown({ to, size, width, color }: CountdownProps) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
-  const ticking = useNow();
-  const now = given ?? ticking;
+  const { demo } = useStore();
+  const reduced = useReducedMotion();
+  const now = useNow();
 
-  const left = Math.max(0, (to ?? nextPremiere(new Date(now)).getTime()) - now);
-  const fs = size * Math.min(fontScale, size >= type.displaySmall.fontSize ? DISPLAY_MAX_SCALE : 1.6);
+  const left = Math.max(0, (to ?? premiereTime(now, demo)) - now);
+  const text = formatCountdown(left);
+  const fs = width
+    ? Math.min(width / Countdown.width(text, 1), size ?? Infinity)
+    : (size ?? 64) * Math.min(fontScale, (size ?? 64) >= type.displaySmall.fontSize ? DISPLAY_MAX_SCALE : 1.6);
+
   const mins = Math.ceil(left / 60_000);
   const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
-  const label = `${mins >= 60 ? `${plural(Math.floor(mins / 60), 'hour')} ` : ''}${plural(mins % 60, 'minute')} left`;
+  const label =
+    left < 60_000
+      ? `${plural(Math.ceil(left / 1000), 'second')} left`
+      : `${mins >= 60 ? `${plural(Math.floor(mins / 60), 'hour')} ` : ''}${plural(mins % 60, 'minute')} left`;
+
+  // The line is 1.3 em so nothing is clipped. Two negative margins leave a box as tall as the digits with the
+  // baseline on its bottom edge. (A fixed height on the box instead would cut the line short and shave the bottoms.)
+  const set = displayType(fs);
+  const baseline = (set.lineHeight - 1.3 * fs) / 2 + fs;
+  const glyph = {
+    ...set, letterSpacing: 0, color: color ?? colors.accentText,
+    marginTop: Countdown.height(fs) - baseline, marginBottom: baseline - set.lineHeight,
+  };
+  const chars = text.split('');
 
   return (
     <View accessible accessibilityRole="timer" accessibilityLabel={label} style={s.row}>
-      {formatCountdown(left).split('').map((ch, i) => (
-        // Boxes are as wide as TikTok Sans's widest digit ('4' is 0.647 em), so no digit is squeezed.
-        <View key={i} style={{ width: fs * (ch === ':' ? 0.3 : 0.66), alignItems: 'center' }}>
-          <RNText allowFontScaling={false} style={{ fontFamily: fonts.display, fontSize: fs, lineHeight: fs, color: color ?? colors.accentText }}>
-            {ch}
-          </RNText>
+      {chars.map((ch, i) => (
+        <View key={i} style={{ width: fs * (ch === ':' ? COLON : DIGIT), alignItems: 'center' }}>
+          {i === chars.length - 1 && !reduced ? (
+            <LayoutAnimationConfig skipEntering>
+              <Animated.View key={ch} entering={rollIn} exiting={rollOut} style={s.centre}>
+                <RNText allowFontScaling={false} style={glyph}>{ch}</RNText>
+              </Animated.View>
+            </LayoutAnimationConfig>
+          ) : (
+            <RNText allowFontScaling={false} style={glyph}>{ch}</RNText>
+          )}
         </View>
       ))}
     </View>
   );
 }
+/** Width in pt of a countdown reading `text` ("08:17:34") at a font size. With size 1 it is the width in em. */
+Countdown.width = (text: string, size: number) => size * [...text].reduce((em, ch) => em + (ch === ':' ? COLON : DIGIT), 0);
+/** Height in pt of a countdown at a font size. */
+Countdown.height = (size: number) => Math.ceil(size * DIGIT_HEIGHT);
 
 const s = StyleSheet.create({
-  display: { fontFamily: fonts.display },
   main: { minHeight: 56, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl, paddingVertical: space.s, alignSelf: 'stretch' },
   quiet: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.m },
-  pressed: { opacity: 0.75 },
   disabled: { opacity: 0.4 },
+  pending: { opacity: 1 },
   label: { fontSize: type.body.fontSize, lineHeight: type.body.lineHeight, fontWeight: '600', textAlign: 'center' },
   words: { flexDirection: 'row', flexWrap: 'wrap' },
-  row: { flexDirection: 'row', alignItems: 'center' },
+  row: { flexDirection: 'row' },
+  centre: { alignItems: 'center' },
 });

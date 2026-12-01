@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { StoreProvider, useStore } from '@/data/store';
+import '@/lib/feedback'; // the sound players are made as the app starts, so the first sound is not late
 import { fonts, useTheme, videoChrome } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -13,7 +14,10 @@ SplashScreen.preventAutoHideAsync();
 export const unstable_settings = { anchor: '(tabs)' };
 
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts({ [fonts.display]: require('../../assets/fonts/TikTokSans-Bold.ttf') });
+  const [fontsLoaded, fontError] = useFonts({
+    [fonts.display]: require('../../assets/fonts/TikTokSans-Bold.ttf'),
+    [fonts.billing]: require('../../assets/fonts/LeagueGothic-Regular.ttf'),
+  });
   return (
     <StoreProvider>
       <App fontsReady={fontsLoaded || !!fontError} />

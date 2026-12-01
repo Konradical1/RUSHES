@@ -1,29 +1,44 @@
-// Invented people and sample reels for the fake-data build. The footage is AI-generated: no real people, photos or places.
+// Invented people, genres and reels for the fake-data build. The footage is AI-generated: no real people, photos or places.
 import { Image } from 'react-native';
 
 import { isoDate } from '@/lib/rules';
-import type { Clip, Comment, Reel, Style, User } from './types';
+import { channel } from '@/theme';
+import type { Clip, Comment, Genre, Reel, Style, User } from './types';
 
 export const ME_ID = 'me';
 
-export const styleNames: Record<Style, string> = {
-  recap: 'Recap', oneline: 'One line', nature: 'Nature doc', story: 'Story',
-  quandale: 'Quandale', familyguy: 'Family Guy', tiktokvoice: 'TikTok voice', roast: 'Roast',
-};
-export const styles = Object.keys(styleNames) as Style[];
-
 /**
- * Six sample reels (540x960, 6.4 s, four shots each), cut from AI-generated stills.
- * Index 1 is the "at home" reel so your own tonight reel (the first one made below) matches today's clips.
+ * The six genres, in picker order. Each preview is an eight-second reel (540x960) in that genre, with its own music,
+ * voice and captions, and the poster is a frame of it. Every fake reel plays the preview of its genre.
  */
-export const sampleVideos: number[] = [
-  require('../../assets/reels/reel1.mp4'), // skatepark
-  require('../../assets/reels/reel3.mp4'), // at home
-  require('../../assets/reels/reel2.mp4'), // school
-  require('../../assets/reels/reel4.mp4'), // city night
-  require('../../assets/reels/reel5.mp4'), // beach
-  require('../../assets/reels/reel6.mp4'), // basketball
+export const genres: Genre[] = [
+  {
+    id: 'nature', name: 'Nature doc', color: channel.nature, line: 'an old british man narrates your laundry.',
+    video: require('../../assets/previews/nature.mp4'), poster: require('../../assets/previews/nature.jpg'),
+  },
+  {
+    id: 'roast', name: 'Roast', color: channel.roast, line: 'someone watched your whole day and has notes.',
+    video: require('../../assets/previews/roast.mp4'), poster: require('../../assets/previews/roast.jpg'),
+  },
+  {
+    id: 'tiktokvoice', name: 'TikTok voice', color: channel.tiktokvoice, line: 'the cheerful robot voice reads out everything you did.',
+    video: require('../../assets/previews/tiktokvoice.mp4'), poster: require('../../assets/previews/tiktokvoice.jpg'),
+  },
+  {
+    id: 'recap', name: 'Recap', color: channel.recap, line: 'what you did today, with music, as if it mattered.',
+    video: require('../../assets/previews/recap.mp4'), poster: require('../../assets/previews/recap.jpg'),
+  },
+  {
+    id: 'story', name: 'Story', color: channel.story, line: "a narrator finds a plot in your afternoon. there wasn't one.",
+    video: require('../../assets/previews/story.mp4'), poster: require('../../assets/previews/story.jpg'),
+  },
+  {
+    id: 'oneline', name: 'One line', color: channel.oneline, line: 'your whole day in one sentence. it is enough.',
+    video: require('../../assets/previews/oneline.mp4'), poster: require('../../assets/previews/oneline.jpg'),
+  },
 ];
+/** The same six by id. */
+export const genre = Object.fromEntries(genres.map((g) => [g.id, g])) as Record<Style, Genre>;
 
 /** Your avatar colour and streak (username lives in the store). */
 export const myProfile = { color: '#FFB38A', streak: 12 };
@@ -67,33 +82,33 @@ const lines = [
 
 let n = 0;
 const reel = (userId: string, style: Style, premiere: Reel['premiere'], likes: number, comments: Comment[] = []): Reel => ({
-  id: `reel${++n}`, userId, style, video: sampleVideos[n % sampleVideos.length], premiere, likes, likedByMe: false, comments,
+  id: `reel${++n}`, userId, style, video: genre[style].video, poster: genre[style].poster, premiere, likes, likedByMe: false, comments,
 });
 
 export const reels: Reel[] = [
-  // Yours: tonight's (shown when Demo > "I have a reel tonight" is on), last night's, and older ones for your grid.
-  reel(ME_ID, 'nature', 'tonight', 3, [c('c1', 'u1', lines[2], 4)]),
+  // Yours: tonight's (shown when Demo > "I have a reel tonight" is on), then one for every night of your streak.
+  reel(ME_ID, 'recap', 'tonight', 3, [c('c1', 'u1', lines[2], 4)]),
   reel(ME_ID, 'roast', 'lastNight', 18, [c('c2', 'u3', lines[7], 600), c('c3', 'u2', lines[6], 590)]),
-  ...[1, 2, 3, 4, 5, 6, 7].map((d, i) => reel(ME_ID, styles[i % styles.length], isoDaysAgo(d + 1), 5 + i * 3)),
+  ...Array.from({ length: myProfile.streak - 1 }, (_, i) => reel(ME_ID, genres[(i + 2) % genres.length].id, isoDaysAgo(i + 2), 5 + i * 3)),
 
   // Tonight's friend reels (after the premiere).
-  reel('u1', 'familyguy', 'tonight', 12, [c('c4', 'u3', lines[0], 3), c('c5', 'u6', lines[5], 2)]),
-  reel('u3', 'tiktokvoice', 'tonight', 7, [c('c6', 'u1', lines[1], 5)]),
-  reel('u2', 'recap', 'tonight', 4),
-  reel('u6', 'quandale', 'tonight', 9, [c('c7', 'u2', lines[3], 1)]),
+  reel('u1', 'nature', 'tonight', 12, [c('c4', 'u3', lines[0], 3), c('c5', 'u6', lines[5], 2)]),
+  reel('u3', 'roast', 'tonight', 7, [c('c6', 'u1', lines[1], 5)]),
+  reel('u2', 'tiktokvoice', 'tonight', 4),
+  reel('u6', 'oneline', 'tonight', 9, [c('c7', 'u2', lines[3], 1)]),
   reel('u4', 'story', 'tonight', 2),
 
   // Last night's friend reels (before tonight's premiere).
-  reel('u1', 'nature', 'lastNight', 31, [c('c8', 'u4', lines[4], 700), c('c9', ME_ID, lines[6], 690)]),
-  reel('u3', 'roast', 'lastNight', 22, [c('c10', 'u5', lines[7], 720)]),
-  reel('u2', 'oneline', 'lastNight', 8),
+  reel('u1', 'recap', 'lastNight', 31, [c('c8', 'u4', lines[4], 700), c('c9', ME_ID, lines[6], 690)]),
+  reel('u3', 'oneline', 'lastNight', 22, [c('c10', 'u5', lines[7], 720)]),
+  reel('u2', 'nature', 'lastNight', 8),
   reel('u6', 'story', 'lastNight', 15, [c('c11', 'u1', lines[0], 650)]),
-  reel('u5', 'recap', 'lastNight', 6),
-  reel('u7', 'quandale', 'lastNight', 11, [c('c12', 'u6', lines[3], 640)]),
+  reel('u5', 'tiktokvoice', 'lastNight', 6),
+  reel('u7', 'roast', 'lastNight', 11, [c('c12', 'u6', lines[3], 640)]),
 
   // Older reels for friends' grids.
   ...friends.flatMap((f, fi) =>
-    [2, 3, 4, 6, 8].slice(0, 2 + (fi % 4)).map((d, i) => reel(f.id, styles[(fi + i) % styles.length], isoDaysAgo(d), 3 + ((fi * 7 + i * 5) % 30))),
+    [2, 3, 4, 6, 8].slice(0, 2 + (fi % 4)).map((d, i) => reel(f.id, genres[(fi + i) % genres.length].id, isoDaysAgo(d), 3 + ((fi * 7 + i * 5) % 30))),
   ),
 ];
 

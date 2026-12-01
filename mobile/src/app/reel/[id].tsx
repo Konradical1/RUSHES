@@ -6,13 +6,14 @@ import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { isLocked, REEL_GONE, ReelPage } from '@/components/home/ReelPage';
 import { BigWords, Text } from '@/components/ui';
-import { useStore } from '@/data/store';
+import { useReels, useStore } from '@/data/store';
 import { space, statusBar, useTheme } from '@/theme';
 
 /** One reel full screen, opened from the reel grids. Same overlay and lock as Home. */
 export default function ReelScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { reels, demo } = useStore();
+  const { demo } = useStore();
+  const reels = useReels();
   const { colors } = useTheme();
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();

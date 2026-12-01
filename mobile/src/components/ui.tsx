@@ -151,15 +151,17 @@ export function useNow() {
 
 type CountdownProps = {
   to?: number; // epoch ms; defaults to the next 21:00 premiere
+  now?: number; // epoch ms from the caller's useNow, so a caller that sizes or labels around it draws the same second
   size?: number; // font size in pt, default 64
   color?: string; // default orange (accentText: deep orange on the light background, accent in dark and on video)
 };
 
 /** Time left in fixed-width digit boxes, recomputed from the clock on every tick. */
-export function Countdown({ to, size = 64, color }: CountdownProps) {
+export function Countdown({ to, now: given, size = 64, color }: CountdownProps) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
-  const now = useNow();
+  const ticking = useNow();
+  const now = given ?? ticking;
 
   const left = Math.max(0, (to ?? nextPremiere(new Date(now)).getTime()) - now);
   const fs = size * Math.min(fontScale, size >= type.displaySmall.fontSize ? DISPLAY_MAX_SCALE : 1.6);

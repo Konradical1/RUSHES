@@ -99,12 +99,13 @@ export default function Home() {
 /** Countdown and streak on liquid glass. */
 function PremierePill({ onPress }: { onPress: () => void }) {
   const { demo } = useStore();
-  const premiere = countdownPremiere(new Date(useNow()), demo);
+  const now = useNow();
+  const premiere = countdownPremiere(new Date(now), demo);
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Back to your day" accessibilityHint="Shows the countdown to the premiere">
       <OnVideo>
         <Glass interactive style={s.pill}>
-          <Countdown to={premiere.getTime()} size={17} />
+          <Countdown to={premiere.getTime()} now={now} size={17} />
           <View style={s.divider} />
           <SymbolView name="flame.fill" size={15} tintColor={videoChrome.yellow} />
           <Text variant="subhead" style={s.streak} maxFontSizeMultiplier={FIXED_MAX_SCALE}>

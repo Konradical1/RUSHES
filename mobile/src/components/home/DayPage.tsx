@@ -55,6 +55,9 @@ export function DayPage({ height, insets, near, active, muted, onToggleMute, fri
   const scale = Math.min(fontScale, DISPLAY_MAX_SCALE); // Countdown scales its size by this itself
   const size = Math.floor(Math.min((width - 2 * space.side) / em, height * 0.3 - smallLine) / scale);
   const fs = size * scale;
+  // A clip is (width - 36) / 2 wide and the plus half that, so the row shows the plus, one clip and half the next.
+  // The strip gives up height (down to 140) before anything else does; tiles keep 9:16 by narrowing.
+  const strip = { height: ((width - 36) / 2) * (16 / 9) };
 
   return (
     <View style={[s.page, pad]}>
@@ -65,23 +68,25 @@ export function DayPage({ height, insets, near, active, muted, onToggleMute, fri
           {premiere.getDate() === now.getDate() ? "tonight's premiere in" : "tomorrow's premiere in"}
         </Text>
         <View style={{ marginLeft: -0.065 * fs }}>
-          <Countdown to={premiere.getTime()} size={size} />
+          <Countdown to={premiere.getTime()} now={now.getTime()} size={size} />
         </View>
       </View>
-      {/* Tiles take the strip's full height (stretch) and their width from 9:16, so the footage fills what is left. */}
+      {/* Spare height sits here, so the strip and its label stay anchored above the hint. */}
+      <View style={s.middle} />
+      {/* Tiles take the strip's height (stretch) and their width from 9:16. */}
       {clips.length > 0 ? (
         <>
           <Text style={s.label} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
             {clips.length} {clips.length === 1 ? 'clip' : 'clips'} so far
           </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.strip} contentContainerStyle={s.row}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[s.strip, strip]} contentContainerStyle={s.row}>
             <PlusTile />
             {[...clips].reverse().map((c) => <ClipTile key={c.id} clip={c} />)}
           </ScrollView>
         </>
       ) : (
         // The words stand where the first clip will land.
-        <View style={[s.strip, s.row, s.empty]}>
+        <View style={[s.strip, strip, s.row, s.empty]}>
           <PlusTile />
           <View style={s.emptyWords}>
             <BigWords words={['nothing', 'yet.']} variant="displayMedium" />
@@ -146,7 +151,7 @@ function PlusTile() {
       onPress={() => router.navigate('/camera')}
       accessibilityRole="button"
       accessibilityLabel="Open camera"
-      style={({ pressed }) => [s.tile, s.plus, { borderColor: colors.line, backgroundColor: colors.surface }, pressed && s.pressed]}
+      style={({ pressed }) => [s.tile, s.plus, { borderColor: colors.textMuted }, pressed && s.pressed]}
     >
       <SymbolView name="plus" size={26} weight="semibold" tintColor={colors.text} />
     </Pressable>
@@ -230,12 +235,13 @@ const s = StyleSheet.create({
   middle: { flex: 1 },
   hero: { marginTop: space.xl, gap: space.xs },
   label: { marginTop: space.xxl, marginBottom: space.m },
-  strip: { flex: 1, minHeight: 140, marginHorizontal: -space.side },
+  strip: { flexGrow: 0, flexShrink: 1, minHeight: 140, marginHorizontal: -space.side }, // a ScrollView grows by default
   row: { paddingHorizontal: space.side, gap: space.s },
   empty: { flexDirection: 'row', marginTop: space.xxl },
   emptyWords: { flex: 1, justifyContent: 'center', gap: space.xs, paddingLeft: space.s },
   tile: { aspectRatio: 9 / 16, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  plus: { aspectRatio: 9 / 32, alignItems: 'center', justifyContent: 'center' },
+  // An empty frame where the next clip goes.
+  plus: { aspectRatio: 9 / 32, borderWidth: 1, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
   stamp: { position: 'absolute', left: space.s, right: space.s, bottom: space.s, flexDirection: 'row', alignItems: 'center', gap: space.xs },
   time: { color: videoChrome.text, fontWeight: '600', flexShrink: 1 },
   pressed: { opacity: 0.6 },

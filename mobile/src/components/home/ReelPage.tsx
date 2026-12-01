@@ -123,7 +123,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
       {author && <Avatar user={author} size={40} />}
       <View style={s.shrink}>
         <Text style={s.name} numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{name}</Text>
-        <Text variant="subhead" color="textMuted" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+        <Text variant="subhead" style={s.meta} numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
           {styleNames[reel.style]} · {premiereLabel(reel.premiere)}
         </Text>
       </View>
@@ -134,21 +134,23 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
     <OnVideo>
       <View style={[s.page, { height }]}>
         {near && <ReelVideo source={reel.video} active={active && !locked} muted={muted} />}
+        {/* Locked: soft enough that you can tell a real reel is behind it, too soft to read anything in it. */}
+        {locked && <BlurView intensity={60} tint="dark" style={StyleSheet.absoluteFill} />}
+        {/* Same top scrim as your own reel: the status bar, the pill and a back button read on bright footage. */}
+        <Scrim from="top" height={insets.top + 96} />
+        {/* Unlocked it starts under the captions' band and is mid-dark by the top of the action column. Locked it is
+            the ground for the words and the button only; the rest of the frame stays footage. */}
+        <Scrim height={Math.round(height * (locked ? 0.5 : 0.45))} />
         {locked ? (
-          <>
-            <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill} />
-            {/* The blur alone stays light brown over orange footage; this ink keeps the muted lines above 4.5:1. */}
-            <View style={s.lockInk} />
-            <View style={[s.lock, { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.l }]}>
-              <View style={s.lockWords}>
-                <View style={s.lockByline}>{byline}</View>
-                <BigWords words={['post', 'to', 'see.']} />
-                <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>your friends' reels unlock when yours exists.</Text>
-              </View>
-              {/* Shown full screen (reel/[id]) it must pop back to the tabs first; on Home, dismissTo does nothing. */}
-              <Button title="Open camera" onPress={() => (router.canDismiss() ? router.dismissTo('/camera') : router.navigate('/camera'))} />
+          <View style={[s.lock, { paddingBottom: insets.bottom + space.l }]}>
+            <View style={s.lockWords}>
+              <View style={s.lockByline}>{byline}</View>
+              <BigWords words={['post', 'to', 'see.']} />
+              <Text style={s.meta} maxFontSizeMultiplier={FIXED_MAX_SCALE}>your friends' reels unlock when yours exists.</Text>
             </View>
-          </>
+            {/* Shown full screen (reel/[id]) it must pop back to the tabs first; on Home, dismissTo does nothing. */}
+            <Button title="Open camera" onPress={() => (router.canDismiss() ? router.dismissTo('/camera') : router.navigate('/camera'))} />
+          </View>
         ) : (
           <>
             <GestureDetector gesture={taps}>
@@ -161,13 +163,9 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
                 onAccessibilityTap={onToggleMute}
               />
             </GestureDetector>
-            {/* Same top scrim as your own reel: the status bar, the pill and a back button read on bright footage. */}
-            <Scrim from="top" height={insets.top + 96} />
-            {/* Starts under the captions' band and is mid-dark by the top of the action column. */}
-            <Scrim height={Math.round(height * 0.4)} />
             {burst && <HeartBurst key={burst.id} x={burst.x} y={burst.y} />}
             {/* Sound sits up top, level with the pill: the reels' burned-in captions fill the middle band of the frame
-                (about 54-65% of its height, nearly edge to edge), so the column below stays short enough to start under it. */}
+                (about 42-54% of its height), so the column below stays short enough to start under it. */}
             <View style={[s.sound, { top: insets.top + space.xs }]}>
               <Action
                 icon={muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'}
@@ -216,7 +214,9 @@ function Action({ icon, label, onPress, count, tint = videoChrome.text, selected
     >
       <SymbolView name={icon} size={28} tintColor={tint} />
       {count !== undefined && (
-        <Text variant="caption" style={s.count} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+        // Capped lower than the other lines: at 1.5x a count fills its 64 pt step and reads as the next icon's.
+        // The number is in the button's label too.
+        <Text variant="caption" style={s.count} maxFontSizeMultiplier={1.2}>
           {count}
         </Text>
       )}
@@ -252,15 +252,18 @@ const s = StyleSheet.create({
   byline: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 44, paddingBottom: space.xs },
   shrink: { flexShrink: 1 },
   name: { fontWeight: '600' },
-  actions: { alignItems: 'center' },
+  // On video the second line is cream at 80%, never the muted grey, which goes grey on grey over footage.
+  meta: { color: `${videoChrome.text}CC` },
+  // The empty foot of the last step hangs into the bottom margin, so the last icon lines up with the avatar.
+  actions: { alignItems: 'center', marginBottom: -space.l },
   sound: { position: 'absolute', right: space.s },
   // No shadow: the bottom scrim already sits behind this column, and a shadow on a clear view is slow to draw.
-  action: { minWidth: 52, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  // Every action is one 64 pt step with its icon at the same height, count or not, so the icons sit evenly spaced.
+  action: { width: 52, height: 64, alignItems: 'center', paddingTop: space.s },
   pressed: { opacity: 0.6 },
   count: { fontWeight: '600', marginTop: 2 },
   burst: { position: 'absolute', width: BURST, height: BURST },
-  lockInk: { ...StyleSheet.absoluteFill, backgroundColor: `${videoChrome.bg}99` },
-  lock: { ...StyleSheet.absoluteFill, paddingHorizontal: space.side, gap: space.xl },
-  lockWords: { flex: 1, justifyContent: 'center', gap: space.m },
+  lock: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end', paddingHorizontal: space.side, gap: space.xl },
+  lockWords: { gap: space.m },
   lockByline: { marginBottom: space.l },
 });

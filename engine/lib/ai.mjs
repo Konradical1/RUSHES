@@ -622,10 +622,10 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
 
   const itemOf = b => (b.card ? null : ok.get(b.shots[0].item));
   const first = beats[0], last = beats.at(-1);
-  // The hook may tease the payoff clip. It then shows the second or so before the payoff starts, never the payoff itself.
+  // The hook may tease the payoff clip. It then starts at least 5 s before the payoff does, so the payoff's moment is not shown twice.
   if (beats.length > 1 && !last.card && first.shots[0].item === last.shots[0].item && itemOf(first).kind === 'video') {
     first.shots = [first.shots[0]];
-    if (first.shots[0].start > last.shots[0].start - 1) first.shots[0].start = Math.max(0, last.shots[0].start - 1.4);
+    first.shots[0].start = Math.max(0, Math.min(first.shots[0].start, last.shots[0].start - 5));
   }
   if (payoffSilent && beats.length > 1) last.text = ''; // the picture is the punchline
   if (captions === 'ends') beats.forEach((b, i) => { if (i && b !== last) b.text = ''; });
@@ -677,24 +677,28 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
 
 // What makes a line read as machine-written, as code (writing research 2026-12-01, counted on this engine's own plans; kept short,
 // because banned words breed substitutes). Each is [what it is, pattern, what to do instead, soft]. Words in quotation marks are
-// someone else's and never checked. A soft one is fine once a reel and sent back from the second.
-const STOCK = /\b(?:no regrets|no notes|no further questions|has seen things|did its best|would do it again|understood the assignment|main character|plot twist|core memory|vibes|iconic|in its natural habitat|the cycle continues|at last|were harmed|bold choice|tensions? rises?|experts? (?:call|say)|little did|in this business|twenty years|caught on camera|remains open|about to happen|what happened next|guest list|audience of one|straight in|fully committed|the plot thickens|the \w+ incident|nobody (?:voted|asked|knew|knows|blinks|objects))\b/i;
+// someone else's and never checked. A soft one is fine once a reel and sent back from the second. Grow STOCK only from lines our own
+// plans repeat; a ban on a plain phrase ("at last") hits plain speech.
+const STOCK = /\b(?:no regrets|no notes|no further questions|has seen things|did its best|would do it again|understood the assignment|main character|plot twist|core memory|vibes|iconic|in its natural habitat|the cycle continues|were harmed|bold choice|tensions? rises?|experts? (?:call|say)|little did|in this business|twenty years|seen worse|caught on camera|remains open|about to happen|guest list|audience of one|fully committed|the plot thickens|the \w+ incident|nobody (?:voted|asked|knew|knows|blinks|objects))\b/i;
+// A list needs two separators ("a ladder, a dog, and a pizza"): "Peter, it's a ladder and a dog" is one. Checked after a time
+// stamp ("Monday, 10 pm,") is made one word and an opening "Peter," or "Yeah," is taken off. ponytail: misses "a, b and c".
+const LIST3 = /\b[\w'-]+(?: [\w'-]+){0,2}, [\w'-]+(?: [\w'-]+){0,2}, (?:and |or )?[\w'-]+/i;
+const STAMPED = new RegExp(String.raw`\b(?:${DAYS_RE},? (?:at )?)?\d{1,2}\s*[ap]\.?m\b`, 'gi');
+const OPENERS = ['yeah', 'okay', 'ok', 'so', 'well', 'oh', 'ahh?', 'hey', 'look', 'listen', 'wait', 'fine', 'right', 'no'];
 const SLOP = [
-  ['a simile', /\b(?:like an?|as if|as though)\b/i, 'Say the plain fact instead'],
+  ['a simile', /\b(?<!would |['’]d )like an?\b|\bas (?:if|though)\b/i, 'Say the plain fact instead'],
   ['a lazy extreme', /\b(?:nobody|no one|everyone|everybody)\b/i, 'Say who, or cut it', true],
-  ['a line about what is not there', /(?:^|[.!?]\s+)no \w+(?: \w+)?(?: either)?[.!?]/i, 'Say what is there'],
-  ['a negation', /\b(?:is|are|was|were|did|does) not\b|\b(?:isn't|aren't|wasn't|weren't|doesn't|didn't|never)\b/i, 'Say what did happen', true],
-  ['a list of three', /\b[\w'-]+(?: [\w'-]+){0,3}, [\w'-]+(?: [\w'-]+){0,3},? (?:and|or) [\w'-]+/i, 'Keep the one that matters, or two'],
+  ['a list of what is not there', /(?:^|[.!?]\s+)no \w+(?: \w+){0,3}(?: either)?[.!?]\s+no \w+(?: \w+){0,3}(?: either)?[.!?]/i, 'Say what is there'],
+  ['a "not this, it is that" contrast', /\b(?:not|never|\w+n['’]t)\b[^.!?;]{0,30}[.,;]\s*(?:it|this|that|they)(?:['’]s|['’]re| is| was| were| are)\b/i, 'Say what it is, once'],
+  ['a list of three', LIST3, 'Keep the one that matters, or two'],
   ['a dash in the middle of a line', /[—–](?!\s*$)| - /, 'Use a full stop or a comma. A dash goes only at the very end of a line that is cut off'],
   ['a thing given a human job', /\b(?:negotiat\w*|audit(?!ion)\w*|summon\w*|hypnoti\w*|ritual\w*|consult\w*|ceremon\w*|interview\w*|wisdom)\b/i, 'Say plainly what the person does'],
   ['a stock line', STOCK, 'Write something only this picture could carry'],
 ];
-// Two or more sentences of three words or fewer in one line ("A new housemate. Nobody voted."), not counting a time stamp
-// ("Monday, 10 pm.", "Ze next morning."), a last sentence cut off by a dash, a sentence with a "..." pause in it ("And zen... no.")
-// or one word said first, the way people talk ("Fine. Lose my number.").
-const STAMP = new Set(`${DAY.join(' ').toLowerCase()} am pm noon midnight morning evening night tonight afternoon next later the at on ze one two three four five six seven eight nine ten eleven twelve hours minutes days`.split(' '));
-const fragments = line => line.split(/(?<=(?<!\.\.)[.!?])\s+/).map(x => x.trim()).filter((x, k) => x && !/[—–-]$|\.\.\.|…/.test(x) && (k || plain(x).includes(' ')))
-  .map(x => plain(x).split(' ').filter(Boolean)).filter(w => w.length && w.length <= 3 && !w.every(x => STAMP.has(x) || /^\d+(?:[ap]m)?$/.test(x))).length >= 2;
+// What anyone wears, in any line, label or card: never teased, whatever the style (moved here from Family Guy's own check).
+const CLOTHES = /\b(hoodies?|hood|fleece|sweaters?|jumpers?|jackets?|coats?|shirts?|t-shirts?|pants|trousers|jeans|shorts|outfits?|clothes|clothing|onesies?|dress|skirts?|hats?|caps?|beanies?|shoes|socks|sleeves?)\b/i;
+// A line that says a clock time or a day: two a reel at most, the rest are gaps ("eleven hours later") that tie the beats together.
+const CLOCK = new RegExp(String.raw`(?<![:\d])\b\d{1,2}\s*[ap]\.?m\b|\b(?:noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (?:o'clock|in the (?:morning|afternoon|evening)|at night))\b|\b${DAYS_RE}`, 'i');
 // How someone looks, in any line, label or card, quoted or not: hair and build words, a size or a filter's distortion next to a face,
 // a body part or clothes ("stretched face", "huge hoodie", "eyes get huge"), "wide-eyed" and the like, and the Latin for nose, hair,
 // beard, bald, fat, thin, pale, face, eye, head and filter in the made-up species names some genres print.
@@ -775,15 +779,22 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   const names = spokenNames(usable);
   const noted = ` ${usable.flatMap(i => [i.desc?.main_subject, i.desc?.summary, i.desc?.setting, i.desc?.people, ...(i.desc?.details ?? []), ...(i.desc?.moments ?? []).map(m => m.what), ...(i.desc?.faces ?? []).map(f => f.what), ...(i.desc?.heard ?? []).map(h => h.text), ...(i.desc?.said_in_chat ?? []), i.desc?.visible_text]).filter(Boolean).map(x => stems(x).join(' ')).join(' | ')} `;
   const soft = {};
+  const opener = new RegExp(String.raw`^(?:(?:${[...cast, ...OPENERS].join('|')}),\s*)+`, 'i');
   const check = (where, line, its) => {
     if (!line) return;
     const own = line.replace(/"[^"]*"|“[^”]*”/g, '""'); // a quote is someone else's words
     for (const [what, re, instead, once] of SLOP) {
-      if (cast.length && what === 'a thing given a human job') continue; // a cartoon's wrong theory is meant to be absurd
-      const m = re.exec(own);
-      if (m && !(once && (soft[what] = (soft[what] ?? 0) + 1) < 2)) out.push(`${where}: "${m[0].trim()}" is ${what}. ${instead}`);
+      // A cartoon's wrong theory is meant to be absurd, an argument interrupts itself, and "nobody asked you" is a retort there.
+      if (cast.length && /human job|dash/.test(what)) continue;
+      const m = re.exec(re === LIST3 ? own.replace(STAMPED, 'then').replace(opener, '') : own);
+      if (!m || (cast.length && /^nobody asked/i.test(m[0])) || (/human job/.test(what) && noted.includes(` ${stems(m[0])[0]} `))) continue; // a ceremony the notes name is a ceremony
+      if (!(once && (soft[what] = (soft[what] ?? 0) + 1) < 2)) out.push(`${where}: "${m[0].trim()}" is ${what}. ${instead}`);
     }
-    if (fragments(own)) out.push(`${where}: "${line}" is short fragments in a row. Write one plain sentence`);
+    // Staccato: three sentences in one line ("A ladder on a wall. Get it."). A "..." pause is not a full stop, and a quote is one word.
+    const n = own.split(/(?<=(?<!\.\.)[.!?])\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)).length;
+    if (n >= 3) out.push(`${where}: "${line}" is ${n} sentences. Say it in one or two`);
+    const worn = CLOTHES.exec(own);
+    if (worn) out.push(`${where}: names "${worn[0]}". Never what anyone wears: say what they do`);
     const copy = copies(line, examples, noted);
     if (copy) out.push(`${where}: copies the style's example "${copy}" word for word, so every roll would get this line. Write this roll's own`);
     const looks = LOOKS.exec(line);
@@ -845,18 +856,23 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (b.say || b.text || b.label) out.push(`${whereOf(i)}: the montage has words. A montage is wordless: move them to a spine beat or cut them`);
     if (i === 0 || i === plan.beats.length - 1) out.push(`${whereOf(i)} is the montage. A montage never comes first or last`);
   }
-  if (plan.beats.some(b => b.role)) {
-    let before = null, first = true;
-    plan.beats.forEach((b, i) => {
-      const it = itemsOf(b)[0]?.id; // cards and the montage carry no link
-      if (!it || b.role === 'montage') return;
-      if (i && it !== before && ['setup', 'turn', 'payoff'].includes(b.role)) {
-        if (!first && !b.link) out.push(`${whereOf(i)}: has no link. Does it follow from the beat before by "but" or "therefore"? If neither, cut it`);
-        first = false;
-      }
-      before = it;
-    });
+  // The premise is the story a friend retells (the lines hang off it), so it gets every check a line gets, and 16 words at most.
+  if (plan.spine?.length) {
+    check('the premise', plan.premise, usable);
+    if (wordsOf(plan.premise ?? '') > 16) out.push(`the premise is ${wordsOf(plan.premise)} words. Retell the story in 16 at most: what came first, "but" or "so", then the payoff`);
   }
+  // The payoff clip is shown in the hook, the beat right before the payoff and the payoff only; the beats between keep time order.
+  const payItem = itemsOf(plan.beats.at(-1))[0]?.id;
+  let latest = -Infinity;
+  plan.beats.slice(1, -1).forEach((b, k) => {
+    const its = itemsOf(b), late = its.find(x => x.taken && Date.parse(x.taken) < latest);
+    if (k < plan.beats.length - 3 && its.some(x => x.id === payItem)) out.push(`${whereOf(k + 1)}: shows ${payItem}, the payoff's clip. Show it only in the hook, the beat right before the payoff and the payoff`);
+    else if (late) out.push(`${whereOf(k + 1)}: shows ${late.id}, taken before the item of the beat before it. Keep the middle in time order`);
+    for (const x of its) if (x.taken && x.id !== payItem) latest = Math.max(latest, Date.parse(x.taken));
+  });
+  // A clock time on every beat ("Tuesday, 7 pm. ...") is a template: a day or an hour in two lines at most, gaps elsewhere.
+  const stamps = silent ? 0 : plan.beats.filter(b => CLOCK.test(b.say.replace(/"[^"]*"|“[^”]*”/g, ''))).length;
+  if (stamps > 2) out.push(`${stamps} lines say a day or an hour. Two at most: elsewhere say the gap from the beat before (the night before, eleven hours later)`);
   const hookItem = itemsOf(plan.beats[0])[0];
   if (silent && captions !== 'none' && !plan.beats[0].text) out.push('the hook has no text. It needs one line that makes the viewer want the outcome');
   if (hookItem && ['meme', 'screenshot'].includes(hookItem.desc?.kind) && usable.some(i => i.kind === 'video')) out.push('the hook is a saved image or screenshot. Open on a clip with a person in it');
@@ -874,7 +890,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   if (swears && plan.beats.length > 3) {
     const SWEAR = /damn|\bhell\b|\bcrap|shit|\b(jack|dumb)?ass(hole)?\b|fuck/i; // whole words where a plain word hides one ("hello", "class")
     const n = plan.beats.filter(b => SWEAR.test(b.say)).length, need = Math.ceil(plan.beats.length / 3);
-    if (n < need) out.push(`only ${n} of ${plan.beats.length} lines have a swear in them and this fight needs at least ${need}, climbing as THE ANGER says. Put each one inside an order or a question thrown at another speaker ("let me finish one damn stop", "what the hell is wrong with you"), never as a loose word after a name, and never on what someone in a picture is doing`);
+    if (n < need) out.push(`only ${n} of ${plan.beats.length} lines have a swear in them and this fight needs at least ${need}. Put a swear inside an order or a question thrown at another speaker, never at anyone in a picture`);
   }
   check('end card', plan.end_card, itemsOf(plan.beats.at(-1)));
   check('the title', plan.title, usable); // the app shows it with the reel
@@ -949,7 +965,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       const spoken = spokenNames(usable);
       const fix = s => NEUTRAL.slice(0, 4).reduce((o, [re, to]) => o.replace(re, m => (m[0] === m[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to)), s)
         .split(/(?<=[.!?])\s+/).filter(x => !LOOKS.test(x) && (b.limits.you || !YOU.test(x)) && !ownerSlip(x, b.limits.owner) && !nameIn(x, spoken)).join(' ');
-      plan = { ...plan, title: fix(plan.title), end_card: fix(plan.end_card), beats: plan.beats.map(x => ({ ...x, say: fix(x.say), text: fix(x.text), ...(x.label ? { label: fix(x.label) } : {}), ...(x.card ? { card: { ...x.card, text: fix(x.card.text) } } : {}) })) };
+      plan = { ...plan, premise: fix(plan.premise), title: fix(plan.title), end_card: fix(plan.end_card), beats: plan.beats.map(x => ({ ...x, say: fix(x.say), text: fix(x.text), ...(x.label ? { label: fix(x.label) } : {}), ...(x.card ? { card: { ...x.card, text: fix(x.card.text) } } : {}) })) };
       bleepNames(plan, usable, { tags, owner: b.limits.me || b.limits.owner }); // a stray name becomes [bleep], a misplaced one "someone"
       issues = check(plan);
     }

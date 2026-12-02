@@ -135,7 +135,7 @@ assert.match(lint(gap3('next morning'), usable, { silent: true, captions: 'some'
 const calm = { title: '', end_card: '', beats: ['a', 'b', 'a', 'b'].map(who => ({ who, sfx: [], say: 'Hello, class.', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] })) };
 assert.match(lint(calm, usable, { cast: ['a', 'b'], you: true, swears: true }).join(), /only 0 of 4 lines have a swear/);
 // brief: the day's variant is the same whatever is avoided, and an avoided one is skipped
-assert.deepEqual([0, 1, 2, 3].map(seed => brief(usable, styles.familyguy, { seed, avoid: ['wrong'] }).limits.subs[0]), ['rush', 'sides', 'sides', 'rush']);
+assert.deepEqual([0, 1, 2, 3].map(seed => brief(usable, styles.familyguy, { seed, avoid: ['wrong'] }).limits.subs[0]), ['rush', 'rush', 'rush', 'rush']);
 // lint: nobody on screen is "you" (unless the style's voice talks to someone), and nobody is "he" or "she"
 assert.match(lint(cap1('you filmed this'), usable, { silent: true }).join(), /says "you"/);
 assert.deepEqual(lint(cap1('look at you'), usable, { silent: true, you: true }), []);
@@ -170,14 +170,14 @@ assert.equal(geo[1].place, 'place A');
 assert.match(geo[2].place, /^place B, about 22 km from place A$/);
 assert.ok(geo.every(g => !('gps' in g)));
 
-// repair: the hook may tease the payoff clip, and then starts before the payoff does; the payoff carries no caption in a style that says so
+// repair: the hook may tease the payoff clip, and then starts 5 s before the payoff does; the payoff carries no caption in a style that says so
 const tease = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [
   { who: '', sfx: ['boom', 'nope'], say: '', text: 'Hook', hold: 5, shots: [{ item: 'v1', start: 12 }] },
   { who: '', sfx: [], say: '', text: '', hold: 0.5, shots: [{ item: 'c01', start: 0 }] },
   { who: '', sfx: [], say: '', text: 'set up', hold: 2, shots: [{ item: 'c02', start: 0 }] },
   { who: '', sfx: [], say: '', text: 'punchline', hold: 2, shots: [{ item: 'v1', start: 12 }] },
 ] }, [...usable, clip], { silent: true, target: 20, tail: 0, captions: 'some', payoffSilent: true, sfxNames: ['boom'] });
-assert.deepEqual(tease.beats.map(b => [b.text, b.hold, b.shots[0].start]), [['hook', 2, 10.6], ['', 0.5, 0], ['set up', 2, 0], ['', 4, 12]]);
+assert.deepEqual(tease.beats.map(b => [b.text, b.hold, b.shots[0].start]), [['hook', 2, 7], ['', 0.5, 0], ['set up', 2, 0], ['', 4, 12]]);
 assert.deepEqual(tease.beats[0].sfx, ['boom'], 'only effects the style owns survive');
 // timeline: the music ducks under the hook, stops for the payoff, a riser ends on the cut into it, and an uncaptioned photo may be shorter than 1.2 s
 const staged = timeline(tease, [...items, { ...clip, hasAudio: true }], [], styles.recap.look, { bpm: 120 }, { sfx: { boom: { file: 'boom.mp3' } } });
@@ -237,7 +237,7 @@ assert.deepEqual([filt.main_subject, filt.summary, filt.details], ['A person wea
 assert.equal(enforce({ main_subject: '', summary: 'A person stares at the lens.', people: 'One person, a face filter applied' }).main_subject, 'Someone wearing a face filter. A person stares at the lens.');
 
 // brief: one variant is offered, and the seed moves it on; background details never reach the writer
-assert.deepEqual([0, 1, 2].map(seed => brief(usable, styles.familyguy, { seed }).limits.subs[0]), ['rush', 'wrong', 'sides']);
+assert.deepEqual([0, 1, 2].map(seed => brief(usable, styles.familyguy, { seed }).limits.subs[0]), ['wrong', 'rush', 'wrong']);
 assert.doesNotMatch(brief([{ ...items[0], desc: desc({ incidental: ['a phone on the mat'] }) }], styles.recap).text, /phone/);
 
 // genres: every listed genre loads with what the engine needs, and asks only for effects the renderer has
@@ -476,7 +476,6 @@ assert.match(broken(p => { p.beats[1].shots = [{ item: 'a3', start: 0 }]; return
 assert.match(broken(p => { p.spine = ['a1', 'a2', 'a5', 'a3', 'a4']; return p; }), /the spine has 5 items\. Tell the story with 3 at most/);
 assert.match(broken(p => { p.beats[3].say = 'Meanwhile, lunch.'; return p; }), /the montage has words/);
 assert.match(broken(p => { p.beats.splice(1, 0, structuredClone(p.beats[3])); return p; }), /2 beats are montages/);
-assert.match(broken(p => { p.beats[4].link = ''; return p; }), /the payoff: has no link/);
 assert.match(broken(p => { p.beats[1].role = 'setup'; p.beats[3].role = 'setup'; return p; }), /beat 4: has no spoken line/, 'a wordless beat must be the montage, a card or a chat');
 assert.doesNotMatch(broken(p => { p.beats[2] = beat('turn', 'but', '', [['a2', 0]]); return p; }), /no spoken line/, 'a chat may be read in silence');
 assert.doesNotMatch(broken(p => { p.beats[2].say = 'At 7 am, a friend writes: "That ladder is too tall."'; return p; }), /picture was taken/, "a chat card's time is the chat's own");
@@ -487,22 +486,36 @@ assert.equal(repair({ ...recapPlan, beats: [...recapPlan.beats.slice(0, 4), beat
 // examples: a time stamp in an outline is not a line anyone can copy
 assert.deepEqual(examplesOf('Say the time first ("Monday, 10 pm.") or ("7pm, Friday."), then a line ("A bold third coffee.").'), ['A bold third coffee.']);
 // the slop patterns, as code: each catches its line and lets the plain line beside it through; quoted words are never checked;
-// "nobody" and a negation are fine once a reel
-const said = (...says) => lint({ title: '', end_card: '', beats: says.map(say => ({ say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] })) }, usable, {}).filter(x => / is a | is short fragments/.test(x)).length;
+// "nobody" is fine once a reel, and an honest negation always
+const slopIn = (roll, ...says) => lint({ title: '', end_card: '', beats: says.map(say => ({ say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] })) }, roll, {}).filter(x => / is a | sentences\. |names "/.test(x)).length;
+const said = (...says) => slopIn(usable, ...says);
 for (const [bad, good] of [
-  ['They play it like a machine.', 'They play it for an hour.'],
-  ['They paddle for an hour. No break.', 'They paddle for an hour without a break.'],
-  ['They brought a ladder, a dog and a pizza.', 'They brought a ladder and a dog.'],
+  ['They play it like a machine.', 'I would like a ladder.'],
+  ['No dog on this one. No pizza either.', 'No way! They paddle for an hour.'],
+  ["It wasn't a nap. It was a plan.", 'The paddling did not stop.'],
+  ['They brought a ladder, a dog, and a pizza.', "Yeah, it's me, and I need a ladder."],
+  ['Pizza, dogs, ladders.', 'Monday, 10 pm, and the ladder comes out.'],
   ['They start — then they stop.', 'Coming up: the ladder—'],
   ['The cat audits the desk.', 'The cat walks across the desk at the audition.'],
   ['A bold choice at 9 am.', 'A third coffee at 9 am.'],
-  ['A new dog. Big plans.', 'Wednesday, 9 am. Practice.'],
-  ['Got a job. The ladder. Bring rope.', 'Fine. Lose my number.'],
+  ['I have seen worse.', 'They finished at last.'],
+  ['A new dog. Big plans. Long night.', 'Peter, stop. Just stop.'],
+  ['Wednesday, 9 am. A ladder on a wall. Get it.', 'Wednesday, 9 am. Practice.'],
+  ['Got a job. The ladder. Bring rope.', 'Okay, read it. Then call me.'],
+  ['Stretch out the sleeves.', 'Stretch out the arms.'],
 ]) assert.deepEqual([said(bad), said(good)], [1, 0], `${bad} / ${good}`);
-assert.deepEqual([said('Nobody moved.', 'Everyone stayed.'), said('Nobody moved.', 'They stayed.'), said('The kettle did not boil.', 'The cat never left.'), said('The cat never left.')], [1, 0, 1, 0]);
+assert.deepEqual([said('Nobody moved.', 'Everyone stayed.'), said('Nobody moved.', 'They stayed.'), said('The kettle did not boil.', 'The cat never left.')], [1, 0, 0]);
 assert.equal(said('And zen... no. I cannot.'), 0, 'a pause is not a full stop');
-const argued = lint({ title: '', end_card: '', beats: [{ who: 'peter', say: 'Cleveland, the cat audits the desk!', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['peter', 'cleveland'] });
-assert.ok(!argued.some(x => /human job/.test(x)), "a cartoon's wrong theory may give a cat a human job");
+assert.equal(slopIn([{ ...items[0], desc: desc({ summary: 'A graduation ceremony on a stage.' }) }], 'Then the graduation ceremony.'), 0, 'a ceremony the notes name is a ceremony');
+const argued = lint({ title: '', end_card: '', beats: [{ who: 'peter', say: 'Cleveland, the cat audits the desk!', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { who: 'cleveland', say: 'Wait—Peter, nobody asked you!', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['peter', 'cleveland'] });
+assert.deepEqual(argued.filter(x => / is a /.test(x)), [], "a cartoon's wrong theory may give a cat a human job, and an argument interrupts and retorts");
+// the premise is checked like a line and kept to 16 words; the payoff clip only opens, leads into and is the payoff; the middle keeps
+// time order; a day or an hour in two lines at most
+assert.match(broken(p => { p.premise = 'A friend says the ladder is too tall, a dog sleeps, a pizza arrives, and that evening someone climbs it.'; return p; }), /the premise: .*a list of three[\s\S]*the premise is 20 words/);
+assert.match(broken(p => { p.premise = 'A friend doubts his ladder, so that evening someone climbs it.'; return p; }), /the premise: says "his"/);
+assert.match(broken(p => { p.beats[1].shots = [{ item: 'a5', start: 4 }]; return p; }), /beat 2: shows a5, the payoff's clip/);
+assert.match(broken(p => { p.beats = [0, 3, 1, 2, 4].map(i => p.beats[i]); return p; }), /beat 3: shows a1, taken before the item of the beat before it/);
+assert.match(broken(p => { p.beats[2].say = 'At 7 am Tuesday, a friend writes: "That ladder is too tall."'; p.beats[4].say = 'Coming up: Tuesday at 7 pm—'; return p; }), /3 lines say a day or an hour/);
 
 // music: a list gives each roll one track (the same every time) spread evenly over it, a rare one about one roll in ten; a missing file is skipped
 const list = ['a', 'b', 'c', 'd'].map(f => ({ file: `${f}.m4a` })).concat({ file: 'r.m4a', rare: true });

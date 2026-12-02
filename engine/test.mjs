@@ -6,7 +6,7 @@ import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes,
 import { pool, childEnv } from './lib/ff.mjs';
 import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES } from './lib/text.mjs';
 import { bar, counter, typewriter, plainCard, stamp, chatThread, SAFE, createCanvas } from './lib/dress.mjs';
-import { ttsKey, fishOf } from './lib/voice.mjs';
+import { ttsKey, fishOf, truncated, noCues } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
 import { observed, placeCard } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
@@ -393,6 +393,14 @@ for (const [k, b] of Object.entries(beds)) {
 assert.ok(existsSync(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' })));
 assert.equal(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' }), path.join(engine, 'assets', 'sfx', 'fight', 'crowd-roar.m4a'));
 assert.match(soundFile(engine, 'fight', 'bell', { synth: 'sine=f=900', secs: 1 }), /assets\/genres\/fight\/bell-[0-9a-f]{8}\.wav$/);
+
+// a Fish line under 0.22 s a word at speed 1 was cut short (cues are not words): it is asked for again without its cues
+const cold = '[soft tone] Tuesday. [break] The camera was the last thing to see the cat. [worried] Nobody asked why.';
+assert.equal(noCues(cold), 'Tuesday. The camera was the last thing to see the cat. Nobody asked why.');
+assert.ok(truncated(0.57, cold), 'the whole line came back as "Tuesday."');
+assert.ok(!truncated(3.6, cold), '13 words in 3.6 s is whole');
+assert.ok(!truncated(1.18, "It's a bit with a booklet.", 1.15) && truncated(1.18, "It's a bit with a booklet."), 'a sped-up voice is allowed its speed');
+assert.ok(!truncated(0.3, '[laughs] Yes!'));
 
 // every genre face is registered under its own name (text.mjs): a word in it measures other than the fallback, and Jost's weight axis works
 const fw = font => { const c = createCanvas(8, 8).getContext('2d'); c.font = font; return c.measureText('Mission objective').width; };

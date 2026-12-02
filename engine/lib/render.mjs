@@ -426,9 +426,10 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   const sil = add('-f', 'lavfi', '-t', sec(tl.total), '-i', 'anullsrc=r=48000:cl=stereo');
   audio.push(`[${sil}:a]`);
   // Cloned voices come back at very different levels, so each line is brought to the same average level first.
+  // Up to +16 dB: some Fish voices arrive at -34 dB mean after the trim (measured), and +10 left them 2 dB under the rest.
   const lift = await Promise.all(tl.vos.map(async v => {
     const db = await loudness(v.file).catch(() => NaN);
-    return Number.isFinite(db) ? 10 ** (Math.max(-12, Math.min(10, VOICE_DB - db)) / 20) : 1;
+    return Number.isFinite(db) ? 10 ** (Math.max(-12, Math.min(16, VOICE_DB - db)) / 20) : 1;
   }));
   const voices = tl.vos.map((v, i) => {
     const k = add('-i', v.file);

@@ -10,7 +10,7 @@ node rushes.mjs make ~/Downloads/CameraRollDemo --style reality --owner Sam     
 node rushes.mjs make ~/Downloads/CameraRollDemo --style reality --plan out/CameraRollDemo-reality-previously.plan.json   # render a saved plan again: no story call, free
 ```
 
-The reel lands in `out/` next to a `.json` report with the script, per-stage timings and the AI cost, and a `.plan.json` with the plan.
+The reel lands in `out/` next to a `.json` report with the script, per-stage timings and the cost, and a `.plan.json` with the plan. The report's `usd` is everything the reel paid for, Claude and the voice (`voice_usd` alone); `narrator` says which voice spoke it.
 `node rushes.mjs plan <folder> --style ...` stops after the story and prints the plan. `node test.mjs` is the offline self-check.
 
 Working on how a genre looks costs nothing: make one reel, then edit its `.plan.json` (or the genre file) and render it again with `--plan`. The story is not written again, the notes come from `cache/desc` and every spoken line from `cache/tts`.
@@ -22,7 +22,7 @@ Working on how a genre looks costs nothing: make one reel, then edit its `.plan.
 | ingest | phone | reads dates, places and which lens was used, and senses each clip by itself (`tools/sense.swift`, Apple Vision and SoundAnalysis): faces and how they change six times a second, sound labels (speech, shouting, laughter, music, animals, bangs), loudness and sudden moves, and what is said (whisper.cpp, on the machine). Then it grabs at most 10 frames a clip where something happens (1024 px; a photo with text in it 1568 px), and un-mirrors selfie footage so signs read the right way round. GPS becomes a vague label and is dropped |
 | describe | server, Claude Sonnet 5.5 | writes notes on each item once, told what the phone heard and saw: what it is of, what happens at which second, the moments a face is the event (`faces`, with a funny score), who is filming, what kind of place it is and whether that is certain, what a chat says (names taken out) and what cannot be told. Code adds what was said word for word (`heard`) and the sound labels (`sounds`). Cached per file in `cache/desc` |
 | story | server, Claude Sonnet 5.5 | fills an edit plan from the notes and a style outline. The writer is given what was heard, the face moments, the sound labels and a chat's lines: a chat that doubts something another item shows becomes the set-up, and the payoff prefers a funny face or a laugh. The plan is repaired, checked against the rules (a line that quotes words nobody said or wrote is a break), and rewritten once if it breaks them |
-| voice | server, ElevenLabs or Fish Audio | speaks the narration. Nature and story use ElevenLabs; the four meme styles (quandale, familyguy, tiktokvoice, roast) use Fish Audio voices. Falls back to a free local voice if the cloud voice fails or its key is missing |
+| voice | server, ElevenLabs or Fish Audio | speaks the narration. Nature and story use ElevenLabs; every other voiced style has its own Fish Audio voice (Family Guy three). Falls back to a free local voice if the cloud voice fails or its key is missing |
 | cut | phone | trims only the chosen seconds, at most 1080 wide. A clip's start moves to the funny face or laugh within two seconds of where the writer asked, and a frozen beat stops on the middle of that face. A chat is never cut or uploaded: the reel draws its lines (names already out) as our own message thread. Names in any other photo are blurred here, so they never leave the phone. This is what the phone would upload (7 to 15 MB) |
 | render | server | one ffmpeg run: layout, slow zoom on stills, shot effects (a punch zooms on the face) and the genre's grade, drawn cards, the genre's dress layers, animated captions and speaker pictures (both moved off faces), music, sound mix |
 
@@ -34,23 +34,23 @@ Each style (genre) is one file, `lib/genres/<id>.mjs`, holding its outline for t
 
 Every style opens cold on the wind-up to one payoff clip and ends on that clip. Lines say plainly what the notes show, with times like "1 am". Nobody in a picture, and nobody holding the camera, is ever called "you": the writer does not know whose phone it is.
 
-| Style | What it is | Music |
-|---|---|---|
-| `recap` | music, the clips' own sound and a few captions | one of four tracks per roll (Monkeys Spinning Monkeys about one roll in ten) |
-| `oneline` | clips cut to the beat, one header and one caption | Sneaky Snitch |
-| `nature` | elderly British narrator says what people are doing, on a film print with letterbox bars, a made-up Latin species card, a corner channel mark and subtitles. The example to copy when dressing a genre | Grieg, Morning Mood (real orchestra) |
-| `story` | a young voice tells the story of the roll, with the words on screen | Fluffing a Duck |
-| `quandale` | a deep announcer reads out absurd charges, buried in sound effects | Spazzmatica Polka, low |
-| `familyguy` | three cartoon voices tell the roll as one story and fight over it: they cut each other off mid-word, get angrier and swear at each other, until the payoff shuts them up. Three variants (`rush`, `wrong`, `sides`) | Fluffing a Duck, low |
-| `tiktokvoice` | the flat text-to-speech voice: one sentence a beat, the normal version of a picture and then the one true detail that makes it not normal, with an effect on that word. Two variants (`why`, `how`) | Sneaky Snitch, low |
-| `roast` | a fast voice roasting whoever is on screen, to their face | Vicious, far under the voice |
-| `fight` | an arcade announcer calls each item as a round and each action as a move, with a K.O. on the payoff (plain voiced style for now) | Run Amok |
-| `mission` | a mission giver reads each item as the next objective of a crime-game mission, then mission passed or failed (plain for now) | Cipher |
-| `timecards` | a cheerful French cartoon narrator, the day cut into chapters by "a few moments later" cards that state the real gap (default cards for now) | Fluffing a Duck |
-| `reality` | a dry reality-show narrator: "Previously on Sam's week", every small thing a development, one sarcastic aside (plain for now) | Sneaky Snitch |
-| `truecrime` | a true-crime narrator lays the roll out as a case file of times and evidence; nothing illegal ever happened (plain for now) | Investigations |
+| Style | What it is | Voice | Music |
+|---|---|---|---|
+| `recap` | music, the clips' own sound and a few captions | none | one of four tracks per roll (Monkeys Spinning Monkeys about one roll in ten) |
+| `oneline` | clips cut to the beat, one header and one caption | none | Sneaky Snitch |
+| `nature` | says what people are doing, on a film print with letterbox bars, a made-up Latin species card, a corner channel mark and subtitles. The example to copy when dressing a genre | ElevenLabs "George", an elderly British narrator | Grieg, Morning Mood (real orchestra) |
+| `story` | a friend tells the story of the roll, with the words on screen | ElevenLabs "Liam", a young voice | Fluffing a Duck |
+| `quandale` | absurd charges read out over a booking photo wall: each charge stamped over its shot, a counter, police lights, a WANTED poster and an AT LARGE stamp on the payoff, buried in stamps, shutters and a siren | Fish Audio, a deep announcer | Spazzmatica Polka, low |
+| `familyguy` | three cartoon speakers of our own drawing (mouths flap while they talk) tell the roll as one story and fight over it, cut each other off, swear, take one cutaway with its own wipe and sound, until the payoff shuts them up. Variants `rush`, `wrong`, `sides`; its own rule check | Fish Audio, three cartoon voices | Fluffing a Duck, low |
+| `tiktokvoice` | one sentence a beat, the normal version of a picture and then the one true detail that makes it not normal, with an effect on that word. Variants `why`, `how` | Fish Audio, the flat text-to-speech voice | Sneaky Snitch, low |
+| `roast` | a fast voice roasting whoever is on screen, to their face | Fish Audio, a fast roaster | Vicious, far under the voice |
+| `fight` | one match of an arcade fighting game: VS screen, health bars, a shout a beat with hit sparks and a combo counter, FINISH THEM over a heartbeat, a frozen K.O. on the payoff | Fish Audio, an arcade announcer that only shouts | Run Amok |
+| `mission` | a contact rings with a job made of the day's real facts; each clip is the next objective on a game screen of our own (radar, cash, stars, yellow objective text), then MISSION PASSED with real counts or a drained fail | Fish Audio, a gruff contact on the phone | Cipher |
+| `timecards` | presents the roll like rare sea creatures, cut into chapters by painted "a few moments later" cards that state the real gap, with cut-out capitals, bubble wipes and pops | Fish Audio, a pompous French cartoon narrator | Fluffing a Duck |
+| `reality` | an episode of a show of our own: the logo slams in over the cold open, previously-on flashes, time tags, slanted name straps, a chat as SOMEONE GOT A TEXT with a ding, a sting that cuts off the last line | Fish Audio, a dry Scottish narrator | Sneaky Snitch |
+| `truecrime` | a cold-case file about something harmless: cold grade and REC corner, prints with exhibit tags, a red ring round a face, a case file stamped UNSOLVED, an evidence board, witness lower thirds | Fish Audio, a grave cold-case narrator | Investigations |
 
-The five newest run end to end with stand-in voices (the free local voice, or ElevenLabs "George" when that key is set): their own Fish Audio voices, cards and dressing are still to be made, each in its own file.
+Without a Fish Audio key each Fish style is spoken by a free local stand-in (Kokoro), and so are nature and story without an ElevenLabs key. With `--safe-voices` the five newest (fight, mission, timecards, reality, truecrime) switch to a plain Fish voice; quandale, familyguy, tiktokvoice and roast have none yet and fall to the local voice.
 
 Captions come up one to three words at a time, never more than one line, and each group pops in over six frames with motion blur drawn in (`lib/text.mjs`). A speaker's picture slides in from its side the same way and leaves when they stop. A spoken line that ends on a dash is an interruption: its last syllable is chopped and the next voice starts on that frame.
 
@@ -68,7 +68,8 @@ A genre is one file, `lib/genres/<id>.mjs`, whose default export is the style ob
 | `cards: { kind: 'when to use it' }`, `cardMax` | beats with no footage: `card: { kind, text }`, `shots: []`, an optional spoken line, `sfx` and `hold`. Never the first beat |
 | `drawCard(card, ctx)` | draws a card: returns a 1080 x 1920 canvas. `ctx` is `{ W, H, dur, b, owner, plan }`. Without it a card is white poster type on black |
 | `dress(ctx)` | returns the layers drawn over the footage (below) |
-| `sounds: { name: { synth, secs, vol, when } }` | the genre's own sound effects. `synth` is an ffmpeg lavfi recipe; the file is made once into `assets/genres/<id>/<name>.wav` and kept. Usable in `sfx` when the genre has `sfx: 'some'`, or fired by a layer's `sound` |
+| `sounds: { name: { synth, secs, vol, when } }` | the genre's own sound effects. `synth` is an ffmpeg lavfi recipe; the file is made on first use into `assets/genres/<id>/<name>-<recipe hash>.wav` (again whenever the recipe changes) and kept out of git. A layer's `sound` fires one by name. Only a sound with `when` (when it fits) is also offered to the writer's `sfx` and to the `overload` rotation; leave it out for a sound only the dressing plays |
+| `lint(plan, { owner })` | the genre's own rule check: returns a list of problems, run with the engine's, so a plan that breaks one is rewritten once like any other |
 | `label: 'what it is and when'` | a short on-screen label the writer gives some beats (`beat.label`, at most six words, `""` on the rest), checked by the rule check like a spoken line. The genre's `dress` draws it from `s.beat.label`; nature's species names are one |
 | `owner: true` | with `--owner Sam`, the writer may say "Sam's week", "Sam's camera roll", "Sam's life", never the name for a person in a picture (the rule check catches it) |
 | `look.grade` | the picture of every shot (not cards): `{ saturation, contrast, brightness, gamma, vignette: true or an angle, bars: pixels of letterbox top and bottom, filter: any extra ffmpeg filter }` |
@@ -115,18 +116,34 @@ Every spoken line is brought to the same level before mixing, and every finished
 | `--sub <id>` | force a variant. Otherwise the engine picks one and moves on to the next each day |
 | `--avoid id,id` | variants this person had recently |
 | `--used "title\|word\|line"` | titles, planted words and closing lines of this person's earlier reels, so they are not repeated |
-| `--owner Name` | the first name of whose roll it is. Only genres with `owner: true` hear it, and only as "Name's week" |
-| `--plan file.plan.json` | render a saved plan: no story call. Every run saves one next to its report. Effects and cards can be added to it by hand |
+| `--owner Name` | the first name of whose roll it is. Only genres with `owner: true` hear it, and only as "Name's week". Letters, `'` and `-` only, at most 20; anything that is not a name is dropped, from the brief and the screen alike |
+| `--plan file.plan.json` | render a saved plan: no story call. Every run saves one next to its report, with each item's file hash, so a plan only ever puts a shot on the same picture it was written about (older plans without hashes match by id). Effects and cards can be added to it by hand |
 | `--model sonnet\|haiku\|opus`, `--effort low\|medium\|high` | the writer. Default is Sonnet at medium effort (fast and cheap); `--effort high` thinks longer |
 | `--fresh` | ignore cached notes |
 | `--clean` | delete the work folder afterwards (a server should pass this) |
 | `RUSHES_VENC=h264_nvenc` | GPU encoding on the Dell (the Mac uses its own hardware encoder by default) |
 | `RUSHES_TTS=kokoro` | force the free local narrator |
-| `--safe-voices`, `RUSHES_SAFE_VOICES=1` | the build for the App Store. A style's Fish voice (`voice.fish`, or a speaker's `fish` in `cast`) is a recognisable community clone the owner chose; with this switch each one is replaced by its `safeFish: { id, speed }`, and a voice without one is spoken by the style's ElevenLabs or local voice |
+| `--safe-voices`, `RUSHES_SAFE_VOICES=1` | the build for the App Store. A style's Fish voice (`voice.fish`, or a speaker's `fish` in `cast`) is a recognisable community clone the owner chose; with this switch each one is replaced by its `safeFish: { id, speed }`, and a voice without one is spoken by the free local voice (never ElevenLabs) |
 | `RUSHES_DESCRIBE_MODEL=haiku` | write notes with Haiku instead of Sonnet (cached apart, as `…-v6-haiku.json`) |
 | `RUSHES_WHISPER_MODEL` | whisper.cpp model for speech (default `~/radiopro-stt-bench/models/ggml-small.en-q8_0.bin`; `whisper-cli` must be on PATH). Without it clips get no transcript |
 | `RUSHES_ELEVEN_VOICE`, `RUSHES_ELEVEN_MODEL` | ElevenLabs voice id and model (default: "George", `eleven_v4`) |
 | `RUSHES_DEBUG=1` | full error instead of one line |
+
+## Cost per reel, measured 2026-12-01
+
+From the reports of the day's runs on two real rolls (6 and 15 items, notes cached, Sonnet):
+
+| Part | Cost |
+|---|---|
+| story, medium effort, one draft | 4 to 6 cents |
+| story, rewritten once (the rule check found something) | 8 to 12 cents |
+| story, Family Guy (three speakers, two drafts) | 14 to 28 cents |
+| voice, Fish Audio | 0.3 to 0.6 cents (170 to 410 bytes of text at $15 a million) |
+| voice, ElevenLabs (nature) | 36 to 49 credits, about 1 to 1.5 cents |
+| describing, once per new item | 1.6 to 2.2 cents |
+| a saved plan rendered again (`--plan`) | nothing: notes, plan and every line are cached |
+
+So a typical reel on an already described roll is about 5 cents, and 9 to 13 when its plan is rewritten.
 
 ## Measured, 2026-11-26
 
@@ -165,7 +182,9 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 ## Privacy
 
 - Leaves the machine: frames, the notes, the sound labels and the words said in a clip (as text) go to Anthropic; narration text goes to ElevenLabs or Fish Audio. GPS coordinates, file names, sound and full videos do not. Speech is written down on the machine. With `--owner`, the first name goes to Anthropic for genres that use it, and to the voice when a line says it.
-- A harmless chat screenshot is kept: the notes carry its lines with every name replaced by "a friend", and the reel draws them as its own message thread, so no pixel of the screenshot is shown or uploaded. Any other photo with names in it is blurred where `blurRects(item)` in `lib/ingest.mjs` finds them, and left out when they cannot be found (no Apple text recognition, or it read them differently). A song's words are never written down.
+- A harmless chat screenshot is kept: the notes carry its lines with every name replaced by "a friend", and the reel draws them as its own message thread, so no pixel of the screenshot is shown or uploaded. Any other photo with names in it is blurred where `blurRects(item)` in `lib/ingest.mjs` finds them (a name's own words too, wherever they stand alone), and left out when they cannot be found (no Apple text recognition, or it read them differently). A clip with a name in it cannot be blurred and is left out. A song's words are never written down.
+- The rule check sends back a plan that quotes a name someone said in a clip, or the owner's name about anyone; the title is checked like a line, since the app shows it.
+- ffmpeg, whisper and the Swift tools read other people's files, so no key of any kind (API, database, storage) is in their environment.
 - `cache/tts` keeps every spoken line (it is about the roll) so a re-render is free. A server should clear it with the roll's other files.
 - Notes never say how a person looks, how old they are or what gender they are: the describer is told not to, and a filter in code (`enforce` in `lib/ai.mjs`) removes it when it slips through.
 - Every sensitivity flag gets a second opinion. Flagged items are left out, and no notes about them are kept.
@@ -183,7 +202,8 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 - Frames are picked where the phone saw or heard something, but the describer still sees only 10 per clip: an action nothing flagged can fall between two of them.
 - Sound labels guess wrong now and then (a duck in a drum solo); animals and bangs need two windows in a row to count. Talk under music louder than the voice is not written down, so song words never are.
 - The expression score follows faces by box position and finds the moment a face changes, not that it is funny; the describer decides that. Faces turned side-on give noisy numbers.
-- Clips have no text boxes, so a name badge in a clip is not blurred. A chat's drawn thread shows every line as coming from "a friend": the notes do not say who sent which.
+- Clips have no text boxes, so a clip the describer saw a name in is left out whole. A chat's drawn thread shows every line as coming from "a friend": the notes do not say who sent which.
+- Names said in a clip are found by their capital letter (mid-sentence, or before a comma): a name said alone ("Riley!") is missed, and a place said mid-sentence is taken for a name.
 - The mirror check needs Apple's text recognition. Anywhere else the describer checks letter shapes itself, which is less reliable.
 - Caption groups are timed by letter count, not by when each word is spoken, so a group can lead or lag the voice by a few frames.
 - Sound levels were set by measurement only. Timings and costs in the tables above were measured on the first version; the writer now also reads pictures (about 2 cents more per full reel, measured 5 to 6 cents).

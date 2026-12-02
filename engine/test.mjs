@@ -422,6 +422,12 @@ assert.ok(Math.abs(frozen.start + frozen.effects.find(e => e.kind === 'freeze').
 const endFace = { ...faceClip, id: 'v4', dur: 15.3, desc: desc({ kind: 'video', best_start: 14, moments: [{ t0: 9, t1: 11, what: 'a' }, { t0: 14, t1: 15.3, what: 'leans in' }], faces: [{ t0: 14, t1: 15.3, what: 'leans in, mouth open', funny: 4 }] }) };
 const ko = timeline({ title: '', end_card: '', beats: [{ say: 'h', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { say: 'x', text: '', hold: 2, shots: [{ item: 'v4', start: 14 }], effects: [{ kind: 'freeze', at: -1 }] }] }, [...items, endFace], [1, 0.5].map(dur => ({ file: 'v.wav', dur, rate: 24000, age: 1 })), styles.fight.look, null).shots.at(-1);
 assert.ok(Math.abs(ko.start + ko.effects.find(e => e.kind === 'freeze').at - 14.65) < 0.01, `freeze frame at ${ko.start} + ${ko.effects[0].at}`);
+// fight's result frame: never past its clip's footage, and back on the last face seen up to 0.6 s before
+for (const [at, boxes, want] of [[4, [], 2.9], [2.5, [{ t: 4 }], 2], [2.5, [{ t: 3.5 }], 2.5]]) {
+  const fl = { shots: [{ kind: 'video', t0: 0, dur: 2 }, { kind: 'video', b: 1, t0: 2, dur: 4, clip: 5, start: 2, boxes, effects: [{ kind: 'freeze', at }] }], music: [], fx: [] };
+  styles.fight.mix(fl, { beats: [{ say: '' }, { say: '' }] });
+  assert.ok(Math.abs(fl.shots[1].effects[0].at - want) < 0.01, `fight freeze ${at} → ${fl.shots[1].effects[0].at}`);
+}
 // face boxes from ingest become plain boxes, background faces are dropped, and a box keeps the second it was seen at
 assert.deepEqual(faceBoxes([{ t: 1.5, boxes: [[0.1, 0.2, 0.3, 0.4], [0.8, 0.8, 0.02, 0.03]] }]), [{ x: 0.1, y: 0.08, w: 0.3, h: 0.54, t: 1.5 }], 'grown upward for the hair');
 assert.equal(screenBoxes(faceBoxes([{ t: 9, boxes: [[0.1, 0.2, 0.3, 0.4]] }]), 1080, 1920, 0, 2).length, 0, 'a face seen outside the shot is left out');
@@ -477,6 +483,7 @@ const casePlan = { premise: 'A friend says the ladder is too tall, and that even
 ] };
 const lc = brief(roll, caseStyle, { owner: 'Sam' }).limits;
 assert.deepEqual(lint(repair(casePlan, roll, lc), roll, lc), [], 'a silent case file card and a quoted chat are fine');
+assert.deepEqual([roll, roll.filter(i => i.id !== 'a2')].map(r => caseStyle.fits(r)).map(f => [f.ok, f.sub]), [[true, 'case'], [false, 'record']], 'true crime takes the case only with a thread to follow (a chat before a clip), else its plain record');
 // ...and each story rule catches the plan that breaks it
 const broken = (edit, lim = lr) => lint(edit(structuredClone(fixedRecap)), roll, lim).join('\n');
 assert.match(broken(p => { p.beats[1].shots = [{ item: 'a3', start: 0 }]; return p; }), /beat 2: shows a3, which is not on the spine/);
@@ -548,6 +555,29 @@ for (const [id, s] of Object.entries(styles)) if (s.fits) for (const roll of [[]
   const f = s.fits(roll);
   assert.ok(typeof f.ok === 'boolean' && typeof f.why === 'string', `${id}: fits() gives { ok, why }`);
   assert.ok(f.ok || !f.sub || s.subs.some(v => v.id === f.sub), `${id}: fits() names a variant that does not exist`);
+}
+// reality: someone doing things over hours is a recap; one scene (all within two hours) gets the tonight episode
+{
+  const re = styles.reality, at = (id, h) => ({ id, kind: 'video', dur: 5, taken: new Date(Date.UTC(2026, 0, 1, h)).toISOString(), desc: desc({ kind: 'video', people_count: 1 }) });
+  assert.deepEqual(re.fits([at('a', 9), at('b', 12), at('c', 20)]).sub, 'previously');
+  const one = re.fits([at('a', 9), at('b', 9), at('c', 10)]);
+  assert.ok(!one.ok && one.sub === 'tonight', one.why);
+}
+// time cards: a chat with a clip hours after it is a thread to time; a roll shot within the hour, or with nothing that comes back, gets the
+// plain scene. A card's words say what they spell (drawn a letter at a time), and the bubble reveal starts only when the card is gone.
+{
+  const tc = styles.timecards, at = (id, kind, h, over = {}) => ({ id, kind, dur: kind === 'video' ? 5 : 0, taken: new Date(Date.UTC(2026, 0, 1, h)).toISOString(), desc: desc(over) });
+  assert.equal(tc.fits([at('a', 'video', 9), at('b', 'photo', 10, { said_in_chat: ['no way you finish it'] }), at('c', 'video', 20)]).sub, 'chapters');
+  for (const roll of [[at('a', 'video', 9), at('b', 'photo', 9, { said_in_chat: ['no way'] }), at('c', 'video', 9)], [at('a', 'video', 9), at('b', 'photo', 12), at('c', 'video', 20)]]) {
+    const f = tc.fits(roll);
+    assert.ok(!f.ok && f.sub === 'scene', f.why);
+  }
+  const [words, wipe] = tc.dress({ total: 6, lines: [], plan: { title: 'Canoe' }, shots: [{ b: 1, t0: 1, dur: 2, kind: 'card', card: { kind: 'time', text: 'Two hours later' } }, { b: 2, t0: 3, dur: 3, kind: 'video' }] });
+  assert.deepEqual(words.image.says, ['TWO HOURS LATER']);
+  assert.ok(words.t1 === 3 && wipe.t0 === 3 && wipe.name === 'bubble reveal', 'the reveal takes none of the card\'s reading time');
+  // a long line's subtitle plate stays inside the safe area, and one that would end just before its cut holds to the cut
+  const [sub] = tc.dress({ total: 3, plan: { title: 'Canoe' }, shots: [{ b: 0, t0: 0, dur: 3, kind: 'video', faces: [] }], lines: [{ t0: 0.08, t1: 2.5, b: 0, text: 'Ahh. Our little friend carries ze canoe all ze way to ze lake.' }] });
+  assert.ok(sub.x >= SAFE.x0 && sub.x + sub.image.width <= SAFE.x1 && sub.t1 === 3, JSON.stringify([sub.x, sub.image.width, sub.t1]));
 }
 const used = new Set(Object.values(beds).flat().map(x => x.file));
 assert.deepEqual(readdirSync(path.join(engine, 'assets', 'music')).filter(f => f.endsWith('.m4a') && !used.has(f)), [], 'tracks no list uses');
@@ -681,14 +711,34 @@ const dressOf = async (id, tl, { owner = '', look = styles[id].look } = {}) => {
 };
 const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
 {
-  // a mission pass: the tally's first row is up its reading time, and with no row to read there is no empty plate
-  const job = look => timeline({ title: '', end_card: '', beats: [gBeat('Got a job. Seven tonight.', 'g1', 'Book run'), gBeat('Eight that morning.', 'g2', 'Play the song.'), gBeat('Top shelf.', 'g3', 'Reach the shelf.'), gBeat('Fine.', 'g4', 'PASSED')] }, gRoll, [gLine(2), gLine(1.2), gLine(1), gLine(0.6)], look, null);
-  const pass = await dressOf('mission', job(styles.mission.look)), row = pass.find(l => /^OBJECTIVES 2\/2$/.test(saidBy(l)));
-  assert.ok(row && Math.min(row.t1, job(styles.mission.look).total) - row.t0 >= readTime('OBJECTIVES 2/2', { caps: true }) - 1e-9, 'the first row is read');
-  const plate = ls => ls.filter(l => l.image?.width === 760 && !saidBy(l));
-  assert.equal(plate(pass).length, 1);
-  const quick = { ...styles.mission.look, outro: 0.7 }, none = await dressOf('mission', job(quick));
-  assert.deepEqual([none.some(l => /OBJECTIVES/.test(saidBy(l))), plate(none).length], [false, 0], 'no row, no plate');
+  // a mission: "mission passed!" is up its reading time, no money on screen, and the subtitle line holds one text at a time
+  const mi = styles.mission, tl = timeline({ title: '', end_card: '', beats: [gBeat('Got a job. Seven tonight.', 'g1', 'Book run'), gBeat('Eight that morning.', 'g2', 'Play the song.'), gBeat('Top shelf. Reach the shelf.', 'g3', 'Reach the shelf.'), gBeat('Fine.', 'g4', 'PASSED')] }, gRoll, [gLine(2), gLine(1.2), gLine(1.6), gLine(0.6)], mi.look, null);
+  const pass = await dressOf('mission', tl), head = pass.find(l => saidBy(l) === 'mission passed!');
+  assert.ok(head && tl.total - head.t0 >= readTime('mission passed!') - 1e-9, 'the end screen is read');
+  assert.ok(!pass.some(l => /\$/.test(saidBy(l) ?? '')), 'no cash');
+  const slot = pass.filter(l => l.name === 'objective' || l.name === 'subtitle').sort((a, b) => a.t0 - b.t0);
+  assert.ok(slot.filter(l => l.name === 'objective').length === 2 && slot.every((l, i) => !slot[i + 1] || l.t1 <= slot[i + 1].t0 + 1e-9), 'one text at a time');
+  // the day card marks a new day, but never one his line already names (the same fact twice on screen)
+  ['2026-11-29T13:00:00', '2026-11-30T16:00:00', '2026-12-01T10:00:00', '2026-12-01T11:00:00'].forEach((t, i) => { gRoll[i].taken = t; });
+  const wk = timeline({ title: '', end_card: '', beats: [gBeat('Checking in.', 'g1'), gBeat('Monday. Now you dance.', 'g2'), gBeat('Now you read a book on the stairs.', 'g3'), gBeat('Fine.', 'g4')] }, gRoll, [gLine(1.2), gLine(1.6), gLine(2.6), gLine(0.6)], mi.look, null);
+  const days = (await dressOf('mission', wk)).filter(l => l.name === 'when').map(saidBy);
+  gRoll.forEach(it => delete it.taken);
+  assert.deepEqual(days, ['Tuesday 10 AM']);
+  // fits: a job needs someone asking, daring or doubting; without that it is free roam, which lint keeps free of names and orders
+  const at = (id, kind, over = {}) => ({ id, kind, dur: kind === 'video' ? 5 : 0, desc: desc({ kind, ...over }) });
+  assert.deepEqual([mi.fits([at('a', 'video'), at('b', 'photo'), at('c', 'video')]).sub, mi.fits([at('a', 'video'), at('b', 'photo', { said_in_chat: ['you won\'t finish it'] }), at('c', 'video')]).ok], ['roam', true]);
+  const lintOf = (sub, labels, says) => mi.lint({ sub, beats: labels.map((label, i) => ({ label, say: says[i] })) }).join('\n');
+  assert.match(lintOf('roam', ['Book run', '', ''], ['a', 'b', 'c']), /free roam has no mission name/);
+  assert.match(lintOf('job', ['Book run', 'Reach the shelf.', 'PASSED'], ['a', 'Top shelf.', 'Fine.']), /does not give the order/);
+  assert.equal(lintOf('job', ['Book run', 'Reach the shelf.', 'PASSED'], ['a', 'Top shelf. Reach the shelf.', 'Fine.']), '');
+}
+{
+  // reality: a two-line subtitle breaks at its comma, and every drawn layer smaller than the frame sits inside the safe width
+  const card = { say: 'Next morning, a friend wrote: "That canoe is too heavy"', text: '', hold: 2, shots: [], card: { kind: 'text', text: '"That canoe is too heavy"' } };
+  const tl = timeline({ title: '', end_card: '', beats: [gBeat("Previously, on Sam's week...", 'g1'), gBeat('Five days later, the canoe was back on the car.', 'g2', 'the paddler'), card, gBeat('But then...', 'g3')] }, gRoll, [gLine(2), gLine(2.6), gLine(3), gLine(0.8)], styles.reality.look, null);
+  const ls = await dressOf('reality', tl, { owner: 'Sam' });
+  assert.deepEqual(ls.find(l => /canoe was back/.test(l.name ?? '')).image.says, ['Five days later,', 'the canoe was back on the car.']);
+  for (const l of ls.filter(l => l.image && l.image.width < 1080)) assert.ok(l.x + (l.image.margin ?? 0) / 2 >= SAFE.x0 && l.x + l.image.width - (l.image.margin ?? 0) / 2 <= SAFE.x1, `${l.name} leaves the safe width`);
 }
 
 // ffmpeg, whisper and the Swift tools read other people's files: no key of any kind reaches them

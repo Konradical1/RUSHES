@@ -1,0 +1,214 @@
+// The access rules and the job queue, checked against the real migration in an in-process Postgres (PGlite).
+// No Supabase project needed: cd supabase/tests && npm install && npm test
+// (The package lives here, not in supabase/: a package.json above functions/ makes Deno look for node_modules.)
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { before, test } from 'node:test';
+
+import { PGlite } from '@electric-sql/pglite';
+import { citext } from '@electric-sql/pglite/contrib/citext';
+
+// Test-only stand-ins for what a Supabase project already has: the API roles, auth.users, auth.uid() read from the
+// session. New projects give the API roles no table rights by default, so the migrations must grant them.
+const PRELUDE = `
+create role anon nologin;
+create role authenticated nologin;
+create role service_role nologin bypassrls;
+create schema auth;
+create schema extensions;
+create table auth.users (id uuid primary key, email text);
+create function auth.uid() returns uuid language sql stable
+  as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+grant usage on schema auth, public, extensions to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+set search_path = public, extensions;
+`;
+
+const db = new PGlite({ extensions: { citext } });
+const U = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f'].map((k) => [k, crypto.randomUUID()]));
+
+/** As the owner (setup and peeking). */
+const sql = async (text, params = []) => (await db.query(text, params)).rows;
+/** As a signed-in user (a uuid) or as 'service', in a transaction that rolls back if it throws. */
+const q = (who, text, params = []) =>
+  db.transaction(async (tx) => {
+    await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [who === 'service' ? '' : who]);
+    await tx.exec(`set local role ${who === 'service' ? 'service_role' : 'authenticated'}`);
+    return (await tx.query(text, params)).rows;
+  });
+
+const befriend = async (x, y) => {
+  await q(U[x], 'select request_friend($1)', [U[y]]);
+  await q(U[y], 'select respond_friend($1, true)', [U[x]]);
+};
+/** A finished reel, put straight in by the owner. `ago` days back, so one user can have several. */
+const reel = async (who, posted, ago = 0) =>
+  (await sql(
+    `insert into reels (user_id, day, kind, genre, video_key, poster_key, posted_at)
+     values ($1, private.today($1) - $2::int, 'daily', 'recap', 'v', 'p', $3) returning id`,
+    [U[who], ago, posted ? new Date() : null],
+  ))[0].id;
+const items = (n) => Array.from({ length: n }, (_, i) => ({ n: i + 1, ext: 'jpg', kind: 'photo', taken_at: '2026-12-01T10:00:00Z', bytes: 1000 }));
+const job = (who, kind = 'daily', list = items(3)) =>
+  q(U[who], `select * from create_job(private.today(auth.uid()), $1, 'auto', $2::jsonb)`, [kind, JSON.stringify(list)]);
+const consent = (who) => sql('update profile_private set ai_consent_at = now() where id = $1', [U[who]]);
+const count = async (who, text, params) => (await q(U[who], text, params)).length;
+
+let bPosted; // b's posted reel, which a, d and e can all read and comment on
+
+before(async () => {
+  await db.exec(PRELUDE);
+  const dir = new URL('../migrations/', import.meta.url);
+  for (const f of readdirSync(dir).sort()) await db.exec(readFileSync(new URL(f, dir), 'utf8'));
+  for (const [k, id] of Object.entries(U)) {
+    await sql('insert into auth.users (id) values ($1)', [id]);
+    await q(id, `select create_profile($1, '2000-01-01', 'America/Los_Angeles')`, [`user.${k}`]);
+  }
+  // a-b, b-d, b-e and a-e are friends (d is a friend of a friend of a), f has asked a, c knows nobody.
+  await befriend('a', 'b');
+  await befriend('b', 'd');
+  await befriend('b', 'e');
+  await befriend('a', 'e');
+  await q(U.f, 'select request_friend($1)', [U.a]);
+  bPosted = await reel('b', true, 3);
+});
+
+test('a posted reel: a friend can read it, a stranger cannot', async () => {
+  assert.equal(await count('a', 'select 1 from reels where id = $1', [bPosted]), 1);
+  assert.equal(await count('c', 'select 1 from reels where id = $1', [bPosted]), 0);
+  assert.equal(await count('c', 'select 1 from reel_cards where id = $1', [bPosted]), 0); // the view runs as the reader
+});
+
+test('an unposted reel: only the author', async () => {
+  const id = await reel('b', false, 4);
+  assert.equal(await count('b', 'select 1 from reels where id = $1', [id]), 1);
+  assert.equal(await count('a', 'select 1 from reels where id = $1', [id]), 0);
+});
+
+test('a block hides profiles, reels and comments both ways', async () => {
+  const aReel = await reel('a', true);
+  const eReel = await reel('e', true);
+  await q(U.a, 'insert into comments (reel_id, user_id, text) values ($1, $2, $3)', [bPosted, U.a, 'the ending got me']);
+  await q(U.e, 'insert into comments (reel_id, user_id, text) values ($1, $2, $3)', [bPosted, U.e, 'i was there']);
+  assert.equal(await count('a', 'select 1 from reels where id = $1', [eReel]), 1); // friends, before the block
+
+  await q(U.a, 'insert into blocks (blocker, blocked) values ($1, $2)', [U.a, U.e]);
+  for (const [me, them, theirReel] of [['a', 'e', eReel], ['e', 'a', aReel]]) {
+    assert.equal(await count(me, 'select 1 from profiles where id = $1', [U[them]]), 0, `${me} sees ${them}'s profile`);
+    assert.equal(await count(me, 'select 1 from profile_cards where id = $1', [U[them]]), 0);
+    assert.equal(await count(me, 'select 1 from reels where id = $1', [theirReel]), 0, `${me} sees ${them}'s reel`);
+    assert.equal(await count(me, 'select 1 from comments where user_id = $1', [U[them]]), 0, `${me} sees ${them}'s comment`);
+  }
+  assert.equal(await count('b', 'select 1 from comments where reel_id = $1', [bPosted]), 2); // b still sees both
+});
+
+test('friendships cannot be written directly', async () => {
+  const [lo, hi] = [U.c, U.d].sort();
+  await assert.rejects(
+    q(U.c, `insert into friendships (user_a, user_b, requested_by, status) values ($1, $2, $3, 'accepted')`, [lo, hi, U.c]),
+    /row-level security/,
+  );
+  await q(U.f, `update friendships set status = 'accepted' where requested_by = $1`, [U.f]); // matches no row it may write
+  assert.equal((await sql('select status from friendships where requested_by = $1', [U.f]))[0].status, 'pending');
+});
+
+test('create_job: no_consent, too_many_items, bad_items, user_limit, daily_cap', async () => {
+  await assert.rejects(job('c'), /no_consent/);
+  await q(U.c, 'update profile_private set ai_consent_at = now() where id = $1', [U.c]); // own row, by the user
+  await assert.rejects(job('c', 'daily', items(13)), /too_many_items/);
+  await assert.rejects(job('c', 'daily', items(2).map((it) => ({ ...it, ext: 'exe' }))), /bad_items/);
+  await assert.rejects(job('c', 'daily', items(2).map((it) => ({ ...it, n: 1 }))), /bad_items/);
+  await assert.rejects(job('c', 'daily', items(2).map((it) => ({ ...it, taken_at: 'soon' }))), /bad_items/);
+  await assert.rejects(job('c', 'daily', items(1).map((it) => ({ ...it, bytes: 200 * 1024 * 1024 }))), /bad_items/);
+
+  const [j] = await job('c');
+  assert.equal(j.status, 'uploading');
+  await sql(`update jobs set status = 'done' where id = $1`, [j.id]);
+  await assert.rejects(job('c'), /user_limit/);
+
+  await sql(`update settings set value = '0.01' where key = 'daily_usd_cap'`);
+  await assert.rejects(job('c', 'first'), /daily_cap/);
+  await sql(`update settings set value = '10' where key = 'daily_usd_cap'`);
+});
+
+test('claim_job hands a job out once and takes back a stale one; finish_job keeps posted_at', async () => {
+  await consent('a');
+  const [j] = await job('a');
+  await q(U.a, 'select queue_job($1)', [j.id]);
+  await assert.rejects(q(U.a, `select claim_job('me')`), /permission denied/);
+
+  const [first] = await q('service', `select * from claim_job('w1')`);
+  assert.equal(first.id, j.id);
+  const [second] = await q('service', `select * from claim_job('w2')`);
+  assert.equal(second.id, null);
+
+  await sql(`update jobs set claimed_at = now() - interval '11 minutes' where id = $1`, [j.id]);
+  const [again] = await q('service', `select * from claim_job('w2')`);
+  assert.equal(again.id, j.id);
+  assert.equal(again.attempts, 2);
+  assert.equal(again.worker, 'w2');
+
+  // a already has a posted reel today, so this lands on it like a remake would: new video, still posted.
+  const reel = { genre: 'nature', title: 'a test', seconds: 20, video_key: `reels/${U.a}/x.mp4`, poster_key: `reels/${U.a}/x.jpg` };
+  await q('service', `select finish_job($1, true, $2::jsonb, null, 0.12, null)`, [j.id, JSON.stringify(reel)]);
+  const [done] = await sql('select status, reel_id, usd from jobs where id = $1', [j.id]);
+  assert.equal(done.status, 'done');
+  const [r] = await sql('select video_key, posted_at from reels where id = $1', [done.reel_id]);
+  assert.equal(r.video_key, reel.video_key);
+  assert.ok(r.posted_at);
+});
+
+test('finish_job: a failure is queued again once, then failed', async () => {
+  await consent('d');
+  const [j] = await job('d');
+  await q(U.d, 'select queue_job($1)', [j.id]);
+  for (const expected of ['queued', 'failed']) {
+    const [claimed] = await q('service', `select * from claim_job('w1')`);
+    assert.equal(claimed.id, j.id);
+    await q('service', `select finish_job($1, false, null, 'render failed', 0.05, null)`, [j.id]);
+    assert.equal((await sql('select status from jobs where id = $1', [j.id]))[0].status, expected);
+  }
+  assert.equal((await q('service', `select * from claim_job('w1')`))[0].id, null);
+});
+
+test('suggest_friends: friend of a friend first, never blocked or pending', async () => {
+  const ids = (await q(U.a, 'select * from suggest_friends()')).map((r) => r.id);
+  assert.equal(ids[0], U.d); // via b
+  assert.ok(ids.includes(U.c)); // a stranger fills in after
+  for (const k of ['a', 'b', 'e', 'f']) assert.ok(!ids.includes(U[k]), `${k} suggested`);
+});
+
+test('the word filter refuses a listed word, whole words only', async () => {
+  const [{ word }] = await sql('select word from private.blocked_words order by word limit 1');
+  const say = (text) => q(U.a, 'insert into comments (reel_id, user_id, text) values ($1, $2, $3)', [bPosted, U.a, text]);
+  await assert.rejects(say(`ok ${word.toUpperCase()}`), /blocked_word/);
+  await say('spicy noodles at 1 am'); // "spic" is listed; "spicy" is not
+});
+
+test('the other RPCs and views run, and an author can post but not repoint a reel', async () => {
+  assert.equal((await q(U.c, `select username_available('User.A') as ok`))[0].ok, false);
+  assert.equal((await q(U.c, `select username_available('free.name') as ok`))[0].ok, true);
+  const rel = Object.fromEntries((await q(U.a, `select username, relation from search_users('user.')`)).map((r) => [r.username, r.relation]));
+  assert.deepEqual(rel, { 'user.b': 'friend', 'user.c': 'none', 'user.d': 'none', 'user.f': 'incoming' });
+  assert.equal((await q(U.f, `select relation from search_users('user.a')`))[0].relation, 'requested');
+  assert.deepEqual((await q(U.a, 'select id from incoming_requests()')).map((r) => r.id), [U.f]);
+  assert.equal((await q(U.a, 'select my_streak() as n'))[0].n, 1); // the reel finish_job made today
+  await q(U.d, 'insert into likes (reel_id, user_id) values ($1, $2)', [bPosted, U.d]);
+  const [card] = await q(U.d, 'select like_count, liked_by_me, comment_count from reel_cards where id = $1', [bPosted]);
+  assert.deepEqual(card, { like_count: 1, liked_by_me: true, comment_count: 3 });
+  await q(U.d, 'select report(reel_id => $1, reason => $2)', [bPosted, 'spam']);
+  await assert.rejects(q(U.d, 'select report()'), /bad_report/);
+
+  const mine = await reel('d', false, 1);
+  await q(U.d, 'update reels set posted_at = now() where id = $1', [mine]);
+  assert.ok((await sql('select posted_at from reels where id = $1', [mine]))[0].posted_at);
+  await assert.rejects(q(U.d, `update reels set video_key = 'reels/someone-else/x.mp4' where id = $1`, [mine]), /permission denied/);
+});
+
+test('create_profile refuses under 13 and stores nothing', async () => {
+  const kid = crypto.randomUUID();
+  await sql('insert into auth.users (id) values ($1)', [kid]);
+  await assert.rejects(q(kid, `select create_profile('kid.one', (current_date - interval '12 years')::date, 'UTC')`), /under_13/);
+  assert.equal((await sql('select 1 from profiles where id = $1', [kid])).length, 0);
+  assert.equal((await sql('select 1 from profile_private where id = $1', [kid])).length, 0);
+});

@@ -1,0 +1,11 @@
+{
+  "name": "rushes-supabase",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test rls.test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.16"
+  }
+}

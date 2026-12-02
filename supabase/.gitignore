@@ -1,0 +1,6 @@
+# Written by the Supabase CLI on link (project ref, pooler URL, versions): local state, not source.
+.branches
+.temp
+
+# test account password for supabase/seed-test-users.mjs (local only)
+.env.test

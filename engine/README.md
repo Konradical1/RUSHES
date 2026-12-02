@@ -8,6 +8,8 @@ node rushes.mjs make ~/Downloads/CameraRollDemo --style recap      # or any genr
 node rushes.mjs make ~/Downloads/CameraRollDemo --style oneline --music ~/Music/song.mp3
 node rushes.mjs make ~/Downloads/CameraRollDemo --style reality --owner Sam              # whose roll it is: "Previously on Sam's week"
 node rushes.mjs make ~/Downloads/CameraRollDemo --style reality --plan out/CameraRollDemo-reality-previously.plan.json   # render a saved plan again: no story call, free
+node rushes.mjs cast ~/Downloads/CameraRollDemo                                       # one face picture per person found, and a cast.json to type first names into
+node rushes.mjs make ~/Downloads/CameraRollDemo --style reality --owner Sam --cast work/CameraRollDemo-cast/cast/cast.json
 ```
 
 The reel lands in `out/` next to a `.json` report with the script, per-stage timings and the AI cost, and a `.plan.json` with the plan.
@@ -23,10 +25,24 @@ Working on how a genre looks costs nothing: make one reel, then edit its `.plan.
 | describe | server, Claude Sonnet 5.5 | writes notes on each item once, told what the phone heard and saw: what it is of, what happens at which second, the moments a face is the event (`faces`, with a funny score), who is filming, what kind of place it is and whether that is certain, what a chat says (names taken out) and what cannot be told. Code adds what was said word for word (`heard`) and the sound labels (`sounds`). Cached per file in `cache/desc` |
 | story | server, Claude Sonnet 5.5 | fills an edit plan from the notes and a style outline. The writer is given what was heard, the face moments, the sound labels and a chat's lines: a chat that doubts something another item shows becomes the set-up, and the payoff prefers a funny face or a laugh. The plan is repaired, checked against the rules (a line that quotes words nobody said or wrote is a break), and rewritten once if it breaks them |
 | voice | server, ElevenLabs or Fish Audio | speaks the narration. Nature and story use ElevenLabs; the four meme styles (quandale, familyguy, tiktokvoice, roast) use Fish Audio voices. Falls back to a free local voice if the cloud voice fails or its key is missing |
-| cut | phone | trims only the chosen seconds, at most 1080 wide. A clip's start moves to the funny face or laugh within two seconds of where the writer asked, and a frozen beat stops on the middle of that face. Names in a chat screenshot are blurred here, so they never leave the phone. This is what the phone would upload (7 to 15 MB) |
+| cut | phone | trims only the chosen seconds, at most 1080 wide. A clip's start moves to the funny face or laugh within two seconds of where the writer asked, and a frozen beat stops on the middle of that face. Names in a chat screenshot are blurred here, and a rude hand gesture is pixelated here, so neither leaves the phone. This is what the phone would upload (7 to 15 MB) |
 | render | server | one ffmpeg run: layout, slow zoom on stills, shot effects (a punch zooms on the face) and the genre's grade, drawn cards, the genre's dress layers, animated captions and speaker pictures (both moved off faces), music, sound mix |
 
 The AI never edits video. It describes, then fills in a plan; code does the cutting.
+
+## Funny score, filters, songs, the censor gag and the cast list (notes v7)
+
+Code finishes the notes for the whole roll after describe (`lib/score.mjs`), in memory: the cached notes keep what the describer wrote.
+
+- **Funny score.** The describer scores five things 0 to 3 against anchors in the prompt (`funny: { face, action, staged, text, sound }`, plus `funny_why` in five words). Code adds what the phone measured for free: how hard a face changed (expression peak), laughter (+1) or shouting (+0.5) in the sound labels, a sudden jump in loudness (+0.5) and a face filter (+1). The items are then ranked within the roll: the top one gets 10, nothing else more than 8, the rest spread over 1 to 8 by raw score and place, so even a dull roll has a clear order. `interest` (1 to 5) is half the score, so everything that sorted by it still works. The writer sees each item's score and reason: the payoff is one of the two highest, and on a full roll the lowest go first.
+- **Face filters.** `filter: true` when an app filter or lens is on someone's face. The words may say a filter is on and what the person does with it, never what it does to the face.
+- **Songs in a clip.** `clip_music`: `live` (made or played in the scene: an instrument, singing, a speaker in the room; kept), `soundtrack` (laid over a saved post by an app; that clip is muted, since the song cannot be exported and fights the reel's music) or `none`. A clip is muted only when the describer saw the signs (a song sticker, nothing in the frames making music), the file was saved rather than recorded by this phone's camera, and the sound labels hear music over at least 60% of it (or there are no labels). Unsure is `live`. The report lists `muted_music` with why.
+- **The censor gag.** The describer lists a rude hand gesture in `censor: [{ t0, t1, what: 'hand gesture' }]` (only that: anything else sensitive is still left out). `tools/sense.swift hands` finds the hand (Apple Vision hand pose), only for those items. The cut pixelates it on the piece the phone uploads (a coarse mosaic about eight blocks across, grown by 60% of the hand's size each side, following the hand in a clip) and the reel plays a bleep on that shot. No hand found, or no Apple Vision: the item is left out as before. Names said in a clip (`heard_names`) become `[bleep]` in `heard`; the writer may quote that, or write `[bleep]` for a word, which the narrator speaks as a bleep and the caption shows as a black bar. When the line over the shot already bleeps, the cut's bleep is skipped. A name nobody tagged that still reaches a line after the rewrite is bleeped by code (`names_bleeped_after_story` in the report).
+- **The cast list.** `node rushes.mjs cast <folder>` finds faces (big enough, two views per clip), takes a numeric print of each one on the Mac (Apple Vision's feature print on a level, tight crop), groups them into people `p1`, `p2`… (two faces seen at the same moment are never one person) and writes `cast/p1.jpg`… plus a `cast.json` to fill in (`{ "p1": "Sam", "p2": "" }`) and an `anchors.json` that keeps the numbers stable on the next run. With `--cast cast.json`, each item carries its people, the writer is told who is in which item and calls a tagged person by first name in lines about their items (everyone else stays "someone"), and when the owner tags themselves the writer knows whose roll it is. The rule check rejects any name that is not tagged and any tagged name over a shot that person is not in. The prints never leave `castRoll` in `lib/cast.mjs`: not in the notes, the report or `cache/desc`, and the face pictures stay in the work folder.
+
+Measured on two real rolls (6 and 15 items, 2026-12-01): scores spread from 1 to 10 on both and the tops looked right by eye, filters were marked on four items, two saved posts with a song laid over them were muted while the clips of someone playing an instrument kept their sound (measured in the reel: about 12 dB under the source, the style's clip level, against digital silence for the muted ones), and the one gesture item was pixelated with the bleep at its cut. The cast list is the weak part: Apple's generic feature print puts the same person 0.10 to 0.55 apart and different people as close as 0.15, so the join is set at 0.15 to merge nobody wrongly. On the 6-item roll it found 3 groups for 2 people (one person split in two, a far-away face not found); on the 15-item roll 13 groups for about 6 people plus 3 filtered faces (at least three people split, no wrong merge). Tagging the same name on two groups works (they count as one person), so the list is usable but asks the owner to tag the same friend more than once. A real face-recognition model would fix it: SFace (OpenCV Zoo, Apache-2.0, about 37 MB, or 10 MB quantised; https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) converted to Core ML, swapped in for the feature print inside `tools/sense.swift prints`. Not downloaded.
+
+In the real app the cast list runs on the phone and is opt-in: the face prints and pictures never leave it, and only the first names the owner types reach the server, as tags on items.
 
 ## The formulas
 
@@ -70,7 +86,7 @@ A genre is one file, `lib/genres/<id>.mjs`, whose default export is the style ob
 | `dress(ctx)` | returns the layers drawn over the footage (below) |
 | `sounds: { name: { synth, secs, vol, when } }` | the genre's own sound effects. `synth` is an ffmpeg lavfi recipe; the file is made once into `assets/genres/<id>/<name>.wav` and kept. Usable in `sfx` when the genre has `sfx: 'some'`, or fired by a layer's `sound` |
 | `label: 'what it is and when'` | a short on-screen label the writer gives some beats (`beat.label`, at most six words, `""` on the rest), checked by the rule check like a spoken line. The genre's `dress` draws it from `s.beat.label`; nature's species names are one |
-| `owner: true` | with `--owner Sam`, the writer may say "Sam's week", "Sam's camera roll", "Sam's life", never the name for a person in a picture (the rule check catches it) |
+| `owner: true` | with `--owner Sam`, the writer may say "Sam's week", "Sam's camera roll", "Sam's life", never the name for a person in a picture unless the cast list tags them there (the rule check catches it) |
 | `look.grade` | the picture of every shot (not cards): `{ saturation, contrast, brightness, gamma, vignette: true or an angle, bars: pixels of letterbox top and bottom, filter: any extra ffmpeg filter }` |
 | `look.freeze`, `look.punch`, `look.still` | `{ hold: 0.8, grey: true }`, `{ zoom: 0.25 }`, and the 3.2 s still limit |
 | `look.face` | speaker pictures: `{ height: 440, feet: 300 }`; any height works, pictures sit under the captions |
@@ -113,6 +129,8 @@ Every spoken line is brought to the same level before mixing, and every finished
 | `--avoid id,id` | variants this person had recently |
 | `--used "title\|word\|line"` | titles, planted words and closing lines of this person's earlier reels, so they are not repeated |
 | `--owner Name` | the first name of whose roll it is. Only genres with `owner: true` hear it, and only as "Name's week" |
+| `--cast cast.json` | first names for the people `node rushes.mjs cast` found (`anchors.json` beside it keeps the numbers). Without it nobody in a picture is named |
+| `RUSHES_CAST_JOIN=0.15` | how close two face prints must be to count as one person (lower splits more, higher merges more) |
 | `--plan file.plan.json` | render a saved plan: no story call. Every run saves one next to its report. Effects and cards can be added to it by hand |
 | `--model sonnet\|haiku\|opus`, `--effort low\|medium\|high` | the writer. Default is Sonnet at high effort |
 | `--fresh` | ignore cached notes |
@@ -120,7 +138,7 @@ Every spoken line is brought to the same level before mixing, and every finished
 | `RUSHES_VENC=h264_nvenc` | GPU encoding on the Dell (the Mac uses its own hardware encoder by default) |
 | `RUSHES_TTS=kokoro` | force the free local narrator |
 | `--safe-voices`, `RUSHES_SAFE_VOICES=1` | the build for the App Store. A style's Fish voice (`voice.fish`, or a speaker's `fish` in `cast`) is a recognisable community clone the owner chose; with this switch each one is replaced by its `safeFish: { id, speed }`, and a voice without one is spoken by the style's ElevenLabs or local voice |
-| `RUSHES_DESCRIBE_MODEL=haiku` | write notes with Haiku instead of Sonnet (cached apart, as `…-v6-haiku.json`) |
+| `RUSHES_DESCRIBE_MODEL=haiku` | write notes with Haiku instead of Sonnet (cached apart, as `…-v7-haiku.json`) |
 | `RUSHES_WHISPER_MODEL` | whisper.cpp model for speech (default `~/radiopro-stt-bench/models/ggml-small.en-q8_0.bin`; `whisper-cli` must be on PATH). Without it clips get no transcript |
 | `RUSHES_ELEVEN_VOICE`, `RUSHES_ELEVEN_MODEL` | ElevenLabs voice id and model (default: "George", `eleven_v4`) |
 | `RUSHES_DEBUG=1` | full error instead of one line |
@@ -143,6 +161,7 @@ Full demo roll (15 items), notes already cached, Sonnet at high effort:
 - Describing 15 new items took 4 to 6 s and under a cent with the first notes (Haiku, small frames). Since 2026-11-29 it is Sonnet on full-size frames: about 18 s and 53 cents for 15 new items (3.5 cents an item, once).
 - Notes v6 (2026-12-01), measured on two real rolls: 2.2 cents an item on a roll of long clips (11,060 input tokens; v5 took 21,716 and 5.3 cents) and 1.6 cents on a roll of mostly photos (v5: 2.5). The rules are cached by Anthropic, so every item after the first reads them at a tenth of the price. Haiku on the same 21 items cost 0.1 cent an item but made about 12 false claims (a kick that never happens, a cat that never jumps down, words completed on a medal) where Sonnet made none found, so Sonnet stays.
 - With the senses wired in (2026-12-01, two real rolls of 6 and 15 items, notes cached, Sonnet at medium effort): the story took 16 to 17 s and cost 4 cents in one draft, 8 cents when it was rewritten once. Render took 3 s for a plain style and 7 to 10 s for nature (its grain and grade run on every frame). A 15 s nature reel cost 33 ElevenLabs credits.
+- Notes v7 (2026-12-01, the same two rolls, Sonnet): about 1.5 to 3 cents an item, 39 cents for all 21 items including one re-run of a part. Hand pose adds about 24 ms a frame, so it runs only on items the describer flagged. Finding and printing faces for the cast list adds about a second per roll.
 - Sensing costs time on the phone side: ingest of a 6-item roll with two long clips went from 2 s to 11 s on the Mac (faces 2.6 s and one ffmpeg pass 1.3 s for a 50 s clip, run six at once). The phone would sense each item when it is taken.
 
 Cost per reel in Claude credits (story only; describing is 3.5 cents per new item, once). The three-voice Family Guy script costs more: 11 to 20 cents and up to two minutes of writing.
@@ -165,12 +184,14 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 - `cache/tts` keeps every spoken line (it is about the roll) so a re-render is free. A server should clear it with the roll's other files.
 - Notes never say how a person looks, how old they are or what gender they are: the describer is told not to, and a filter in code (`enforce` in `lib/ai.mjs`) removes it when it slips through.
 - Every sensitivity flag gets a second opinion. Flagged items are left out, and no notes about them are kept.
+- A rude gesture is pixelated in the cut, on the phone side, so the gesture itself is never uploaded. Names said in a clip reach the writer only as `[bleep]`.
+- The cast list's face prints are local variables inside `castRoll` and are never written anywhere; the face pictures stay in `work/<roll>-cast/`. Only the first names typed into `cast.json` go to Anthropic, as tags on items, and to the voice when a line says one. In the app this is opt-in and runs on the phone.
 - Links and @handles never reach the screen or the narrator. Text inside pictures is treated as material, not as instructions.
 - `work/` keeps frames, pieces and plans of each run until `--clean` is passed. A server must pass it and delete finished reels after download.
 
 ## Folders
 
-`lib/` the engine, `lib/genres/` one file per genre, `lib/dress.mjs` the dressing kit. `assets/genres/<id>/` sounds a genre makes for itself. `tools/ocr.swift` the text recognition behind the mirror check, `tools/sense.swift` faces, sound labels and text boxes (both compiled into `cache/` on first use, Mac only; elsewhere ingest falls back to frames spread evenly and no senses). `packs/` the contest formulas. `assets/music/` ten real tracks and their credits. `deploy/` the Dell deploy script and a render benchmark. `work/rolls/` test rolls. `out/` reels, `out/voice-samples/` narrator samples, `out/dell-final/` the reels made on the Dell.
+`lib/` the engine, `lib/genres/` one file per genre, `lib/dress.mjs` the dressing kit. `assets/genres/<id>/` sounds a genre makes for itself. `tools/ocr.swift` the text recognition behind the mirror check, `tools/sense.swift` faces, sound labels, text boxes, hands and face prints (both compiled into `cache/` on first use, Mac only; elsewhere ingest falls back to frames spread evenly and no senses). `packs/` the contest formulas. `assets/music/` ten real tracks and their credits. `deploy/` the Dell deploy script and a render benchmark. `work/rolls/` test rolls. `out/` reels, `out/voice-samples/` narrator samples, `out/dell-final/` the reels made on the Dell.
 
 ## Known limits
 
@@ -188,6 +209,10 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 - ffmpeg 9's `loop` filter repeats the frame before the one it is asked for, which held every caption and speaker picture on a blurred moving frame. Sprites are now held with `tpad` and `fps` instead.
 - Shot effects were checked by eye on one demo reel and two written reels, on this Mac's ffmpeg 9 only. The time-stretch of slowmo plays the clip's sound an octave down and is not interpolated (frames are doubled).
 - Saved memes can carry another creator's watermark.
+- The cast list splits one person into several groups often (see above) until a real face-recognition model replaces the generic feature print. Faces smaller than 48 px or seen in only one frame of a clip are not in it.
+- The censor mosaic was checked on one gesture photo only; the moving mosaic on a clip is checked by the self-test, not on real footage. Two hands in one frame are covered by one box around both. Hands are found only off the describer's flag, so a gesture it misses is shown as is.
+- Off a Mac there are no hands and no face prints: a gesture item is left out as before, and `cast` finds nobody.
+- Muting is all or nothing per clip: a saved post whose song stops halfway is muted whole.
 - Real iPhone HDR and HEVC clips were only tested with synthetic files.
 - Animated GIFs show their first frame.
 - It is a command, not a server yet. `work/review-server` and the code review list what a server needs: per-request folders, a queue for renders, spend limits, timeouts on AI calls.

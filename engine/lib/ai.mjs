@@ -807,8 +807,9 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   plan.beats.forEach((b, i) => {
     const where = whereOf(i);
     const card = b.card?.kind ? b.card : null;
-    // A card has no picture of its own: its times are checked against the footage that comes after it.
-    const shown = card ? plan.beats.slice(i + 1).find(x => !x.card?.kind) : b;
+    // A card has no picture of its own: its times are checked against the chat it quotes, else the footage that comes after it.
+    const chat = card && usable.find(x => x.desc?.said_in_chat?.some(l => plain(card.text).includes(plain(l))));
+    const shown = chat ? { shots: [{ item: chat.id }] } : card ? plan.beats.slice(i + 1).find(x => !x.card?.kind) : b;
     check(where, b.say, itemsOf(shown));
     check(where, b.text, itemsOf(shown));
     check(`${where} (label)`, b.label, itemsOf(shown));

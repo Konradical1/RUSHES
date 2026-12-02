@@ -413,6 +413,7 @@ assert.match(broken(p => { p.beats.splice(1, 0, structuredClone(p.beats[3])); re
 assert.match(broken(p => { p.beats[4].link = ''; return p; }), /the payoff: has no link/);
 assert.match(broken(p => { p.beats[1].role = 'setup'; p.beats[3].role = 'setup'; return p; }), /beat 4: has no spoken line/, 'a wordless beat must be the montage, a card or a chat');
 assert.doesNotMatch(broken(p => { p.beats[2] = beat('turn', 'but', '', [['a2', 0]]); return p; }), /no spoken line/, 'a chat may be read in silence');
+assert.doesNotMatch(broken(p => { p.beats[2].say = 'At 7 am, a friend writes: "That ladder is too tall."'; return p; }), /picture was taken/, "a chat card's time is the chat's own");
 // repair: an over-long plan loses its montage first, then a beat off the spine; the payoff's start may lead its moment by 3 s, no more
 const tooLong = repair({ ...recapPlan, beats: [...recapPlan.beats.slice(0, 2), beat('setup', 'but', 'Then lunch.', [['a3', 0]]), ...recapPlan.beats.slice(2)] }, roll, { ...lr, maxBeats: 4 });
 assert.deepEqual(tooLong.beats.map(b => b.role), ['hook', 'setup', 'setup', 'turn', 'payoff'].filter((_, i) => i !== 2), 'the montage and the off-spine beat went, the story stayed');

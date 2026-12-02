@@ -5,10 +5,10 @@ import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSl
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf } from './lib/render.mjs';
 import { pool } from './lib/ff.mjs';
 import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES } from './lib/text.mjs';
-import { bar, counter, typewriter, plainCard, stamp, chatThread, SAFE } from './lib/dress.mjs';
+import { bar, counter, typewriter, plainCard, stamp, chatThread, SAFE, createCanvas } from './lib/dress.mjs';
 import { ttsKey, fishOf } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
-import { observed } from './lib/genres/nature.mjs';
+import { observed, placeCard } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
 
 const desc = (over = {}) => ({ kind: 'photo', summary: 's', details: ['d'], people: 'none', setting: 'x', action: 'still', mood: 'm', visible_text: '', comedy: '', interest: 3, best_start: 0, sensitive: false, sensitive_why: '', ...over });
@@ -357,6 +357,10 @@ const thread = chatThread(drawn.card.lines, { t0: drawn.t0, dur: drawn.dur });
 assert.ok(thread.length === 3 && inSafe(thread) && thread[2].t0 > thread[1].t0, 'the label and two bubbles, one after the other; a link is never drawn');
 assert.ok(inSafe(chatThread(Array(30).fill('a long message that wraps over two lines at least'), { dur: 3 })), 'a long thread shrinks and drops its first lines');
 
+// nature's species card: in the lower left just above the subtitles; never across a face's eyes (under them, shrunk, or under the subtitles)
+const card = createCanvas(500, 110), eyeBand = f => [f.y + f.h * 0.18, f.y + f.h * 0.5], crossesEyes = (c, f) => c.y < eyeBand(f)[1] && c.y + c.image.height > eyeBand(f)[0];
+assert.equal(placeCard(card, [], 1100).y, 990, 'no faces: right above the subtitles');
+for (const f of [{ x: 100, y: 400, w: 880, h: 1100 }, { x: 100, y: 700, w: 880, h: 1100 }, { x: 0, y: 650, w: 1080, h: 700 }]) { const c = placeCard(card, [f], 1100); assert.ok(!c || !crossesEyes(c, f), JSON.stringify([f, c?.y])); }
 // nature's species card says the hour the way the narrator does (hourOf)
 assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(observed), ['observed Monday, 10 PM', 'observed Tuesday, 7 PM', 'observed Tuesday, 7 AM']);
 assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(t => hourOf(t).toUpperCase()), ['10 PM', '7 PM', '7 AM']);

@@ -7,8 +7,8 @@
 import path from 'node:path';
 import { mkdir, rename, unlink, rm, writeFile } from 'node:fs/promises';
 import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
-import { captionSprite, faceSprite, layerSprite, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP } from './text.mjs';
-import { plainCard, chatCard, chatThread } from './dress.mjs';
+import { captionSprite, faceSprite, layerSprite, exitOf, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP } from './text.mjs';
+import { plainCard, chatCard, chatThread, capFlashes, crowded } from './dress.mjs';
 import { pad, blurRects } from './ingest.mjs';
 
 export const W = 1080, H = 1920, FPS = 30;
@@ -252,7 +252,9 @@ export function screenBoxes(boxes, w, h, from = 0, to = Infinity) {
   return boxes.filter(b => b.t == null || (b.t >= from - 0.5 && b.t <= to + 0.5)).map(b => ({ x: b.x * w * k - ox, y: b.y * h * k - oy, w: b.w * w * k, h: b.h * h * k, ...(b.t != null ? { t: b.t } : {}) }));
 }
 
-// SHOT EFFECTS, as ffmpeg filters on one shot (times in seconds from the shot's start).
+// SHOT EFFECTS the writer may ask for, as ffmpeg filters on one shot (times in seconds from the shot's start). A look.gradeOf grade may
+// add these and one more, { kind: 'grey', at, amount, in }: the colour drains from `at` to the shot's end over `in` frames (9), OUT.
+// A freeze may carry its own hold in seconds (Infinity: to the shot's end, as under an end screen).
 export const EFFECTS = ['punch', 'freeze', 'shake', 'flash', 'slowmo'];
 const SHAKE = 0.45, FLASH = 0.3, RAMP = 0.16; // seconds a shake and a flash last, and how long a punch takes to arrive
 // The one change of speed a shot may have: a freeze holds the frame at `at` for look.freeze.hold seconds, slowmo plays on from `at`
@@ -260,11 +262,14 @@ const SHAKE = 0.45, FLASH = 0.3, RAMP = 0.16; // seconds a shake and a flash las
 function warpOf(s, look) {
   const w = s.effects?.find(e => e.kind === 'freeze' || e.kind === 'slowmo');
   if (!w) return null;
-  const a = +Math.max(0.05, Math.min(w.at, s.dur - 0.15)).toFixed(3), hold = look.freeze?.hold ?? 0.8;
+  const a = +Math.max(0.05, Math.min(w.at, s.dur - 0.15)).toFixed(3), hold = +Math.min(w.hold ?? look.freeze?.hold ?? 0.8, s.dur).toFixed(3);
   return { kind: w.kind, a, hold, expr: w.kind === 'freeze' ? `if(lt(T,${a}),T,T+${hold})` : `if(lt(T,${a}),T,${a}+(T-${a})*2)` };
 }
+// A shot's grade: look.gradeOf(shot, tl) when the style has one (null: none; it may grade a card, or the footage before the payoff and
+// not the payoff), else look.grade on every shot that is not a card (a card is drawn the way the style wants it).
+const gradeOf = (s, tl, look) => (look.gradeOf ? look.gradeOf(s, tl) ?? null : s.kind !== 'card' ? look.grade ?? null : null);
 // Everything else, drawn on the finished shot: punches and shakes as one zoom (toward the punch's point, the biggest face, or the
-// middle), flashes, the grey of a freeze, and the style's grade (not on cards: a card is drawn the way the style wants it).
+// middle), flashes, the grey of a freeze or a grey effect, the shot's grade (s.grade), and grain on a drawn card (look.cardGrain, 4).
 function finish(s, look) {
   const fx = s.effects ?? [], t = 'it', at = e => +Math.max(0, e.at).toFixed(3), out = [];
   const ps = fx.filter(e => e.kind === 'punch'), sh = fx.filter(e => e.kind === 'shake'), fl = fx.filter(e => e.kind === 'flash');
@@ -281,10 +286,11 @@ function finish(s, look) {
     const y = `max(0,min(ih-ih/zoom,(0.5+${(py - 0.5).toFixed(3)}*${pull})*ih-ih/zoom/2+ih*0.012*${shake}*cos(${t}*53)))`;
     out.push(`zoompan=z='${z}':x='${x}':y='${y}':d=1:s=${W}x${H}:fps=${FPS}`);
   }
-  if (fl.length) { const e = `min(1,${fl.map(f => `clip(1-(t-${at(f)})/${FLASH},0,1)*gte(t,${at(f)})`).join('+')})`; out.push(`eq=brightness='0.85*${e}':saturation='1-${e}':eval=frame`); }
+  if (fl.length) { const e = `min(1,${fl.map(f => `pow(clip(1-(t-${at(f)})/${FLASH},0,1),2)*gte(t,${at(f)})`).join('+')})`; out.push(`eq=brightness='0.85*${e}':saturation='1-${e}':eval=frame`); } // decays fast, then softly
   const w = warpOf(s, look);
   if (w?.kind === 'freeze' && (look.freeze?.grey ?? true)) out.push(`hue=s=0:enable='between(t,${w.a},${(w.a + w.hold).toFixed(3)})'`);
-  const g = s.kind !== 'card' && look.grade;
+  for (const e of fx.filter(e => e.kind === 'grey')) out.push(`eq=saturation='1-${e.amount ?? 1}*${ramp(at(e), (e.in ?? 9) / FPS)}':eval=frame:enable='gte(t,${at(e)})'`);
+  const g = s.grade;
   if (g) {
     const eq = ['saturation', 'contrast', 'brightness', 'gamma'].filter(k => g[k] != null).map(k => `${k}=${g[k]}`).join(':');
     if (eq) out.push(`eq=${eq}`);
@@ -292,7 +298,31 @@ function finish(s, look) {
     if (g.bars) out.push(`drawbox=x=0:y=0:w=iw:h=${g.bars}:color=black:t=fill,drawbox=x=0:y=ih-${g.bars}:w=iw:h=${g.bars}:color=black:t=fill`);
     if (g.filter) out.push(g.filter);
   }
+  if (s.kind === 'card' && (look.cardGrain ?? 4) > 0) out.push(`noise=alls=${look.cardGrain ?? 4}:allf=t`); // the grain footage has, so a drawn card is not flat
   return out.map(f => `,${f}`).join('');
+}
+
+// An eased ramp from 0 at `a` seconds to 1 `d` seconds later, as an ffmpeg expression in t: OUT is ease-out quart, IN is close to x^1.7.
+const ramp = (a, d, curve = 'out') => (d > 0 ? (curve === 'out' ? `(1-pow(1-clip((t-${a})/${+d.toFixed(4)},0,1),4))` : `pow(clip((t-${a})/${+d.toFixed(4)},0,1),1.7)`) : `gte(t,${a})`);
+// FULL-SCREEN TINTS (tint() in lib/dress.mjs) as filters on the joined picture, so they sit under every layer and cost no full-frame PNGs.
+// A flash is three frames of a filled box; dim mixes towards black (contrast 1-k with brightness -k/2 is v(1-k), and saturation 1-k
+// takes the colour down with it); grey drains the colour; vignette widens ffmpeg's lens angle. Each is off outside its own window.
+export function tintFilters(tints, total) {
+  const sec = v => +v.toFixed(4);
+  return tints.flatMap(tn => {
+    const a = Math.max(0, tn.t0), d = Math.min(tn.t1 ?? Infinity, total);
+    if (!(d > a)) return [];
+    if (tn.tint === 'flash') {
+      const n = Math.round(a * FPS), k = Math.min(0.45, tn.amount ?? 0.45) / 0.45;
+      return [0.45, 0.2, 0.08].map((v, i) => `drawbox=x=0:y=0:w=iw:h=ih:color=${tn.color ?? 'white'}@${+(v * k).toFixed(3)}:t=fill:enable='between(t,${sec((n + i - 0.5) / FPS)},${sec((n + i + 0.5) / FPS)})'`);
+    }
+    const up = (tn.in ?? 0) / FPS, down = (tn.out ?? 0) / FPS;
+    const e = `${tn.amount}*${ramp(sec(a), up)}*(1-${ramp(sec(d - down), down, 'in')})`, on = `eval=frame:enable='between(t,${sec(a)},${sec(d)})'`;
+    if (tn.tint === 'dim') return [`eq=contrast='1-${e}':brightness='-0.5*${e}':saturation='1-${e}':${on}`];
+    if (tn.tint === 'grey') return [`eq=saturation='1-${e}':${on}`];
+    if (tn.tint === 'vignette') return [`vignette=angle='${e}*PI/2':${on}`];
+    return [];
+  });
 }
 
 function layout(src, tag, w, h, ow, oh) {
@@ -326,6 +356,11 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   await rm(dir, { recursive: true, force: true }); // everything in it is redrawn: a longer run of caption frames left by an earlier reel would be read on
   await mkdir(dir, { recursive: true });
   const sec = x => x.toFixed(3);
+  // 0. Each shot's grade, and any shot effects it brings (the last shot's freeze and grey under an end screen).
+  for (const s of tl.shots) {
+    s.grade = gradeOf(s, tl, look);
+    if (s.grade?.effects?.length) s.effects = [...(s.effects ?? []), ...s.grade.effects];
+  }
 
   // 1. Stills: lay each out once at twice the frame size, so the slow zoom stays sharp and moves in fine steps.
   await pool(tl.shots, 6, async (s, i) => {
@@ -354,9 +389,15 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   // One sprite per speaker, however often they come in: the picture slides in from its own edge, overshoots, settles, and leaves the same way.
   const pics = {};
   for (const f of tl.faces ?? []) pics[f.file] ??= await faceSprite(path.join(dir, `face${Object.keys(pics).length}`), f.file, f.side, look.face);
-  // A genre's dress layers, each a sprite with its own entrance, over a chat's bubbles.
+  // A genre's dress layers, each a sprite with its own entrance and exit, over a chat's bubbles; its tints go on the picture itself.
   const chats = tl.shots.flatMap(s => (s.card?.kind === 'chat' ? chatThread(s.card.lines, { ...look.chat, t0: s.t0, dur: s.dur }) : []));
-  const layers = await Promise.all([...chats, ...(tl.layers ?? [])].map(async (l, i) => ({ ...l, sp: await layerSprite(path.join(dir, `layer${pad(i)}`), l) })));
+  const all = [...chats, ...(tl.layers ?? [])], tints = capFlashes(all.filter(l => l.tint)), cuts = tl.shots.map(s => s.t0);
+  const crowd = crowded([...all.filter(l => !l.tint), ...tints]);
+  if (crowd.length) console.log(`motion: ${crowd.length} entrance${crowd.length > 1 ? 's' : ''} within 6 frames of an unrelated one (one lead at a time): ${crowd.slice(0, 4).map(c => c.says).join('; ')}${crowd.length > 4 ? '; ...' : ''}`);
+  const layers = await Promise.all(all.filter(l => !l.tint).map(async (l, i) => {
+    const n0 = Math.round(l.t0 * FPS), win = Math.max(1, Math.round(Math.min(l.t1, tl.total) * FPS) - n0);
+    return { ...l, sp: await layerSprite(path.join(dir, `layer${pad(i)}`), l, { win, exit: exitOf(l, { cuts, total: tl.total }) }) };
+  }));
 
   // 3. One ffmpeg run.
   const inputs = [], graph = [], audio = [];
@@ -392,15 +433,21 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   // then came a frame late (a one-frame layer never). Back on whole frames, every layer starts on its own frame.
   graph.push(`${tl.shots.map((_, i) => `[v${i}]`).join('')}concat=n=${tl.shots.length}:v=1:a=0,settb=1/${FPS}[cat]`);
   let last = 'cat';
+  const tinted = tintFilters(tints, tl.total);
+  if (tinted.length) {
+    graph.push(`[cat]${tinted.join(',')}[tinted]`);
+    last = 'tinted';
+  }
   if (look.fade) {
-    graph.push(`[cat]fade=t=out:st=${sec(Math.max(0, tl.total - 0.6))}:d=0.6[faded]`); // no fade in: a black first frame is a black thumbnail
+    graph.push(`[${last}]fade=t=out:st=${sec(Math.max(0, tl.total - 0.6))}:d=0.6[faded]`); // no fade in: a black first frame is a black thumbnail
     last = 'faded';
   }
   // Dress layers under the captions, then the speakers' pictures, the captions, and the layers that go over everything.
+  // A layer's exit frames end on its t1, so its frame at rest holds until they start.
   const dress = over => layers.forEach((l, i) => {
     if (!!l.over !== over) return;
     const k = add('-framerate', String(FPS), '-i', l.sp.pattern);
-    graph.push(...overlay(l.sp, k, last, `lo${i}`, { x: Math.round(l.x) - l.sp.padX, y: Math.round(l.y) - l.sp.padY, t0: l.t0, t1: Math.min(l.t1, tl.total), fadeOut: l.exit === 'fade' ? 0.15 : 0 }));
+    graph.push(...overlay(l.sp, k, last, `lo${i}`, { x: Math.round(l.x) - l.sp.padX, y: Math.round(l.y) - l.sp.padY, t0: l.t0, t1: Math.min(l.t1, tl.total) - l.sp.exit / FPS }));
     last = `lo${i}`;
   });
   dress(false);

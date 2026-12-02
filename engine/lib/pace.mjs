@@ -4,7 +4,7 @@
 // timeline() in render.mjs builds each beat to these rules and repairs what it can (talk share, length) by laying the reel out again;
 // pace() reports what is left. Nothing is fixed silently.
 import { readTime, glanceable, reads, shown, saysOf, SHOT_MIN, STILL_MIN, PRE_PAYOFF, POST_PAYOFF } from './text.mjs';
-import { chatNeed } from './dress.mjs';
+import { chatNeed, quotes } from './dress.mjs';
 
 export const REEL = { min: 12, max: 40 }; // seconds a finished reel may run; narrated genres usually land between 18 and 30
 export const GAP_MAX = 0.9; // the most air between lines the talk-share repair adds
@@ -34,9 +34,10 @@ export function planPace(plan, usable, { silent = false, maxBeats = 0, spineMax 
 // time of its own; a layer marked read: 'chrome' (HUD furniture that sits still or only counts) needs none either.
 export function pace(tl, look = {}) {
   const out = [], lines = tl.vos.map(v => ({ t0: v.t0, t1: v.t0 + v.dur, text: v.text, b: v.b }));
-  const spoken = (str, t0, t1) => lines.some(l => l.t0 < t1 && l.t1 > t0 && reads(l.text, str));
+  const says = kind => (kind === 'chat' ? quotes : reads); // a chat is read out only by two words or more of it
+  const spoken = (kind, str, t0, t1) => lines.some(l => l.t0 < t1 && l.t1 > t0 && says(kind)(l.text, str));
   const texts = [];
-  const add = (kind, text, t0, t1, need, more = {}) => texts.push({ kind, text, t0, t1, need: spoken(text, t0, t1) ? null : need, ...more });
+  const add = (kind, text, t0, t1, need, more = {}) => texts.push({ kind, text, t0, t1, need: spoken(kind, text, t0, t1) ? null : need, ...more });
   // captions: one entry per line, its groups one after the other
   const byLine = new Map();
   for (const x of tl.texts) { const k = x.line ?? x; byLine.set(k, [...(byLine.get(k) ?? []), x]); }
@@ -54,7 +55,7 @@ export function pace(tl, look = {}) {
   for (const x of texts) if (x.need != null && x.t1 - x.t0 < x.need - 0.02) out.push(`"${x.text}" is up ${(x.t1 - x.t0).toFixed(2)} s at ${x.t0.toFixed(1)} s and needs ${x.need.toFixed(2)} s to be read`);
   // T2 a chat or a card read while a line says something else
   for (const x of texts.filter(y => y.required && y.need != null && !glanceable(y.text))) {
-    const l = lines.find(y => y.t0 < x.t0 + x.need - 0.05 && y.t1 > x.t0 && !reads(y.text, x.text));
+    const l = lines.find(y => y.t0 < x.t0 + x.need - 0.05 && y.t1 > x.t0 && !says(x.kind)(y.text, x.text));
     if (l) out.push(`"${l.text}" is spoken over "${x.text}" while it is being read (${x.t0.toFixed(1)} to ${(x.t0 + x.need).toFixed(1)} s)`);
   }
   // T3 a shot too short to take in: 1.6 s under a line or text, 1.2 s for anything (a music-led reel's plain photos may flash by)

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { mkdir, rename, unlink, rm, writeFile } from 'node:fs/promises';
 import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
 import { captionSprite, faceSprite, layerSprite, exitOf, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP, readTime, reads, glanceable, SHOT_MIN, STILL_MIN, DWELL, PRE_PAYOFF, POST_PAYOFF, TALK_MAX } from './text.mjs';
-import { plainCard, chatCard, chatThread, chatLines, chatNeed, capFlashes, crowded } from './dress.mjs';
+import { plainCard, chatCard, chatThread, chatLines, chatNeed, quotes, capFlashes, crowded } from './dress.mjs';
 import { pad, blurRects } from './ingest.mjs';
 import { REEL, GAP_MAX } from './pace.mjs';
 
@@ -119,7 +119,7 @@ function ownBeats(plan, vo, byId) {
     for (const s of beat.shots) { const foot = parts.find(p => !p.chat); if (isChat(s) || !foot) parts.push({ chat: isChat(s), shots: [s] }); else foot.shots.push(s); }
     const foot = parts.find(p => !p.chat);
     if (foot && (b === 0 || b === n - 1)) parts.splice(parts.indexOf(foot), 1), b === 0 ? parts.unshift(foot) : parts.push(foot);
-    const reader = parts.find(p => p.chat && beat.say && reads(beat.say, chatLines(byId.get(p.shots[0].item).desc.said_in_chat, beat.say).join(' '))) ?? foot ?? parts[0];
+    const reader = parts.find(p => p.chat && beat.say && quotes(beat.say, chatLines(byId.get(p.shots[0].item).desc.said_in_chat, beat.say).join(' '))) ?? foot ?? parts[0];
     for (const p of parts) {
       beats.push(p === reader ? { ...beat, shots: p.shots, label: p === foot ? beat.label : '' } : { ...beat, shots: p.shots, say: '', text: '', sfx: [], effects: [], label: p === foot ? beat.label : '' });
       voices.push(p === reader ? vo[b] ?? null : null);
@@ -163,11 +163,11 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
     // What this beat shows to be read, and whether the voice waits for it: it does for a chat, and for a card or a required label that
     // is too long to glance at, when the line says something else. Text the line reads out needs only the line (and DWELL after it).
     const reading = [
-      chat && { text: chat.join(' '), need: chatNeed(chat), waits: true },
+      chat && { text: chat.join(' '), need: chatNeed(chat), waits: true, said: !!v && quotes(beat.say, chat.join(' ')) },
       card?.text && { text: card.text, need: Math.max(1.5, readTime(card.text, { caps: true })), waits: !glanceable(card.text) },
       beat.label && { text: beat.label, need: LABEL_AT + readTime(beat.label, { caps: true }) + LABEL_OFF, waits: look.labelRead === 'required' && !glanceable(beat.label) },
       beat.text && { text: beat.text, need: (hook ? 0 : look.textLead ?? 0.12) + readTime(beat.text) + 0.08 },
-    ].filter(Boolean).map(x => ({ ...x, said: v && reads(beat.say, x.text) }));
+    ].filter(Boolean).map(x => ({ said: !!v && reads(beat.say, x.text), ...x }));
     let lead = v ? (b === 0 ? look.lead : cutsIn ? 0 : look.gap / 2) : 0; // a breath before the voice
     const heardLast = vos.at(-1) ? vos.at(-1).t0 + vos.at(-1).dur : -Infinity;
     if (v && payoff && !cutsIn) lead = Math.max(lead, heardLast + PRE_PAYOFF - t); // quiet before the payoff's line

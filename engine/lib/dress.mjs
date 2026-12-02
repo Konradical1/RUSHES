@@ -177,11 +177,14 @@ function bubble(str, s, max) {
   lines.forEach((l, i) => ctx.fillText(l, px, py + lh * i + lh / 2));
   return c;
 }
+// Does the narrator read this chat text out? 75 % of its words are in the line (reads), and it is two words or more: a one-word bubble
+// ("no", "ok", "lol") turns up in any number of lines that say something else.
+export const quotes = (say, str) => shown(String(str ?? '')).split(' ').filter(w => /[\p{L}\p{N}]/u.test(w)).length >= 2 && reads(say, str);
 // What a chat shows (pacing.md 4.9 rule 4): its lines without emoji, links or handles. The line the narrator reads out (say) alone,
 // so the voice can go over it; else at most 2 bubbles and 80 characters, ending on the last (usually the doubt the payoff answers).
 export function chatLines(said, say = '') {
   const lines = said.map(l => String(l).replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[⃣‍️]/gu, '').replace(/\s+/g, ' ').trim()).filter(l => l && !/https?:|www\.|@\w/i.test(l));
-  const quoted = lines.findLast(l => reads(say, l));
+  const quoted = lines.findLast(l => quotes(say, l));
   if (quoted) return [quoted];
   while (lines.length > 2 || (lines.length > 1 && lines.join('').length > 80)) lines.shift();
   return lines;

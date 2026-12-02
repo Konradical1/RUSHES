@@ -561,11 +561,12 @@ const said4 = ['first one here', 'that ladder is too tall', 'no way', 'you will 
 assert.deepEqual(chatLines(said4), ['no way', 'you will fall']);
 assert.deepEqual(chatLines(said4, 'They wrote that the ladder is too tall.'), ['that ladder is too tall']);
 assert.deepEqual(chatLines(['a'.repeat(50), 'b'.repeat(40)]), ['b'.repeat(40)], '80 characters at most');
+assert.deepEqual(chatLines(['that ladder is too tall', 'you will fall', 'no'], 'No one listened. They climbed it.'), ['you will fall', 'no'], 'a one-word bubble is not quoted by a line that holds the word');
 assert.equal(+chatNeed(['that ladder is too tall']).toFixed(2), +(0.15 + readTime('that ladder is too tall')).toFixed(2));
 assert.equal(+chatNeed(['no way', 'you will fall']).toFixed(3), +(0.15 + 0.25 + 6 / 15 + readTime('you will fall')).toFixed(3));
 {
   const P = (id, more = {}) => ({ id, kind: 'photo', dur: 0, file: `${id}.jpg`, desc: desc(more) });
-  const pRoll = [P('p1'), P('p2'), P('p3'), P('p4'), P('ch', { kind: 'screenshot', said_in_chat: ['that ladder is too tall'] }),
+  const pRoll = [P('p1'), P('p2'), P('p3'), P('p4'), P('ch', { kind: 'screenshot', said_in_chat: ['that ladder is too tall'] }), P('ch2', { kind: 'screenshot', said_in_chat: ['you are not climbing that ladder', 'no'] }),
     { id: 'v9', kind: 'video', dur: 20, file: 'v9.mov', hasAudio: true, desc: desc({ kind: 'video', clip_music: 'live' }) }];
   const V = dur => ({ file: 'v.wav', dur, rate: 24000, age: 1 }), B = (say, item, more = {}) => ({ say, text: '', hold: 2, shots: [{ item, start: 0 }], ...more });
   const nat = styles.nature.look, need = chatNeed(['that ladder is too tall']), plan = beats => ({ title: '', end_card: '', beats });
@@ -581,6 +582,10 @@ assert.equal(+chatNeed(['no way', 'you will fall']).toFixed(3), +(0.15 + 0.25 + 
   // a chat alone in its beat under a different line: the line waits until it is read
   const waits = timeline(plan([B('They gather.', 'p1'), B('One of them brings a ladder.', 'ch'), B('It holds.', 'p3')]), pRoll, [V(1.5), V(2), V(1)], nat, null);
   assert.ok(waits.vos[1].t0 >= waits.shots[1].t0 + need - 1e-9);
+  // "No one listened." does not read out the bubble "no": the doubt stays in the chat, the line waits for it and the check times it
+  const doubt = timeline(plan([B('They gather.', 'p1'), B('No one listened.', 'ch2'), B('It holds.', 'p3')]), pRoll, [V(1.5), V(1), V(1)], nat, null), dc = doubt.shots[1];
+  assert.deepEqual(dc.card.lines, ['you are not climbing that ladder', 'no']);
+  assert.ok(doubt.vos[1].t0 >= dc.t0 + chatNeed(dc.card.lines) - 1e-9 && pace(doubt, nat).texts.find(x => x.kind === 'chat').need !== 'spoken');
   // the payoff's line gets 0.5 s of quiet before it and 1.2 s after its last word, even in a look with almost no gap; a reel under 12 s plays on
   const tight = timeline(plan([B('They gather.', 'p1'), B('One of them brings a ladder.', 'p2'), B('It holds.', 'p3')]), pRoll, [V(1.5), V(2), V(1)], { ...nat, gap: 0.2, outro: 0.3 }, null);
   const [, wind, pay] = tight.vos;

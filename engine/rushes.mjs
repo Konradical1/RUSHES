@@ -29,7 +29,7 @@ import { plainCard } from './lib/dress.mjs';
 import { castRoll, writeCast, readTags, bleepNames } from './lib/cast.mjs';
 import { finishNotes } from './lib/score.mjs';
 import { findHands, censorPieces, bleeps, muteNames, speakWithBleeps } from './lib/censor.mjs';
-import { pickBed, soundFile } from './lib/sounds.mjs';
+import { pickBed, soundFile, soundCredit } from './lib/sounds.mjs';
 import { pace } from './lib/pace.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -111,19 +111,18 @@ if (castFile && !anchors) { console.error(`rushes: no anchors.json beside ${cast
 const tags = castFile ? Object.fromEntries(Object.entries(readTags(JSON.parse(await readFile(castFile, 'utf8')))).filter(([p]) => p in anchors)) : null;
 
 // Music: your own song with --music (tempo found by listening, or given with --bpm), none with --music none, any track in beds.json
-// with --bed <file> (to try one in a reel), otherwise the style's track: one of its list per roll (pickBed in lib/sounds.mjs).
+// with --bed <file> (to try one in a reel), otherwise the style's track: one of its list per roll (pickBed in lib/sounds.mjs, after ingest).
 // Chosen before anything is paid for, so a wrong --bed costs nothing.
 let bed = null;
+const beds = JSON.parse(await readFile(path.join(here, 'assets', 'music', 'beds.json'), 'utf8')), music = f => path.join(here, 'assets', 'music', f);
 if (flag('music') === 'none') { /* no music */ } else if (flag('music')) {
   const file = path.resolve(flag('music'));
   const beat = flag('bpm') ? { bpm: Number(flag('bpm')), first: 0 } : await beatOf(file);
   bed = { file, bpm: beat.bpm, start: Number(flag('music-start', beat.first)), credit: path.basename(file) };
-} else {
-  const beds = JSON.parse(await readFile(path.join(here, 'assets', 'music', 'beds.json'), 'utf8'));
-  const music = f => path.join(here, 'assets', 'music', f);
-  const b = flag('bed') ? Object.values(beds).flat().find(x => [x.file, path.basename(x.file)].includes(flag('bed'))) : pickBed(beds[style.bed], name, f => existsSync(music(f)));
-  if (flag('bed') && !(b && existsSync(music(b.file)))) throw new Error(b ? `${b.file} is not on this machine: sh tools/get-music.sh fetches the local tracks` : `no track "${flag('bed')}" in assets/music/beds.json`);
-  if (b) bed = { ...b, file: music(b.file) };
+} else if (flag('bed')) {
+  const b = Object.values(beds).flat().find(x => [x.file, path.basename(x.file)].includes(flag('bed')));
+  if (!(b && existsSync(music(b.file)))) throw new Error(b ? `${b.file} is not on this machine: sh tools/get-music.sh fetches the local tracks` : `no track "${flag('bed')}" in assets/music/beds.json`);
+  bed = { ...b, file: music(b.file) };
 }
 
 // --voice <Fish Audio id>: the narrator speaks with that Fish voice at speed 1 instead (a cast keeps its own voices), even with --safe-voices.
@@ -157,6 +156,9 @@ if (!items.length) {
 // Once the app exists the phone sends its own pick and describes items through the day.
 const inRoll = items.length;
 if (inRoll > 60) items = Array.from({ length: 60 }, (_, k) => items[Math.round((k * (inRoll - 1)) / 59)]);
+// The style's own track, when nothing above chose one: picked by the name and the roll itself (its item count and newest item), so another
+// roll, or the same person's next day under the same name, gets another track, and this roll rendered again keeps its own.
+if (!bed && !flag('music')) { const b = pickBed(beds[style.bed], `${name}|${items.length}|${items.at(-1).hash}`, f => existsSync(music(f))); if (b) bed = { ...b, file: music(b.file) }; }
 
 const { cached } = await describe(items, { cacheDir: path.join(here, 'cache', 'desc'), fresh: has('fresh') });
 // A rude gesture is censored, not dropped, when the phone can find the hand (lib/censor.mjs); then the roll's notes are finished in code:
@@ -272,6 +274,7 @@ const report = {
   ms: { ...t.ms, total }, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
   usd: +(spend.usd + voiceUsd()).toFixed(5), voice_usd: +voiceUsd().toFixed(5), spend: spend.stages, // usd is all the reel paid for, so a daily cap sees the voice too
   music: bed ? path.basename(bed.file) : null, music_credit: bed?.credit ?? null, music_bpm: bed?.bpm ?? null, fallback: !!plan.fallback,
+  sound_credits: [...new Set(tl.fx.filter(e => e.t < tl.total).map(e => soundCredit(e.file)).filter(Boolean))], // a CC BY recording the reel played, shown with the music's
   narrator: voiceUse.by || null, narrator_credits: voiceUse.credits,
   story_drafts: plan.drafts, story_effort: plan.effort ?? null, story_thought: plan.thought ?? null, rule_breaks_left: plan.issues ?? [], rule_breaks_first: plan.firstIssues ?? null, rewrite_dropped_with: plan.rewrite ?? null,
   script: plan.beats.map(b => `${b.who ? b.who + ': ' : ''}${b.say || b.text}`).filter(Boolean), end_card: plan.end_card,

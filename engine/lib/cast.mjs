@@ -146,7 +146,7 @@ export const namesIn = list => [...new Set((list ?? []).filter(n => !/^a friend$
 // A name counts where it is written as one: with a capital letter ("Will", not "they will"), exactly as listed when it is a handle
 // ("riley_k"), or anywhere in a line with no capitals at all (a silent style's captions are lowercased). `not`: what may follow it.
 // ponytail: an all-lowercase caption still loses an ordinary word that is also a name in the roll ("they will", with a Will in it).
-const nameRe = (n, not = '') => new RegExp(`(?<![\\p{L}\\p{N}])${esc(n)}(?![\\p{L}\\p{N}])${not ? `(?!${not})` : ''}`, 'giu');
+export const nameRe = (n, not = '') => new RegExp(`(?<![\\p{L}\\p{N}])${esc(n)}(?![\\p{L}\\p{N}])${not ? `(?!${not})` : ''}`, 'giu');
 const asName = (m, n, line) => /^\P{L}*\p{Lu}/u.test(m) || (m === n && /[^\p{L}'’ -]/u.test(n)) || !/\p{Lu}/u.test(line);
 export const says = (n, line, not = '') => [...String(line ?? '').matchAll(nameRe(n, not))].some(([m]) => asName(m, n, line));
 export const swapName = (line, n, to, not = '') => String(line ?? '').replace(nameRe(n, not), m => (asName(m, n, line) ? to : m));
@@ -193,6 +193,7 @@ export function nameIssues(plan, usable, { tags = null, owner = '' } = {}) {
 export function bleepNames(plan, usable, { tags = null, owner = '' } = {}) {
   const named = [...new Set([...Object.values(tags ?? {}), owner].filter(Boolean))], stray = strayNames(usable, named);
   const was = JSON.stringify(plan);
+  for (const i of usable) if (i.desc?.said_in_chat?.length) i.desc.said_in_chat = i.desc.said_in_chat.map(l => stray.reduce((o, n) => swapName(o, n, 'a friend'), l)); // a chat is drawn from its lines: a stray name in them goes too
   for (const { line, its, set } of linesOf(plan, usable)) {
     let v = stray.reduce((o, n) => swapName(o, n, '[bleep]'), line);
     for (const n of misplaced(v, its, named, tags, owner)) v = swapName(v, n, 'someone', n.toLowerCase() === owner.toLowerCase() ? OWNED : '');

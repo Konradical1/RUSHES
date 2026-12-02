@@ -1,5 +1,6 @@
 // Where a reel's music and a genre's own sounds come from (rushes.mjs uses both).
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 // A style's bed in assets/music/beds.json is one track or a list. From a list each roll gets one track (the same roll keeps it),
@@ -17,3 +18,11 @@ export function pickBed(beds, roll, has = () => true) {
 export const soundFile = (root, genre, name, e) => (e.file
   ? path.join(root, 'assets', 'sfx', genre, e.file)
   : path.join(root, 'assets', 'genres', genre, `${name}-${createHash('sha1').update(`${e.synth}|${e.secs ?? 2}`).digest('hex').slice(0, 8)}.wav`));
+
+// The credit line a CC BY recording needs: its row in the CREDITS.md beside it (the row naming the file), the line in backticks. Else null.
+export function soundCredit(file) {
+  let md = '';
+  try { md = readFileSync(path.join(path.dirname(file), 'CREDITS.md'), 'utf8'); } catch { return null; }
+  const row = md.split('\n').find(r => r.startsWith('|') && r.split('|')[1].split(',').map(f => f.trim()).includes(path.basename(file)));
+  return /CC[ -]BY/i.test(row ?? '') ? row.match(/`([^`]+)`/)?.[1] ?? null : null;
+}

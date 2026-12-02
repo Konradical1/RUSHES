@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { pad } from './ingest.mjs';
 import { ffmpeg, probe, pool } from './ff.mjs';
 
-// The cloud narrator. A style can override any of these with voice.eleven = { voiceId, model, age }.
+// The cloud narrator. A style can override any of these with voice.eleven = { voiceId, model, age }, and add speed and voice_settings.
 const ELEVEN = {
   voiceId: process.env.RUSHES_ELEVEN_VOICE || 'JBFqnCBsd6RMkjVDRZzb', // "George", ElevenLabs' stock British storyteller
   model: process.env.RUSHES_ELEVEN_MODEL || 'eleven_v4',
@@ -45,15 +45,18 @@ const heard = async (file, age) => {
 // speed: only the voice's own (eleven.speed, 0.7 to 1.2), sent only when it is not 1 so the lines already cached keep their keys.
 // style.voice.speed was tuned for the local stand-in voice, the way every Fish voice sets its own; it never reaches ElevenLabs.
 export const elevenPace = cfg => Math.min(1.2, Math.max(0.7, cfg?.speed ?? 1));
+// What goes to ElevenLabs as voice_settings: a style's eleven.voice_settings ({ stability, style }: speed alone barely changed a read) and
+// the speed. null when there is neither, so nothing is sent and the lines already cached keep their keys.
+export const elevenSettings = cfg => { const s = { ...cfg?.voice_settings, ...(elevenPace(cfg) !== 1 ? { speed: elevenPace(cfg) } : {}) }; return Object.keys(s).length ? s : null; };
 async function eleven(lines, cfg, dir) {
-  const { voiceId, model, age } = { ...ELEVEN, ...cfg }, pace = elevenPace(cfg);
+  const { voiceId, model, age } = { ...ELEVEN, ...cfg }, pace = elevenPace(cfg), settings = elevenSettings(cfg);
   const out = await pool(lines, 3, async (line, i) => {
     if (!line) return null;
-    const file = await remember(['eleven', voiceId, model, ...(pace !== 1 ? [pace] : []), line], 'mp3', async to => {
+    const file = await remember(['eleven', voiceId, model, ...(pace !== 1 ? [pace] : []), ...(cfg?.voice_settings ? [cfg.voice_settings] : []), line], 'mp3', async to => {
       const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
         method: 'POST',
         headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'content-type': 'application/json' },
-        body: JSON.stringify({ text: line, model_id: model, ...(pace !== 1 ? { voice_settings: { speed: pace } } : {}) }),
+        body: JSON.stringify({ text: line, model_id: model, ...(settings ? { voice_settings: settings } : {}) }),
         signal: AbortSignal.timeout(20000),
       });
       if (!res.ok) throw new Error(`ElevenLabs said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);

@@ -30,7 +30,7 @@ assert.deepEqual(cleanHeard(said, sounds), [{ t0: 2.3, t1: 3.8, text: 'Riley, yo
 assert.deepEqual(cleanHeard([{ t0: 0, t1: 1, text: 'Thank you.' }, { t0: 1, t1: 2, text: 'Get out' }], null).map(s => s.text), ['Get out'], 'no labels: only stock lines go');
 
 // blur: the name above a chat is found in the text boxes and padded; a name that cannot be found means the picture is left out
-const chat = { text: [{ s: 'Avery', w: [['Avery', 0.021, 0.063, 0.104, 0.197]] }, { s: 'Bro why would you learn banjo', w: [['Bro', 0.04, 0.36, 0.05, 0.25], ['banjo', 0.5, 0.36, 0.14, 0.25]] }], desc: { redact: ['Avery'] } };
+const chat = { text: [{ s: 'Avery', w: [['Avery', 0.021, 0.063, 0.104, 0.197]] }, { s: 'you will never lift the canoe', w: [['you', 0.04, 0.36, 0.05, 0.25], ['canoe', 0.5, 0.36, 0.14, 0.25]] }], desc: { redact: ['Avery'] } };
 const [r] = blurRects(chat);
 assert.ok(r.x < 0.021 && r.y < 0.063 && r.x + r.w > 0.125 && r.y + r.h > 0.26 && blurRects(chat).length === 1);
 assert.equal(blurRects({ ...chat, desc: { redact: ['Avery', 'Sam'] } }), null);

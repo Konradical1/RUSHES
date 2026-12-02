@@ -8,6 +8,8 @@ cache/
 **/assets/characters-local/
 # a genre's sounds are made by ffmpeg from the recipe in its genre file on first use
 **/assets/genres/**/*.wav
+# the cast list's face model (engine/tools/get-face-model.sh), downloaded, never committed
+engine/assets/models/
 
 # local only
 docs/video-transcripts-local/

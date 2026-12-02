@@ -233,13 +233,14 @@ function dress({ total, shots, lines, owner, facts, plan }) {
   const hookB = shots[0].b, last = shots.at(-1), payB = last.b, [payT0] = span(payB), hookEnd = span(hookB)[1];
   const lineOf = b => lines.find(l => l.b === b), payLine = lineOf(payB);
   const verdict = /wasted|busted/i.exec(last.beat?.label ?? '')?.[0].toUpperCase();
-  // When the ending lands: a fail where the clip slows down; a pass as late as its tally can still count up and be read, so the payoff plays out first.
-  const slow = last.effects.find(e => e.kind === 'slowmo' || e.kind === 'freeze');
-  const end = verdict && slow ? Math.min(total - 1.6, last.t0 + slow.at) : Math.min(total - 1.8, Math.max(total - 2.4, (payLine?.t1 ?? payT0) + 0.15));
   const objs = [...beats.keys()].filter(b => b !== hookB && b !== payB && beats.get(b)[0].beat?.label).map((b, k) => {
     const [t0, t1] = span(b), label = beats.get(b)[0].beat.label;
     return { b, k, label, frames: objective(label), t0: t0 + (k ? 0.12 : 0.45), t1: Math.max(t0 + 0.9, t1 - 0.22) };
   });
+  // When the ending lands: a fail where the clip slows down; a pass as late as the tally's first row (0.45 s in) can still be read before
+  // the reel ends, so the payoff plays out first, but never before the contact's last word.
+  const slow = last.effects.find(e => e.kind === 'slowmo' || e.kind === 'freeze');
+  const end = verdict && slow ? Math.min(total - 1.6, last.t0 + slow.at) : Math.min(total - 1.8, Math.max(total - 0.45 - readTime(`OBJECTIVES ${objs.length}/${objs.length}`, { caps: true }), (payLine?.t1 ?? payT0) + 0.15));
   // The bottom-left stack: the radar right above the tallest objective, hidden where it would sit on a face from the eyes down; each
   // objective on the bottom line, climbing (over the radar only when that is hidden) when a face is there.
   const mapY = SAFE.y1 + 10 - Math.max(110, ...objs.map(o => o.frames[0].height)) - 8 - MAP_H, mapBox = { x: SAFE.x0 - 14, y: mapY, w: MAP_D, h: MAP_H };
@@ -332,12 +333,13 @@ function dress({ total, shots, lines, owner, facts, plan }) {
   // The tally's rows come 0.6 s apart (one thing at a time), and only those that can be read before the reel ends (readTime, pacing.md).
   const rows = [['OBJECTIVES', `${objs.length}/${objs.length}`], ['CLIPS', facts.clips], ...(hours >= 48 ? [['DAYS', Math.round(hours / 24)]] : hours >= 1 ? [['HOURS', Math.round(hours)]] : []), ['RESPECT', '+']]
     .filter(([l, v], k) => total - (end + 0.45 + k * 0.6) >= readTime(`${l} ${v}`, { caps: true }));
-  const head = owner ? text(`${owner}'s camera roll`.toUpperCase(), { size: 36, spacing: 7, shadow: 0, color: 'rgba(255,255,255,0.75)', maxWidth: 660 }) : null;
+  // no row to read, no panel: an empty dark plate under MISSION PASSED reads as a bug
+  const head = owner && rows.length ? text(`${owner}'s camera roll`.toUpperCase(), { size: 36, spacing: 7, shadow: 0, color: 'rgba(255,255,255,0.75)', maxWidth: 660 }) : null;
   const box = panel({ w: BOX, h: rows.length * ROW + 44 + (head ? head.height : 0), color: 'rgba(8,10,14,0.82)', radius: 24 });
   const top = clearOf(hudBottom + 16, BAND + 24 + box.height, faces, { ...SAFE, y0: hudBottom + 16 });
   out.push({ image: banner(), x: 0, y: top, t0: end + 0.05, t1: total, enter: 'slide', from: 'left', over: true });
   out.push({ image: passed, x: Math.round((W - passed.width) / 2), y: top + Math.round((BAND - passed.height) / 2), t0: end + 0.2, t1: total, enter: 'slam', over: true, sound: 'fanfare' });
-  out.push({ image: box, x: Math.round((W - box.width) / 2), y: top + BAND + 24, t0: end + 0.45, t1: total, enter: 'fade', over: true });
+  if (rows.length) out.push({ image: box, x: Math.round((W - box.width) / 2), y: top + BAND + 24, t0: end + 0.45, t1: total, enter: 'fade', over: true });
   let y = top + BAND + 44;
   if (head) { out.push({ image: head, x: Math.round((W - head.width) / 2), y: y - 6, t0: end + 0.5, t1: total, enter: 'fade', over: true }); y += head.height; }
   rows.forEach(([l, v], k) => out.push({ frames: statRow(l, v, typeof v === 'number' ? 16 : 1), x: Math.round((W - BOX) / 2) + 40, y: y + k * ROW, t0: end + 0.45 + k * 0.6, t1: total, over: true }));

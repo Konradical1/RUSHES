@@ -2,7 +2,7 @@
 import './test-senses.mjs';
 import './test-senses2.mjs';
 import assert from 'node:assert/strict';
-import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip, examplesOf } from './lib/ai.mjs';
+import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip, examplesOf, facts } from './lib/ai.mjs';
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf, tintFilters } from './lib/render.mjs';
 import { pool, childEnv } from './lib/ff.mjs';
 import { textCanvas, groupWords, shareTime, fitter, clearOf, readTime, glanceable, reads, saysOf, PRE_PAYOFF, POST_PAYOFF, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
@@ -632,6 +632,27 @@ assert.equal(+chatNeed(['no way', 'you will fall']).toFixed(3), +(0.15 + 0.25 + 
   const says = (...strs) => { const c = createCanvas(8, 8); for (const s of strs) c.getContext('2d').fillText(s, 0, 0); return saysOf(c); };
   assert.deepEqual([says('H', 'I', 'H', 'I'), says('HI', 'HI', 'YO')], ['HI', 'HI YO']);
   assert.ok(reads('Round one. Fight!', 'ROUND 1'));
+}
+// the genres' dress, laid over a timeline the way rushes.mjs calls it (a made-up roll of photos)
+const gRoll = ['g1', 'g2', 'g3', 'g4'].map(id => ({ id, kind: 'photo', dur: 0, file: `${id}.jpg`, desc: desc() }));
+const gLine = dur => ({ file: 'v.wav', dur, rate: 24000, age: 1 }), gBeat = (say, item, label = '') => ({ say, text: '', label, hold: 2, shots: [{ item, start: 0 }] });
+const dressOf = async (id, tl, { owner = '', look = styles[id].look } = {}) => {
+  const byId = new Map(gRoll.map(i => [i.id, i])), plan = { title: '', end_card: '', beats: tl.beats };
+  tl.layers = (await styles[id].dress({ W: 1080, H: 1920, total: tl.total, plan, owner, look, facts: facts(gRoll),
+    shots: tl.shots.map(s => ({ t0: s.t0, dur: s.dur, kind: s.kind, b: s.b, beat: tl.beats[s.b], item: byId.get(s.item) ?? null, start: s.start ?? 0, hook: s.hook, payoff: s.payoff, faces: [], effects: s.effects ?? [], card: s.card ?? null })),
+    lines: tl.vos.map(v => ({ t0: v.t0, t1: v.t0 + v.dur, text: v.text, who: v.who, b: v.b })), captions: tl.texts.map(x => ({ ...x })) })).filter(l => l.tint || ((l.image || l.frames?.length) && l.t1 > l.t0));
+  return tl.layers;
+};
+const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
+{
+  // a mission pass: the tally's first row is up its reading time, and with no row to read there is no empty plate
+  const job = look => timeline({ title: '', end_card: '', beats: [gBeat('Got a job. Seven tonight.', 'g1', 'Book run'), gBeat('Eight that morning.', 'g2', 'Play the song.'), gBeat('Top shelf.', 'g3', 'Reach the shelf.'), gBeat('Fine.', 'g4', 'PASSED')] }, gRoll, [gLine(2), gLine(1.2), gLine(1), gLine(0.6)], look, null);
+  const pass = await dressOf('mission', job(styles.mission.look)), row = pass.find(l => /^OBJECTIVES 2\/2$/.test(saidBy(l)));
+  assert.ok(row && Math.min(row.t1, job(styles.mission.look).total) - row.t0 >= readTime('OBJECTIVES 2/2', { caps: true }) - 1e-9, 'the first row is read');
+  const plate = ls => ls.filter(l => l.image?.width === 760 && !saidBy(l));
+  assert.equal(plate(pass).length, 1);
+  const quick = { ...styles.mission.look, outro: 0.7 }, none = await dressOf('mission', job(quick));
+  assert.deepEqual([none.some(l => /OBJECTIVES/.test(saidBy(l))), plate(none).length], [false, 0], 'no row, no plate');
 }
 
 // ffmpeg, whisper and the Swift tools read other people's files: no key of any kind reaches them

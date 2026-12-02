@@ -41,6 +41,7 @@ assert.equal(blurRects({ text: [{ s: '@sam_q.x', w: [['@sam_q.x', 0.1, 0.1, 0.2,
 // notes: a redacted name is gone from every field but redact; a face moment about looks is cut; the transcript is never touched
 const n = enforce({ visible_text: '"Avery" (sender name)', said_in_chat: ['Avery: you up?'], summary: 'A chat from Avery Stone.', redact: ['Avery Stone'], heard: [{ t0: 0, t1: 1, text: 'Avery!' }], faces: [{ t0: 1, t1: 2, what: 'their curly hair bounces', funny: 2 }, { t0: 3, t1: 4, what: 'pulls a face at the camera', funny: 4 }] });
 assert.deepEqual([n.visible_text, n.said_in_chat[0], n.summary, n.redact[0], n.heard[0].text, n.faces.map(f => f.what)], ['"a friend" (sender name)', 'a friend: you up?', 'A chat from a friend.', 'Avery Stone', 'Avery!', ['pulls a face at the camera']]);
+assert.deepEqual(enforce({ summary: 'A small child grins.', faces: [{ t0: 0, t1: 0, what: 'two braids and big dark eyes', funny: 4 }] }), { summary: '', faces: [] }, 'slips of the kind Haiku makes');
 
 // the describer is told what was heard and seen, and nothing when nothing was measured
 const lines = senseLines({ kind: 'video', hasAudio: true, sounds: [{ t0: 1.5, t1: 4.5, label: 'speech' }], heard: [{ t0: 2.3, t1: 3.8, text: 'Get out' }], marks: { faces: [36] } });

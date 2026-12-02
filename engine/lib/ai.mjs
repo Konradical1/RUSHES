@@ -201,7 +201,7 @@ export function senseLines(it) {
 // (and each word of it of three letters or more) becomes "a friend" in every field but redact itself and the transcript.
 // ponytail: a word list, so "kid" and "young" are cut even in innocent uses and take their sentence with them.
 const QUOTED = /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}])'[^']{3,}'(?![\p{L}\p{N}])/gu; // two possessives ("person's ... person's") are not a quote
-const APPEARANCE = /\b(hair(ed|s|y|cut|style|do|line)?|\w+-haired|blond\w*|brunette|redhead\w*|bald\w*|beard\w*|m(o)?ustache\w*|ponytail\w*|pigtail\w*|braid\w*|curls|curly|spiky|shaggy|freckl\w*|complexion|skinny|chubby|muscular|stocky|slender|heavyset|overweight|teen\w*|young|youth\w*|elderly|middle-aged|toddler\w*|kids?|years?[- ]old|\w+-skinned|skin(ned)?|tanned|obese|petite|lanky|caucasian|ethnicity)\b/i;
+const APPEARANCE = /\b(hair(ed|s|y|cut|style|do|line)?|\w+-haired|blond\w*|brunette|redhead\w*|bald\w*|beard\w*|m(o)?ustache\w*|ponytail\w*|pigtail\w*|braid\w*|curls|curly|spiky|shaggy|freckl\w*|complexion|skinny|chubby|muscular|stocky|slender|heavyset|overweight|teen\w*|young|youth\w*|elderly|middle-aged|toddler\w*|kids?|child|children|infants?|years?[- ]old|\w+-skinned|skin(ned)?|tanned|obese|petite|lanky|caucasian|ethnicity)\b/i;
 const OWNER = /\b(you|your|yours|yourself|owner|owner's|the user)\b/i;
 const NEUTRAL = [
   [/\b(he|she)\b/gi, 'they'], [/\bhim\b/gi, 'them'], [/\b(his|her|hers)\b/gi, 'their'], [/\b(himself|herself)\b/gi, 'themself'],

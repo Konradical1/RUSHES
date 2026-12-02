@@ -23,6 +23,8 @@ if (existsSync(POSTER)) GlobalFonts.registerFromPath(POSTER, 'League Gothic');
 // 'IBM Plex Sans Condensed' 500 600, 'Passion One' 700 900, 'Jost' any weight (one variable file), 'Kaushan Script', 'Lilita One',
 // 'Barlow Condensed' 600 700, 'Londrina Solid' 900. A weight a family lacks gets its nearest.
 for (const f of readdirSync(path.dirname(FONT))) if (f.endsWith('.ttf') && ![FONT, POSTER].includes(path.join(path.dirname(FONT), f))) GlobalFonts.registerFromPath(path.join(path.dirname(FONT), f));
+// Families drawn from one variable file (Jost-Variable.ttf, as 'Jost'): every weight draws, though the font list shows only its default.
+export const VARIABLE = new Set(readdirSync(path.dirname(FONT)).filter(f => f.endsWith('-Variable.ttf')).map(f => f.slice(0, -'-Variable.ttf'.length)));
 
 // Every canvas remembers the words drawn on it (canvas.says, in order), and a canvas drawn onto another passes them on, so pace() in
 // lib/pace.mjs can time the text a genre draws by itself without being told what it says. saysOf() reads it back.
@@ -137,7 +139,7 @@ export function shareTime(groups, t0, dur, min = 0.3) {
 // One caption, title or end card drawn on a transparent canvas: wrapped, balanced, and shrunk until it fits.
 export function textCanvas(text, st, tries = 2) {
   // color may be a list of colours: a gradient from the top of each line to its bottom. drop is one offset shadow { x, y, blur, color }.
-  const { font = 'Georgia', size = 64, weight = '400', italic = false, color = '#ffffff', stroke = 0, strokeColor = '#000000', shadow = 0, shadowColor = 'rgba(0,0,0,0.6)', drop = null, maxWidth = 920, lineHeight = 1.2, upper = false, spacing = 0, maxLines = 3, plate = null, pad = 0 } = st;
+  const { font = 'Georgia', size = 64, weight = '400', italic = false, color = '#ffffff', stroke = 0, strokeColor = '#000000', shadow = 0, shadowColor = 'rgba(0,0,0,0.6)', drop = null, maxWidth = 920, lineHeight = 1.2, upper = false, spacing = 0, maxLines = 3, plate = null, pad = 0, align = 'center' } = st;
   const str = upper ? text.toUpperCase() : text;
   const css = `${italic ? 'italic ' : ''}${weight} ${size}px "${font}", "Helvetica Neue", Arial, sans-serif`;
   const setup = ctx => { ctx.font = css; if (spacing) ctx.letterSpacing = `${spacing}px`; };
@@ -154,9 +156,18 @@ export function textCanvas(text, st, tries = 2) {
     return out;
   };
   let lines = wrap(maxWidth);
-  for (let limit = maxWidth * 0.5; lines.length > 1 && limit < maxWidth; limit += maxWidth * 0.05) {
-    const tighter = wrap(limit);
-    if (tighter.length === lines.length) { lines = tighter; break; }
+  // As many lines as the words need, broken by meaning (design.md 2.3): a line ends at a comma or a full stop when it can (and no line is
+  // then under 10 letters: never "We / said..."), never on a short word ("later, the / filter"), and otherwise as even as they come. Up to 3.
+  if (lines.length > 1 && lines.length <= 3) {
+    const words = str.split(' '), wide = l => measure.measureText(l).width;
+    const cost = ls => Math.max(...ls.map(wide)) / maxWidth + ls.slice(0, -1).reduce((c, l) => c + (WEAK.has(l.split(' ').at(-1).toLowerCase()) ? 2 : /[.,!?;:]$/.test(l) && ls.every(x => x.length >= 10) ? -1 : 0), 0);
+    let best = null;
+    const walk = (i, ls) => {
+      if (ls.length === lines.length - 1) { const all = [...ls, words.slice(i).join(' ')], c = wide(all.at(-1)) <= maxWidth && cost(all); if (c !== false && (!best || c < best.c)) best = { all, c }; return; }
+      for (let j = i + 1; j < words.length && wide(words.slice(i, j).join(' ')) <= maxWidth; j++) walk(j, [...ls, words.slice(i, j).join(' ')]);
+    };
+    walk(0, []);
+    if (best) lines = best.all;
   }
   const widest = Math.max(...lines.map(l => measure.measureText(l).width));
   if (tries > 0 && (lines.length > maxLines || widest > maxWidth)) return textCanvas(text, { ...st, size: Math.round(size * 0.82) }, tries - 1);
@@ -168,7 +179,7 @@ export function textCanvas(text, st, tries = 2) {
   const canvas = createCanvas(w + (w % 2), h + (h % 2));
   const ctx = canvas.getContext('2d');
   setup(ctx);
-  ctx.textAlign = 'center';
+  ctx.textAlign = align === 'left' ? 'left' : 'center'; // align: 'left' lines up the lines' left edges (a message, a card), as broken above
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   if (plate) {
@@ -178,7 +189,7 @@ export function textCanvas(text, st, tries = 2) {
     ctx.fill();
   }
   lines.forEach((line, i) => {
-    const x = canvas.width / 2 + spacing / 2;
+    const x = align === 'left' ? margin : canvas.width / 2 + spacing / 2;
     const y = margin + lh * i + lh / 2;
     if (drop) { ctx.shadowColor = drop.color ?? 'rgba(0,0,0,0.45)'; ctx.shadowBlur = drop.blur ?? 0; ctx.shadowOffsetX = drop.x ?? 0; ctx.shadowOffsetY = drop.y ?? 6; }
     else if (shadow) { ctx.shadowColor = shadowColor; ctx.shadowBlur = shadow; ctx.shadowOffsetY = Math.round(shadow / 4); }
@@ -189,14 +200,13 @@ export function textCanvas(text, st, tries = 2) {
       ctx.fillStyle = g;
     } else ctx.fillStyle = color;
     ctx.fillText(line, x, y);
-    bleepBars(ctx, line, x, y, size, stroke);
+    bleepBars(ctx, line, align === 'left' ? x : x - ctx.measureText(line).width / 2, y, size, stroke);
   });
   return Object.assign(canvas, { size, margin, lines: lines.length }); // what it was drawn at, after any shrinking (dress.mjs redraws from it)
 }
 
-// Every "[bleep]" in a drawn line (centred on x) is covered by a black bar the width of the word, the way a name is blacked out.
-function bleepBars(ctx, line, x, y, size, stroke) {
-  const left = x - ctx.measureText(line).width / 2;
+// Every "[bleep]" in a drawn line (its left edge at left) is covered by a black bar the width of the word, the way a name is blacked out.
+function bleepBars(ctx, line, left, y, size, stroke) {
   for (const m of line.matchAll(/\[bleep\]/gi)) {
     const bx = left + ctx.measureText(line.slice(0, m.index)).width, ink = ctx.measureText(m[0]), pad = stroke + 2; // the brackets' ink and outline, all of it
     ctx.shadowColor = 'transparent';

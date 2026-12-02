@@ -15,7 +15,7 @@
 //   group: parts of one graphic share it (stagger), so crowded() does not count them twice. name: what crowded() calls it.
 // A tint(...) goes in the same list: a full-screen flash, dim, grey or vignette done by ffmpeg under every layer.
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
-import { textCanvas, shown, SAFE, contactOf, FPS, OUT, CPS, readTime, reads } from './text.mjs';
+import { textCanvas, shown, SAFE, contactOf, FPS, OUT, CPS, readTime, reads, VARIABLE } from './text.mjs';
 
 export { createCanvas, loadImage, SAFE, FPS };
 export { OUT, HIT, IN, MOVE, bez, backOut, spring, SETTLE, SPRING, inFrames, outFrames, ENTRANCES, contactOf } from './text.mjs';
@@ -32,7 +32,7 @@ export const W = 1080, H = 1920;
 const MISSING = new Set();
 export function text(str, st = {}) {
   const line = shown(str), size = st.size ?? 96, font = st.font ?? 'TikTok Sans', weight = String(st.weight ?? '700');
-  if (!MISSING.has(`${font}/${weight}`) && !GlobalFonts.families.some(f => f.family === font && f.styles.some(s => String(s.weight) === weight))) {
+  if (!MISSING.has(`${font}/${weight}`) && !VARIABLE.has(font.replace(/ /g, '')) && !GlobalFonts.families.some(f => f.family === font && f.styles.some(s => String(s.weight) === weight))) {
     MISSING.add(`${font}/${weight}`);
     console.warn(`text: no ${font} at weight ${weight} in assets/fonts, so the nearest face draws it`);
   }
@@ -155,15 +155,11 @@ export function stamp(str, { color = '#e8322b', size = 150, angle = -0.12, rough
 }
 
 // A chat screenshot (an item with said_in_chat) is never shown: the renderer draws its lines as our own message thread instead, so no
-// name in it can leak. chatCard is the full-frame background, chatThread the bubbles: grey, rounded, popping in one by one inside the
-// safe area, "a friend" over the first. A genre restyles both with look.chat (any of CHAT's fields, plus caption: 'MESSAGE RECOVERED').
+// name in it can leak. chatCard is the flat ground (under look.cardUnder 'blur' the renderer lays the footage blurred instead), chatThread
+// the caption, "a friend" and the bubbles, one block in the middle of the safe area. A genre restyles both with look.chat (any of CHAT's
+// fields, plus caption: 'MESSAGE RECOVERED').
 export const CHAT = { bg: ['#202127', '#0e0f13'], bubble: '#3a3b41', color: '#ffffff', label: 'rgba(255,255,255,0.55)', font: 'TikTok Sans', weight: '700', size: 64, caption: '', captionStyle: { size: 40, spacing: 6, color: 'rgba(255,255,255,0.7)' } };
-export function chatCard(st = {}) {
-  const s = { ...CHAT, ...st };
-  const c = panel({ w: W, h: H, color: s.bg }), ctx = c.getContext('2d');
-  if (s.caption) { const t = text(s.caption, { ...CHAT.captionStyle, ...s.captionStyle, maxWidth: SAFE.x1 - SAFE.x0 }); ctx.drawImage(t, Math.round((W - t.width) / 2), SAFE.y0 + 10); }
-  return c;
-}
+export const chatCard = (st = {}) => panel({ w: W, h: H, color: { ...CHAT, ...st }.bg });
 // One bubble: the words left-aligned, wrapped at `max` px.
 function bubble(str, s, max) {
   const font = `${s.weight} ${s.size}px "${s.font}", "Helvetica Neue", Arial, sans-serif`, m = createCanvas(8, 8).getContext('2d');
@@ -189,27 +185,32 @@ export function chatLines(said, say = '') {
   while (lines.length > 2 || (lines.length > 1 && lines.join('').length > 80)) lines.shift();
   return lines;
 }
-// Bubble k lands 0.15 s in, each one 0.25 s plus its characters at CPS after the one before; the last is up its whole reading time.
-const landings = (lines, t0) => lines.reduce((at, l, k) => [...at, k ? at.at(-1) + 0.25 + lines[k - 1].length / CPS : t0 + 0.15], []);
+// Bubble k lands on the cut, each one 0.25 s plus its characters at CPS after the one before; the last is up its whole reading time.
+const landings = (lines, t0) => lines.reduce((at, l, k) => [...at, k ? at.at(-1) + 0.25 + lines[k - 1].length / CPS : t0], []);
 export const chatNeed = lines => (lines.length ? landings(lines, 0).at(-1) + readTime(lines.at(-1)) : 0);
 // The layers for a chat shown from t0 for dur seconds, its bubbles landing at reading pace (a short slot never makes them faster: the
-// timeline gives a chat chatNeed). Too many words for the area: the type shrinks, then the earliest lines go.
+// timeline gives a chat chatNeed). The caption, "a friend" in the chat's own face and the bubbles are one block, centred both ways in the
+// safe area above the captions' band, the bubbles left-aligned to each other like a real thread. Too many words: the type shrinks, then
+// the earliest lines go.
 export function chatThread(said, { t0 = 0, dur = 2, ...st } = {}) {
-  const s0 = { ...CHAT, ...st }, top = SAFE.y0 + (s0.caption ? 90 : 30), room = 1080 - top; // above the captions' band
+  const s0 = { ...CHAT, ...st }, bottom = 1080;
+  const cap = s0.caption && text(s0.caption, { ...CHAT.captionStyle, ...s0.captionStyle, maxWidth: SAFE.x1 - SAFE.x0 }), above = cap ? cap.height + 16 : 0;
   let lines = chatLines(said);
   let s = s0, label, bubbles, height;
   for (;;) {
-    label = text('a friend', { size: Math.round(s.size * 0.6), weight: '700', color: s.label, maxWidth: 600 });
+    label = text('a friend', { size: Math.round(s.size * 0.6), font: s.font, weight: s.weight, color: s.label, maxWidth: 600 });
     bubbles = lines.map(l => bubble(l, s, SAFE.x1 - SAFE.x0 - 120));
-    height = label.height + bubbles.reduce((n, b) => n + b.height + 18, 0);
-    if (height <= room || lines.length <= 1) break;
+    height = above + label.height - 6 + bubbles.reduce((n, b) => n + b.height + 18, -18);
+    if (height <= bottom - SAFE.y0 || lines.length <= 1) break;
     if (s.size > 40) s = { ...s, size: Math.round(s.size * 0.9) }; else lines = lines.slice(1);
   }
-  const at = landings(lines, t0);
-  let y = top + Math.max(0, (room - height) / 2);
-  const group = `chat${++groups}`, out = [{ image: label, x: SAFE.x0 + 6, y, t0: t0 + 0.15, t1: t0 + dur, enter: 'fade', group }];
+  const at = landings(lines, t0), x = Math.round((W - Math.max(label.width, ...bubbles.map(b => b.width))) / 2), group = `chat${++groups}`;
+  let y = Math.max(SAFE.y0, Math.round(Math.min((SAFE.y0 + SAFE.y1 - height) / 2, bottom - height)));
+  const out = cap ? [{ image: cap, x: Math.round((W - cap.width) / 2), y, t0, t1: t0 + dur, enter: 'fade', group, name: 'chat caption' }] : [];
+  y += above;
+  out.push({ image: label, x: x - 4, y, t0, t1: t0 + dur, enter: 'fade', group, name: 'chat label' });
   y += label.height - 6;
-  bubbles.forEach((image, k) => { out.push({ image, x: SAFE.x0 + 10, y, t0: at[k], t1: t0 + dur, enter: 'rise', group }); y += image.height + 18; });
+  bubbles.forEach((image, k) => { out.push({ image, x, y, t0: at[k], t1: t0 + dur, enter: 'rise', group, name: 'chat bubble' }); y += image.height + 18; });
   return out;
 }
 

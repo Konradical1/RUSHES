@@ -7,7 +7,7 @@
 import path from 'node:path';
 import { mkdir, rename, unlink, rm, writeFile } from 'node:fs/promises';
 import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
-import { captionSprite, faceSprite, layerSprite, exitOf, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP, readTime, reads, glanceable, SHOT_MIN, STILL_MIN, DWELL, PRE_PAYOFF, POST_PAYOFF, TALK_MAX } from './text.mjs';
+import { captionSprite, faceSprite, layerSprite, exitOf, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP, readTime, reads, glanceable, soundTime, SHOT_MIN, STILL_MIN, DWELL, PRE_PAYOFF, POST_PAYOFF, TALK_MAX } from './text.mjs';
 import { plainCard, chatCard, chatThread, chatLines, chatNeed, quotes, capFlashes, crowded } from './dress.mjs';
 import { pad, blurRects } from './ingest.mjs';
 import { REEL, GAP_MAX } from './pace.mjs';
@@ -156,15 +156,18 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
     const chat = first?.desc?.said_in_chat?.length ? chatLines(first.desc.said_in_chat, beat.say) : null; // alone in its beat (ownBeats)
     const quick = musicLed && !beat.text && !card && first.kind !== 'video'; // a plain photo with no words may flash by
     const montage = montageOf(beat, v);
+    // The same chat as the beat before carries on in its shot (below): it was read there, so this line does not wait for it again.
+    const again = chat && first.kind !== 'video' && !payoff && shots.at(-1)?.item === first.id && !shots.at(-1).hook;
     // Lines argued over one picture share its shot, so a one-word reply can be as short as it is spoken.
     const shared = !card && [prev, next].some(o => o && o.shots[0]?.item === beat.shots[0].item);
     // The least a picture needs: 1.6 s under a line or text, 1.2 s for a silent photo (pacing.md 4.4).
     const each = card ? 0 : quick ? 0.4 : !montage && (v || beat.text || first.kind === 'video') ? SHOT_MIN : STILL_MIN;
     // What this beat shows to be read, and whether the voice waits for it: it does for a chat, and for a card or a required label that
-    // is too long to glance at, when the line says something else. Text the line reads out needs only the line (and DWELL after it).
+    // is too long to glance at, when the line says something else. Text the line reads out needs only the line (and DWELL after it); a
+    // card it reads still stays up its own reading time from the cut (least).
     const reading = [
-      chat && { text: chat.join(' '), need: chatNeed(chat), waits: true, said: !!v && quotes(beat.say, chat.join(' ')) },
-      card?.text && { text: card.text, need: Math.max(1.5, readTime(card.text, { caps: true })), waits: !glanceable(card.text) },
+      chat && !again && { text: chat.join(' '), need: chatNeed(chat), waits: true, said: !!v && quotes(beat.say, chat.join(' ')) },
+      card?.text && { text: card.text, need: Math.max(1.5, readTime(card.text, { caps: true })), waits: !glanceable(card.text), least: true },
       beat.label && { text: beat.label, need: LABEL_AT + readTime(beat.label, { caps: true }) + LABEL_OFF, waits: look.labelRead === 'required' && !glanceable(beat.label) },
       beat.text && { text: beat.text, need: (hook ? 0 : look.textLead ?? 0.12) + readTime(beat.text) + 0.08 },
     ].filter(Boolean).map(x => ({ said: !!v && reads(beat.say, x.text), ...x }));
@@ -172,7 +175,7 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
     const heardLast = vos.at(-1) ? vos.at(-1).t0 + vos.at(-1).dur : -Infinity;
     if (v && payoff && !cutsIn) lead = Math.max(lead, heardLast + PRE_PAYOFF - t); // quiet before the payoff's line
     if (v) lead = Math.max(lead, ...reading.filter(x => x.waits && !x.said).map(x => x.need));
-    const read = Math.max(0, ...reading.map(x => (x.said ? lead + v.dur + DWELL : x.need)));
+    const read = Math.max(0, ...reading.map(x => (x.said ? Math.max(lead + v.dur + DWELL, x.least ? x.need : 0) : x.need)));
     const pics = montage ? beat.shots.length * each : each;
     let dur;
     if (v) dur = Math.max(shared || cutOff ? 0.3 : pics, lead + v.dur + (cutOff ? -(look.overlap ?? 0) : look.gap / 2), read);
@@ -273,8 +276,12 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
   // Overload: on top of the written cues, an effect roughly every second, cycling through everything the style owns.
   const pool = Object.entries(sfx);
   if (overload && pool.length) for (let x = 0.6, k = 0; x < t - 0.6; x += 1.1, k++) { const [name, e] = pool[(k * 7 + 3) % pool.length]; fx.push({ ...e, name, t: x, vol: (e.vol ?? 1) * 0.28 }); } // quiet enough that the voice stays on top
-  // Each effect goes to the shot on screen at its time, timed from that shot's start.
-  for (const e of want) { const s = shots.find(x => e.T >= x.t0 - 1e-6 && e.T < x.t0 + x.dur) ?? last; (s.effects ??= []).push({ kind: e.kind, at: +(e.T - s.t0).toFixed(3) }); }
+  // Each effect goes to the shot on screen at its time, timed from that shot's start. A freeze stays inside its clip's footage, off its
+  // last three frames (a hand on the stop button): timed on the line's last word it could outlast the clip and hold that blur.
+  for (const e of want) {
+    const s = shots.find(x => e.T >= x.t0 - 1e-6 && e.T < x.t0 + x.dur) ?? last, end = e.kind === 'freeze' && s.kind === 'video' ? s.clip - s.start - 3 / FPS : Infinity;
+    (s.effects ??= []).push({ kind: e.kind, at: +Math.min(e.T - s.t0, end).toFixed(3) });
+  }
   // Nothing sits still for long: a shot (not the payoff, not a card) longer than look.still seconds gets hard punch-ins spread through it,
   // so the picture moves on even when the sentence does not.
   const still = look.still ?? 3.2;
@@ -361,6 +368,10 @@ function warpOf(s, look) {
   const a = +Math.max(0.05, Math.min(w.at, s.dur - 0.15)).toFixed(3), hold = +Math.min(w.hold ?? look.freeze?.hold ?? 0.8, s.dur).toFixed(3);
   return { kind: w.kind, a, hold, expr: w.kind === 'freeze' ? `if(lt(T,${a}),T,T+${hold})` : `if(lt(T,${a}),T,${a}+(T-${a})*2)` };
 }
+// The ground of a card (look.cardUnder) and a grade's blur: true: the picture at a tenth of its size blurred (sigma 30 at full size),
+// then darkened to 45 % (contrast 0.45 about the middle, brightness down by half the rest: v * 0.45, as the dim tint does), design.md 2.4,
+// and its colour taken down as far, so a dark ground does not turn orange.
+const BLUR = `scale=108:192:force_original_aspect_ratio=increase:out_color_matrix=bt709:out_range=tv,crop=108:192,format=yuv420p,gblur=sigma=3,scale=${W}:${H},eq=contrast=0.45:brightness=-0.275:saturation=0.45`;
 // A shot's grade: look.gradeOf(shot, tl) when the style has one (null: none; it may grade a card, or the footage before the payoff and
 // not the payoff), else look.grade on every shot that is not a card (a card is drawn the way the style wants it).
 const gradeOf = (s, tl, look) => (look.gradeOf ? look.gradeOf(s, tl) ?? null : s.kind !== 'card' ? look.grade ?? null : null);
@@ -393,6 +404,7 @@ function finish(s, look) {
     if (g.vignette) out.push(`vignette=angle=${g.vignette === true ? 'PI/4' : g.vignette}`);
     if (g.bars) out.push(`drawbox=x=0:y=0:w=iw:h=${g.bars}:color=black:t=fill,drawbox=x=0:y=ih-${g.bars}:w=iw:h=${g.bars}:color=black:t=fill`);
     if (g.filter) out.push(g.filter);
+    if (g.blur) out.push(BLUR);
   }
   if (s.kind === 'card' && (look.cardGrain ?? 4) > 0) out.push(`noise=alls=${look.cardGrain ?? 4}:allf=t`); // the grain footage has, so a drawn card is not flat
   return out.map(f => `,${f}`).join('');
@@ -464,8 +476,12 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     s.comp = path.join(dir, `still${pad(i)}.jpg`);
     await ffmpeg(['-i', s.piece, '-filter_complex', layout('[0:v]', 's', s.w, s.h, W * 2, H * 2), '-map', '[lays]', '-frames:v', '1', '-q:v', '3', s.comp]);
   });
+  // A card sits on the footage of the shot before it (after it, for the first) slowed, blurred and darkened, unless look.cardUnder is null:
+  // a chat then needs no ground of its own, and what a drawn card leaves see-through shows the footage (true crime's black card shows none).
   for (const [i, s] of tl.shots.entries()) {
     if (s.kind !== 'card') continue;
+    s.under = look.cardUnder !== null && (tl.shots.slice(0, i).findLast(x => x.piece) ?? tl.shots.slice(i + 1).find(x => x.piece));
+    if (s.card.kind === 'chat' && s.under) continue;
     s.comp = path.join(dir, `card${pad(i)}.png`);
     await writeFile(s.comp, await (s.card.kind === 'chat' ? chatCard(look.chat) : await drawCard(s.card, { W, H, dur: s.dur, b: s.b })).encode('png'));
   }
@@ -509,8 +525,11 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
       const z = i % 2 ? `${(1 + zm).toFixed(4)}-${zm}*on/${frames}` : `1+${zm}*on/${frames}`; // alternate push in / pull out
       graph.push(`[${k}:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${W}x${H}:fps=${FPS}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS},trim=end_frame=${frames},setpts=PTS-STARTPTS` : ''}${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
     } else if (s.kind === 'card') {
-      const k = add('-loop', '1', '-framerate', String(FPS), '-t', sec(s.dur + 0.5), '-i', s.comp);
-      graph.push(`[${k}:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS}` : ''},trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
+      const still = p => add('-loop', '1', '-framerate', String(FPS), '-t', sec(s.dur + 0.5), '-i', p), u = s.under;
+      // the ground: a clip at half speed or slower, so a short piece still fills the card; a photo as it is
+      const ground = u && `[${u.kind === 'video' ? `${add('-i', u.piece)}:v]setpts=${Math.max(2, s.dur / Math.max(0.1, u.len)).toFixed(3)}*PTS,fps=${FPS},tpad=stop_mode=clone:stop=-1,` : `${still(u.piece)}:v]`}trim=end_frame=${frames},setpts=PTS-STARTPTS,${BLUR}`;
+      const drawn = s.comp && `[${still(s.comp)}:v]scale=out_color_matrix=bt709:out_range=tv,format=${ground ? 'yuva420p' : 'yuv420p'}`;
+      graph.push(`${ground && drawn ? `${ground}[u${i}];${drawn}[c${i}];[u${i}][c${i}]overlay=0:0` : ground || drawn}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS}` : ''},trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
     } else {
       // A clip clearly shorter than its slot plays again from its start; a frozen last frame looks like a stall.
       const k = s.len < s.dur - 0.4 ? add('-stream_loop', '-1', '-i', s.piece) : add('-i', s.piece);
@@ -539,11 +558,12 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     last = 'faded';
   }
   // Dress layers under the captions, then the speakers' pictures, the captions, and the layers that go over everything.
-  // A layer's exit frames end on its t1, so its frame at rest holds until they start.
+  // A layer's exit frames end on its t1, so its frame at rest holds until they start: t1 is rounded to its frame before they are taken
+  // off, as t0 is, so a layer that ends on a half frame meets the one that starts there instead of leaving a frame bare.
   const dress = over => layers.forEach((l, i) => {
     if (!!l.over !== over) return;
     const k = add('-framerate', String(FPS), '-i', l.sp.pattern);
-    graph.push(...overlay(l.sp, k, last, `lo${i}`, { x: Math.round(l.x) - l.sp.padX, y: Math.round(l.y) - l.sp.padY, t0: l.t0, t1: Math.min(l.t1, tl.total) - l.sp.exit / FPS }));
+    graph.push(...overlay(l.sp, k, last, `lo${i}`, { x: Math.round(l.x) - l.sp.padX, y: Math.round(l.y) - l.sp.padY, t0: l.t0, t1: (Math.round(Math.min(l.t1, tl.total) * FPS) - l.sp.exit) / FPS }));
     last = `lo${i}`;
   });
   dress(false);
@@ -579,8 +599,10 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     graph.push(`[${k}:a]asetrate=${Math.round(v.rate * v.age)},aresample=48000,highpass=f=70,volume=${(look.voVol * lift[i]).toFixed(3)},aformat=channel_layouts=stereo,adelay=${Math.round(v.t0 * 1000)}:all=1[vo${i}]`);
     return `[vo${i}]`;
   });
+  // What steps back under the narrator, by a sidechain on his voice: the bed, and the sounds dress layers fire (a card's sting).
+  const stung = e => (tl.layers ?? []).some(l => l.sound === e.name && Math.abs(soundTime(l) - e.t) < 1e-6), ducked = [];
   if (voices.length) {
-    graph.push(`${voices.join('')}amix=inputs=${voices.length}:normalize=0:dropout_transition=0,apad=whole_dur=${sec(tl.total)}${bed ? ',asplit[voice][key]' : '[voice]'}`); // padded to the end: the ducker stops the music when its key track ends
+    graph.push(`${voices.join('')}amix=inputs=${voices.length}:normalize=0:dropout_transition=0,apad=whole_dur=${sec(tl.total)}${bed || (tl.fx ?? []).some(stung) ? ',asplit[voice][key]' : '[voice]'}`); // padded to the end: the ducker stops the music when its key track ends
     audio.push('[voice]');
   }
   if (bed) {
@@ -591,10 +613,7 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     const duck = (tl.music ?? []).length ? `,volume=eval=frame:volume='${tl.music.reduce((rest, m) => `if(between(t,${sec(m.t0)},${sec(m.t1)}),${gain(m)},${rest})`, '1')}'` : '';
     // Real songs are mastered at very different levels (an orchestra opens far quieter than a pop track), so each is brought to one loudness first.
     graph.push(`[${k}:a]atrim=start=${sec(bed.start ?? 0)}:end=${sec((bed.start ?? 0) + tl.total)},asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}${duck}[bed]`);
-    if (voices.length) {
-      graph.push('[bed][key]sidechaincompress=threshold=0.06:ratio=2:attack=20:release=800[duck]');
-      audio.push('[duck]');
-    } else audio.push('[bed]');
+    ducked.push('[bed]');
   }
   if (tl.riser) {
     const B = sec(tl.riser.dur);
@@ -606,8 +625,12 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   (tl.fx ?? []).forEach((e, i) => {
     const k = add('-i', e.file);
     graph.push(`[${k}:a]aresample=48000,volume=${((e.vol ?? 1) * (look.fxVol ?? 1)).toFixed(3)}${e.duckAt != null ? `,volume=eval=frame:volume='1-0.9*clip((t-${sec(e.duckAt)})/0.08,0,1)'` : ''},aformat=channel_layouts=stereo,adelay=${Math.round(e.t * 1000)}:all=1[fx${i}]`);
-    audio.push(`[fx${i}]`);
+    (stung(e) ? ducked : audio).push(`[fx${i}]`);
   });
+  if (voices.length && ducked.length) {
+    graph.push(`${ducked.length > 1 ? `${ducked.join('')}amix=inputs=${ducked.length}:normalize=0:dropout_transition=0[under];[under]` : ducked[0]}[key]sidechaincompress=threshold=0.06:ratio=2:attack=20:release=800[duck]`);
+    audio.push('[duck]');
+  } else audio.push(...ducked);
   graph.push(`${audio.join('')}amix=inputs=${audio.length}:normalize=0:dropout_transition=0,alimiter=limit=0.89:level=false,afade=t=out:st=${sec(Math.max(0, tl.total - 0.4))}:d=0.4,atrim=duration=${sec(tl.total)}[aout]`);
 
   await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', `[${last}]`, '-map', '[aout]',

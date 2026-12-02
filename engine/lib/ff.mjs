@@ -6,8 +6,9 @@ const exec = promisify(execFile);
 export const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
 export const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe';
 
-// ffmpeg reads files from other people's phones, so it never sees the API keys and never runs for ever.
-export const childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/API_KEY|TOKEN|SECRET/i.test(k)));
+// ffmpeg reads files from other people's phones, so it never sees a key (the API keys, the database's service-role key, the
+// storage keys) and never runs for ever. Every outside tool the engine runs gets this environment.
+export const childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/KEY|TOKEN|SECRET|PASSW|SUPABASE|^S3_|^AWS_|^R2_/i.test(k)));
 
 export async function ffmpeg(args, opts = {}) {
   try {

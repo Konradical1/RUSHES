@@ -33,7 +33,11 @@ assert.deepEqual(cleanHeard([{ t0: 0, t1: 1, text: 'Thank you.' }, { t0: 1, t1: 
 const chat = { text: [{ s: 'Avery', w: [['Avery', 0.021, 0.063, 0.104, 0.197]] }, { s: 'Bro why would you learn banjo', w: [['Bro', 0.04, 0.36, 0.05, 0.25], ['banjo', 0.5, 0.36, 0.14, 0.25]] }], desc: { redact: ['Avery'] } };
 const [r] = blurRects(chat);
 assert.ok(r.x < 0.021 && r.y < 0.063 && r.x + r.w > 0.125 && r.y + r.h > 0.26 && blurRects(chat).length === 1);
-assert.equal(blurRects({ ...chat, desc: { redact: ['Avery', 'Seb'] } }), null);
+assert.equal(blurRects({ ...chat, desc: { redact: ['Avery', 'Sam'] } }), null);
+// a name's own word is blurred wherever it stands alone ("HAPPY BIRTHDAY SAM" over a card signed "Sam Quinn"); finding it is not finding the name
+const card = { text: [{ s: 'HAPPY BIRTHDAY SAM', w: [['HAPPY', 0.1, 0.1, 0.2, 0.05], ['BIRTHDAY', 0.32, 0.1, 0.3, 0.05], ['SAM', 0.64, 0.1, 0.12, 0.05]] }, { s: 'Sam Quinn', w: [['Sam', 0.5, 0.8, 0.08, 0.04], ['Quinn', 0.6, 0.8, 0.1, 0.04]] }] };
+assert.ok(blurRects({ ...card, desc: { redact: ['Sam Quinn'] } }).some(r => r.x < 0.64 && r.x + r.w > 0.76 && r.y < 0.1));
+assert.equal(blurRects({ text: card.text.slice(0, 1), desc: { redact: ['Sam Quinn'] } }), null);
 assert.equal(blurRects({ desc: { redact: ['Avery'] } }), null, 'no text boxes (not a Mac): cannot blur');
 assert.deepEqual(blurRects({ desc: { redact: [] } }), []);
 assert.equal(blurRects({ text: [{ s: '@sam_q.x', w: [['@sam_q.x', 0.1, 0.1, 0.2, 0.05]] }], desc: { redact: ['sam_q.x'] } }).length, 1, 'a handle is matched word by word');
@@ -41,6 +45,9 @@ assert.equal(blurRects({ text: [{ s: '@sam_q.x', w: [['@sam_q.x', 0.1, 0.1, 0.2,
 // notes: a redacted name is gone from every field but redact; a face moment about looks is cut; the transcript is never touched
 const n = enforce({ visible_text: '"Avery" (sender name)', said_in_chat: ['Avery: you up?'], summary: 'A chat from Avery Stone.', redact: ['Avery Stone'], heard: [{ t0: 0, t1: 1, text: 'Avery!' }], faces: [{ t0: 1, t1: 2, what: 'their curly hair bounces', funny: 2 }, { t0: 3, t1: 4, what: 'pulls a face at the camera', funny: 4 }] });
 assert.deepEqual([n.visible_text, n.said_in_chat[0], n.summary, n.redact[0], n.heard[0].text, n.faces.map(f => f.what)], ['"a friend" (sender name)', 'a friend: you up?', 'A chat from a friend.', 'Avery Stone', 'Avery!', ['pulls a face at the camera']]);
+// a word of a name goes only as a name (as written or in capitals) and never an everyday one: a chat called "The Boys" keeps "the gym"
+const boys = enforce({ said_in_chat: ['see you at the gym'], summary: 'Someone plays the drums. A big chat.', visible_text: '"THE GYM" "HAPPY BIRTHDAY SAM"', redact: ['The Boys', 'Big Mike', 'Sam Quinn'] });
+assert.deepEqual([boys.said_in_chat[0], boys.summary, boys.visible_text], ['see you at the gym', 'Someone plays the drums. A big chat.', '"THE GYM" "HAPPY BIRTHDAY a friend"']);
 assert.deepEqual(enforce({ summary: 'A small child grins.', faces: [{ t0: 0, t1: 0, what: 'two braids and big dark eyes', funny: 4 }] }), { summary: '', faces: [] }, 'slips of the kind Haiku makes');
 
 // the describer is told what was heard and seen, and nothing when nothing was measured

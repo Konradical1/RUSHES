@@ -3,7 +3,7 @@ import './test-senses.mjs';
 import assert from 'node:assert/strict';
 import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip } from './lib/ai.mjs';
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf } from './lib/render.mjs';
-import { pool } from './lib/ff.mjs';
+import { pool, childEnv } from './lib/ff.mjs';
 import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES } from './lib/text.mjs';
 import { bar, counter, typewriter, plainCard, stamp, chatThread, SAFE, createCanvas } from './lib/dress.mjs';
 import { ttsKey, fishOf } from './lib/voice.mjs';
@@ -247,11 +247,15 @@ delete process.env.RUSHES_SAFE_VOICES;
 assert.equal(fishOf(clone).id, 'clone');
 if (was !== undefined) process.env.RUSHES_SAFE_VOICES = was;
 
-// the owner's name: only as the owner of the roll itself ("Seb's week"), never for a person, and only for a style that opts in
-assert.deepEqual(["Previously on Seb's week.", 'PREVIOUSLY ON SEB’S LIFE', 'Seb is on the couch.', "Seb's friend sits down.", 'Sebastian waves'].map(l => ownerSlip(l, 'Seb')), [false, false, true, true, false]);
-assert.match(brief(usable, styles.reality, { owner: 'Seb' }).text, /This camera roll is Seb's/);
-assert.doesNotMatch(brief(usable, styles.nature, { owner: 'Seb' }).text, /Seb/, 'a style that does not opt in never hears the name');
-assert.match(lint(cap1('Seb sits at the table'), usable, { silent: true, owner: 'Seb' }).join(), /uses the name "Seb" about someone/);
+// the owner's name: only as the owner of the roll itself ("Sam's week"), never for a person, and only for a style that opts in
+assert.deepEqual(["Previously on Sam's week.", 'PREVIOUSLY ON SAM’S LIFE', 'Sam is on the couch.', "Sam's friend sits down.", 'Samuel waves'].map(l => ownerSlip(l, 'Sam')), [false, false, true, true, false]);
+assert.match(brief(usable, styles.reality, { owner: 'Sam' }).text, /This camera roll is Sam's/);
+assert.doesNotMatch(brief(usable, styles.nature, { owner: 'Sam' }).text, /Sam/, 'a style that does not opt in never hears the name');
+assert.match(lint(cap1('Sam sits at the table'), usable, { silent: true, owner: 'Sam' }).join(), /uses the name "Sam" about someone/);
+// ...inside a quote too, and a name said in a clip never goes into a quote; the title is checked like a line (the app shows it)
+const called = usable.map(i => (i.id === 'c03' ? { ...i, desc: { ...i.desc, heard: [{ t0: 0, t1: 2, text: 'Riley, get off the drums. Okay, stop it, Sam.' }] } } : i));
+assert.deepEqual(['someone yells "Riley, get off the drums"', 'someone yells "stop it, Sam"', 'someone yells "get off the drums"', 'someone says "Okay"'].map(l => lint(cap1(l), called, { silent: true, owner: 'Sam' }).filter(x => /quotes the name|uses the name/.test(x)).length), [1, 2, 0, 0]);
+assert.match(lint({ ...cap1('they sit'), title: 'He gets you' }, usable, { silent: true }).join(), /the title: says "you"[\s\S]*the title: says "He"/);
 
 // effects and cards: only a style that has them gets the fields; repair keeps allowed kinds, one change of speed a beat, no card first,
 // a card beat has no footage, and the payoff keeps its effects when the reel's allowance runs out
@@ -364,6 +368,14 @@ for (const f of [{ x: 100, y: 400, w: 880, h: 1100 }, { x: 100, y: 700, w: 880, 
 // nature's species card says the hour the way the narrator does (hourOf)
 assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(observed), ['observed Monday, 10 PM', 'observed Tuesday, 7 PM', 'observed Tuesday, 7 AM']);
 assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(t => hourOf(t).toUpperCase()), ['10 PM', '7 PM', '7 AM']);
+
+// ffmpeg, whisper and the Swift tools read other people's files: no key of any kind reaches them
+const keys = { SUPABASE_SERVICE_ROLE_KEY: 'x', SUPABASE_URL: 'x', S3_ACCESS_KEY_ID: 'x', S3_SECRET_ACCESS_KEY: 'x', ANTHROPIC_API_KEY: 'x', FISH_API_KEY: 'x', GH_TOKEN: 'x' };
+const before = { ...process.env };
+Object.assign(process.env, keys);
+assert.deepEqual(Object.keys(keys).filter(k => k in childEnv()), []);
+assert.ok('PATH' in childEnv());
+for (const k of Object.keys(keys)) if (k in before) process.env[k] = before[k]; else delete process.env[k];
 
 console.log('ok');
 process.exit(0);

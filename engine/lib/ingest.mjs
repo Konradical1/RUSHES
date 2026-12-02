@@ -250,7 +250,7 @@ const lines = r => r.stdout.trim().split('\n').filter(Boolean).map(l => JSON.par
 // so each frame is read as recorded and flipped: when the flipped copy is the readable one, the AI is shown the flipped frames.
 // ponytail: tools/*.swift are compiled into cache/ the first time (and again when the source is newer). Not on a Mac, or no Swift compiler:
 // no verdict (the describer checks letter shapes itself), and no faces, sound labels, speech or text boxes.
-const exec = promisify(execFile);
+const run = promisify(execFile), exec = (cmd, args, o) => run(cmd, args, { env: childEnv(), ...o }); // these read files from other people's phones too: no keys
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const built = {};
 const swiftTool = name => (built[name] ??= (async () => {
@@ -287,6 +287,10 @@ async function sensePhoto(item, base) {
 // any crop or scale), top-left origin, padded a little. [] when there is nothing to hide; null when a name cannot be found in the text
 // boxes (no text recognition here, or it read the name differently): the item must then be left out, never shown unblurred.
 const words = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+// The words of a name of several (three letters or more, not an everyday word) are names on their own: a card signed "Sam Quinn"
+// under a banner that says "HAPPY BIRTHDAY SAM". A group's "The Boys" or "Gym Bros" has none, so "the gym" stays in the notes.
+const COMMON = new Set(['the', 'and', 'for', 'our', 'big', 'lil', 'little', 'team', 'group', 'chat', 'gym', 'bros', 'boys', 'girls', 'squad', 'fam', 'family', 'crew', 'club', 'class', 'gang', 'house', 'home', 'mum', 'mom', 'dad']);
+export const nameParts = n => { const w = n.trim().split(/\s+/); return w.length > 1 ? w.filter(x => x.replace(/[^\p{L}]/gu, '').length >= 3 && !COMMON.has(x.toLowerCase())) : []; };
 export function blurRects(item) {
   const names = (item.desc?.redact ?? []).filter(n => words(n).length);
   if (!names.length) return [];
@@ -294,14 +298,13 @@ export function blurRects(item) {
   const out = [];
   for (const line of item.text) {
     const toks = line.w.flatMap(([s, ...b]) => words(s).map(t => ({ t, b }))); // "@sam_q" is two tokens in one box
-    for (const name of names) {
-      const want = words(name);
+    for (const name of names) for (const [j, want] of [words(name), ...nameParts(name).map(words)].entries()) {
       for (let i = 0; i + want.length <= toks.length; i++) {
         if (!want.every((w, k) => toks[i + k].t === w)) continue;
         const bs = toks.slice(i, i + want.length).map(x => x.b);
         const x0 = Math.min(...bs.map(b => b[0])), y0 = Math.min(...bs.map(b => b[1])), x1 = Math.max(...bs.map(b => b[0] + b[2])), y1 = Math.max(...bs.map(b => b[1] + b[3]));
         const p = (y1 - y0) * 0.3, r = { x: Math.max(0, x0 - p), y: Math.max(0, y0 - p) };
-        out.push({ ...r, w: Math.min(1, x1 + p) - r.x, h: Math.min(1, y1 + p) - r.y, name });
+        out.push({ ...r, w: Math.min(1, x1 + p) - r.x, h: Math.min(1, y1 + p) - r.y, name: j ? '' : name }); // a part alone is blurred too, but finding it is not finding the name
       }
     }
   }

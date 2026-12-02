@@ -9,7 +9,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pool, still } from './ff.mjs';
-import { blurRects } from './ingest.mjs';
+import { blurRects, nameParts } from './ingest.mjs';
 import { WRITER as DEFAULT_WRITER } from './styles.mjs';
 
 export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
@@ -24,6 +24,7 @@ function track(stage, res) {
   const usd = (u.input_tokens * pin + made * pin * 1.25 + read * pin * 0.1 + u.output_tokens * pout) / 1e6;
   const s = (spend.stages[stage] ??= { calls: 0, in: 0, out: 0, cached: 0, usd: 0 });
   s.calls++; s.in += u.input_tokens + made + read; s.out += u.output_tokens; s.cached += read; s.usd += usd;
+  if (!s.models?.includes(res.model)) s.models = [...(s.models ?? []), res.model]; // the model that answered: a refusal is re-run on a fallback model
   spend.usd += usd;
 }
 
@@ -50,11 +51,15 @@ async function ask(stage, { model, system, content, schema, effort, think = true
     res = await api().beta.messages.create({ ...req, ...(!think && model === MODELS.sonnet ? { thinking: { type: 'between_tools' } } : {}), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal: AbortSignal.timeout(DEADLINE) });
   }
   track(stage, res);
-  if (res.stop_reason === 'refusal') throw new Error(`model declined (${res.stop_details?.category ?? 'no category'})`);
-  if (res.stop_reason === 'max_tokens') throw new Error('answer was cut off (max_tokens)');
+  // A refusal, a cut-off answer or one that does not fit the schema would come back the same way if asked again: `final`.
+  const final = msg => Object.assign(new Error(msg), { final: true });
+  if (res.stop_reason === 'refusal') throw final(`model declined (${res.stop_details?.category ?? 'no category'})`);
+  if (res.stop_reason === 'max_tokens') throw final('answer was cut off (max_tokens)');
   const text = res.content.filter(b => b.type === 'text').map(b => b.text).join('');
+  let data;
+  try { data = schema.parse(JSON.parse(text)); } catch (e) { throw final(`answer did not fit the schema: ${String(e.message).split('\n')[0]}`); }
   // `thought`: did the model stop to think before answering? Story drafts written without thinking are the weak ones.
-  return { data: schema.parse(JSON.parse(text)), thought: res.content.some(b => b.type === 'thinking' || b.type === 'redacted_thinking') };
+  return { data, thought: res.content.some(b => b.type === 'thinking' || b.type === 'redacted_thinking') };
 }
 
 // ---------- describe ----------
@@ -198,7 +203,7 @@ export function senseLines(it) {
 // The privacy rules, enforced in code: even the better model mentions hair, age or gender now and then.
 // Gendered words become neutral ones, and any sentence that still says how someone looks, how old they are, or "you" / "the owner"
 // is cut (a list entry is dropped whole). Text quoted from the picture is left alone, except private names: every name in `redact`
-// (and each word of it of three letters or more) becomes "a friend" in every field but redact itself and the transcript.
+// (and each of its own words, written as a name: see nameParts) becomes "a friend" in every field but redact itself and the transcript.
 // ponytail: a word list, so "kid" and "young" are cut even in innocent uses and take their sentence with them.
 const QUOTED = /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}])'[^']{3,}'(?![\p{L}\p{N}])/gu; // two possessives ("person's ... person's") are not a quote
 const APPEARANCE = /\b(hair(ed|s|y|cut|style|do|line)?|\w+-haired|blond\w*|brunette|redhead\w*|bald\w*|beard\w*|m(o)?ustache\w*|ponytail\w*|pigtail\w*|braid\w*|curls|curly|spiky|shaggy|freckl\w*|complexion|skinny|chubby|muscular|stocky|slender|heavyset|overweight|teen\w*|young|youth\w*|elderly|middle-aged|toddler\w*|kids?|child|children|infants?|years?[- ]old|\w+-skinned|skin(ned)?|tanned|obese|petite|lanky|caucasian|ethnicity)\b/i;
@@ -233,10 +238,13 @@ export function enforce(desc) {
   if (out.faces) out.faces = out.faces.map(act).filter(m => m.what);
   // A main subject lost to the filter (notes cached before the face filter was kept) falls back to the summary, keeping a filter that is on.
   if ('main_subject' in out && !out.main_subject) out.main_subject = [/\bfilter\b/i.test([desc.people, desc.filming_evidence, desc.summary, ...(desc.details ?? [])].join(' ')) && 'Someone wearing a face filter.', out.summary].filter(Boolean).join(' ');
-  const names = (out.redact ?? []).flatMap(n => [n, ...n.split(/\s+/).filter(w => w.length >= 3)]).map(n => n.trim()).filter(n => n.length >= 2);
-  if (names.length) {
-    const re = new RegExp(`(?<![\\p{L}\\p{N}])(${names.sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'giu');
-    const hide = v => (typeof v === 'string' ? v.replace(re, 'a friend') : Array.isArray(v) ? v.map(hide) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, hide(x)])) : v);
+  // A whole name goes in any case. One word of it ("Sam" of "Sam Quinn") goes only as written or in capitals, and never an everyday
+  // word (nameParts): a chat called "The Boys" or a "Big Mike" must not turn "see you at the gym" into "see you at a friend gym".
+  const whole = (out.redact ?? []).map(n => n.trim()).filter(n => n.length >= 2), parts = (out.redact ?? []).flatMap(nameParts);
+  const any = ns => `(?<![\\p{L}\\p{N}])(${ns.sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`;
+  const res = [whole.length && new RegExp(any(whole), 'giu'), parts.length && new RegExp(any([...parts, ...parts.map(p => p.toUpperCase())]), 'gu')].filter(Boolean);
+  if (res.length) {
+    const hide = v => (typeof v === 'string' ? res.reduce((t, re) => t.replace(re, 'a friend'), v) : Array.isArray(v) ? v.map(hide) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, hide(x)])) : v);
     for (const k of Object.keys(out)) if (!['redact', 'heard', 'sounds'].includes(k)) out[k] = hide(out[k]);
   }
   return out;
@@ -265,9 +273,9 @@ export async function describe(items, { cacheDir, fresh = false, model = MODELS[
       it.desc = full(d);
       // A photo with names that cannot be found to blur is never shown (decided here, not cached: on a Mac they may be found next time).
       // A chat needs no blur: it is drawn from its lines (names already out) as our own message thread, never shown.
-      // ponytail: clips have no text boxes, so a name badge in a clip is shown as before.
-      const blurs = it.kind === 'photo' && !it.desc.said_in_chat?.length;
-      if (!it.desc.sensitive && blurs && it.desc.redact?.length && !blurRects(it)) it.desc = { sensitive: true, sensitive_why: 'it shows names that could not be found to blur' };
+      // A clip has no text boxes to blur (a screen recording of a profile, a cake with a name on it), so a clip with names is left out.
+      const named = !it.desc.sensitive && !it.desc.said_in_chat?.length && it.desc.redact?.length;
+      if (named && (it.kind !== 'photo' || !blurRects(it))) it.desc = { sensitive: true, sensitive_why: it.kind === 'photo' ? 'it shows names that could not be found to blur' : 'it is a clip that shows names, and a clip cannot be blurred' };
     };
     if (!call) {
       if (!fresh) {
@@ -297,6 +305,9 @@ export async function describe(items, { cacheDir, fresh = false, model = MODELS[
     } catch (e) {
       it.desc = null; // an item nobody could describe is left out of this reel and tried again next time
       it.descError = String(e.message).split('\n')[0];
+      // unless it would fail the same way again (a refusal, a cut-off answer): then it is kept as left out, so the same frames are not
+      // sent and paid for on every run (--fresh asks again)
+      if (e.final) { const d = { sensitive: true, sensitive_why: `the describer could not describe it (${it.descError})` }; await writeFile(file, JSON.stringify(d)).catch(() => {}); done(d); }
     }
   };
   await pool(items, 16, one(false));
@@ -635,8 +646,26 @@ function clock(where, line, its) {
 }
 
 const YOU = /\b(you|your|yours|you're|yourself)\b/i;
-// The rules that must never reach a reel: how someone looks, calling someone on screen "you", guessing a gender.
-const hard = list => list.filter(x => /mentions how someone looks|is "you"|about someone/.test(x)).length;
+// The rules that must never reach a reel: how someone looks, calling someone on screen "you", guessing a gender, a name.
+const hard = list => list.filter(x => /mentions how someone looks|is "you"|about someone|quotes the name/.test(x)).length;
+
+// Names said in a clip. heard is never redacted (the describer leaves spoken names out of redact), so a quote from it could carry one.
+// The transcriber writes a name with a capital: mid-sentence ("stop it, Riley") or as the one called, before a comma ("Riley, get off").
+// ponytail: a guess from capitals; a name said alone ("Riley!") is missed, and a place or brand mid-sentence is taken for a name.
+const NOT_NAMES = new RegExp(`^(?:hey|yo|ok|okay|yeah|yes|no|nah|oh|wait|stop|dude|bro|bruh|guys|man|well|so|now|come|look|please|wow|god|lord|jesus|bye|hi|hello|thanks|sorry|right|alright|what|why|how|go|dad|mom|mum|english|christmas|${DAY.join('|')}|january|february|march|april|may|june|july|august|september|october|november|december)$`, 'i');
+export function spokenNames(usable) {
+  const out = new Set();
+  for (const h of usable.flatMap(i => i.desc?.heard ?? [])) {
+    for (const sentence of h.text.split(/(?<=[.!?])\s+/)) {
+      (sentence.match(/[\p{L}']+,?/gu) ?? []).forEach((w, k) => {
+        const name = w.replace(/,$/, '');
+        if (/^\p{Lu}\p{Ll}+$/u.test(name) && (k > 0 || w.endsWith(',')) && !NOT_NAMES.test(name)) out.add(name);
+      });
+    }
+  }
+  return [...out];
+}
+const nameIn = (s, names) => names.find(n => new RegExp(`(?<![\\p{L}])${n}(?![\\p{L}])`, 'iu').test(s ?? ''));
 
 // "six hours later", "next mornin'", "a week later": the gap must be the real one between this picture and the timed picture shown before it.
 const NUM = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
@@ -661,6 +690,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   const out = [];
   // Words in quotation marks are a claim that someone said or wrote them: they must be in the roll's heard, said_in_chat or visible_text.
   const real = usable.flatMap(i => [...(i.desc?.heard ?? []).map(h => h.text), ...(i.desc?.said_in_chat ?? []), i.desc?.visible_text ?? '']).map(plain).join(' | ');
+  const names = spokenNames(usable);
   const noted = ` ${usable.flatMap(i => [i.desc?.main_subject, i.desc?.summary, i.desc?.setting, i.desc?.people, ...(i.desc?.details ?? []), ...(i.desc?.moments ?? []).map(m => m.what), ...(i.desc?.faces ?? []).map(f => f.what), ...(i.desc?.heard ?? []).map(h => h.text), ...(i.desc?.said_in_chat ?? []), i.desc?.visible_text]).filter(Boolean).map(x => stems(x).join(' ')).join(' | ')} `;
   const check = (where, line, its) => {
     if (!line) return;
@@ -677,8 +707,13 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (yours) out.push(`${where}: says "${yours[0]}". Nobody in a picture, and nobody holding the camera, is "you": write "someone", "they", "the one filming"`);
     const gender = /\b(he|she|he's|she's|him|his|hers?|himself|herself)\b/i.exec(bare);
     if (gender) out.push(`${where}: says "${gender[0]}" about someone. Write "they", "someone", "this one"`);
-    for (const m of line.matchAll(/"([^"]{3,})"|“([^”]{3,})”/g)) if (!real.includes(plain(m[1] ?? m[2]))) out.push(`${where}: quotes "${m[1] ?? m[2]}" but nobody in the roll said or wrote that. Quote only words from heard, said_in_chat or visible_text, exactly`);
-    if (ownerSlip(bare, owner)) out.push(`${where}: uses the name "${owner}" about someone. The name is only for the roll itself, as "${owner}'s week", "${owner}'s camera roll", "${owner}'s life"`);
+    for (const m of line.matchAll(/"([^"]{3,})"|“([^”]{3,})”/g)) {
+      if (!real.includes(plain(m[1] ?? m[2]))) out.push(`${where}: quotes "${m[1] ?? m[2]}" but nobody in the roll said or wrote that. Quote only words from heard, said_in_chat or visible_text, exactly`);
+      const n = nameIn(m[1] ?? m[2], names);
+      if (n) out.push(`${where}: quotes the name "${n}" someone said in a clip. Leave every name out of a quote: quote other words, or none`);
+    }
+    // the owner's name inside a quote ("someone yells "Sam, stop"") pins it on a person in a picture just the same
+    if (ownerSlip(line, owner)) out.push(`${where}: uses the name "${owner}" about someone. The name is only for the roll itself, as "${owner}'s week", "${owner}'s camera roll", "${owner}'s life"`);
     out.push(...clock(where, line, its));
   };
   plan.beats.forEach((b, i) => {
@@ -719,6 +754,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (n < need) out.push(`only ${n} of ${plan.beats.length} lines have a swear in them and this fight needs at least ${need}, climbing as THE ANGER says. Put each one inside an order or a question thrown at another speaker ("let me finish one damn stop", "what the hell is wrong with you"), never as a loose word after a name, and never on what someone in a picture is doing`);
   }
   check('end card', plan.end_card, itemsOf(plan.beats.at(-1)));
+  check('the title', plan.title, usable); // the app shows it with the reel
   if (plan.beats.length < minBeats) out.push(`the plan has ${plan.beats.length} beats and the brief asks for at least ${minBeats}`);
   const said = plan.beats.reduce((n, b) => n + wordsOf(b.say), 0);
   if (!silent && words && said > words + 2) out.push(`the narration is ${said} words and the budget is ${words}. Cut a beat or tighten lines`);
@@ -764,7 +800,9 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text + extra }], schema: planSchema(style), effort: eff, max_tokens: 32000 });
     const first = await write('', effort);
     let plan = repair(first.data, usable, b.limits);
-    let issues = lint(plan, usable, b.limits);
+    // A genre may add its own rule check (style.lint), run with the engine's every time.
+    const check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, { owner: b.limits.owner }) ?? [])];
+    let issues = check(plan);
     let drafts = 1;
     // A second pass only when the rule check found something. (A draft written without thinking used to get one too: at medium effort
     // that is most drafts, and it doubled the cost, 8 cents against 4 on a real roll. `thought` is still in the report.)
@@ -773,7 +811,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       try {
         const second = await write(`\n\nYOUR FIRST DRAFT\n${JSON.stringify(plan)}\n\n${todo}`, effort);
         const again = repair(second.data, usable, b.limits);
-        const left = lint(again, usable, b.limits);
+        const left = check(again);
         drafts = 2;
         // Kept only if it is at least as clean and did not get there by throwing the reel away. A hard-limit break (looks, "you", he/she) outweighs any number of others.
         const h = hard(left) - hard(issues);
@@ -783,10 +821,11 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // A hard-limit break that survived the rewrite is never rendered: he/she become "they", and a sentence about looks or "you" is cut.
     // ponytail: no grammar repair ("they waits"), and a line that was one bad sentence leaves its beat without words.
     if (hard(issues)) {
+      const spoken = spokenNames(usable);
       const fix = s => NEUTRAL.slice(0, 4).reduce((o, [re, to]) => o.replace(re, m => (m[0] === m[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to)), s)
-        .split(/(?<=[.!?])\s+/).filter(x => !LOOKS.test(x) && (b.limits.you || !YOU.test(x)) && !ownerSlip(x, b.limits.owner)).join(' ');
-      plan = { ...plan, end_card: fix(plan.end_card), beats: plan.beats.map(x => ({ ...x, say: fix(x.say), text: fix(x.text), ...(x.label ? { label: fix(x.label) } : {}), ...(x.card ? { card: { ...x.card, text: fix(x.card.text) } } : {}) })) };
-      issues = lint(plan, usable, b.limits);
+        .split(/(?<=[.!?])\s+/).filter(x => !LOOKS.test(x) && (b.limits.you || !YOU.test(x)) && !ownerSlip(x, b.limits.owner) && !nameIn(x, spoken)).join(' ');
+      plan = { ...plan, title: fix(plan.title), end_card: fix(plan.end_card), beats: plan.beats.map(x => ({ ...x, say: fix(x.say), text: fix(x.text), ...(x.label ? { label: fix(x.label) } : {}), ...(x.card ? { card: { ...x.card, text: fix(x.card.text) } } : {}) })) };
+      issues = check(plan);
     }
     return { ...plan, issues, drafts, thought: first.thought, effort };
   } catch (e) {

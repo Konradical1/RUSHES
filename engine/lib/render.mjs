@@ -2,10 +2,13 @@
 //   timeline(): turns a plan into exact times. Pure: no files, no clock. This is the formula in code.
 //   cut():      phone-side stand-in. Trims and shrinks only the chosen pieces (what the phone would upload).
 //   render():   the server. One ffmpeg run joins the pieces, lays text on top and mixes the sound.
+// A beat may be a drawn card instead of footage, a shot may carry effects (punch, freeze, shake, flash, slowmo),
+// the style's look may grade the picture, and a genre's dress layers (lib/dress.mjs) go over the footage.
 import path from 'node:path';
-import { mkdir, rename, unlink, rm } from 'node:fs/promises';
+import { mkdir, rename, unlink, rm, writeFile } from 'node:fs/promises';
 import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
-import { captionSprite, faceSprite, groupWords, shareTime, fitter, SILENT_MIN, POP } from './text.mjs';
+import { captionSprite, faceSprite, layerSprite, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP } from './text.mjs';
+import { plainCard } from './dress.mjs';
 import { pad } from './ingest.mjs';
 
 export const W = 1080, H = 1920, FPS = 30;
@@ -45,6 +48,7 @@ function windowStart(it, start, len) {
 // silent beats snap to the music's beat, so cuts land on it.
 export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, overload = false, riser = true } = {}) {
   const byId = new Map(items.map(i => [i.id, i]));
+  const want = []; // the plan's shot effects, at their time on the reel
   const unit = bed?.bpm ? 60 / bed.bpm : 0;
   const snap = (s, min = MIN_SHOT) => (unit ? Math.max(Math.ceil(min / unit - 1e-6) * unit, Math.round(s / unit) * unit) : Math.max(min, s));
   const shots = [], texts = [], vos = [], fx = [], faces = [];
@@ -65,12 +69,15 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
     // A line that ends on a dash is cut off: the next voice starts on the frame it stops, with no breath on either side.
     const cutsIn = v && prev && vo[b - 1] && CUT_OFF.test(prev.say), cutOff = v && next && vo[b + 1] && CUT_OFF.test(beat.say);
     const lead = v ? (b === 0 ? look.lead : cutsIn ? 0 : look.gap / 2) : 0; // a breath before the voice
-    const quick = !v && !beat.text && byId.get(beat.shots[0].item).kind !== 'video'; // a plain photo with no words may flash by
+    const card = beat.card?.kind ? beat.card : null; // a drawn card instead of footage
+    const quick = !v && !beat.text && !card && byId.get(beat.shots[0].item).kind !== 'video'; // a plain photo with no words may flash by
     // Lines argued over one picture share its shot, so a one-word reply can be as short as it is spoken.
-    const shared = [prev, next].some(o => o && o.shots[0].item === beat.shots[0].item);
+    const shared = !card && [prev, next].some(o => o && o.shots[0]?.item === beat.shots[0].item);
     const dur = v ? Math.max(shared || cutOff ? 0.3 : 0.6, lead + v.dur + (cutOff ? -(look.overlap ?? 0) : look.gap / 2)) : snap(beat.hold, quick ? 0.4 : MIN_SHOT);
-    const use = beat.shots.slice(0, Math.max(1, Math.floor(dur / MIN_SHOT)));
-    if (v) vos.push({ file: v.file, rate: v.rate, age: v.age, t0: t + lead, dur: v.dur });
+    const use = card ? [] : beat.shots.slice(0, Math.max(1, Math.floor(dur / MIN_SHOT)));
+    if (v) vos.push({ file: v.file, rate: v.rate, age: v.age, t0: t + lead, dur: v.dur, b, text: beat.say, who: beat.who ?? '' });
+    // An effect's "at" counts from the start of the beat; -1 is its usual place: punch and freeze on the line's last word, the rest on the cut.
+    for (const e of beat.effects ?? []) want.push({ ...e, T: t + Math.min(dur - 0.05, e.at >= 0 ? e.at : /punch|freeze/.test(e.kind) ? (v ? lead + Math.max(0, v.dur - 0.35) : dur * 0.5) : 0) });
     const color = cast[beat.who]?.color;
     const cues = (beat.sfx ?? []).filter(name => sfx[name]);
     // The hook line is the thumbnail, so it stays whole. A caption nobody reads aloud gets longer per group than a spoken one.
@@ -85,6 +92,7 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
     }
     // One effect lands where the line lands (its end); several are spread through the beat.
     cues.forEach((name, k) => fx.push({ ...sfx[name], name, t: Math.max(0, !v ? t : cues.length === 1 ? t + lead + v.dur - 0.12 : t + (dur * (k + 0.6)) / cues.length) }));
+    if (card) { shots.push({ kind: 'card', card, item: null, t0: t, dur, b, hook, payoff }); t += dur; return; }
     const its = use.map(s => byId.get(s.item));
     const lens = share(dur, its.map(it => (it.kind === 'video' ? Math.max(MIN_SHOT, it.dur) : Infinity)));
     use.forEach((s, k) => {
@@ -100,7 +108,7 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
       // A run of lines that would pass the clip's end is pulled back as a whole, so no second of the clip plays twice.
       const over = rolls ? from - Math.max(0, it.dur - each) : 0;
       for (let i = shots.length - 1; over > 0.01 && i >= 0 && shots[i].item === it.id && !shots[i].hook && Math.abs(shots[i].asked - s.start) < 0.05; i--) shots[i].start = Math.max(0, shots[i].start - over);
-      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - each)) : 0, hook, payoff, ...((hook || payoff) && !v ? { vol: 1 } : {}) });
+      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - each)) : 0, hook, payoff, b, boxes: it.faces ?? [], ...((hook || payoff) && !v ? { vol: 1 } : {}) });
       t += each;
     });
   });
@@ -137,6 +145,12 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
   // Overload: on top of the written cues, an effect roughly every second, cycling through everything the style owns.
   const pool = Object.entries(sfx);
   if (overload && pool.length) for (let x = 0.6, k = 0; x < t - 0.6; x += 1.1, k++) { const [name, e] = pool[(k * 7 + 3) % pool.length]; fx.push({ ...e, name, t: x, vol: (e.vol ?? 1) * 0.28 }); } // quiet enough that the voice stays on top
+  // Each effect goes to the shot on screen at its time, timed from that shot's start.
+  for (const e of want) { const s = shots.find(x => e.T >= x.t0 - 1e-6 && e.T < x.t0 + x.dur) ?? last; (s.effects ??= []).push({ kind: e.kind, at: +(e.T - s.t0).toFixed(3) }); }
+  // Nothing sits still for long: a shot (not the payoff, not a card) longer than look.still seconds gets hard punch-ins spread through it,
+  // so the picture moves on even when the sentence does not.
+  const still = look.still ?? 3.2;
+  for (const s of shots) if (s !== last && s.kind !== 'card' && s.dur > still) for (let k = 1, n = Math.ceil(s.dur / still) - 1; k <= n; k++) (s.effects ??= []).push({ kind: 'punch', at: +((s.dur * k) / (n + 1)).toFixed(3), hard: true });
   return { total: +t.toFixed(3), shots, texts, vos, fx, faces, music, riser: rise };
 }
 
@@ -145,6 +159,7 @@ export async function cut(tl, dir) {
   await mkdir(dir, { recursive: true });
   const venc = encoder();
   await pool(tl.shots, 4, async (s, i) => {
+    if (s.kind === 'card') { s.bytes = 0; return; } // drawn on the server, nothing to upload
     if (s.kind === 'video') {
       s.piece = path.join(dir, `p${pad(i)}.mp4`);
       // Never cut past the end of the picture: a clip whose sound runs on longer would become a piece that ends on a frozen frame.
@@ -175,6 +190,7 @@ export async function cut(tl, dir) {
     s.len = Number(v.duration) || Number(p.format.duration) || 0; // how long the picture lasts
     s.hasAudio = p.streams.some(x => x.codec_type === 'audio');
     s.bytes = Number(p.format.size) || 0;
+    s.faces = screenBoxes(s.boxes ?? [], s.w, s.h, s.start, s.start + s.dur);
   });
   return tl.shots.reduce((n, s) => n + s.bytes, 0); // upload size
 }
@@ -183,6 +199,57 @@ export async function cut(tl, dir) {
 // Anything else (landscape, 3:4 photos, tall screenshots) is shown whole over a blurred copy of itself.
 // (Phone screenshots are a little taller than 9:16; filling the frame costs them only the status bar and the tab bar.)
 const fills = (w, h) => { const r = w / h, target = W / H; return r > target * 0.8 && r < target * 1.2; };
+
+// Face boxes on an item (0..1 of the upright picture, optionally with the second t they were seen at) as pixels on the reel's
+// frame, laid out the same way as the picture itself (see layout below). Boxes seen outside the seconds the shot plays are left out.
+export function screenBoxes(boxes, w, h, from = 0, to = Infinity) {
+  let k, ox, oy;
+  if (fills(w, h)) { k = Math.max(W / w, H / h); ox = (w * k - W) / 2; oy = (h * k - H) / 2; }
+  else if (w / h >= 1.2) { k = (W * 1.3) / w; ox = (w * k - W) / 2; oy = -(H - h * k) / 2; }
+  else { k = Math.min(W / w, H / h); ox = -(W - w * k) / 2; oy = -(H - h * k) / 2; }
+  return boxes.filter(b => b.t == null || (b.t >= from - 0.5 && b.t <= to + 0.5)).map(b => ({ x: b.x * w * k - ox, y: b.y * h * k - oy, w: b.w * w * k, h: b.h * h * k }));
+}
+
+// SHOT EFFECTS, as ffmpeg filters on one shot (times in seconds from the shot's start).
+export const EFFECTS = ['punch', 'freeze', 'shake', 'flash', 'slowmo'];
+const SHAKE = 0.45, FLASH = 0.3, RAMP = 0.16; // seconds a shake and a flash last, and how long a punch takes to arrive
+// The one change of speed a shot may have: a freeze holds the frame at `at` for look.freeze.hold seconds, slowmo plays on from `at`
+// at half speed. Written as a map from the piece's own time T to the reel's: later frames move later and fps fills the gap.
+function warpOf(s, look) {
+  const w = s.effects?.find(e => e.kind === 'freeze' || e.kind === 'slowmo');
+  if (!w) return null;
+  const a = +Math.max(0.05, Math.min(w.at, s.dur - 0.15)).toFixed(3), hold = look.freeze?.hold ?? 0.8;
+  return { kind: w.kind, a, hold, expr: w.kind === 'freeze' ? `if(lt(T,${a}),T,T+${hold})` : `if(lt(T,${a}),T,${a}+(T-${a})*2)` };
+}
+// Everything else, drawn on the finished shot: punches and shakes as one zoom (toward the punch's point, the biggest face, or the
+// middle), flashes, the grey of a freeze, and the style's grade (not on cards: a card is drawn the way the style wants it).
+function finish(s, look) {
+  const fx = s.effects ?? [], t = 'it', at = e => +Math.max(0, e.at).toFixed(3), out = [];
+  const ps = fx.filter(e => e.kind === 'punch'), sh = fx.filter(e => e.kind === 'shake'), fl = fx.filter(e => e.kind === 'flash');
+  if (ps.length || sh.length) {
+    const ease = e => (e.hard ? `gte(${t},${at(e)})` : `(1-pow(1-clip((${t}-${at(e)})/${RAMP},0,1),3))`);
+    const env = e => `clip(1-(${t}-${at(e)})/${SHAKE},0,1)*gte(${t},${at(e)})`;
+    const face = [...(s.faces ?? [])].sort((a, b) => b.w * b.h - a.w * a.h)[0], aim = ps.find(e => e.x != null);
+    const [px, py] = aim ? [aim.x, aim.y] : face ? [(face.x + face.w / 2) / W, (face.y + face.h / 2) / H] : [0.5, 0.5];
+    const z = ['1', ...ps.map(e => `${e.zoom ?? (e.hard ? 0.12 : look.punch?.zoom ?? 0.25)}*${ease(e)}`), ...sh.map(e => `0.06*${env(e)}`)].join('+');
+    const pull = ps.length ? `min(1,${ps.map(ease).join('+')})` : '0', shake = sh.length ? `(${sh.map(env).join('+')})` : '0';
+    const x = `max(0,min(iw-iw/zoom,(0.5+${(px - 0.5).toFixed(3)}*${pull})*iw-iw/zoom/2+iw*0.022*${shake}*sin(${t}*71)))`;
+    const y = `max(0,min(ih-ih/zoom,(0.5+${(py - 0.5).toFixed(3)}*${pull})*ih-ih/zoom/2+ih*0.012*${shake}*cos(${t}*53)))`;
+    out.push(`zoompan=z='${z}':x='${x}':y='${y}':d=1:s=${W}x${H}:fps=${FPS}`);
+  }
+  if (fl.length) { const e = `min(1,${fl.map(f => `clip(1-(t-${at(f)})/${FLASH},0,1)*gte(t,${at(f)})`).join('+')})`; out.push(`eq=brightness='0.85*${e}':saturation='1-${e}':eval=frame`); }
+  const w = warpOf(s, look);
+  if (w?.kind === 'freeze' && (look.freeze?.grey ?? true)) out.push(`hue=s=0:enable='between(t,${w.a},${(w.a + w.hold).toFixed(3)})'`);
+  const g = s.kind !== 'card' && look.grade;
+  if (g) {
+    const eq = ['saturation', 'contrast', 'brightness', 'gamma'].filter(k => g[k] != null).map(k => `${k}=${g[k]}`).join(':');
+    if (eq) out.push(`eq=${eq}`);
+    if (g.vignette) out.push(`vignette=angle=${g.vignette === true ? 'PI/4' : g.vignette}`);
+    if (g.bars) out.push(`drawbox=x=0:y=0:w=iw:h=${g.bars}:color=black:t=fill,drawbox=x=0:y=ih-${g.bars}:w=iw:h=${g.bars}:color=black:t=fill`);
+    if (g.filter) out.push(g.filter);
+  }
+  return out.map(f => `,${f}`).join('');
+}
 
 function layout(src, tag, w, h, ow, oh) {
   if (fills(w, h)) return `${src}scale=${ow}:${oh}:force_original_aspect_ratio=increase,crop=${ow}:${oh}[lay${tag}]`;
@@ -200,15 +267,18 @@ function layout(src, tag, w, h, ow, oh) {
 // Its moving frames play once, the frame at rest is repeated until t1, then any exit frames play.
 function overlay(sp, k, from, to, { x, y, t0, t1, fadeOut = 0 }) {
   const n0 = Math.round(t0 * FPS), n1 = Math.max(n0 + 1, Math.round(t1 * FPS));
-  const at = n => (n / FPS).toFixed(4);
+  const at = n => (n / FPS).toFixed(4), hold = Math.max(0, n1 - n0 - sp.intro - 1);
   const fade = fadeOut > 0 ? `,fade=t=out:st=${at(Math.max(n0, n1 - fadeOut * FPS))}:d=${fadeOut}:alpha=1` : '';
   return [
-    `[${k}:v]format=rgba,loop=loop=${Math.max(0, n1 - n0 - sp.intro - 1)}:size=1:start=${sp.intro},setpts=(N+${n0})/${FPS}/TB${fade}[s${to}]`,
+    // The frame at rest is held without the loop filter: ffmpeg 9's loop repeats the frame before `start`, which held every caption on a blurred moving frame.
+    // With nothing after it, tpad repeats the last frame; with exit frames after it, they are moved later and fps fills the gap with the frame at rest.
+    `[${k}:v]format=rgba,${sp.cycle ? `loop=loop=${Math.ceil((n1 - n0) / sp.cycle)}:size=${sp.cycle}:start=0,trim=end_frame=${n1 - n0}` : sp.exit ? `setpts='if(lte(N,${sp.intro}),N,N+${hold})/${FPS}/TB',fps=${FPS}` : `tpad=stop_mode=clone:stop=${hold}`},setpts=(N+${n0})/${FPS}/TB${fade}[s${to}]`,
     `[${from}][s${to}]overlay=${x}:${y}:eof_action=pass:enable='between(t,${at(n0 - 0.5)},${at(n1 + sp.exit - 0.5)})'[${to}]`,
   ];
 }
 
-export async function render(tl, { dir, out, look, bed }) {
+// drawCard(card, { W, H, dur, b }) -> a W x H canvas, the style's own card (lib/dress.mjs plainCard when it has none).
+export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) {
   await rm(dir, { recursive: true, force: true }); // everything in it is redrawn: a longer run of caption frames left by an earlier reel would be read on
   await mkdir(dir, { recursive: true });
   const sec = x => x.toFixed(3);
@@ -219,6 +289,11 @@ export async function render(tl, { dir, out, look, bed }) {
     s.comp = path.join(dir, `still${pad(i)}.jpg`);
     await ffmpeg(['-i', s.piece, '-filter_complex', layout('[0:v]', 's', s.w, s.h, W * 2, H * 2), '-map', '[lays]', '-frames:v', '1', '-q:v', '3', s.comp]);
   });
+  for (const [i, s] of tl.shots.entries()) {
+    if (s.kind !== 'card') continue;
+    s.comp = path.join(dir, `card${pad(i)}.png`);
+    await writeFile(s.comp, await (await drawCard(s.card, { W, H, dur: s.dur, b: s.b })).encode('png'));
+  }
 
   // 2. Text: every title and caption is drawn as a short run of frames that pops in (scale and rise, motion blur drawn in), then holds.
   // A card that is up on the reel's first frame has no entrance, so the thumbnail is solid.
@@ -226,13 +301,17 @@ export async function render(tl, { dir, out, look, bed }) {
     const st = { ...(look[x.role] ?? look.caption), ...(x.color ? { color: x.color } : {}) };
     const sp = await captionSprite(path.join(dir, `text${pad(i)}`), x.text, st, x.t0 > 0.01 ? POP : null);
     // y is the card's centre unless the style anchors it by its top or bottom edge (so a second line cannot push it into the app's own buttons)
-    const top = st.anchor === 'top' ? H * st.y : st.anchor === 'bottom' ? H * st.y - sp.h : H * st.y - sp.h / 2;
+    // and it moves off any face in the shot under it
+    const under = tl.shots.find(s => x.t0 >= s.t0 - 1e-6 && x.t0 < s.t0 + s.dur);
+    const top = clearOf(st.anchor === 'top' ? H * st.y : st.anchor === 'bottom' ? H * st.y - sp.h : H * st.y - sp.h / 2, sp.h, under?.faces);
     // The frames are larger than the card by the room its overshoot needs, so they sit that much up and left of it.
     return { ...x, ...sp, x: Math.round((W - sp.w) / 2) - sp.padX, y: Math.max(0, Math.min(H - sp.h, Math.round(top))) - sp.padY };
   }));
   // One sprite per speaker, however often they come in: the picture slides in from its own edge, overshoots, settles, and leaves the same way.
   const pics = {};
   for (const f of tl.faces ?? []) pics[f.file] ??= await faceSprite(path.join(dir, `face${Object.keys(pics).length}`), f.file, f.side, look.face);
+  // A genre's dress layers, each a sprite with its own entrance.
+  const layers = await Promise.all((tl.layers ?? []).map(async (l, i) => ({ ...l, sp: await layerSprite(path.join(dir, `layer${pad(i)}`), l) })));
 
   // 3. One ffmpeg run.
   const inputs = [], graph = [], audio = [];
@@ -241,20 +320,25 @@ export async function render(tl, { dir, out, look, bed }) {
 
   // Every shot becomes standard video (BT.709, limited range) so a reel looks the same whether it opens on a photo or a clip.
   tl.shots.forEach((s, i) => {
-    const frames = frameCount(s.t0, s.dur);
+    const frames = frameCount(s.t0, s.dur), warp = warpOf(s, look);
     if (s.kind === 'photo') {
       const k = add('-i', s.comp); // read once; zoompan turns the one picture into `frames` frames
       const zm = +Math.min(0.16, look.zoom * Math.max(1, s.dur / 2.5)).toFixed(4); // a longer hold travels further, so it never feels frozen
       const z = i % 2 ? `${(1 + zm).toFixed(4)}-${zm}*on/${frames}` : `1+${zm}*on/${frames}`; // alternate push in / pull out
-      graph.push(`[${k}:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${W}x${H}:fps=${FPS},setsar=1,format=yuv420p[v${i}]`);
+      graph.push(`[${k}:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${W}x${H}:fps=${FPS}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS},trim=end_frame=${frames},setpts=PTS-STARTPTS` : ''}${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
+    } else if (s.kind === 'card') {
+      const k = add('-loop', '1', '-framerate', String(FPS), '-t', sec(s.dur + 0.5), '-i', s.comp);
+      graph.push(`[${k}:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS}` : ''},trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
     } else {
       // A clip clearly shorter than its slot plays again from its start; a frozen last frame looks like a stall.
       const k = s.len < s.dur - 0.4 ? add('-stream_loop', '-1', '-i', s.piece) : add('-i', s.piece);
       graph.push(layout(`[${k}:v]fps=${FPS},`, i, s.w, s.h, W, H));
       // tpad holds the last frame for the few frames a clip can still be short of its slot
-      graph.push(`[lay${i}]tpad=stop_mode=clone:stop=-1,trim=end_frame=${frames},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[v${i}]`);
+      graph.push(`[lay${i}]${warp ? `setpts='(${warp.expr})/TB',fps=${FPS},` : ''}tpad=stop_mode=clone:stop=-1,trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
       if (s.hasAudio && (s.vol ?? look.clipVol) > 0) {
-        graph.push(`[${k}:a]atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (i === tl.shots.length - 1 ? 1.2 : 0.08)))}:d=${i === tl.shots.length - 1 ? 1.2 : 0.08},volume=${s.loudAt != null ? `eval=frame:volume='${look.clipVol}+${(1 - look.clipVol).toFixed(3)}*clip((t-${sec(s.loudAt)})/0.25,0,1)'` : s.vol ?? look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`);
+        // The clip's sound follows its picture through a freeze (silent while it holds) or a slowmo (half speed, an octave down).
+        const bend = !warp ? '' : `asplit[wa${i}][wb${i}];[wa${i}]atrim=end=${warp.a},afade=t=out:st=${sec(Math.max(0, warp.a - 0.03))}:d=0.03[wc${i}];[wb${i}]atrim=start=${warp.a},asetpts=PTS-STARTPTS,${warp.kind === 'freeze' ? `adelay=${Math.round(warp.hold * 1000)}:all=1` : 'asetrate=24000,aresample=48000'}[wd${i}];[wc${i}][wd${i}]concat=n=2:v=0:a=1,atrim=duration=${sec(s.dur)},`;
+        graph.push(`[${k}:a]atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,${bend}afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (i === tl.shots.length - 1 ? 1.2 : 0.08)))}:d=${i === tl.shots.length - 1 ? 1.2 : 0.08},volume=${s.loudAt != null ? `eval=frame:volume='${look.clipVol}+${(1 - look.clipVol).toFixed(3)}*clip((t-${sec(s.loudAt)})/0.25,0,1)'` : s.vol ?? look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`);
         audio.push(`[ca${i}]`);
       }
     }
@@ -265,6 +349,14 @@ export async function render(tl, { dir, out, look, bed }) {
     graph.push(`[cat]fade=t=out:st=${sec(Math.max(0, tl.total - 0.6))}:d=0.6[faded]`); // no fade in: a black first frame is a black thumbnail
     last = 'faded';
   }
+  // Dress layers under the captions, then the captions, the speakers' pictures, and the layers that go over everything.
+  const dress = over => layers.forEach((l, i) => {
+    if (!!l.over !== over) return;
+    const k = add('-framerate', String(FPS), '-i', l.sp.pattern);
+    graph.push(...overlay(l.sp, k, last, `lo${i}`, { x: Math.round(l.x) - l.sp.padX, y: Math.round(l.y) - l.sp.padY, t0: l.t0, t1: Math.min(l.t1, tl.total), fadeOut: l.exit === 'fade' ? 0.15 : 0 }));
+    last = `lo${i}`;
+  });
+  dress(false);
   const tf = look.textFade ?? 0.18;
   cards.forEach((c, i) => {
     // Each card is fed only for the frames it is visible. The next group of a line replaces it on the same frame (a hard swap);
@@ -278,9 +370,10 @@ export async function render(tl, { dir, out, look, bed }) {
   // A speaker's picture while they talk: lower corner, under the caption line and above the app's own buttons.
   (tl.faces ?? []).forEach((f, i) => {
     const sp = pics[f.file], k = add('-framerate', String(FPS), '-i', sp.pattern);
-    graph.push(...overlay(sp, k, last, `fo${i}`, { x: f.side ? W - sp.w : 0, y: H - (look.face?.feet ?? 300) - sp.h, t0: f.t0, t1: f.t1 }));
+    graph.push(...overlay(sp, k, last, `fo${i}`, { x: f.side ? W - sp.w : 0, y: Math.max(0, H - (look.face?.feet ?? 300) - sp.h), t0: f.t0, t1: f.t1 })); // look.face.height sets the size
     last = `fo${i}`;
   });
+  dress(true);
 
   // Sound: narrator (lowered and slowed by `age`), music ducked under the narrator, clip sound underneath.
   const sil = add('-f', 'lavfi', '-t', sec(tl.total), '-i', 'anullsrc=r=48000:cl=stereo');

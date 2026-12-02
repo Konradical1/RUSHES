@@ -73,7 +73,7 @@ Moves from another roll, about a kayak (for the rhythm only: never reuse a line 
     cleveland: { fish: { id: 'c0fd550bae2c4cc49deec3cd99ab1067', speed: 1.2 }, kokoro: 'am_fenrir', color: '#ffe14d' },
     stewie: { fish: { id: '8848a5c41d4341adbb4021686e5d8256', speed: 1.15 }, kokoro: 'bm_lewis', color: '#7fe3ff' },
   },
-  bed: 'story', captions: 'none', sfx: 'some', you: true, // "you" is one cartoon talking to another
+  bed: 'story', captions: 'none', sfx: 'some', you: true, owner: true, // "you" is one cartoon talking to another; with --owner they may say "Seb's week"
   // The payoff clip plays on alone after the last line (outro). A cut-off line overlaps the next by `overlap` seconds. Captions sit just above the speaker's picture.
   look: { ...VOICED, gap: 0.06, overlap: 0.04, outro: 2.6, caption: { ...VOICED.caption, y: 0.6 }, face: { height: 400 } },
 };

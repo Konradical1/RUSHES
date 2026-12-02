@@ -1,9 +1,11 @@
 // node test.mjs  — fails loudly if the edit maths or the plan safety net breaks. No network, no ffmpeg.
 import assert from 'node:assert/strict';
-import { repair, brief, fallbackPlan, lint, hourOf, enforce } from './lib/ai.mjs';
-import { timeline, share, frameCount } from './lib/render.mjs';
+import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip } from './lib/ai.mjs';
+import { timeline, share, frameCount, screenBoxes, EFFECTS } from './lib/render.mjs';
 import { pool } from './lib/ff.mjs';
-import { textCanvas, groupWords, shareTime, fitter } from './lib/text.mjs';
+import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES } from './lib/text.mjs';
+import { bar, counter, typewriter, plainCard, stamp } from './lib/dress.mjs';
+import { ttsKey } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
 import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
 
@@ -220,6 +222,69 @@ assert.deepEqual([mirrorVerdict(11, 38), mirrorVerdict(23, 6), mirrorVerdict(5, 
 // brief: one variant is offered, and the seed moves it on; background details never reach the writer
 assert.deepEqual([0, 1, 2].map(seed => brief(usable, styles.familyguy, { seed }).limits.subs[0]), ['rush', 'wrong', 'sides']);
 assert.doesNotMatch(brief([{ ...items[0], desc: desc({ incidental: ['a phone on the mat'] }) }], styles.recap).text, /phone/);
+
+// genres: every listed genre loads with what the engine needs, and asks only for effects the renderer has
+for (const [id, st] of Object.entries(styles)) {
+  assert.ok(st.name && st.outline && st.subs.length && st.look && st.target && st.beats, `genre ${id} is complete`);
+  assert.ok((st.effects ?? []).every(k => EFFECTS.includes(k)), `genre ${id} asks only for known effects`);
+}
+
+// voice cache: the key changes with the voice, its settings or the words, and nothing else
+assert.equal(ttsKey(['fish', 'm', 'id', 1.2, 'hi']), ttsKey(['fish', 'm', 'id', 1.2, 'hi']));
+assert.equal(new Set([['fish', 'm', 'id', 1.2, 'hi'], ['fish', 'm', 'id', 1.1, 'hi'], ['fish', 'm', 'id2', 1.2, 'hi'], ['fish', 'm', 'id', 1.2, 'hi.']].map(ttsKey)).size, 4);
+
+// the owner's name: only as the owner of the roll itself ("Seb's week"), never for a person, and only for a style that opts in
+assert.deepEqual(["Previously on Seb's week.", 'PREVIOUSLY ON SEB’S LIFE', 'Seb is on the couch.', "Seb's friend sits down.", 'Sebastian waves'].map(l => ownerSlip(l, 'Seb')), [false, false, true, true, false]);
+assert.match(brief(usable, styles.reality, { owner: 'Seb' }).text, /This camera roll is Seb's/);
+assert.doesNotMatch(brief(usable, styles.nature, { owner: 'Seb' }).text, /Seb/, 'a style that does not opt in never hears the name');
+assert.match(lint(cap1('Seb sits at the table'), usable, { silent: true, owner: 'Seb' }).join(), /uses the name "Seb" about someone/);
+
+// effects and cards: only a style that has them gets the fields; repair keeps allowed kinds, one change of speed a beat, no card first,
+// a card beat has no footage, and the payoff keeps its effects when the reel's allowance runs out
+const fx = { ...styles.timecards, effects: ['punch', 'freeze', 'slowmo'] };
+assert.ok(planSchema(fx).parse({ premise: '', sub: '', title: '', end_card: '', beats: [{ who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [{ kind: 'punch', at: -1 }], card: { kind: 'time', text: 'later' } }] }));
+assert.equal(planSchema(styles.nature).parse({ premise: '', sub: '', title: '', end_card: '', beats: [{ who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [] }] }).beats[0].effects, undefined, 'styles without effects keep the old plan');
+const lim = brief(usable, fx).limits;
+assert.match(brief(usable, fx).text, /SHOT EFFECTS[\s\S]*CARDS/);
+const fxPlan = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [
+  { who: '', sfx: [], say: 'a', text: '', hold: 2, shots: [], card: { kind: 'time', text: 'first' } },
+  { who: '', sfx: [], say: 'hook line', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }], effects: [{ kind: 'freeze', at: -1 }, { kind: 'slowmo', at: 1 }, { kind: 'shake', at: 0 }, { kind: 'punch', at: 0.5 }] },
+  { who: '', sfx: [], say: '', text: '', hold: 1.6, shots: [{ item: 'c01', start: 0 }], card: { kind: 'time', text: 'Two hours later' } },
+  { who: '', sfx: [], say: 'end', text: '', hold: 2, shots: [{ item: 'c03', start: 2 }], effects: [{ kind: 'punch', at: -1 }] },
+] }, usable, { ...lim, effectsMax: 2 });
+assert.deepEqual(fxPlan.beats.map(b => [b.card?.text ?? '', b.shots.length, (b.effects ?? []).map(e => e.kind).join('+')]), [['', 1, 'freeze'], ['Two hours later', 0, ''], ['', 1, 'punch']]);
+const tc = text => ({ title: '', end_card: '', beats: [['c03'], ['c01'], [], ['c02']].map(([item], i) => ({ who: '', sfx: [], say: item ? 'x' : '', text: '', hold: 2, shots: item ? [{ item, start: 0 }] : [], ...(item ? {} : { card: { kind: 'time', text } }) })) });
+assert.match(lint(tc('two hours later'), usable, lim).join(), /says "two hours later" but c02 was taken 3 hours after c01/, 'a time card states the real gap');
+assert.doesNotMatch(lint(tc('three hours later'), usable, lim).join(), /later/);
+
+// repair: three silent holds of one length in a row get broken up (a fast run of half-second stills does not)
+const even3 = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [1.2, 2, 2, 2, 3].map((hold, i) => ({ say: '', text: i ? '' : 'hook', hold, shots: [{ item: i === 4 ? 'v1' : 'c01', start: 0 }] })) }, [...usable, clip], { silent: true, target: 20, tail: 2 }).beats.map(b => b.hold);
+assert.ok(new Set(even3.slice(1, 4)).size > 1, `holds ${even3} were left even`);
+
+// timeline: a card is a shot of its own, effects land in the shot on screen at their time, and a long shot that is not the payoff gets punch-ins
+const withCard = timeline({ title: '', end_card: '', beats: [
+  { say: 'a', text: '', hold: 2, shots: [{ item: 'c03', start: 0 }], effects: [{ kind: 'shake', at: 0 }, { kind: 'freeze', at: -1 }] },
+  { say: '', text: '', hold: 1.6, shots: [], card: { kind: 'time', text: 'later' } },
+  { say: 'c', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }], effects: [{ kind: 'punch', at: 0.5 }] },
+] }, items, [{ file: 'v.wav', dur: 7, rate: 24000, age: 1 }, null, { file: 'v.wav', dur: 1, rate: 24000, age: 1 }], styles.nature.look, null);
+const [long, cardShot, end] = withCard.shots;
+assert.deepEqual([cardShot.kind, cardShot.card.text, cardShot.item], ['card', 'later', null]);
+assert.deepEqual(long.effects.filter(e => !e.hard).map(e => [e.kind, e.at]), [['shake', 0], ['freeze', +(styles.nature.look.lead + 7 - 0.35).toFixed(3)]], 'freeze lands on the last word');
+assert.ok(long.effects.filter(e => e.hard).length >= 2 && !end.effects.some(e => e.hard), 'a long shot gets punch-ins, the payoff does not');
+assert.deepEqual(end.effects, [{ kind: 'punch', at: 0.5 }]);
+
+// faces: boxes on a picture map onto the reel's frame with its layout, and a caption on a face moves to the clear band
+assert.deepEqual(screenBoxes([{ x: 0.25, y: 0.5, w: 0.5, h: 0.25 }], 1080, 1920)[0], { x: 270, y: 960, w: 540, h: 480 });
+assert.equal(screenBoxes([{ x: 0, y: 0, w: 1, h: 1 }], 1920, 1080)[0].y, (1920 - 1080 * 1080 * 1.3 / 1920) / 2, 'a landscape picture sits in the middle');
+assert.equal(clearOf(1100, 100, []), 1100, 'no faces: the caption stays');
+assert.equal(clearOf(1100, 100, [{ x: 300, y: 1000, w: 400, h: 400 }]), 876, 'moved above the face, the nearer clear band inside the safe area');
+assert.equal(clearOf(400, 100, [{ x: 300, y: 300, w: 400, h: 300 }]), 624, 'moved below a face near the top');
+assert.equal(clearOf(600, 100, [{ x: 200, y: 280, w: 600, h: 980 }]), 600, 'no clear band: it stays');
+
+// dressing kit: animated pieces keep one frame size, entrances end exactly at rest, a card fills the frame
+for (const seq of [bar({ frames: 10 }), counter({ from: 0, to: 120, frames: 12 }), typewriter('ROUND ONE', { size: 80 })]) assert.ok(seq.frames.length > 5 && seq.frames.every(c => c.width === seq.frames[0].width && c.height === seq.frames[0].height));
+for (const [k, e] of Object.entries(ENTRANCES)) if (e) { const r = { x: 0, y: 0, s: 1, a: 1, ...e.pose(1, stamp('X').image, { x: 100, y: 100 }) }; assert.ok(Math.abs(r.x) < 1e-6 && Math.abs(r.y) < 1e-6 && Math.abs(r.s - 1) < 1e-6 && r.a >= 1, `${k} ends at rest`); }
+assert.deepEqual([plainCard({ text: 'two hours later' }).width, plainCard({ text: '' }).height], [1080, 1920]);
 
 console.log('ok');
 process.exit(0);

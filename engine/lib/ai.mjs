@@ -243,7 +243,8 @@ export async function describe(items, { cacheDir, fresh = false, model = MODELS.
 
 // ---------- story ----------
 
-export const Plan = z.object({
+// A style that allows shot effects or cards gets those two fields on every beat; every other style's plan is unchanged.
+export const planSchema = (style = {}) => z.object({
   premise: z.string(),
   sub: z.string(),
   title: z.string(),
@@ -254,9 +255,24 @@ export const Plan = z.object({
     text: z.string(),
     hold: z.number(),
     shots: z.array(z.object({ item: z.string(), start: z.number() })),
+    ...(style.effects?.length ? { effects: z.array(z.object({ kind: z.enum(style.effects), at: z.number() })) } : {}),
+    ...(Object.keys(style.cards ?? {}).length ? { card: z.object({ kind: z.enum(['', ...Object.keys(style.cards)]), text: z.string() }) } : {}),
   })),
   end_card: z.string(),
 });
+export const Plan = planSchema();
+
+// What each shot effect does, as the writer is told it (the renderer's side is in render.mjs).
+const EFFECT_SAYS = {
+  punch: 'a fast zoom in on the picture, for the word that lands',
+  freeze: 'the picture stops dead for under a second and loses its colour, for the moment before it goes wrong or the face as it does',
+  shake: 'the picture shakes for half a second, for an impact or a shout',
+  flash: 'a white flash, for a sudden reveal or a cut to something new',
+  slowmo: 'the clip plays on at half speed with its sound slowed down, for the moment that has to be savoured',
+};
+// The roll's owner may be named only as the owner of the roll itself ("Seb's week"): anything else could pin the name on a person in a picture.
+const OWNED = String.raw`['’]s\s+(?:[\p{L}-]+\s+){0,2}(?:camera\s+roll|roll|days?|nights?|week(?:end)?|month|life|story|photos|pictures|phone)\b`;
+export const ownerSlip = (line, owner) => !!owner && new RegExp(String.raw`(?<![\p{L}])${owner}(?![\p{L}])(?!${OWNED})`, 'iu').test(line ?? '');
 
 const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -291,7 +307,7 @@ export function facts(usable) {
 // Everything the writer is told about this particular roll. Pure, so it can be tested and inspected.
 // `avoid`: variant ids this person had recently. `used`: titles, planted words and closing lines of their earlier reels.
 // `seed`: which of the fitting variants this reel gets (the caller moves it on each day, so two nights running differ).
-export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx = [], seed = 0 } = {}) {
+export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx = [], seed = 0, owner = '' } = {}) {
   const f = facts(usable), n = f.items;
   // Length follows the footage: three items make a short reel, and a roll of stills should not run as long as one with clips.
   const size = n <= 3 ? 'thin' : n <= 6 || !f.clips ? 'short' : 'full';
@@ -331,6 +347,20 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
     ...(it.desc.comedy && !collected(it) ? { comedy: it.desc.comedy } : {}),
   }));
 
+  // Only a style that opts in is told whose roll it is.
+  const name = style.owner && /^[\p{L}][\p{L}'-]{0,19}$/u.test(owner) ? owner : '';
+  const effects = style.effects ?? [], cards = Object.entries(style.cards ?? {});
+  const extra = [
+    name && `THE OWNER
+This camera roll is ${name}'s. You may say the name for the roll, the day, the week or the life, always as "${name}'s" ("previously on ${name}'s week", "${name}'s camera roll"). Never for a person in a picture, and never say or hint which person in a picture is ${name}: nobody knows who is who. No other name, ever.`,
+    effects.length && `SHOT EFFECTS (the only kinds allowed in "effects")
+${effects.map(k => `- ${k}: ${EFFECT_SAYS[k]}`).join('\n')}
+Each is {kind, at}: at is seconds after the beat starts, or -1 for its usual place (punch and freeze on the last word of the line, the others on the cut). At most one freeze or slowmo a beat and ${style.effectsMax ?? 6} effects in the whole reel. Most beats have none: an effect on every beat is no effect. A long line may list two or three shots, so the picture changes while the line goes on.`,
+    cards.length && `CARDS (the only kinds allowed in "card")
+${cards.map(([k, when]) => `- ${k}: ${when}`).join('\n')}
+A card beat shows no footage: card is {kind, text} with at most eight words of text, and shots is []. Its say may be "" (hold is how long it stays) or a line spoken over it. Never the first beat, at most ${style.cardMax ?? 3} in a reel. Every other beat has card {kind: "", text: ""}.`,
+  ].filter(Boolean).join('\n\n');
+
   const text = `VARIANTS
 Write the "${offered[0].id}" variant.
 ${variants}
@@ -342,7 +372,7 @@ THIS REEL
 
 FACTS (true, computed from the files; use them freely)
 - ${n} items. ${timed.length ? `Earliest: ${timed[0].id}, ${dateOf(timed[0].taken)}, ${whenOf(timed[0].taken)}. Latest: ${timed.at(-1).id}, ${dateOf(timed.at(-1).taken)}, ${whenOf(timed.at(-1).taken)}.` : ''}
-- ${timed.filter(i => Number(i.taken.slice(11, 13)) < 5).length} taken between midnight and 5 am. ${usable.filter(collected).length} are saved images or screenshots.${cast.length ? `\n\nSPEAKERS (the only values allowed in "who"): ${cast.join(', ')}` : ''}${style.sfx && sfx.length ? `\n\nSOUND EFFECTS (the only names allowed in "sfx")\n${sfx.map(x => `- ${x.name}: ${x.when}`).join('\n')}` : ''}
+- ${timed.filter(i => Number(i.taken.slice(11, 13)) < 5).length} taken between midnight and 5 am. ${usable.filter(collected).length} are saved images or screenshots.${cast.length ? `\n\nSPEAKERS (the only values allowed in "who"): ${cast.join(', ')}` : ''}${style.sfx && sfx.length ? `\n\nSOUND EFFECTS (the only names allowed in "sfx")\n${sfx.map(x => `- ${x.name}: ${x.when}`).join('\n')}` : ''}${extra ? `\n\n${extra}` : ''}
 
 ITEMS (time order)
 ${lines.join('\n')}`;
@@ -355,6 +385,7 @@ ${lines.join('\n')}`;
       silent: !style.voice, target, tail: style.look?.tail ?? 2,
       captions: style.captions ?? 'all', captionMax: style.captionMax ?? 9, payoffSilent: !!style.payoffSilent, lineMax: style.lineMax ?? 13,
       cast, sfxNames: style.sfx ? sfx.map(x => x.name) : [], sfxPerBeat: style.sfx === 'overload' ? 3 : 1, you: !!style.you, swears: !!style.swears,
+      effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: name,
     },
   };
 }
@@ -366,7 +397,7 @@ const captionWords = wordsOf;
 
 // Make any plan safe to render: unknown or sensitive items out, numbers clamped, clip starts on a real moment,
 // lengths capped, and for caption styles enough time to read each caption.
-export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, target = 20, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1 } = {}) {
+export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, target = 20, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1, effects = [], effectsMax = 6, cards = [], cardMax = 3 } = {}) {
   const ok = new Map(usable.map(i => [i.id, i]));
   const tidy = s => String(s ?? '').replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[⃣‍️*_#`]/gu, '').replace(/\s+/g, ' ').trim();
   // Nothing with a link or a handle goes on screen or into the narrator's mouth, and no line is ever longer than n words.
@@ -390,8 +421,18 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
     hold: Math.min(6, Math.max(0.4, Number(b.hold) || 2)),
     sfx: [...new Set((b.sfx ?? []).filter(n => sfxNames.includes(n)))].slice(0, sfxPerBeat),
     shots: b.shots.filter(s => ok.has(s.item)).slice(0, silent ? 1 : 3).map(s => ({ item: s.item, start: startOf(ok.get(s.item), s.start) })),
-  })).filter(b => b.shots.length);
+    // Effects the style allows, at most two a beat and one change of speed; "at" is -1 (its usual place) or seconds into the beat.
+    ...(effects.length ? { effects: (b.effects ?? []).filter(e => effects.includes(e.kind)).map(e => ({ kind: e.kind, at: Number(e.at) >= 0 ? Math.min(6, Number(e.at)) : -1 }))
+      .filter((e, i, all) => !/freeze|slowmo/.test(e.kind) || all.findIndex(x => /freeze|slowmo/.test(x.kind)) === i).slice(0, 2) } : {}),
+    // A card replaces the beat's footage.
+    ...(cards.includes(b.card?.kind) && clean(b.card.text, 8) ? { card: { kind: b.card.kind, text: clean(b.card.text, 8) }, shots: [] } : {}),
+  })).filter(b => b.shots.length || b.card);
+  while (beats[0]?.card) beats.shift(); // the hook is footage, never a card
+  for (const b of beats.filter(x => x.card).slice(cardMax)) beats.splice(beats.indexOf(b), 1);
   if (!beats.length) throw new Error('the plan used no usable items');
+  // Too many effects: the payoff keeps its own, the rest go in order until the reel's allowance is used up.
+  let allowance = effectsMax;
+  if (effects.length) for (const b of [beats.at(-1), ...beats.slice(0, -1)]) { b.effects = b.effects.slice(0, Math.max(0, allowance)); allowance -= b.effects.length; }
   // Too many beats: drop from the middle, never the hook or the last two (set-up and payoff).
   // In a conversation, never a line whose removal would leave one speaker talking twice in a row.
   const dropMiddle = () => {
@@ -401,10 +442,10 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
   };
   while (beats.length > Math.max(3, maxBeats)) dropMiddle();
 
-  const itemOf = b => ok.get(b.shots[0].item);
+  const itemOf = b => (b.card ? null : ok.get(b.shots[0].item));
   const first = beats[0], last = beats.at(-1);
   // The hook may tease the payoff clip. It then shows the second or so before the payoff starts, never the payoff itself.
-  if (beats.length > 1 && first.shots[0].item === last.shots[0].item && itemOf(first).kind === 'video') {
+  if (beats.length > 1 && !last.card && first.shots[0].item === last.shots[0].item && itemOf(first).kind === 'video') {
     first.shots = [first.shots[0]];
     if (first.shots[0].start > last.shots[0].start - 1) first.shots[0].start = Math.max(0, last.shots[0].start - 1.4);
   }
@@ -415,10 +456,11 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
     // time to be read; the hook is short; the payoff clip plays for up to 4 s so its action can finish.
     const floor = new Map();
     beats.forEach((b, i) => {
-      const cw = captionWords(b.text), clip = itemOf(b).kind === 'video';
+      const cw = captionWords(b.text), clip = itemOf(b)?.kind === 'video';
       let f = cw >= 7 ? 2.6 : cw >= 4 ? 2 : cw ? 1.5 : clip ? 1.2 : 0.4;
       if (i === 0) { f = Math.max(f, 1.2); b.hold = Math.min(b.hold, Math.max(f, 2)); }
       if (b === last && clip && beats.length > 1) f = Math.max(f, Math.min(4, itemOf(b).dur));
+      if (b.card) f = Math.max(f, 1);
       floor.set(b, f);
       b.hold = Math.max(b.hold, f);
     });
@@ -432,7 +474,13 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
     }
     while (beats.length > 4 && length() > target * 1.15) {
       const mid = beats.slice(1, -2);
-      beats.splice(beats.indexOf(mid.reduce((a, b) => ((itemOf(b).desc?.interest ?? 3) < (itemOf(a).desc?.interest ?? 3) ? b : a))), 1);
+      beats.splice(beats.indexOf(mid.reduce((a, b) => ((itemOf(b)?.desc?.interest ?? 3) < (itemOf(a)?.desc?.interest ?? 3) ? b : a))), 1);
+    }
+    // Three holds of one length in a row tick like a metronome: the middle one moves (a fast run of half-second stills is meant to tick).
+    for (let i = 2; i < beats.length - 1; i++) {
+      const [a, b, c] = [beats[i - 2], beats[i - 1], beats[i]].map(x => x.hold);
+      const down = Math.max(floor.get(beats[i - 1]), b * 0.6); // shorter if it can still be read, otherwise longer if the reel has the room
+      if (b >= 1 && Math.abs(a - b) < 0.1 && Math.abs(b - c) < 0.1) beats[i - 1].hold = +(b - down >= 0.3 ? down : length() + b * 0.4 <= target * 1.15 ? b * 1.4 : b).toFixed(2);
     }
   } else {
     const count = () => beats.reduce((n, b) => n + wordsOf(b.say), 0);
@@ -496,7 +544,7 @@ function gap(where, line, its, before) {
 const BAIT = /\b(wait for it|watch (till|until|to) the end|nobody:)|^pov\b/i;
 
 // Returns a list of broken rules in plain words (empty = clean). story() asks for one rewrite when it is not empty.
-export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false } = {}) {
+export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '' } = {}) {
   const byId = new Map(usable.map(i => [i.id, i]));
   const itemsOf = b => (b ? b.shots.map(s => byId.get(s.item)).filter(Boolean) : []);
   const out = [];
@@ -509,23 +557,28 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (BAIT.test(line)) out.push(`${where}: "${BAIT.exec(line)[0]}" is stock bait. Raise the question with a real fact instead`);
     // Nobody on screen is assumed to be the viewer or the phone's owner, and nobody's gender is guessed.
     const bare = line.replace(/"[^"]*"|“[^”]*”/g, '""'); // words read off a sign are not about anyone
-    const owner = !you && YOU.exec(bare);
-    if (owner) out.push(`${where}: says "${owner[0]}". Nobody in a picture, and nobody holding the camera, is "you": write "someone", "they", "the one filming"`);
+    const yours = !you && YOU.exec(bare);
+    if (yours) out.push(`${where}: says "${yours[0]}". Nobody in a picture, and nobody holding the camera, is "you": write "someone", "they", "the one filming"`);
     const gender = /\b(he|she|he's|she's|him|his|hers?|himself|herself)\b/i.exec(bare);
     if (gender) out.push(`${where}: says "${gender[0]}" about someone. Write "they", "someone", "this one"`);
+    if (ownerSlip(bare, owner)) out.push(`${where}: uses the name "${owner}" about someone. The name is only for the roll itself, as "${owner}'s week", "${owner}'s camera roll", "${owner}'s life"`);
     out.push(...clock(where, line, its));
   };
   plan.beats.forEach((b, i) => {
     const where = i === 0 ? 'the hook' : i === plan.beats.length - 1 ? 'the payoff' : `beat ${i + 1}`;
-    check(where, b.say, itemsOf(b));
-    check(where, b.text, itemsOf(b));
+    const card = b.card?.kind ? b.card : null;
+    // A card has no picture of its own: its times are checked against the footage that comes after it.
+    const shown = card ? plan.beats.slice(i + 1).find(x => !x.card?.kind) : b;
+    check(where, b.say, itemsOf(shown));
+    check(where, b.text, itemsOf(shown));
+    if (card) check(`${where} (card)`, card.text, itemsOf(shown));
     // The hook is a flash-forward, so the picture "before" is looked for from the second beat on.
-    const prev = plan.beats.slice(1, i).reverse().find(p => itemsOf(p).some(x => x.taken && x.id !== itemsOf(b)[0]?.id));
-    for (const line of [b.say, b.text]) out.push(...gap(where, line, itemsOf(b), prev ? itemsOf(prev) : []));
+    const prev = plan.beats.slice(1, i).reverse().find(p => itemsOf(p).some(x => x.taken && x.id !== itemsOf(shown)[0]?.id));
+    for (const line of [b.say, b.text, card?.text]) out.push(...gap(where, line, itemsOf(shown), prev ? itemsOf(prev) : []));
     if (b.text.includes('!')) out.push(`${where}: no exclamation marks on screen`);
-    if (silent && captions === 'all' && !b.text) out.push(`${where}: has no caption`);
+    if (silent && captions === 'all' && !b.text && !card) out.push(`${where}: has no caption`);
     if (silent && captionWords(b.text) > captionMax) out.push(`${where}: the caption is ${captionWords(b.text)} words. ${captionMax} is the limit`);
-    if (!silent && !b.say) out.push(`${where}: has no spoken line`);
+    if (!silent && !b.say && !card) out.push(`${where}: has no spoken line`);
     if (!silent && wordsOf(b.say) > lineMax + 1) out.push(`${where}: the line is ${wordsOf(b.say)} words. ${lineMax} is the limit`);
   });
   const hookItem = itemsOf(plan.beats[0])[0];
@@ -572,14 +625,14 @@ export function fallbackPlan(usable, style) {
 // effort: how long the writer may think. Judged blind, 'high' wrote better full-roll reels than 'medium'. Measured on a full roll:
 // high about 34 s and 6 cents, medium about 14 s and 3 cents. On a thin roll high is about 13 s and 2 cents, and medium is no
 // cheaper because it often answers without thinking and then needs the second pass below.
-export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'high', avoid = [], used = [], sfx = [], seed = 0, writer = DEFAULT_WRITER } = {}) {
+export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'high', avoid = [], used = [], sfx = [], seed = 0, owner = '', writer = DEFAULT_WRITER } = {}) {
   let usable = items.filter(i => i.desc && !i.desc.sensitive);
   if (!usable.length) throw new Error('nothing usable in this roll');
   if (usable.length > MAX_ITEMS) {
     usable = [...usable].sort((a, b) => b.desc.interest - a.desc.interest).slice(0, MAX_ITEMS).sort((a, b) => a.epoch - b.epoch);
   }
   try {
-    const b = brief(usable, style, { sub, avoid, used, sfx, seed });
+    const b = brief(usable, style, { sub, avoid, used, sfx, seed, owner });
     // The limit includes the model's thinking. One-voice drafts used up to 4,700; a three-speaker argument has used 15,900, so the writer gets 32,000.
     // The writer looks at one frame of each item (a clip's best moment), so it writes about what is there and not about a description of it.
     // It gets a small copy (the describer's frames are full size to read signs; the writer only needs to see what the shot is): about 300 input tokens each.
@@ -591,7 +644,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       await still(fr.file, "scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", small, 5);
       pictures.push({ type: 'text', text: `Picture of ${it.id}:` }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await readFile(small)).toString('base64') } });
     }
-    const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text + extra }], schema: Plan, effort: eff, max_tokens: 32000 });
+    const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text + extra }], schema: planSchema(style), effort: eff, max_tokens: 32000 });
     const first = await write('', effort);
     let plan = repair(first.data, usable, b.limits);
     let issues = lint(plan, usable, b.limits);
@@ -616,8 +669,8 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // ponytail: no grammar repair ("they waits"), and a line that was one bad sentence leaves its beat without words.
     if (hard(issues)) {
       const fix = s => NEUTRAL.slice(0, 4).reduce((o, [re, to]) => o.replace(re, m => (m[0] === m[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to)), s)
-        .split(/(?<=[.!?])\s+/).filter(x => !LOOKS.test(x) && (b.limits.you || !YOU.test(x))).join(' ');
-      plan = { ...plan, end_card: fix(plan.end_card), beats: plan.beats.map(x => ({ ...x, say: fix(x.say), text: fix(x.text) })) };
+        .split(/(?<=[.!?])\s+/).filter(x => !LOOKS.test(x) && (b.limits.you || !YOU.test(x)) && !ownerSlip(x, b.limits.owner)).join(' ');
+      plan = { ...plan, end_card: fix(plan.end_card), beats: plan.beats.map(x => ({ ...x, say: fix(x.say), text: fix(x.text), ...(x.card ? { card: { ...x.card, text: fix(x.card.text) } } : {}) })) };
       issues = lint(plan, usable, b.limits);
     }
     return { ...plan, issues, drafts, thought: first.thought, effort };

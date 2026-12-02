@@ -1,21 +1,22 @@
 #!/usr/bin/env node
 // RUSHES engine: one command turns a folder of photos and clips into a finished reel.
 //
-//   node rushes.mjs make <folder> --style recap|oneline|nature|story|quandale|familyguy|tiktokvoice|roast
+//   node rushes.mjs make <folder> --style <genre id from lib/styles.mjs>
 //                                 [--music song.mp3|none [--bpm 120]] [--sub id] [--caps pill] [--no-riser] [--model sonnet|haiku|opus]
-//                                 [--effort low|medium|high] [--avoid id,id] [--used "title|word|line"]
+//                                 [--effort low|medium|high] [--avoid id,id] [--used "title|word|line"] [--owner Name]
 //                                 [--fresh] [--clean] [--name x] [--pack file.mjs] [--plan saved.plan.json]
 //   node rushes.mjs plan <folder> ...   same, but stops after the story and prints the plan (no video)
 //   --plan file: render a saved plan (every run saves one next to its report) with no story call. Spoken lines come from cache/tts.
+//   --owner Name: whose roll it is. A genre that opts in (owner: true) may say "Name's week"; never for a person in a picture.
 //
 // Stages, and where each one runs in the real app:
 //   ingest (phone) -> describe (server, AI) -> story (server, AI) -> voice (server) -> cut (phone) -> render (server)
 import path from 'node:path';
 import { mkdir, writeFile, readFile, rm, access } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { timer } from './lib/ff.mjs';
+import { timer, ffmpeg } from './lib/ff.mjs';
 import { ingest } from './lib/ingest.mjs';
-import { describe, story, spend, MODELS } from './lib/ai.mjs';
+import { describe, story, spend, facts, MODELS } from './lib/ai.mjs';
 import { beatOf } from './lib/beat.mjs';
 import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, voiceUse } from './lib/voice.mjs';
 import { timeline, cut, render } from './lib/render.mjs';
@@ -36,7 +37,7 @@ const [cmd, folderArg, ...rest] = process.argv.slice(2);
 const flag = (name, dflt) => { const i = rest.indexOf(`--${name}`); return i < 0 ? dflt : rest[i + 1]; };
 const has = name => rest.includes(`--${name}`);
 if (!['make', 'plan'].includes(cmd) || !folderArg) {
-  console.error('usage: node rushes.mjs make|plan <folder> --style recap|oneline|nature|story|quandale|familyguy|tiktokvoice|roast [--music song.mp3] [--caps pill] [--no-riser] [--fresh]');
+  console.error('usage: node rushes.mjs make|plan <folder> --style <id> [--owner Name] [--plan saved.plan.json] [--music song.mp3] [--caps pill] [--no-riser] [--fresh]');
   process.exit(1);
 }
 
@@ -63,7 +64,15 @@ if (style.sfx) {
     }
   } catch { /* no effects folder yet: the style runs without them */ }
 }
-const cast = {};
+// A genre's own sounds: assets/genres/<id>/<name>.wav, made once with ffmpeg from the recipe in its genre file and kept (see lib/dress.mjs).
+for (const [n, e] of Object.entries(style.sounds ?? {})) {
+  const file = path.join(here, 'assets', 'genres', styleId, e.file ?? `${n}.wav`);
+  if (!await exists(file) && e.synth) {
+    await mkdir(path.dirname(file), { recursive: true });
+    await ffmpeg(['-f', 'lavfi', '-i', e.synth, '-t', String(e.secs ?? 2), '-ar', '48000', '-ac', '2', file]);
+  }
+  if (await exists(file)) sfx[n] = { when: '', ...e, file };
+}const cast = {};
 for (const [who, c] of Object.entries(style.cast ?? {})) {
   const image = path.join(here, 'assets', 'characters-local', `${who}.png`);
   cast[who] = { ...c, image: await exists(image) ? image : null };
@@ -71,6 +80,7 @@ for (const [who, c] of Object.entries(style.cast ?? {})) {
 const modelFlag = flag('model', 'sonnet');
 const model = MODELS[modelFlag] ?? modelFlag;
 const name = flag('name', path.basename(folder)).replace(/[^\w-]/g, '_').slice(0, 64); // used in file names
+const owner = (flag('owner') ?? '').replace(/[^\p{L}'-]/gu, '').slice(0, 20); // a first name, letters only: it goes into the writer's brief
 const work = path.join(here, 'work', `${name}-${styleId}`);
 await mkdir(work, { recursive: true });
 
@@ -112,6 +122,7 @@ const plan = planFile ? JSON.parse(await readFile(path.resolve(planFile), 'utf8'
   used: flag('used', '').split('|').filter(Boolean),
   sfx: Object.entries(sfx).map(([name, e]) => ({ name, when: e.when ?? '' })),
   avoid: flag('avoid', '').split(',').filter(Boolean),
+  owner,
   ...(pack.WRITER ? { writer: pack.WRITER } : {}),
 });
 if (planFile) { // a saved plan may come from another roll or be edited by hand: only usable items of this roll are shown
@@ -158,9 +169,21 @@ const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: sty
 const uploadBytes = await cut(tl, path.join(work, 'pieces'));
 t.mark('cut');
 
+// The genre's dressing: layers over the footage, drawn from the finished timeline (README, "Genre files").
+if (style.dress) {
+  const byId = new Map(items.map(i => [i.id, i]));
+  tl.layers = (await style.dress({
+    W: 1080, H: 1920, total: tl.total, plan, owner, look: style.look, facts: facts(items.filter(i => i.desc && !i.desc.sensitive)),
+    shots: tl.shots.map(s => ({ t0: s.t0, dur: s.dur, kind: s.kind, b: s.b, beat: plan.beats[s.b], item: byId.get(s.item) ?? null, start: s.start ?? 0, hook: s.hook, payoff: s.payoff, faces: s.faces ?? [], effects: s.effects ?? [], card: s.card ?? null })),
+    lines: tl.vos.map(v => ({ t0: v.t0, t1: v.t0 + v.dur, text: v.text, who: v.who, b: v.b })),
+    captions: tl.texts.map(x => ({ ...x })),
+  })) ?? [];
+  for (const l of tl.layers) if (l.sound && sfx[l.sound]) tl.fx.push({ ...sfx[l.sound], name: l.sound, t: l.t0 });
+}
+
 await mkdir(path.join(here, 'out'), { recursive: true });
 const out = path.join(here, 'out', `${name}-${styleId}-${plan.sub}.mp4`);
-await render(tl, { dir: path.join(work, 'render'), out, look: style.look, bed });
+await render(tl, { dir: path.join(work, 'render'), out, look: style.look, bed, ...(style.drawCard ? { drawCard: (card, c) => style.drawCard(card, { ...c, owner, plan }) } : {}) });
 t.mark('render');
 
 const WHERE = { ingest: 'phone', describe: 'server, AI', story: 'server, AI', voice: 'server', cut: 'phone', render: 'server' };
@@ -174,13 +197,15 @@ const report = {
   story_drafts: plan.drafts, story_effort: plan.effort ?? null, story_thought: plan.thought ?? null, rule_breaks_left: plan.issues ?? [],
   script: plan.beats.map(b => `${b.who ? b.who + ': ' : ''}${b.say || b.text}`).filter(Boolean), end_card: plan.end_card,
   sound_effects: tl.fx.map(e => `${e.t.toFixed(1)}s ${e.name}`), riser: !!tl.riser, music_stop: tl.music.some(m => m.gain === 0),
+  shot_effects: tl.shots.flatMap(s => (s.effects ?? []).map(e => `${(s.t0 + e.at).toFixed(1)}s ${e.kind}${e.hard ? ' (pace)' : ''}`)),
+  cards: tl.shots.filter(s => s.kind === 'card').map(s => `${s.t0.toFixed(1)}s ${s.card.kind}: ${s.card.text}`), dress_layers: (tl.layers ?? []).length, owner: owner || null,
 };
 await writeFile(out.replace(/\.mp4$/, '.json'), JSON.stringify(report, null, 2));
 await writeFile(out.replace(/\.mp4$/, '.plan.json'), JSON.stringify(plan, null, 2)); // render it again with --plan
 
 console.log(`\nRUSHES  ${style.name} / ${plan.sub}  "${plan.title}"  ${tl.total.toFixed(1)} s`);
 console.log(`premise: ${plan.premise}`);
-for (const b of plan.beats) console.log(`  ${b.hold}s ${b.who ? b.who + ': ' : ''}${b.say ? '\u{1F399} ' + b.say : ''}${b.say && b.text ? '  ' : ''}${b.text ? '[' + b.text + ']' : ''}${b.sfx?.length ? '  {' + b.sfx.join(', ') + '}' : ''}  <- ${b.shots.map(s => `${s.item}@${s.start}`).join(', ')}`);
+for (const b of plan.beats) console.log(`  ${b.hold}s ${b.who ? b.who + ': ' : ''}${b.say ? '\u{1F399} ' + b.say : ''}${b.say && b.text ? '  ' : ''}${b.text ? '[' + b.text + ']' : ''}${b.sfx?.length ? '  {' + b.sfx.join(', ') + '}' : ''}${b.effects?.length ? '  <' + b.effects.map(e => e.at >= 0 ? `${e.kind}@${e.at}` : e.kind).join(', ') + '>' : ''}  <- ${b.card?.kind ? `card ${b.card.kind}: "${b.card.text}"` : b.shots.map(s => `${s.item}@${s.start}`).join(', ')}`);
 if (plan.end_card) console.log(`  end card: ${plan.end_card}`);
 console.log('\nstage       ms  where');
 for (const [k, v] of Object.entries(t.ms)) console.log(`${k.padEnd(9)}${String(v).padStart(6)}  ${WHERE[k]}${k === 'describe' ? ` (${items.length - cached} new, ${cached} cached)` : ''}`);

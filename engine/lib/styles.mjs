@@ -55,5 +55,5 @@ Place labels such as "place A" only say which items share a location. Never put 
 export * from './looks.mjs';
 
 // Every style is one file in lib/genres/<id>.mjs whose default export is the style object. This list is the only place they are named.
-const GENRES = ['recap', 'oneline', 'nature', 'story', 'quandale', 'familyguy', 'tiktokvoice', 'roast'];
+const GENRES = ['recap', 'oneline', 'nature', 'story', 'quandale', 'familyguy', 'tiktokvoice', 'roast', 'fight', 'mission', 'timecards', 'reality', 'truecrime'];
 export const styles = Object.fromEntries(await Promise.all(GENRES.map(async id => [id, (await import(`./genres/${id}.mjs`)).default])));

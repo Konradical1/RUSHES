@@ -2,8 +2,11 @@
 // This avoids depending on ffmpeg's own text filters, which many builds (including Homebrew's) lack.
 //   words:   shown(), groupWords(), shareTime()   a line becomes groups of one to three words, each with its time on screen
 //   drawing: textCanvas(), captionSprite(), faceSprite()   a pop-in or slide-in with the motion blur drawn into the frames
+//            layerSprite()   a genre's dress layer (lib/dress.mjs) with its entrance: cut, pop, slide, fade, slam, or its own frames
+//   placing: clearOf()   moves a caption off the faces in its shot
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 import { writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,6 +14,9 @@ import { fileURLToPath } from 'node:url';
 // so a reel looks the same on every machine. A missing file must fail loudly, not fall back to Arial.
 const FONT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'fonts', 'TikTokSans-Bold.ttf');
 if (!GlobalFonts.registerFromPath(FONT, 'TikTok Sans') || !GlobalFonts.has('TikTok Sans')) throw new Error(`caption font did not load: ${FONT}`);
+// The poster face of the app (League Gothic, SIL OFL 1.1, assets/fonts/LeagueGothic-OFL.md), for genre dressing. Optional: without it text falls back to TikTok Sans.
+const POSTER = path.join(path.dirname(FONT), 'LeagueGothic-Regular.ttf');
+if (existsSync(POSTER)) GlobalFonts.registerFromPath(POSTER, 'League Gothic');
 
 // ---------------------------------------------------------------- words: which are on screen, and when
 
@@ -85,7 +91,8 @@ export function shareTime(groups, t0, dur, min = 0.3) {
 
 // One caption, title or end card drawn on a transparent canvas: wrapped, balanced, and shrunk until it fits.
 export function textCanvas(text, st, tries = 2) {
-  const { font = 'Georgia', size = 64, weight = '400', italic = false, color = '#ffffff', stroke = 0, strokeColor = '#000000', shadow = 0, maxWidth = 920, lineHeight = 1.2, upper = false, spacing = 0, maxLines = 3, plate = null, pad = 0 } = st;
+  // color may be a list of colours: a gradient from the top of each line to its bottom
+  const { font = 'Georgia', size = 64, weight = '400', italic = false, color = '#ffffff', stroke = 0, strokeColor = '#000000', shadow = 0, shadowColor = 'rgba(0,0,0,0.6)', maxWidth = 920, lineHeight = 1.2, upper = false, spacing = 0, maxLines = 3, plate = null, pad = 0 } = st;
   const str = upper ? text.toUpperCase() : text;
   const css = `${italic ? 'italic ' : ''}${weight} ${size}px "${font}", "Helvetica Neue", Arial, sans-serif`;
   const setup = ctx => { ctx.font = css; if (spacing) ctx.letterSpacing = `${spacing}px`; };
@@ -128,9 +135,13 @@ export function textCanvas(text, st, tries = 2) {
   lines.forEach((line, i) => {
     const x = canvas.width / 2 + spacing / 2;
     const y = margin + lh * i + lh / 2;
-    if (shadow) { ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = shadow; ctx.shadowOffsetY = Math.round(shadow / 4); }
+    if (shadow) { ctx.shadowColor = shadowColor; ctx.shadowBlur = shadow; ctx.shadowOffsetY = Math.round(shadow / 4); }
     if (stroke) { ctx.lineWidth = stroke * 2; ctx.strokeStyle = strokeColor; ctx.strokeText(line, x, y); ctx.shadowColor = 'transparent'; }
-    ctx.fillStyle = color;
+    if (Array.isArray(color)) {
+      const g = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
+      color.forEach((c, k) => g.addColorStop(k / Math.max(1, color.length - 1), c));
+      ctx.fillStyle = g;
+    } else ctx.fillStyle = color;
     ctx.fillText(line, x, y);
   });
   return canvas;
@@ -215,4 +226,51 @@ export async function faceSprite(base, file, side, opts = {}) {
   const intro = p => ({ x: flip(off + (home - off) * back(p, m.over)), y: ch, s: m.from + (1 - m.from) * back(p, m.pop) });
   const exit = q => ({ x: flip(home + (off - home) * 0.8 * q ** 1.5), y: ch, a: 1 - q ** 1.5 }); // speeds up as it goes, fading
   return sequence(base, img, { cw, ch, ax: iw / 2, ay: ih, rest: { x: flip(home), y: ch }, intro: { frames: m.frames, pose: intro }, exit: m.exit ? { frames: m.exit, pose: exit } : null });
+}
+
+// ---------------------------------------------------------------- genre dressing
+
+// A dress layer as a sprite (see lib/dress.mjs for the layer shape). Its own `frames` play once from t0 (or over and over with
+// loop) and the last one holds; an `image` gets one of the entrances below. The returned w, h are the image at rest; the
+// sprite is padX, padY larger on its top and left, so the overlay goes at (layer x - padX, layer y - padY).
+export const ENTRANCES = {
+  cut: null,
+  fade: { frames: 6, pose: p => ({ a: p }) },
+  pop: { frames: POP.frames, pose: (p, img) => { const e = back(p, POP.over); return { y: Math.min(img.height, 120) * POP.rise * (1 - e), s: POP.from + (1 - POP.from) * e, a: p / POP.fade }; } },
+  slam: { frames: 6, pose: p => ({ s: 2.2 - 1.2 * back(p, 1.8), a: Math.min(1, p * 4) }) }, // from twice its size, lands a little under it and settles: a stamp
+  slide: { frames: SLIDE.frames, pose: (p, img, l) => { const k = 1 - back(p, SLIDE.over), d = slideFrom(l, img); return { x: d[0] * k, y: d[1] * k }; } },
+};
+const slideFrom = (l, img) => ({ left: [-(l.x + img.width), 0], right: [1080 - l.x, 0], top: [0, -(l.y + img.height)], bottom: [0, 1920 - l.y] })[l.from ?? 'left'];
+
+export async function layerSprite(base, l) {
+  if (l.frames?.length) {
+    await Promise.all(l.frames.map(async (c, i) => writeFile(`${base}_${String(i).padStart(3, '0')}.png`, await c.encode('png'))));
+    return { pattern: `${base}_%03d.png`, w: l.frames[0].width, h: l.frames[0].height, intro: l.frames.length - 1, exit: 0, padX: 0, padY: 0, cycle: l.loop ? l.frames.length : 0 };
+  }
+  const img = l.image, { width: w, height: h } = img, move = ENTRANCES[l.enter ?? 'cut'];
+  if (move === undefined) throw new Error(`no entrance "${l.enter}": use ${Object.keys(ENTRANCES).join(', ')}`);
+  const rel = p => ({ x: 0, y: 0, s: 1, a: 1, ...(move ? move.pose(p, img, l) : {}) });
+  // The sprite is as big as everywhere the picture goes on its way in (sampled), so no frame is cut off.
+  let x0 = 0, y0 = 0, x1 = w, y1 = h;
+  for (let i = 0; move && i <= 64; i++) {
+    const r = rel(i / 64);
+    x0 = Math.min(x0, w / 2 + r.x - (w * r.s) / 2); x1 = Math.max(x1, w / 2 + r.x + (w * r.s) / 2);
+    y0 = Math.min(y0, h / 2 + r.y - (h * r.s) / 2); y1 = Math.max(y1, h / 2 + r.y + (h * r.s) / 2);
+  }
+  const padX = even(-x0 + (move ? 2 : 0)), padY = even(-y0 + (move ? 2 : 0)), cx = padX + w / 2, cy = padY + h / 2;
+  const pose = p => { const r = rel(p); return { x: cx + r.x, y: cy + r.y, s: r.s, a: r.a }; };
+  const seq = await sequence(base, img, { cw: even(x1 + padX + (move ? 2 : 0)), ch: even(y1 + padY + (move ? 2 : 0)), ax: w / 2, ay: h / 2, rest: { x: cx, y: cy }, intro: move ? { frames: move.frames, pose } : null });
+  return { ...seq, w, h, padX, padY, cycle: 0 };
+}
+
+// Where a caption goes in a shot with faces: a caption whose band (top to top + h) would cover a face moves to the clear band
+// just above or just below the faces, whichever is nearer, as long as that stays inside the area the apps leave clear.
+// faces are boxes on the screen {x, y, w, h} in pixels. With none, or no clear band, the caption stays where it was.
+export const SAFE = { x0: 160, x1: 920, y0: 290, y1: 1250 };
+export function clearOf(top, h, faces = [], safe = SAFE) {
+  const hit = faces.filter(f => f.x < safe.x1 && f.x + f.w > safe.x0);
+  const covers = y => hit.some(f => y < f.y + f.h && y + h > f.y);
+  if (!covers(top)) return top;
+  const fits = [Math.min(...hit.map(f => f.y)) - h - 24, Math.max(...hit.map(f => f.y + f.h)) + 24].filter(y => y >= safe.y0 && y + h <= safe.y1 && !covers(y));
+  return fits.length ? fits.reduce((a, b) => (Math.abs(a - top) <= Math.abs(b - top) ? a : b)) : top;
 }

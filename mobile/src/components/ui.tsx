@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   AppState, Pressable, Text as RNText, StyleSheet, useWindowDimensions, View,
   type PressableProps, type StyleProp, type TextProps as RNTextProps, type ViewStyle,
 } from 'react-native';
 import Animated, {
-  LayoutAnimationConfig, useReducedMotion, withTiming, type EntryAnimationsValues, type ExitAnimationsValues,
+  Easing, LayoutAnimationConfig, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence,
+  withTiming, type EntryAnimationsValues, type ExitAnimationsValues, type WithTimingConfig,
 } from 'react-native-reanimated';
 
 import { reelTime } from '@/data/store';
@@ -161,27 +162,127 @@ type BigWordsProps = {
   variant?: 'display' | 'displayMedium' | 'displaySmall';
   size?: number; // font size in pt, instead of a variant's (a title on a poster)
   dot?: string; // colour of the full stop; default orange (a style's name takes its colour)
+  mascot?: Mascot; // the full stop becomes a Dot that does this
   style?: StyleProp<ViewStyle>;
 };
 
-/** The big lowercase words. The last full stop is the orange dot. Static; onboarding animates its own. */
-export function BigWords({ words, variant = 'display', size, dot, style }: BigWordsProps) {
+/** The big lowercase words. The last full stop is the orange dot, still unless `mascot` gives it something to do. */
+export function BigWords({ words, variant = 'display', size, dot, mascot, style }: BigWordsProps) {
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const fontSize = size ?? type[variant].fontSize;
+  const k = Math.min(fontScale, DISPLAY_MAX_SCALE); // as Text draws it
   const last = words.length - 1;
   return (
     <View accessible accessibilityRole="header" accessibilityLabel={words.join(' ')} style={[s.words, { columnGap: fontSize * 0.22 }, style]}>
       {words.map((raw, i) => {
         const word = raw.toLowerCase();
         const dotted = i === last && word.endsWith('.');
-        return (
+        const text = (
           <Text key={i} variant={variant} style={{ fontSize }}>
             {dotted ? word.slice(0, -1) : word}
-            {dotted && <RNText style={{ color: dot ?? colors.accent }}>.</RNText>}
+            {dotted && !mascot && <RNText style={{ color: dot ?? colors.accent }}>.</RNText>}
           </Text>
+        );
+        if (!dotted || !mascot) return text;
+        return (
+          <View key={i} style={s.dotted}>
+            {text}
+            <Dot size={fontSize * k} line={displayType(fontSize).lineHeight * k} color={dot} mascot={mascot} />
+          </View>
         );
       })}
     </View>
+  );
+}
+
+// ---------- Dot ----------
+
+/** Something for the dot to do: blink like a record light, hop, or buzz with two rings. */
+export type Mascot = 'rec' | 'hop' | 'buzz';
+
+// TikTok Sans Bold's full stop, in em: its advance, and the dot in it, 0.052 in from either side.
+const STOP = { advance: 0.285, dot: 0.18, side: 0.052 };
+
+// Each step of a loop: how long it takes, where it ends, its curve. The loops are 1.5 s (Mascot.dc.html).
+type Step = [ms: number, to: number, easing?: WithTimingConfig['easing']];
+const loop = (steps: Step[]) =>
+  withRepeat(withSequence(...steps.map(([duration, to, easing = Easing.linear]) => withTiming(to, { duration, easing }))), -1);
+
+const REC: Step[] = [[750, 1], [90, 0.15], [330, 0.15], [90, 1], [240, 1]];
+// The hop: ms, lift in em, width, height, curve. Squash, up stretched, down, squashed on landing, round again, rest.
+const HOP: [number, number, number, number, WithTimingConfig['easing']][] = [
+  [120, 0, 1.25, 0.7, Easing.bezier(0.3, 0.6, 0.4, 1)],
+  [330, -0.62, 0.9, 1.12, Easing.bezier(0.2, 0.7, 0.3, 1)],
+  [300, 0, 1.3, 0.65, Easing.bezier(0.7, 0, 0.8, 0.4)],
+  [120, 0, 1, 1, motion.ease],
+  [630, 0, 1, 1, Easing.linear],
+];
+const BUZZ: Step[] = [...[-3, 3, -3, 3, -3, 3, -3, 3, 0].map((x): Step => [60, x]), [960, 0]];
+const RING: Step[] = [[675, 1, motion.ease], [825, 1]]; // 0 to 1: grows to 4.2x as it fades
+
+type DotProps = {
+  size: number; // the words' font size as drawn (Dynamic Type included)
+  line: number; // their line height as drawn
+  color?: string; // default orange
+  mascot?: Mascot;
+  style?: ComponentProps<typeof Animated.View>['style']; // on the dot's place: scaling it scales the dot from its centre
+};
+
+/**
+ * The full stop as a view, so it can move: the size of TikTok Sans Bold's and on the same baseline. Put it at the end
+ * of a row with its words, aligned to the bottom. Still with Reduce Motion.
+ */
+export function Dot({ size, line, color, mascot, style }: DotProps) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const lift = useSharedValue(0);
+  const wide = useSharedValue(1);
+  const tall = useSharedValue(1);
+  const shake = useSharedValue(0);
+  const lit = useSharedValue(1);
+  const ring1 = useSharedValue(0);
+  const ring2 = useSharedValue(0);
+  const act = reduced ? undefined : mascot;
+
+  useEffect(() => {
+    if (act === 'rec') lit.set(loop(REC));
+    if (act === 'hop') {
+      lift.set(loop(HOP.map(([ms, y, , , e]): Step => [ms, y * size, e])));
+      wide.set(loop(HOP.map(([ms, , x, , e]): Step => [ms, x, e])));
+      tall.set(loop(HOP.map(([ms, , , y, e]): Step => [ms, y, e])));
+    }
+    if (act === 'buzz') {
+      shake.set(loop(BUZZ));
+      ring1.set(loop(RING));
+      ring2.set(withDelay(180, loop(RING)));
+    }
+    // Setting a value stops its loop.
+    return () => {
+      [lift, shake, ring1, ring2].forEach((v) => v.set(0));
+      [wide, tall, lit].forEach((v) => v.set(1));
+    };
+  }, [act, size]);
+
+  const moving = useAnimatedStyle(() => ({
+    opacity: lit.get(),
+    transform: [{ translateX: shake.get() }, { translateY: lift.get() }, { scaleX: wide.get() }, { scaleY: tall.get() }],
+  }));
+  const spread1 = useAnimatedStyle(() => ({ opacity: 0.9 * (1 - ring1.get()), transform: [{ scale: 1 + 3.2 * ring1.get() }] }));
+  const spread2 = useAnimatedStyle(() => ({ opacity: 0.9 * (1 - ring2.get()), transform: [{ scale: 1 + 3.2 * ring2.get() }] }));
+
+  const d = STOP.dot * size;
+  const disc = { position: 'absolute', left: STOP.side * size, width: d, height: d, borderRadius: d / 2 } as const;
+  const fill = color ?? colors.accent;
+  // The font is 1.3 em tall, centred in its line, with the baseline 0.3 em above its foot; the dot dips 0.005 em below.
+  const above = (line - 1.3 * size) / 2 + 0.295 * size;
+  return (
+    <Animated.View style={[{ width: STOP.advance * size, height: d, marginBottom: above }, style]}>
+      {act === 'buzz' && [spread1, spread2].map((spread, i) => (
+        <Animated.View key={i} style={[disc, { borderWidth: 2, borderColor: fill }, spread]} />
+      ))}
+      <Animated.View style={[disc, { backgroundColor: fill }, act === 'rec' && [s.rec, { shadowColor: fill }], moving]} />
+    </Animated.View>
   );
 }
 
@@ -318,6 +419,8 @@ const s = StyleSheet.create({
   pending: { opacity: 1 },
   label: { fontSize: type.body.fontSize, lineHeight: type.body.lineHeight, fontWeight: '600', textAlign: 'center' },
   words: { flexDirection: 'row', flexWrap: 'wrap' },
+  dotted: { flexDirection: 'row', alignItems: 'flex-end' },
+  rec: { shadowOpacity: 0.8, shadowRadius: 9, shadowOffset: { width: 0, height: 0 } },
   row: { flexDirection: 'row' },
   centre: { alignItems: 'center' },
 });

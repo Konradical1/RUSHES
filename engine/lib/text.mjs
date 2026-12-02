@@ -24,6 +24,19 @@ if (existsSync(POSTER)) GlobalFonts.registerFromPath(POSTER, 'League Gothic');
 // 'Barlow Condensed' 600 700, 'Londrina Solid' 900. A weight a family lacks gets its nearest.
 for (const f of readdirSync(path.dirname(FONT))) if (f.endsWith('.ttf') && ![FONT, POSTER].includes(path.join(path.dirname(FONT), f))) GlobalFonts.registerFromPath(path.join(path.dirname(FONT), f));
 
+// Every canvas remembers the words drawn on it (canvas.says, in order), and a canvas drawn onto another passes them on, so pace() in
+// lib/pace.mjs can time the text a genre draws by itself without being told what it says. saysOf() reads it back.
+{
+  const ctx = Object.getPrototypeOf(createCanvas(1, 1).getContext('2d')), fill = ctx.fillText, draw = ctx.drawImage;
+  ctx.fillText = function (str, ...rest) { (this.canvas.says ??= []).push(String(str)); return fill.call(this, str, ...rest); };
+  ctx.drawImage = function (img, ...rest) { const w = img?.says && saysOf(img); if (w) (this.canvas.says ??= []).push(w); return draw.call(this, img, ...rest); };
+}
+// What a canvas says: letters drawn one at a time join into their words, and a second pass over the same text (a drop, a shadow) counts once.
+export function saysOf(c) {
+  const s = c?.says ?? [], p = s.findIndex((_, k) => s.length % (k + 1) === 0 && s.every((x, i) => x === s[i % (k + 1)])) + 1;
+  return s.slice(0, p).map(x => (x.length === 1 ? x : ` ${x} `)).join('').replace(/\s+/g, ' ').trim();
+}
+
 // ---------------------------------------------------------------- words: which are on screen, and when
 
 // What is shown of a line: stage directions for the voice ("[shouting]") are never drawn. "[bleep]" (a name taken out of a quote) stays: textCanvas draws it as a black bar.
@@ -73,6 +86,30 @@ export function groupWords(text, fits = () => true) {
     if (/^\S+,$/.test(groups[i]) && both.split(' ').length <= 3 && fits(both)) groups.splice(i, 2, both);
   }
   return groups;
+}
+
+// ---------------------------------------------------------------- reading time (research: pacing.md rules every time number)
+
+// Reading time is law: text the story needs stays fully on screen for readTime(text) seconds. ENTER for it to land, GLANCE to find it
+// (the eyes settle about 0.33 s after a cut, plus one fixation), its characters at CPS (CPS_CAPS for capitals: they read slower), DWELL
+// before it goes (pacing.md's SETTLE: that name is the motion curve below); never under GLANCE_MIN. Typed text counts from its last letter (one a frame) instead of ENTER.
+export const ENTER = 0.2, GLANCE = 0.5, CPS = 15, CPS_CAPS = 13, DWELL = 0.3, GLANCE_MIN = 1.2;
+// A shot that carries a line or text lasts SHOT_MIN (settle 0.33 s, about 1 s to recognise a picture, 0.3); a silent photo STILL_MIN.
+export const SHOT_MIN = 1.6, STILL_MIN = 1.2;
+// Quiet before the payoff's line and the hold after its last word; the most of a narrated reel the voice may fill.
+export const PRE_PAYOFF = 0.5, POST_PAYOFF = 1.2, TALK_MAX = 0.7;
+export const isCaps = s => /\p{Lu}/u.test(s) && s === s.toUpperCase();
+export function readTime(str, { caps = isCaps(shown(String(str ?? ''))), typed = false } = {}) {
+  const n = shown(String(str ?? '')).length;
+  return n ? Math.max(GLANCE_MIN, (typed ? n / FPS : ENTER) + GLANCE + n / (caps ? CPS_CAPS : CPS) + DWELL) : 0;
+}
+// One or two fixations: 16 characters and 3 words at most. Only such text may sit under a voice that says something else.
+export const glanceable = str => { const s = shown(String(str ?? '')); return s.length <= 16 && s.split(' ').length <= 3; };
+// Does the line say this text? 75 % of its words in the line: then the voice reads it to the viewer, who needs no time of their own.
+const tokens = s => shown(String(s ?? '')).toLowerCase().replace(/[’']/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+export function reads(line, str) {
+  const heard = new Set(tokens(line)), w = tokens(str);
+  return w.length > 0 && w.filter(x => heard.has(x)).length >= 0.75 * w.length;
 }
 
 // When each group is up. Time is shared by letters (plus the pause a comma or a full stop takes in speech),

@@ -15,7 +15,7 @@
 //   group: parts of one graphic share it (stagger), so crowded() does not count them twice. name: what crowded() calls it.
 // A tint(...) goes in the same list: a full-screen flash, dim, grey or vignette done by ffmpeg under every layer.
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
-import { textCanvas, shown, SAFE, contactOf, FPS, OUT } from './text.mjs';
+import { textCanvas, shown, SAFE, contactOf, FPS, OUT, CPS, readTime, reads } from './text.mjs';
 
 export { createCanvas, loadImage, SAFE, FPS };
 export { OUT, HIT, IN, MOVE, bez, backOut, spring, SETTLE, SPRING, inFrames, outFrames, ENTRANCES, contactOf } from './text.mjs';
@@ -177,10 +177,23 @@ function bubble(str, s, max) {
   lines.forEach((l, i) => ctx.fillText(l, px, py + lh * i + lh / 2));
   return c;
 }
-// The layers for a chat shown from t0 for dur seconds. Too many words for the area: the type shrinks, then the earliest lines go.
+// What a chat shows (pacing.md 4.9 rule 4): its lines without emoji, links or handles. The line the narrator reads out (say) alone,
+// so the voice can go over it; else at most 2 bubbles and 80 characters, ending on the last (usually the doubt the payoff answers).
+export function chatLines(said, say = '') {
+  const lines = said.map(l => String(l).replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[⃣‍️]/gu, '').replace(/\s+/g, ' ').trim()).filter(l => l && !/https?:|www\.|@\w/i.test(l));
+  const quoted = lines.findLast(l => reads(say, l));
+  if (quoted) return [quoted];
+  while (lines.length > 2 || (lines.length > 1 && lines.join('').length > 80)) lines.shift();
+  return lines;
+}
+// Bubble k lands 0.15 s in, each one 0.25 s plus its characters at CPS after the one before; the last is up its whole reading time.
+const landings = (lines, t0) => lines.reduce((at, l, k) => [...at, k ? at.at(-1) + 0.25 + lines[k - 1].length / CPS : t0 + 0.15], []);
+export const chatNeed = lines => (lines.length ? landings(lines, 0).at(-1) + readTime(lines.at(-1)) : 0);
+// The layers for a chat shown from t0 for dur seconds, its bubbles landing at reading pace (a short slot never makes them faster: the
+// timeline gives a chat chatNeed). Too many words for the area: the type shrinks, then the earliest lines go.
 export function chatThread(said, { t0 = 0, dur = 2, ...st } = {}) {
   const s0 = { ...CHAT, ...st }, top = SAFE.y0 + (s0.caption ? 90 : 30), room = 1080 - top; // above the captions' band
-  let lines = said.map(l => String(l).replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[⃣‍️]/gu, '').replace(/\s+/g, ' ').trim()).filter(l => l && !/https?:|www\.|@\w/i.test(l));
+  let lines = chatLines(said);
   let s = s0, label, bubbles, height;
   for (;;) {
     label = text('a friend', { size: Math.round(s.size * 0.6), weight: '700', color: s.label, maxWidth: 600 });
@@ -189,11 +202,11 @@ export function chatThread(said, { t0 = 0, dur = 2, ...st } = {}) {
     if (height <= room || lines.length <= 1) break;
     if (s.size > 40) s = { ...s, size: Math.round(s.size * 0.9) }; else lines = lines.slice(1);
   }
-  const step = Math.max(0.25, Math.min(0.7, (dur - 0.9) / Math.max(1, bubbles.length)));
+  const at = landings(lines, t0);
   let y = top + Math.max(0, (room - height) / 2);
   const group = `chat${++groups}`, out = [{ image: label, x: SAFE.x0 + 6, y, t0: t0 + 0.15, t1: t0 + dur, enter: 'fade', group }];
   y += label.height - 6;
-  bubbles.forEach((image, k) => { out.push({ image, x: SAFE.x0 + 10, y, t0: t0 + 0.15 + k * step, t1: t0 + dur, enter: 'rise', group }); y += image.height + 18; });
+  bubbles.forEach((image, k) => { out.push({ image, x: SAFE.x0 + 10, y, t0: at[k], t1: t0 + dur, enter: 'rise', group }); y += image.height + 18; });
   return out;
 }
 
@@ -230,10 +243,9 @@ export function crowded(layers, gap = 6) {
 //   vignette   the corners darken (amount 0.4 is ffmpeg's usual, 1 is black corners), in over 18, out over 9
 // `in` frames ease with OUT and `out` frames with IN. It goes in the list dress() returns, like a layer, and may carry a sound.
 export const TINTS = { flash: { amount: 0.45, color: 'white' }, dim: { amount: 0.42, in: 15, out: 9 }, grey: { amount: 1, in: 18, out: 9 }, vignette: { amount: 0.4, in: 18, out: 9 } };
-const NOTHING = createCanvas(2, 2); // a tint carries an empty picture, so a list filter that keeps only layers with a picture keeps it
 export function tint(kind, { t0, t1 = Infinity, ...o } = {}) {
   if (!TINTS[kind]) throw new Error(`no tint "${kind}": use ${Object.keys(TINTS).join(', ')}`);
-  return { ...TINTS[kind], ...o, tint: kind, t0, t1: kind === 'flash' ? t0 + 3 / FPS : t1, image: NOTHING };
+  return { ...TINTS[kind], ...o, tint: kind, t0, t1: kind === 'flash' ? t0 + 3 / FPS : t1 };
 }
 // At most 3 full-screen flashes a reel, never two within 1 s, never above 0.45 (WCAG 2.3.1; motion.md): the rest are left out, loudly.
 export function capFlashes(tints) {

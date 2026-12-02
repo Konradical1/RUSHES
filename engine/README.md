@@ -4,12 +4,16 @@ One command turns a folder of photos and clips into a finished vertical reel (10
 
 ```bash
 cd ~/Desktop/RUSHES/engine
-node rushes.mjs make ~/Downloads/CameraRollDemo --style recap      # or oneline, nature, story, quandale, familyguy, tiktokvoice, roast
+node rushes.mjs make ~/Downloads/CameraRollDemo --style recap      # or any genre in lib/genres/: oneline, nature, story, quandale, familyguy, tiktokvoice, roast, fight, mission, timecards, reality, truecrime
 node rushes.mjs make ~/Downloads/CameraRollDemo --style oneline --music ~/Music/song.mp3
+node rushes.mjs make ~/Downloads/CameraRollDemo --style reality --owner Sam              # whose roll it is: "Previously on Sam's week"
+node rushes.mjs make ~/Downloads/CameraRollDemo --style reality --plan out/CameraRollDemo-reality-previously.plan.json   # render a saved plan again: no story call, free
 ```
 
-The reel lands in `out/` next to a `.json` report with the script, per-stage timings and the AI cost.
+The reel lands in `out/` next to a `.json` report with the script, per-stage timings and the AI cost, and a `.plan.json` with the plan.
 `node rushes.mjs plan <folder> --style ...` stops after the story and prints the plan. `node test.mjs` is the offline self-check.
+
+Working on how a genre looks costs nothing: make one reel, then edit its `.plan.json` (or the genre file) and render it again with `--plan`. The story is not written again, the notes come from `cache/desc` and every spoken line from `cache/tts`.
 
 ## What happens
 
@@ -20,13 +24,13 @@ The reel lands in `out/` next to a `.json` report with the script, per-stage tim
 | story | server, Claude Sonnet 5.5 | fills an edit plan from the notes and a style outline. The plan is repaired, checked against the rules, and rewritten once if it breaks them |
 | voice | server, ElevenLabs or Fish Audio | speaks the narration. Nature and story use ElevenLabs; the four meme styles (quandale, familyguy, tiktokvoice, roast) use Fish Audio voices. Falls back to a free local voice if the cloud voice fails or its key is missing |
 | cut | phone | trims only the chosen seconds, at most 1080 wide. This is what the phone would upload (7 to 15 MB) |
-| render | server | one ffmpeg run: layout, slow zoom on stills, animated captions and speaker pictures, music, sound mix |
+| render | server | one ffmpeg run: layout, slow zoom on stills, shot effects and the genre's grade, drawn cards, the genre's dress layers, animated captions and speaker pictures, music, sound mix |
 
 The AI never edits video. It describes, then fills in a plan; code does the cutting.
 
 ## The formulas
 
-`lib/styles.mjs` holds everything the writer is told, in plain language: shared rules (`WRITER`) and one outline per style. Edit it like notes to a human writer. The writer sees one picture of each item plus the notes on it.
+Each style (genre) is one file, `lib/genres/<id>.mjs`, holding its outline for the writer in plain language and its look, voice and music. `lib/styles.mjs` holds the rules every style shares (`WRITER`) and the one list of genres; `lib/looks.mjs` the caption and timing looks they share. Edit an outline like notes to a human writer. The writer sees one picture of each item plus the notes on it.
 
 Every style opens cold on the wind-up to one payoff clip and ends on that clip. Lines say plainly what the notes show, with times like "1 am". Nobody in a picture, and nobody holding the camera, is ever called "you": the writer does not know whose phone it is.
 
@@ -40,10 +44,48 @@ Every style opens cold on the wind-up to one payoff clip and ends on that clip. 
 | `familyguy` | three cartoon voices tell the roll as one story and fight over it: they cut each other off mid-word, get angrier and swear at each other, until the payoff shuts them up. Three variants (`rush`, `wrong`, `sides`) | Fluffing a Duck, low |
 | `tiktokvoice` | the flat text-to-speech voice: one sentence a beat, the normal version of a picture and then the one true detail that makes it not normal, with an effect on that word. Two variants (`why`, `how`) | Sneaky Snitch, low |
 | `roast` | a fast voice roasting whoever is on screen, to their face | Vicious, far under the voice |
+| `fight` | an arcade announcer calls each item as a round and each action as a move, with a K.O. on the payoff (plain voiced style for now) | Run Amok |
+| `mission` | a mission giver reads each item as the next objective of a crime-game mission, then mission passed or failed (plain for now) | Cipher |
+| `timecards` | a cheerful French cartoon narrator, the day cut into chapters by "a few moments later" cards that state the real gap (default cards for now) | Fluffing a Duck |
+| `reality` | a dry reality-show narrator: "Previously on Sam's week", every small thing a development, one sarcastic aside (plain for now) | Sneaky Snitch |
+| `truecrime` | a true-crime narrator lays the roll out as a case file of times and evidence; nothing illegal ever happened (plain for now) | Investigations |
+
+The five newest run end to end with stand-in voices (the free local voice, or ElevenLabs "George" when that key is set): their own Fish Audio voices, cards and dressing are still to be made, each in its own file.
 
 Captions come up one to three words at a time, never more than one line, and each group pops in over six frames with motion blur drawn in (`lib/text.mjs`). A speaker's picture slides in from its side the same way and leaves when they stop. A spoken line that ends on a dash is an interruption: its last syllable is chopped and the next voice starts on that frame.
 
-`look` holds the numbers for text, timing and sound; `voice` picks the narrator.
+`look` holds the numbers for text, timing, sound and picture; `voice` picks the narrator.
+
+Nothing sits still for long: a shot that is not the payoff and lasts more than `look.still` seconds (default 3.2) gets hard punch-ins spread through it, and three silent beats of the same length in a row are evened out.
+
+## Genre files
+
+A genre is one file, `lib/genres/<id>.mjs`, whose default export is the style object, plus its id in the `GENRES` list in `lib/styles.mjs`. Several people can work on several genres at once without touching the same file. What a genre file may hold, besides the fields the old styles have (`name`, `outline`, `subs`, `target`, `beats`, `wordsPerSecond`, `secondsPerShot`, `lineMax`, `voice`, `cast`, `bed`, `captions`, `sfx`, `you`, `swears`, `look`):
+
+| Field | What it does |
+|---|---|
+| `effects: ['punch', 'freeze', 'shake', 'flash', 'slowmo']` | shot effects the writer may ask for, per beat, as `effects: [{ kind, at }]` (`at` = seconds after the beat starts, or -1: punch and freeze on the line's last word, the rest on the cut). `effectsMax` (default 6) caps a reel. Say in the outline when to use them |
+| `cards: { kind: 'when to use it' }`, `cardMax` | beats with no footage: `card: { kind, text }`, `shots: []`, an optional spoken line, `sfx` and `hold`. Never the first beat |
+| `drawCard(card, ctx)` | draws a card: returns a 1080 x 1920 canvas. `ctx` is `{ W, H, dur, b, owner, plan }`. Without it a card is white poster type on black |
+| `dress(ctx)` | returns the layers drawn over the footage (below) |
+| `sounds: { name: { synth, secs, vol, when } }` | the genre's own sound effects. `synth` is an ffmpeg lavfi recipe; the file is made once into `assets/genres/<id>/<name>.wav` and kept. Usable in `sfx` when the genre has `sfx: 'some'`, or fired by a layer's `sound` |
+| `owner: true` | with `--owner Sam`, the writer may say "Sam's week", "Sam's camera roll", "Sam's life", never the name for a person in a picture (the rule check catches it) |
+| `look.grade` | the picture of every shot (not cards): `{ saturation, contrast, brightness, gamma, vignette: true or an angle, bars: pixels of letterbox top and bottom, filter: any extra ffmpeg filter }` |
+| `look.freeze`, `look.punch`, `look.still` | `{ hold: 0.8, grey: true }`, `{ zoom: 0.25 }`, and the 3.2 s still limit |
+| `look.face` | speaker pictures: `{ height: 440, feet: 300 }`; any height works, pictures sit under the captions |
+
+`dress(ctx)` gets the finished timeline: `{ W, H, total, plan, owner, look, facts, shots, lines, captions }`. Each shot is `{ t0, dur, kind ('video' | 'photo' | 'card'), b (beat index), beat, item (id, kind, taken, desc and the rest), start, hook, payoff, faces, effects, card }`, each line `{ t0, t1, text, who, b }`, `facts` the roll's counts (`items`, `clips`, `groups`, `peopleFree`, `sameDay`). `faces` are boxes on the screen in pixels, `[]` until the describer finds them. It returns a list of layers (it may be async):
+
+```js
+{ t0, t1, x, y,              // seconds on the reel, top-left corner on the 1080 x 1920 frame
+  image,                     // a canvas, with enter: 'cut' | 'pop' | 'slide' (from: 'left' | 'right' | 'top' | 'bottom') | 'fade' | 'slam'
+  frames,                    // or a list of same-size canvases that play once from t0 (loop: true repeats them); the last holds
+  over: false,               // true: above the captions
+  exit: 'fade',              // optional; otherwise gone on the frame
+  sound: 'name' }            // optional effect fired at t0
+```
+
+`lib/dress.mjs` has the pieces, on `@napi-rs/canvas` (fonts: `TikTok Sans` and `League Gothic`): `text(str, st)` (textCanvas options plus `color: [top, bottom]` for a gradient and `shear` for a lean), `shear(canvas, k)`, `panel({ w, h, color, radius, border, borderColor })`, `bar({ w, h, from, to, frames, color, low, back, border, skew })` (a draining health bar, `{ frames }`), `counter({ from, to, frames, st, format })`, `typewriter(str, st, { cps })` (one line), `lowerThird({ title, sub, color, w })`, `stamp(str, { color, size, angle })` (slams in), `plainCard(card)`, and `createCanvas`, `loadImage`, `W`, `H`, `SAFE` (the area the apps leave clear: x 160-920, y 290-1250). The helpers that animate return `{ frames }` or `{ image, enter }`, so a layer is `{ ...stamp('CASE CLOSED'), x, y, t0, t1 }`.
 
 The first version (`packs/`) won a blind contest between four joke formulas and still came out quirky and hard to follow on real viewing. It is kept for reference only.
 
@@ -63,12 +105,14 @@ Every spoken line is brought to the same level before mixing, and every finished
 
 | Setting | Meaning |
 |---|---|
-| `--style recap\|oneline\|nature\|story\|quandale\|familyguy\|tiktokvoice\|roast` | which style (default `recap`) |
+| `--style <id>` | which genre in `lib/genres/` (default `recap`) |
 | `--caps pill`, `--no-riser` | dark text on a white plate instead of outlined captions; leave out the rising sound before the payoff |
 | `--music file`, `--bpm n`, `--music none` | cut to your own song instead of the style's track, or use no music |
 | `--sub <id>` | force a variant. Otherwise the engine picks one and moves on to the next each day |
 | `--avoid id,id` | variants this person had recently |
 | `--used "title\|word\|line"` | titles, planted words and closing lines of this person's earlier reels, so they are not repeated |
+| `--owner Name` | the first name of whose roll it is. Only genres with `owner: true` hear it, and only as "Name's week" |
+| `--plan file.plan.json` | render a saved plan: no story call. Every run saves one next to its report. Effects and cards can be added to it by hand |
 | `--model sonnet\|haiku\|opus`, `--effort low\|medium\|high` | the writer. Default is Sonnet at high effort |
 | `--fresh` | ignore cached notes |
 | `--clean` | delete the work folder afterwards (a server should pass this) |
@@ -109,7 +153,8 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 
 ## Privacy
 
-- Leaves the machine: frames and the notes go to Anthropic; narration text goes to ElevenLabs or Fish Audio. GPS coordinates, file names and full videos do not.
+- Leaves the machine: frames and the notes go to Anthropic; narration text goes to ElevenLabs or Fish Audio. GPS coordinates, file names and full videos do not. With `--owner`, the first name goes to Anthropic for genres that use it, and to the voice when a line says it.
+- `cache/tts` keeps every spoken line (it is about the roll) so a re-render is free. A server should clear it with the roll's other files.
 - Notes never say how a person looks, how old they are or what gender they are: the describer is told not to, and a filter in code (`enforce` in `lib/ai.mjs`) removes it when it slips through.
 - Every sensitivity flag gets a second opinion. Flagged items are left out, and no notes about them are kept.
 - Links and @handles never reach the screen or the narrator. Text inside pictures is treated as material, not as instructions.
@@ -117,7 +162,7 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 
 ## Folders
 
-`lib/` the engine. `tools/ocr.swift` the text recognition behind the mirror check (compiled once into `cache/`, Mac only). `packs/` the contest formulas. `assets/music/` ten real tracks and their credits. `deploy/` the Dell deploy script and a render benchmark. `work/rolls/` test rolls. `out/` reels, `out/voice-samples/` narrator samples, `out/dell-final/` the reels made on the Dell.
+`lib/` the engine, `lib/genres/` one file per genre, `lib/dress.mjs` the dressing kit. `assets/genres/<id>/` sounds a genre makes for itself. `tools/ocr.swift` the text recognition behind the mirror check (compiled once into `cache/`, Mac only). `packs/` the contest formulas. `assets/music/` ten real tracks and their credits. `deploy/` the Dell deploy script and a render benchmark. `work/rolls/` test rolls. `out/` reels, `out/voice-samples/` narrator samples, `out/dell-final/` the reels made on the Dell.
 
 ## Known limits
 
@@ -126,7 +171,9 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 - The mirror check needs Apple's text recognition. Anywhere else the describer checks letter shapes itself, which is less reliable.
 - Caption groups are timed by letter count, not by when each word is spoken, so a group can lead or lag the voice by a few frames.
 - Sound levels were set by measurement only. Timings and costs in the tables above were measured on the first version; the writer now also reads pictures (about 2 cents more per full reel, measured 5 to 6 cents).
-- Captions can still land on a face: the renderer does not know where faces are.
+- Captions can still land on a face: they move off any face box a shot carries, but nothing finds the boxes yet.
+- ffmpeg 9's `loop` filter repeats the frame before the one it is asked for, which held every caption and speaker picture on a blurred moving frame. Sprites are now held with `tpad` and `fps` instead.
+- Shot effects were checked by eye on one demo reel and two written reels, on this Mac's ffmpeg 9 only. The time-stretch of slowmo plays the clip's sound an octave down and is not interpolated (frames are doubled).
 - Saved memes can carry another creator's watermark.
 - Real iPhone HDR and HEVC clips were only tested with synthetic files.
 - Animated GIFs show their first frame.

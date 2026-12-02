@@ -14,7 +14,7 @@ import { Caps, Glow, Grain, Poster, Shade, Streak, StyleTag } from '@/components
 import { Wordmark } from '@/components/brand';
 import { Action, shareReel, type Insets } from '@/components/home/ReelPage';
 import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
-import { Avatar, BigWords, Button, Countdown, Press, Text, useNow } from '@/components/ui';
+import { Avatar, BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
 import { CONSENT, reelTime, useReels, useStore } from '@/data/store';
 import type { Job, Reel, RollItem } from '@/data/types';
 import { land, pop, stamp, tap } from '@/lib/feedback';
@@ -39,11 +39,15 @@ export function useDay() {
   const { me, job } = useStore();
   const reels = useReels();
   const today = isoDate(new Date());
-  const reel = reels.find((r) => r.userId === me.id && r.day === today && r.kind === 'daily');
+  useEffect(() => setDevClock(me.devHome ? DEV_CLOCK[me.devHome] : null), [me.devHome]);
+  const reel = me.devHome ? undefined : reels.find((r) => r.userId === me.id && r.day === today && r.kind === 'daily');
   // A finished job whose reel the store is still fetching counts as making, so the make button doesn't flash back.
   const making = !!job && (MAKING.includes(job.status) || (job.status === 'done' && !!job.reelId && !reels.some((r) => r.id === job.reelId)));
   return { reel, making };
 }
+
+// Dev tools (Profile > dev > Home shows): the time of day each choice moves the clock to, in minutes.
+const DEV_CLOCK = { countdown: 15 * 60, hour: 20 * 60 + 40, ready: 21 * 60 + 30 };
 
 /** Page 1 of Home: your day (the roll, the countdown, Make my reel), the reel being made, or your reel once it exists. */
 export function DayPage(props: Props) {
@@ -62,7 +66,7 @@ const clockOf = (now: number): Clock => {
   return { to, hour: Math.ceil((to - now) / 1000) < 3600 };
 };
 /** Before 9 pm: the 9 pm being counted to is today's. */
-const isEarly = (to: number) => new Date(to).getDate() === new Date().getDate();
+const isEarly = (to: number) => new Date(to).getDate() === new Date(clockNow()).getDate();
 
 /**
  * The countdown, glowing, over today's poster: today's photos and videos as a fanned stack with the newest in front,
@@ -75,7 +79,7 @@ function Day({ height, insets, friendsBelow, making }: Props & { making: boolean
   const { roll } = useStore();
   const reduced = useReducedMotion();
   // Told by the Hero, which ticks; this page re-renders only when one of the two changes.
-  const [clock, setClock] = useState(() => clockOf(Date.now()));
+  const [clock, setClock] = useState(() => clockOf(clockNow()));
   const [reviewing, setReviewing] = useState(false);
 
   const scale = Math.min(fontScale, FIXED_MAX_SCALE);

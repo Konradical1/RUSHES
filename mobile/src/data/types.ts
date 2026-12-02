@@ -36,6 +36,7 @@ export type Me = {
   id: string; // '' when signed out
   onboarded: boolean; // phone; false again after sign out
   onboardingPage: number; // phone; 0-based, 0..7
+  devHome?: 'countdown' | 'hour' | 'ready'; // phone; dev tools: Home's clock moved there, today's reel hidden
   replay?: boolean; // phone; dev tools: walking onboarding again while signed in, so it does not skip to Home
   under13Lock: boolean; // phone; an under-13 answer locks the app across relaunches
   username: string; // server; '' until createProfile

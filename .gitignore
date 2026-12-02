@@ -9,3 +9,4 @@ cache/
 
 # local only
 docs/video-transcripts-local/
+/.claude/

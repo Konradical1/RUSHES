@@ -299,5 +299,7 @@ From other rolls, never reuse: "pancake forgery," "After that, I will befriend t
     siren: { synth: "aevalsrc='0.4*sin(2*PI*760*t+85*sin(2*PI*1.7*t))*min(1,t*12)*min(1,(1.8-t)*5)':s=48000", secs: 1.8, vol: 0.55 }, // fired by the wanted poster
   },
   dress,
-  look: { ...VOICED, outro: 2.4, clipVol: 0.25, voVol: 2.8, fxVol: 0.6, bedVol: 0.2, subtitles: false, punch: { zoom: 0.3 } }, // the voice stays on top of the effects; dress draws the captions; the payoff holds 2.4 s so AT LARGE SINCE 7 PM is read
+  // the voice stays on top of the effects; dress draws the captions; the payoff holds 2.4 s so AT LARGE SINCE 7 PM is read; a charge is
+  // stamped when the line says it, so a long one the line does not say sends the plan back (P2), and the voice never waits for it
+  look: { ...VOICED, outro: 2.4, clipVol: 0.25, voVol: 2.8, fxVol: 0.6, bedVol: 0.2, subtitles: false, punch: { zoom: 0.3 }, labelRead: 'said' },
 };

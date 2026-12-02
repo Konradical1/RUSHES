@@ -5,7 +5,7 @@
 // the narrator's lines as plain cream subtitles; a warm grade.
 import { VOICED, threadOf } from '../looks.mjs';
 import { text, plate, createCanvas, seeded, IN, W, H, SAFE, FPS } from '../dress.mjs';
-import { clearOf } from '../text.mjs';
+import { clearOf, sentences } from '../text.mjs';
 
 const INK = '#24163f', CREAM = '#fff6e2', SEA = '#0d3550';
 const SUB_BOTTOM = 1236; // subtitles sit on the bottom of the area the apps leave clear (y 290-1250)
@@ -136,7 +136,7 @@ function bubbles() {
 // A line he says, as dark type on a flat cream plate: the whole line at once (two lines of 48 px at most, the type scale's subtitle
 // size, else one plate a sentence). The text is 712 px at most, so the plate with its 24 px sides stays inside the safe area's 760.
 const SUB = { size: 48, color: INK, maxWidth: 712, maxLines: 2 };
-const parts = str => (text(str, SUB).size >= SUB.size ? [str] : str.match(/[^.!?…]+[.!?…]*/g)?.map(s => s.trim()).filter(Boolean) ?? [str]);
+const parts = str => (text(str, SUB).size >= SUB.size ? [str] : sentences(str));
 // The faces on screen in shot s from reel time a to b (a clip's box has the clip's own second as t; a photo's are there all along).
 const facesIn = (s, a, b) => (s?.faces ?? []).filter(f => s.kind !== 'video' || f.t == null || (f.t >= s.start + a - s.t0 - 0.3 && f.t <= s.start + b - s.t0 + 0.3));
 

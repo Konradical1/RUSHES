@@ -8,7 +8,7 @@
 import { fileURLToPath } from 'node:url';
 import { VOICED, threadOf } from '../looks.mjs';
 import { text, plate, panel, chatThread, stagger, W, H, FPS, SAFE } from '../dress.mjs';
-import { shareTime, clearOf, readTime } from '../text.mjs';
+import { shareTime, clearOf, readTime, sentences, glanceable } from '../text.mjs';
 
 const INK = '#0B0B0C', PAPER = '#F2F2F2', MUTED = '#8E9399', RED = '#C62828';
 const MONO = { font: 'Courier Prime', weight: '400' }, SANS = { font: 'IBM Plex Sans Condensed', weight: '600' };
@@ -16,9 +16,10 @@ const SHADOW = { drop: { x: 0, y: 2, blur: 10, color: 'rgba(0,0,0,0.8)' } }; // 
 const SUB_BOTTOM = 1236, SUPER_Y = 300;
 const SFX = f => fileURLToPath(new URL(`../../assets/sfx/truecrime/${f}`, import.meta.url));
 
-// "TUESDAY 7:01 PM": the item's real day and minute (the narrator says only the day and the part of the day).
+// "TUESDAY 7:01 PM": the item's real day and minute (the narrator says only the day and the part of the day). It sits over the subtitle,
+// so it must be glanceable (16 letters): when one day's name makes any super in the reel longer, every super has its day in three, "WED 7:01 PM".
 const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-const clockOf = taken => { const h = Number(taken.slice(11, 13)); return `${DAYS[new Date(taken).getDay()]} ${h % 12 || 12}:${taken.slice(14, 16)} ${h < 12 ? 'AM' : 'PM'}`; };
+const clockOf = (taken, short = false) => { const h = Number(taken.slice(11, 13)), d = DAYS[new Date(taken).getDay()]; return `${short ? d.slice(0, 3) : d} ${h % 12 || 12}:${taken.slice(14, 16)} ${h < 12 ? 'AM' : 'PM'}`; };
 // One line, no "11 HOURS EARLIER" under it (removed 2026-12-02): the narrator already says the gap ("the night before"), so it was a third
 // text with the subtitle, it said "2 DAYS EARLIER" under "Two days earlier", and its rounded hours disagreed with the two minutes on screen.
 
@@ -36,7 +37,7 @@ async function dress({ total, shots, lines, look }) {
   // Subtitles: whole sentences on a flat plate, each up for its share of the spoken line. Never over a chat: its bubbles are the words.
   for (const l of lines) {
     if (shots.find(s => l.t0 >= s.t0 - 1e-3 && l.t0 < s.t0 + s.dur)?.card?.kind === 'chat') continue;
-    const parts = l.text.match(/[^.!?]+[.!?]*["”]?/g)?.map(p => p.trim()).filter(Boolean) ?? [];
+    const parts = sentences(l.text);
     for (const p of shareTime(parts, l.t0, l.t1 - l.t0, 0.8)) {
       const image = plate(p.text, { ...SANS, size: 48, color: PAPER, maxWidth: 712, maxLines: 2 }, { fill: 'rgba(11,11,12,0.62)' });
       out.push({ image, x: Math.round((W - image.width) / 2), y: SUB_BOTTOM - image.height, t0: p.t0, t1: p.t1, enter: { kind: 'fade', frames: 4 }, over: true, name: 'subtitle' });
@@ -47,8 +48,9 @@ async function dress({ total, shots, lines, look }) {
   const threads = new Map(shots.filter(s => s.card?.kind === 'chat').map(s => [s, chatThread(s.card.lines, { ...look.chat, t0: s.t0, dur: s.dur })]));
   for (const th of threads.values()) starts.push(...th.map(l => l.t0));
 
-  // The title card: "CASE FILE", the doubted thing, a red rule, one after the other as one graphic, and a low boom on the cut to black.
-  // Their reading time is the card's own text (the pacing check reads card.text), so the layers are chrome.
+  // The title card: "CASE FILE" and the doubted thing on the cut to black with a low boom, a red rule under them 4 frames later, as one
+  // graphic. Their reading time is the card's own text, counted from the cut (the pacing check reads card.text and charges any words that
+  // come in later), so the layers are chrome.
   for (const s of shots.filter(x => x.kind === 'card' && x.card.kind !== 'chat')) {
     const name = String(s.card.text ?? '').replace(/^\s*case\s*file\s*[:\-–—.]?\s*/i, '').trim();
     const parts = [
@@ -58,10 +60,11 @@ async function dress({ total, shots, lines, look }) {
     ].filter(Boolean);
     const gaps = [20, 30], height = parts.reduce((n, p, k) => n + p.height + (k ? gaps[k - 1] ?? 30 : 0), 0);
     let y = Math.round(820 - height / 2);
-    const t0 = free(s.t0 + 0.2), moves = [{ kind: 'fade', frames: 8 }, { kind: 'drift', dist: 12 }, { kind: 'wipe', frames: 10 }].slice(-parts.length);
+    const t0 = free(s.t0), moves = [{ kind: 'fade', frames: 8 }, { kind: 'drift', dist: 12 }, { kind: 'wipe', frames: 10 }].slice(-parts.length);
     const laid = parts.map((image, k) => { const l = { image, x: Math.round((W - image.width) / 2), y, t0, t1: s.t0 + s.dur, enter: moves[k], read: 'chrome', name: `card ${k}` }; y += image.height + (gaps[k] ?? 30); return l; });
-    const st = stagger(laid, 4);
-    st[0].sound = 'boom'; st[0].soundAt = -F(t0 - s.t0); // on the cut, before the words
+    const st = stagger(laid, 0);
+    st.at(-1).t0 += 4 / FPS; // the rule
+    st[0].sound = 'boom'; st[0].soundAt = -F(t0 - s.t0); // on the cut
     out.push(...st);
     starts.push(st[0].t0);
   }
@@ -70,14 +73,14 @@ async function dress({ total, shots, lines, look }) {
   // never on the montage. The day and minute type from the cut at 30 letters a second (about 0.5 s, the length of the recordings) and are
   // done before the narrator's first word (look.lead and look.gap / 2), so the super and the subtitle never move at once. Only when it stays
   // up its reading time.
-  const seen = new Set();
+  const seen = new Set(), short = shots.some(s => s.t0 < payT && s.item?.taken && !glanceable(clockOf(s.item.taken)));
   let typed = 0;
   for (const s of shots) {
     const beat = s.beat ?? {}, it = s.item, end = s.t0 + s.dur;
     if (s.t0 >= payT || !it?.taken || seen.has(it.id) || shots.find(x => x.b === s.b) !== s) continue;
     if (beat.role === 'montage' || (!beat.say && !s.card && (beat.shots?.length ?? 0) > 1)) continue;
     seen.add(it.id);
-    const l1 = clockOf(it.taken), a = text(l1, { ...MONO, size: 48, color: PAPER, maxWidth: 4000, maxLines: 1, ...SHADOW });
+    const l1 = clockOf(it.taken, short), a = text(l1, { ...MONO, size: 48, color: PAPER, maxWidth: 4000, maxLines: 1, ...SHADOW });
     const t0 = free(s.t0); // on a chat, after its first bubble has risen
     if (end - t0 < readTime(l1, { typed: true })) continue;
     // On a chat the super is the thread's own time, 32 px over it on the bubbles' left edge, so the card is one block with one left edge.

@@ -6,7 +6,7 @@
 // Research: scratchpad genre-reality.md (concept, cards, sounds, punch list) and decisions.md (one story, reading time, one lead at a time).
 import { VOICED, threadOf } from '../looks.mjs';
 import { text, plate, panel, createCanvas, loadImage, W, H, SAFE, FPS, OUT } from '../dress.mjs';
-import { shareTime, clearOf, readTime, glanceable } from '../text.mjs';
+import { shareTime, clearOf, readTime, glanceable, sentences } from '../text.mjs';
 
 const PINK = '#FF2D87', YELLOW = '#FFE14D', INK = '#14061F';
 const SHOW = { font: 'Lilita One', weight: '400', color: '#ffffff' }; // the show's own type: the title, the text header, the strap
@@ -118,7 +118,7 @@ async function dress({ total, shots, lines, owner, plan }) {
   for (const l of lines) {
     if (l.b === 0 || shots.find(s => s.b === l.b)?.kind === 'card') continue;
     const t1 = l.b === n && sting != null ? Math.min(l.t1, sting) : l.t1;
-    const said = shareTime(l.text.match(/[^.!?]+[.!?]*/g)?.map(p => p.trim()).filter(Boolean) ?? [], l.t0, t1 - l.t0, 1).map(p => ({ ...p, image: subtitle(p.text) }));
+    const said = shareTime(sentences(l.text), l.t0, t1 - l.t0, 1).map(p => ({ ...p, image: subtitle(p.text) }));
     if (!said.length) continue;
     const h = Math.max(...said.map(u => u.image.height)), top = clearOf(SUB_BOTTOM - h, h, nogo(l.t0, t1), { ...SAFE, y0: 470 });
     said.forEach((u, k) => {
@@ -151,7 +151,7 @@ async function dress({ total, shots, lines, owner, plan }) {
       const t0 = free(s.t0 + 0.25, 10), t1 = end - 0.2, st = strap(role), w = st.slab.width, h = st.slab.height; // slab 8 frames, word 3 + 7
       const under = subs.filter(u => u.t0 < t1 && u.t1 > t0), bottom = Math.min(SUB_BOTTOM, ...under.map(u => u.y)) - 24, fs = nogo(t0, t1);
       const y = clearOf(bottom - h, h, fs, { ...SAFE, y0: 470, y1: bottom });
-      if (t1 - t0 - 3 / FPS >= readTime(role) && !hits(SAFE.x0, y, w, h, fs)) { // the word is up 3 frames less than its slab
+      if (t1 - t0 - 9 / FPS >= readTime(role) && !hits(SAFE.x0, y, w, h, fs)) { // the word is up 3 frames less than its slab, and leaves over 6
         const leave = { kind: 'slide', from: 'left', dist: 12, frames: 6 };
         out.push({ image: st.slab, x: SAFE.x0, y, t0, t1, enter: 'wipe', exit: leave, sound: 'tick', group: `strap ${b}`, name: 'strap' },
           { image: st.word, x: SAFE.x0 + st.dx, y: y + st.dy, t0: t0 + 3 / FPS, t1, enter: 'rise', exit: leave, group: `strap ${b}`, name: `strap "${role}"` });

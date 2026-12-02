@@ -91,6 +91,13 @@ export function groupWords(text, fits = () => true) {
   return groups;
 }
 
+// A line as its sentences, for subtitles drawn a sentence at a time: a closing quote or bracket stays with its stop, and a piece with no
+// letter or digit after the first (a "?!" after the stop) joins the one before, so no subtitle is a lone mark. ponytail: like the genres'
+// old splitters it cuts at every stop, also after "Mr.", inside brackets or before a lowercase word ("Wait... and"); split only before a
+// capital if a reel shows one.
+export const sentences = str => (String(str).match(/[^.!?…]+(?:[.!?…]+["'”’)]*|$)/g) ?? []).map(p => p.trim()).filter(Boolean)
+  .reduce((a, p) => (a.length && !/[\p{L}\p{N}]/u.test(p) ? [...a.slice(0, -1), `${a.at(-1)} ${p}`] : [...a, p]), []);
+
 // ---------------------------------------------------------------- reading time (research: pacing.md rules every time number)
 
 // Reading time is law: text the story needs stays fully on screen for readTime(text) seconds. ENTER for it to land, GLANCE to find it

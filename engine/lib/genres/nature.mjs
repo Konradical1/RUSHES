@@ -1,8 +1,8 @@
 // C. The nature documentary, said plainly. Also the reference for dressing a genre with lib/dress.mjs: a film grade with letterbox
 // bars (look.grade), a species lower third on each new subject (the writer's per-beat `label`), a corner channel mark, and subtitles.
 import { HOOK, END, one } from '../looks.mjs';
-import { text, createCanvas, W, SAFE } from '../dress.mjs';
-import { shareTime, clearOf, readTime, saysOf } from '../text.mjs';
+import { text, createCanvas, W, SAFE, FPS } from '../dress.mjs';
+import { shareTime, clearOf, readTime, saysOf, sentences, glanceable, reads } from '../text.mjs';
 
 const AMBER = '#e4b968';
 const SUB_BOTTOM = 1244; // subtitles sit low, like a film's, on the bottom of the area the apps leave clear (y 290-1250); the species card goes above them
@@ -56,17 +56,20 @@ export function placeCard(img, faces, subTop) {
 function dress({ total, shots, lines }) {
   const out = [{ image: mark(), x: 170, y: 300, t0: 0, t1: total, read: 'chrome' }]; // the channel's mark is furniture, never read
   // Documentary subtitles: whole sentences, one or two lines, each up for its share of the spoken line. A closing quote stays with its sentence.
-  const subs = lines.flatMap(l => shareTime(l.text.match(/[^.!?]+[.!?]*["”’]?/g)?.map(p => p.trim()).filter(p => /\p{L}/u.test(p)) ?? [], l.t0, l.t1 - l.t0, 0.8).map(p => {
+  const subs = lines.flatMap(l => shareTime(sentences(l.text), l.t0, l.t1 - l.t0, 0.8).map(p => {
     const image = text(p.text, { size: 42, maxWidth: 760, maxLines: 2, plate: 'rgba(0,0,0,0.5)', pad: 10 });
     return { image, x: Math.round((W - image.width) / 2), y: SUB_BOTTOM - image.height, t0: p.t0, t1: p.t1, over: true };
   }));
   const firsts = shots.filter(s => s.kind !== 'card' && s.beat?.label && shots.find(x => x.b === s.b) === s).slice(0, 3);
   // The card stays at least its reading time, within its beat: with the day and hour under the name when there is room, else the name alone, else none.
+  // Its 4-frame fade out is not time to read it. While a subtitle the line does not say it in is up, it is glanceable or none (two texts at once).
+  const need = c => readTime(saysOf(c)) + 4 / FPS;
+  const alone = (c, t0, t1 = t0 + need(c), w = saysOf(c)) => glanceable(w) || lines.some(l => l.t0 < t1 && l.t1 > t0 && reads(l.text, w)) || !subs.some(u => u.t0 < t1 && u.t1 > t0 && !glanceable(saysOf(u.image)));
   for (const s of firsts) {
     const t0 = s.t0 + 0.3, last = Math.min(total - 0.2, ...shots.filter(x => x.b === s.b).map(x => x.t0 + x.dur - 0.15));
-    const img = [observed(s.item?.taken), ''].map(o => species(s.beat.label, o)).find(c => t0 + readTime(saysOf(c)) <= last + 0.01);
+    const img = [observed(s.item?.taken), ''].map(o => species(s.beat.label, o)).find(c => t0 + need(c) <= last + 0.01 && alone(c, t0));
     if (!img) continue;
-    const end = Math.min(last, t0 + Math.max(3.3, readTime(saysOf(img))));
+    const end = Math.min(last, t0 + Math.max(3.3, need(img)));
     const subTop = Math.min(SUB_BOTTOM - 80, ...subs.filter(l => l.t0 < end && l.t1 > t0).map(l => l.y)) - 14;
     const card = placeCard(img, s.faces, subTop);
     if (card) out.push({ ...card, x: SAFE.x0, t0, t1: end, enter: 'fade', exit: 'fade' });
@@ -91,7 +94,7 @@ An elderly British naturalist who has narrated wildlife films for sixty years is
 - The payoff line is his shortest, a plain fact said quietly, and the clip plays on after it.
 
 From other rolls, never reuse: "The pack has gathered around one pizza." "By nightfall, the ladder has been tried three times."`,
-  label: `The film names each new species. On the first beat that shows a subject (a person, a group, an animal) give the made-up Latin species name the film would print: two or three words of obviously fake Latin built only from what they are doing in this item ("Homo scalator" for someone on a ladder). Never from a face, a nose, hair, a body, a filter or effect on the picture, clothes or age: only from the action. "" on every other beat, and at most two in a reel.`,
+  label: `The film names each new species. On the first beat that shows a subject (a person, a group, an animal) give the made-up Latin species name the film would print: two words of obviously fake Latin, 16 characters at most with the space (it sits over the subtitle and must be read at a glance), built only from what they are doing in this item ("Homo scalator" for someone on a ladder). Never from a face, a nose, hair, a body, a filter or effect on the picture, clothes or age: only from the action. "" on every other beat, and at most two in a reel.`,
   subs: one('plain', 'Hook on the wind-up, then where they are, what they do, and the payoff with one flat line.'),
   target: { thin: 13, short: 17, full: 22 }, beats: { thin: [2, 3], short: [3, 4], full: [4, 6] },
   words: { thin: 20, short: 26, full: 30 }, lineMax: 11,
@@ -103,6 +106,7 @@ From other rolls, never reuse: "The pack has gathered around one pizza." "By nig
   dress,
   look: {
     lead: 0.5, gap: 0.9, tail: 0, outro: 1.6, titleFor: 3, fade: true, zoom: 0.08, clipVol: 0.16, bedVol: 0.5, voVol: 2.6, musicStop: false, riser: false,
+    labelRead: 'said', // a species name too long to glance at is left off under a subtitle unless the line says it, so it goes back to the writer (P2)
     title: HOOK, hook: HOOK, end: END,
     caption: { font: 'Georgia', size: 52, italic: true, shadow: 14, y: 0.6, maxWidth: 760, plate: 'rgba(0,0,0,0.45)' },
     // a film print: a touch less colour, warm highlights, soft corners, fine grain, and letterbox bars under the apps' own top and bottom bars

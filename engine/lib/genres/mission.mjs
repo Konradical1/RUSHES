@@ -7,8 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GlobalFonts } from '@napi-rs/canvas';
 import { VOICED, ASK, threadOf } from '../looks.mjs';
-import { text, panel, createCanvas, tint, W, SAFE } from '../dress.mjs';
-import { readTime, shareTime, reads, shown, saysOf } from '../text.mjs';
+import { text, panel, createCanvas, tint, W, SAFE, FPS } from '../dress.mjs';
+import { readTime, shareTime, reads, shown, saysOf, sentences } from '../text.mjs';
 
 // Of Passion One's two files only the one registered last draws as "Passion One" (README); the Black is wanted, under its own name.
 GlobalFonts.registerFromPath(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'assets', 'fonts', 'PassionOne-Black.ttf'), 'Passion One Black');
@@ -24,7 +24,6 @@ const CORNER = 1060; // the bottom of the corner pieces (the phone, the day): 64
 
 // ---------------------------------------------------------------- the pieces
 
-const sentences = str => str.match(/[^.!?]+(?:[.!?]+["”’]?|$)/g)?.map(p => p.trim()).filter(Boolean) ?? [str]; // a closing quote stays with its stop
 const subtitle = str => text(str, { ...JOST, ...EDGE, size: 48, maxWidth: 760, maxLines: 2 });
 // Short sentences of one line share a subtitle (up to 44 letters, two lines) so the text does not flick; an order stands alone.
 const pack = (ss, order) => ss.reduce((a, s) => { const p = a.at(-1); if (p && !(order && (reads(s, order) || reads(p, order))) && `${p} ${s}`.length <= 44) a[a.length - 1] = `${p} ${s}`; else a.push(s); return a; }, []);
@@ -135,10 +134,10 @@ function dress({ total, shots, lines, plan }) {
   const footage = b => b !== hookB && b !== payB && shots.some(s => s.b === b && s.kind !== 'card');
 
   // 1. The opening, read before anyone talks: the mission's name (free roam has none). Whole on the first frame (the thumbnail), off the
-  // faces; it has gone before the phone comes up, so the two never share the screen.
+  // faces; it has gone before the phone comes up, so the two never share the screen. It stays its reading time and then fades over 6 frames.
   const name = !roam && labelOf(hookB);
   const open = name ? text(name, { ...BLACK, size: 112, color: INK, stroke: 8, strokeColor: '#000000', maxWidth: 760, maxLines: 2 }) : null;
-  const openUp = open ? readTime(name) : 0, phoneIn = Math.max(0.2, (hookLine?.t0 ?? LEAD) - RING, open ? openUp + 0.1 : 0);
+  const openUp = open ? readTime(name) + 6 / FPS : 0, phoneIn = Math.max(0.2, (hookLine?.t0 ?? LEAD) - RING, open ? openUp + 0.1 : 0);
   if (open) {
     const t1 = Math.min((hookLine?.t0 ?? LEAD) - 0.1, phoneIn - 0.05);
     out.push({ image: open, x: Math.round((W - open.width) / 2), y: spot(open.width, open.height, 0, t1), t0: 0, t1, exit: { kind: 'fade', frames: 6 }, name: 'opening' });
@@ -160,7 +159,7 @@ function dress({ total, shots, lines, plan }) {
     const s = shots.find(x => x.b === b && x.kind !== 'card'), taken = s.item?.taken, [t0, t1] = span(b);
     if (!taken || (told && Math.abs(new Date(taken) - new Date(told)) < 2 * 36e5 && near(taken).getDay() === near(told).getDay())) continue;
     if (new RegExp(`\\b${weekday(taken)}\\b`, 'i').test(lineOf(b)?.text ?? '')) { told = taken; continue; }
-    const card = when(taken), box = { x: SAFE.x1 - card.width, y: CORNER - card.height, w: card.width, h: card.height }, up = Math.max(2, readTime(saysOf(card)));
+    const card = when(taken), box = { x: SAFE.x1 - card.width, y: CORNER - card.height, w: card.width, h: card.height }, up = Math.max(2, readTime(saysOf(card)) + 6 / FPS);
     if (t1 - t0 < up + 0.3 || !clear(box, t0, t0 + up)) continue;
     out.push({ image: card, x: box.x, y: box.y, t0: t0 + 0.15, t1: t0 + 0.15 + up, enter: { kind: 'slide', from: 'right', dist: 20, frames: 9 }, exit: { kind: 'fade', frames: 6 }, name: 'when' });
     told = taken;
@@ -181,7 +180,7 @@ function dress({ total, shots, lines, plan }) {
     const b = l.b, order = footage(b) && labelOf(b), [, cut] = span(b), parts = shareTime(pack(sentences(l.text), order), l.t0, l.t1 - l.t0, 0.6);
     parts.forEach((p, k) => slot.push({ b, t0: p.t0, t1: k === parts.length - 1 ? l.t1 + 0.3 : p.t1, text: p.text, obj: order && reads(p.text, order) ? order : null, cut, end: k === parts.length - 1 }));
     if (order && !slot.some(x => x.b === b && x.obj)) {
-      const [t0] = span(b), at = t0 + 0.5, up = readTime(order);
+      const [t0] = span(b), at = t0 + 0.5, up = readTime(order) + 6 / FPS; // and its 6-frame fade, when it ends before the cut
       slot.push({ b, t0: at, t1: Math.min(cut, at + up), text: order, obj: order, cut, first: true });
     }
   }

@@ -21,10 +21,10 @@ Working on how a genre looks costs nothing: make one reel, then edit its `.plan.
 |---|---|---|
 | ingest | phone | reads dates, places and which lens was used, and senses each clip by itself (`tools/sense.swift`, Apple Vision and SoundAnalysis): faces and how they change six times a second, sound labels (speech, shouting, laughter, music, animals, bangs), loudness and sudden moves, and what is said (whisper.cpp, on the machine). Then it grabs at most 10 frames a clip where something happens (1024 px; a photo with text in it 1568 px), and un-mirrors selfie footage so signs read the right way round. GPS becomes a vague label and is dropped |
 | describe | server, Claude Sonnet 5.5 | writes notes on each item once, told what the phone heard and saw: what it is of, what happens at which second, the moments a face is the event (`faces`, with a funny score), who is filming, what kind of place it is and whether that is certain, what a chat says (names taken out) and what cannot be told. Code adds what was said word for word (`heard`) and the sound labels (`sounds`). Cached per file in `cache/desc` |
-| story | server, Claude Sonnet 5.5 | fills an edit plan from the notes and a style outline. The plan is repaired, checked against the rules, and rewritten once if it breaks them |
+| story | server, Claude Sonnet 5.5 | fills an edit plan from the notes and a style outline. The writer is given what was heard, the face moments, the sound labels and a chat's lines: a chat that doubts something another item shows becomes the set-up, and the payoff prefers a funny face or a laugh. The plan is repaired, checked against the rules (a line that quotes words nobody said or wrote is a break), and rewritten once if it breaks them |
 | voice | server, ElevenLabs or Fish Audio | speaks the narration. Nature and story use ElevenLabs; the four meme styles (quandale, familyguy, tiktokvoice, roast) use Fish Audio voices. Falls back to a free local voice if the cloud voice fails or its key is missing |
-| cut | phone | trims only the chosen seconds, at most 1080 wide. This is what the phone would upload (7 to 15 MB) |
-| render | server | one ffmpeg run: layout, slow zoom on stills, shot effects and the genre's grade, drawn cards, the genre's dress layers, animated captions and speaker pictures, music, sound mix |
+| cut | phone | trims only the chosen seconds, at most 1080 wide. A clip's start moves to the funny face or laugh within two seconds of where the writer asked, and a frozen beat stops on the middle of that face. Names in a chat screenshot are blurred here, so they never leave the phone. This is what the phone would upload (7 to 15 MB) |
+| render | server | one ffmpeg run: layout, slow zoom on stills, shot effects (a punch zooms on the face) and the genre's grade, drawn cards, the genre's dress layers, animated captions and speaker pictures (both moved off faces), music, sound mix |
 
 The AI never edits video. It describes, then fills in a plan; code does the cutting.
 
@@ -38,7 +38,7 @@ Every style opens cold on the wind-up to one payoff clip and ends on that clip. 
 |---|---|---|
 | `recap` | music, the clips' own sound and a few captions | one of four tracks per roll (Monkeys Spinning Monkeys about one roll in ten) |
 | `oneline` | clips cut to the beat, one header and one caption | Sneaky Snitch |
-| `nature` | elderly British narrator says what people are doing | Grieg, Morning Mood (real orchestra) |
+| `nature` | elderly British narrator says what people are doing, on a film print with letterbox bars, a made-up Latin species card, a corner channel mark and subtitles. The example to copy when dressing a genre | Grieg, Morning Mood (real orchestra) |
 | `story` | a young voice tells the story of the roll, with the words on screen | Fluffing a Duck |
 | `quandale` | a deep announcer reads out absurd charges, buried in sound effects | Spazzmatica Polka, low |
 | `familyguy` | three cartoon voices tell the roll as one story and fight over it: they cut each other off mid-word, get angrier and swear at each other, until the payoff shuts them up. Three variants (`rush`, `wrong`, `sides`) | Fluffing a Duck, low |
@@ -69,12 +69,13 @@ A genre is one file, `lib/genres/<id>.mjs`, whose default export is the style ob
 | `drawCard(card, ctx)` | draws a card: returns a 1080 x 1920 canvas. `ctx` is `{ W, H, dur, b, owner, plan }`. Without it a card is white poster type on black |
 | `dress(ctx)` | returns the layers drawn over the footage (below) |
 | `sounds: { name: { synth, secs, vol, when } }` | the genre's own sound effects. `synth` is an ffmpeg lavfi recipe; the file is made once into `assets/genres/<id>/<name>.wav` and kept. Usable in `sfx` when the genre has `sfx: 'some'`, or fired by a layer's `sound` |
+| `label: 'what it is and when'` | a short on-screen label the writer gives some beats (`beat.label`, at most six words, `""` on the rest), checked by the rule check like a spoken line. The genre's `dress` draws it from `s.beat.label`; nature's species names are one |
 | `owner: true` | with `--owner Sam`, the writer may say "Sam's week", "Sam's camera roll", "Sam's life", never the name for a person in a picture (the rule check catches it) |
 | `look.grade` | the picture of every shot (not cards): `{ saturation, contrast, brightness, gamma, vignette: true or an angle, bars: pixels of letterbox top and bottom, filter: any extra ffmpeg filter }` |
 | `look.freeze`, `look.punch`, `look.still` | `{ hold: 0.8, grey: true }`, `{ zoom: 0.25 }`, and the 3.2 s still limit |
 | `look.face` | speaker pictures: `{ height: 440, feet: 300 }`; any height works, pictures sit under the captions |
 
-`dress(ctx)` gets the finished timeline: `{ W, H, total, plan, owner, look, facts, shots, lines, captions }`. Each shot is `{ t0, dur, kind ('video' | 'photo' | 'card'), b (beat index), beat, item (id, kind, taken, desc and the rest), start, hook, payoff, faces, effects, card }`, each line `{ t0, t1, text, who, b }`, `facts` the roll's counts (`items`, `clips`, `groups`, `peopleFree`, `sameDay`). `faces` are boxes on the screen in pixels, `[]` until the describer finds them. It returns a list of layers (it may be async):
+`dress(ctx)` gets the finished timeline: `{ W, H, total, plan, owner, look, facts, shots, lines, captions }`. Each shot is `{ t0, dur, kind ('video' | 'photo' | 'card'), b (beat index), beat, item (id, kind, taken, desc and the rest), start, hook, payoff, faces, effects, card }`, each line `{ t0, t1, text, who, b }`, `facts` the roll's counts (`items`, `clips`, `groups`, `peopleFree`, `sameDay`). `faces` are the faces the phone found in the seconds that shot plays, as boxes on the screen in pixels `{ x, y, w, h, t }` (`t` the clip's second, grown upward to cover hair; `[]` when none, and always off a Mac). Pass them to `clearOf(y, h, s.faces, band)` from `lib/text.mjs` to move a layer off them. `s.item.desc` has the notes: `heard`, `sounds`, `faces` (moments, with `funny`), `said_in_chat`. It returns a list of layers (it may be async):
 
 ```js
 { t0, t1, x, y,              // seconds on the reel, top-left corner on the 1080 x 1920 frame
@@ -140,6 +141,7 @@ Full demo roll (15 items), notes already cached, Sonnet at high effort:
 - A thin roll (3 items) takes about 16 s to write at high effort and 18 to 20 s in total.
 - Describing 15 new items took 4 to 6 s and under a cent with the first notes (Haiku, small frames). Since 2026-11-29 it is Sonnet on full-size frames: about 18 s and 53 cents for 15 new items (3.5 cents an item, once).
 - Notes v6 (2026-12-01), measured on two real rolls: 2.2 cents an item on a roll of long clips (11,060 input tokens; v5 took 21,716 and 5.3 cents) and 1.6 cents on a roll of mostly photos (v5: 2.5). The rules are cached by Anthropic, so every item after the first reads them at a tenth of the price. Haiku on the same 21 items cost 0.1 cent an item but made about 12 false claims (a kick that never happens, a cat that never jumps down, words completed on a medal) where Sonnet made none found, so Sonnet stays.
+- With the senses wired in (2026-12-01, two real rolls of 6 and 15 items, notes cached, Sonnet at medium effort): the story took 16 to 17 s and cost 4 cents in one draft, 8 cents when it was rewritten once. Render took 3 s for a plain style and 7 to 10 s for nature (its grain and grade run on every frame). A 15 s nature reel cost 33 ElevenLabs credits.
 - Sensing costs time on the phone side: ingest of a 6-item roll with two long clips went from 2 s to 11 s on the Mac (faces 2.6 s and one ffmpeg pass 1.3 s for a 50 s clip, run six at once). The phone would sense each item when it is taken.
 
 Cost per reel in Claude credits (story only; describing is 3.5 cents per new item, once). The three-voice Family Guy script costs more: 11 to 20 cents and up to two minutes of writing.
@@ -180,7 +182,8 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 - The mirror check needs Apple's text recognition. Anywhere else the describer checks letter shapes itself, which is less reliable.
 - Caption groups are timed by letter count, not by when each word is spoken, so a group can lead or lag the voice by a few frames.
 - Sound levels were set by measurement only. Timings and costs in the tables above were measured on the first version; the writer now also reads pictures (about 2 cents more per full reel, measured 5 to 6 cents).
-- Captions can still land on a face: they move off any face box a shot carries, but nothing finds the boxes yet.
+- Captions, the punch and nature's species card move off the faces Apple Vision finds. A face it misses (side-on, small, dark) is not dodged, and a face that fills the frame leaves nowhere to go.
+- Quotes are checked word for word against heard, the chat and visible text, but only inside quotation marks: a line that names a filter's look without quoting it gets through.
 - ffmpeg 9's `loop` filter repeats the frame before the one it is asked for, which held every caption and speaker picture on a blurred moving frame. Sprites are now held with `tpad` and `fps` instead.
 - Shot effects were checked by eye on one demo reel and two written reels, on this Mac's ffmpeg 9 only. The time-stretch of slowmo plays the clip's sound an octave down and is not interpolated (frames are doubled).
 - Saved memes can carry another creator's watermark.

@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GlobalFonts } from '@napi-rs/canvas';
-import { VOICED } from '../looks.mjs';
+import { VOICED, ASK, threadOf } from '../looks.mjs';
 import { text, panel, createCanvas, tint, W, SAFE } from '../dress.mjs';
 import { readTime, shareTime, reads, shown, saysOf } from '../text.mjs';
 
@@ -97,13 +97,13 @@ function band(h, peak) {
 
 // ---------------------------------------------------------------- what the roll holds
 
-// A job needs a task: something someone said or wrote that was then done or not done. A chat or a heard line that asks, dares or doubts.
-const ASK = /\b(never|can'?t|cannot|won'?t|bet|dare|have to|has to|need to|needs to|gotta|got to|must|don'?t forget|remember to|make sure|you should|try to|go get|let'?s)\b/i;
+// A job needs a task: something someone said or wrote that was then done or not done. A chat or a heard line that asks, dares or doubts,
+// with a clip after it that shows how it went.
 const asks = it => [...(it?.desc?.said_in_chat ?? []), ...(it?.desc?.heard ?? []).map(h => h.text)].some(s => ASK.test(s));
 function fits(usable) {
-  const clips = usable.filter(i => i.kind === 'video').length, task = usable.find(asks);
+  const clips = usable.filter(i => i.kind === 'video').length, task = threadOf(usable, asks);
   if (usable.length < 3 || !clips) return { ok: false, why: `${usable.length} items and ${clips} clips are too few for a job with steps`, sub: 'roam' };
-  if (!task) return { ok: false, why: 'nobody in the roll asks, dares or doubts anything, in a chat or out loud, so there is no job to give', sub: 'roam' };
+  if (!task) return { ok: false, why: 'nobody in the roll asks, dares or doubts anything that a later clip can answer, in a chat or out loud, so there is no job to give', sub: 'roam' };
   return { ok: true, why: `${task.desc.said_in_chat?.length ? 'a chat' : 'something said'} in ${task.id} sets a job` };
 }
 
@@ -114,7 +114,8 @@ const onFaces = (b, faces) => faces.reduce((a, f) => a + Math.max(0, Math.min(b.
 
 function dress({ total, shots, lines, plan }) {
   const out = [], roam = plan.sub === 'roam', first = shots[0], last = shots.at(-1), hookB = first.b, payB = last.b;
-  const span = b => { const ss = shots.filter(s => s.b === b); return [ss[0].t0, ss.at(-1).t0 + ss.at(-1).dur]; };
+  // A beat folded into the one before (the same photo or chat twice in a row) has no shot of its own: it spans the shot still on screen.
+  const span = b => { const ss = shots.filter(s => s.b === b); if (!ss.length) ss.push(shots.findLast(s => s.b < b)); return [ss[0].t0, ss.at(-1).t0 + ss.at(-1).dur]; };
   // The faces on screen between two reel times: the samples inside the window plus the nearest one on each side.
   const facesIn = (t0, t1) => shots.filter(s => s.t0 < t1 && s.t0 + s.dur > t0).flatMap(s => {
     const a = s.start + Math.max(0, t0 - s.t0), b = s.start + Math.min(s.dur, t1 - s.t0), ts = [...new Set(s.faces.map(f => f.t).filter(t => t != null))].sort((p, q) => p - q);
@@ -201,7 +202,8 @@ function dress({ total, shots, lines, plan }) {
   kept.forEach((x, i) => {
     const prev = kept[i - 1], swap = prev && x.t0 - prev.t1 < 2 / 30; // sentences of one line swap on the frame; a new line fades in
     const image = x.obj ? objective(x.obj) : subtitle(x.text), next = kept[i + 1], cutAway = next && next.t0 - x.t1 < 2 / 30;
-    out.push({ image, x: Math.round((W - image.width) / 2), y: SLOT - image.height + (x.obj ? 12 : 8), t0: x.t0, t1: x.t1, enter: x.obj ? 'rise' : swap ? 'cut' : { kind: 'fade', frames: 5 },
+    const by = SLOT - image.height + (x.obj ? 12 : 8), bx = Math.round((W - image.width) / 2); // the bottom slot, unless it is on a face
+    out.push({ image, x: bx, y: clear({ x: bx, y: by, w: image.width, h: image.height }, x.t0, x.t1) ? by : spot(image.width, image.height, x.t0, x.t1), t0: x.t0, t1: x.t1, enter: x.obj ? 'rise' : swap ? 'cut' : { kind: 'fade', frames: 5 },
       ...(cutAway ? { exit: 'cut' } : x.obj && x.t1 < x.cut - 0.05 ? { exit: { kind: 'fade', frames: 6 } } : {}), ...(x.obj && x.first ? { read: 'required' } : {}), name: x.obj ? 'objective' : 'subtitle' });
   });
 
@@ -210,7 +212,7 @@ function dress({ total, shots, lines, plan }) {
   if (!verdict) return out;
   const group = 'end';
   if (verdict === 'passed') {
-    const head = text(passed, { ...BLACK, size: 132, color: GOLD, stroke: 10, strokeColor: '#000000', maxWidth: 820, maxLines: 1 });
+    const head = text(passed, { ...BLACK, size: 84, color: GOLD, stroke: 6, strokeColor: '#000000', maxWidth: 760, maxLines: 1 });
     const r = row && total - (E + 0.47) >= readTime(row) && text(row, { ...JOST, ...EDGE, size: 48, tracking: 0.06 }), y = spot(head.width, head.height + (r ? r.height - 18 : 0), E, total);
     out.push(tint('dim', { t0: E, amount: 0.28 }), tint('grey', { t0: E, amount: 0.35 }));
     out.push({ image: band(340, 0.55), x: 0, y: y + Math.round((head.height + (r ? r.height - 18 : 0)) / 2) - 170, t0: E, t1: total, enter: { kind: 'fade', frames: 9 }, group, read: 'chrome', name: 'end band' });
@@ -245,11 +247,11 @@ export default {
   name: 'Mission (open-world game job)',
   outline: `STYLE: MISSION
 
-The roll is played as an open-world crime game from the PS2 days. Every line is the player's contact on the phone: an older man, tired and dry, giving orders he has given a hundred times. He calls the player "you" and never says who the player is. He talks in plain whole sentences, one or two short ones a line. The humour is his patience running out, never a joke about the picture.
+The roll is played as an open-world crime game from the PS2 days. Every line is the player's contact on the phone: an older man, tired and dry, giving orders he has given a hundred times. He calls the player "you" and never says who the player is. He talks about what you are doing, never about the picture: no shot, camera, clip, footage or frame. He talks in plain whole sentences, one or two short ones a line. The humour is his patience running out, never a joke about the picture.
 
-The job variant. Someone in the roll asked for something, dared it or doubted it, in a chat or out loud. That is the job, and the story is whether it got done. The hook is his call over the payoff clip's wind-up: he gives the job as an order and says who doubts it, without quoting them. When a chat set the job, it comes right after the call, a beat with no line; what happened before it is left out. Each other spine beat is a step on the way or a detour from it: his line says what he sees and ends on an order, which is also its label. The payoff shows how it went; his last line, two to five words, agrees with it.
+The job variant. Someone in the roll asked for something, dared it or doubted it, in a chat or out loud. That is the job, and the story is whether it got done. The hook is his call over the payoff clip's wind-up: he gives the job as an order and says who doubts it, without quoting them. When a chat set the job, it comes right after the call, a beat with no line; what happened before it is left out. Each other spine beat is a step on the way or a detour from it: his line says what you are doing there and ends on an order, which is also its label. The payoff shows how it went; his last line, two to five words, agrees with it.
 
-The roam variant is the plain fallback: no job, no mission name, no orders, no end screen. He calls to check in while the player roams. The spine is the roll in time order, each line saying plainly what the player is doing, a little less impressed each time; a time he says is the clip's own. His last line, two to four words, gives up, and the payoff clip plays out after it.
+The roam variant is the plain fallback: no job, no mission name, no orders, no end screen. He calls to check in on the one thing you are doing in the payoff clip and says it plainly. His last line, two to four words, gives up, and the clip plays out after it.
 
 Effects, two at most: a punch on a face scored 4 or 5, and on WASTED a slowmo at the second it goes wrong.
 
@@ -257,8 +259,8 @@ From other rolls, never reuse: "Somebody wrote that you won't lift the canoe. Li
   label: `The game's own text. Job variant: on the hook, the mission's name, one to three words for what was asked ("Canoe Day"); on each step or detour, the order his line ends on, at most four words and 20 letters ("Lift the canoe."); on the payoff, exactly PASSED when it got done, WASTED only when the clip plainly shows it going harmlessly wrong, BUSTED only when someone plainly catches the player at it. A chat beat has "". Roam variant: "" on every beat.`,
   subs: [
     { id: 'job', name: 'job', shape: 'The call over the payoff clip\'s wind-up passes on what someone in the roll asked, dared or doubted; the chat that set it, on its own; one or two steps or detours, each line ending on an order; the payoff shows whether it got done.' },
-    // the plain fallback: fits() names it for a roll with no task; `needs` no roll can meet keeps the daily rotation from offering it
-    { id: 'roam', name: 'free roam', needs: { items: Infinity }, shape: 'The plain fallback: no job, no mission name, no orders, no end screen. The contact is on the phone while the player roams and says plainly what the player does, in time order; the payoff clip plays out after his last word.' },
+    // the plain fallback: written only when fits() names it (a roll with no task) or --sub asks for it, never by the day's rotation
+    { id: 'roam', name: 'free roam', fallback: true, shape: 'The plain fallback: no job, no mission name, no orders, no end screen. The contact checks in on the one thing the player does in the payoff clip and says it plainly; the clip plays out after his last word.' },
   ],
   fits,
   lint,
@@ -286,11 +288,14 @@ From other rolls, never reuse: "Somebody wrote that you won't lift the canoe. Li
   },
 };
 
-// The genre's own rule check: what the labels may be, per variant, and an order his line does not say.
+// The genre's own rule check: what the labels may be, per variant, an order his line does not say, and the picture named as such.
+const PICTURE = /\b(?:the|this|that|on) (?:shot|camera|clip|footage|frame)\b/i;
 export function lint(plan) {
   const out = [], beats = plan.beats ?? [], n = beats.length, roam = plan.sub === 'roam';
   beats.forEach((b, i) => {
     const label = shown(b.label ?? ''), where = i === 0 ? 'the hook' : i === n - 1 ? 'the payoff' : `beat ${i + 1}`, words = label.split(' ').filter(Boolean).length;
+    const seen = PICTURE.exec(b.say ?? '');
+    if (seen) out.push(`${where}: he talks about "${seen[0]}". He is on the phone, not watching a video: say what you are doing`);
     if (roam) { if (label) out.push(`${where}: free roam has no mission name, orders or end screen. Its label is ""`); return; }
     if (i === n - 1) { if (!/^(PASSED|WASTED|BUSTED)$/.test(label.toUpperCase())) out.push('the payoff\'s label is PASSED, WASTED or BUSTED, nothing else'); return; }
     if (i === 0) { if (!label || words > 3 || label.length > 16) out.push('the hook\'s label is the mission\'s name: one to three words, 16 letters at most'); return; }

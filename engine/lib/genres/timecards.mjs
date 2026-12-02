@@ -3,7 +3,7 @@
 // (research: genre-timecards.md): a hand-painted tapa-tile ground in one hue family, flat single-ink capitals (Londrina Solid) that cut
 // in on a steel-guitar sting from the reel's own 78s and hold still while the ground pushes in slowly under them; one bubble wipe a reel;
 // the narrator's lines as plain cream subtitles; a warm grade.
-import { VOICED } from '../looks.mjs';
+import { VOICED, threadOf } from '../looks.mjs';
 import { text, plate, createCanvas, seeded, IN, W, H, SAFE, FPS } from '../dress.mjs';
 import { clearOf } from '../text.mjs';
 
@@ -171,19 +171,17 @@ function dress({ total, shots, lines, plan }) {
 }
 
 // Offer the chapters only when time is the story (research: genre-timecards.md section 8): three items or more, a clip, hours between the
-// first and the last, and a thread to time: a chat that a later clip can answer, or a place that comes back hours apart.
+// first and the last, and a thread to time: a chat, or words said aloud, that a later clip can answer (a place that merely comes back is none).
 function fits(usable) {
   const no = why => ({ ok: false, why, sub: 'scene' });
   const timed = usable.filter(i => i.taken).sort((a, b) => Date.parse(a.taken) - Date.parse(b.taken));
-  const hours = (a, b) => Math.abs(Date.parse(b.taken) - Date.parse(a.taken)) / 36e5, spot = i => i.place?.split(',')[0];
+  const hours = (a, b) => Math.abs(Date.parse(b.taken) - Date.parse(a.taken)) / 36e5;
   if (usable.length < 3) return no(`${usable.length} usable items, too few to cut into chapters`);
   if (!usable.some(i => i.kind === 'video')) return no('no clips, so nothing in the roll takes time');
   if (timed.length < 2 || hours(timed[0], timed.at(-1)) < 2) return no('it all happened within two hours, so every card would say "a few moments later"');
-  const chat = timed.find(i => i.desc?.said_in_chat?.length && timed.some(j => j.kind === 'video' && j.taken > i.taken));
-  if (chat) return { ok: true, why: `a chat (${chat.id}) doubts something and a clip after it can answer`, sub: 'chapters' };
-  const back = timed.find(i => spot(i) && timed.some(j => spot(j) === spot(i) && hours(i, j) >= 2));
-  if (back) return { ok: true, why: `${spot(back)} comes back hours apart, so what happens there can be timed`, sub: 'chapters' };
-  return no('no thread to time: no chat that a later clip answers, and no place that comes back hours later');
+  const thread = threadOf(usable);
+  if (thread) return { ok: true, why: `${thread.desc.said_in_chat?.length ? 'a chat' : 'something said'} in ${thread.id} doubts or claims something and a clip after it can answer`, sub: 'chapters' };
+  return no('no thread to time: nothing doubts, asks or claims something that a later clip answers');
 }
 
 const GRADE = { saturation: 1.15, contrast: 1.06, brightness: 0.015, filter: 'colorbalance=rs=0.03:gs=0.01:bs=-0.06:rm=0.03:bm=-0.04:rh=0.02:bh=-0.03' };
@@ -214,8 +212,8 @@ The scene variant is the plain fallback, for a roll that is not one effort: one 
 From other rolls, never reuse: "Ahh. Our little friend wants to reach ze roof." "Six cold pizzas later"`,
   subs: [
     { id: 'chapters', name: 'chapters', shape: 'One effort timed: the payoff\'s wind-up and who is trying what, a card back to where it starts, the attempts in time order with the real gaps on cards (two or three cards in all), at most one absurd card counted in the effort\'s own unit, then the payoff he marvels at or gives up on.' },
-    // The plainest fallback, written only when fits() says time is not this roll's story (needs nothing a roll has, so the day's rotation never offers it).
-    { id: 'scene', name: 'scene', needs: { items: Infinity }, shape: 'Time is not the story of this roll, so no chapters: the payoff\'s one scene told plainly. The hook is the payoff\'s wind-up, then one or two earlier beats that belong with it, in time order, then the payoff. One card at most, read aloud: the real gap into the payoff\'s scene. No montage and no absurd card.' },
+    // The plain fallback, written only when fits() says time is not this roll's story (or --sub asks for it), never by the day's rotation.
+    { id: 'scene', name: 'scene', fallback: true, shape: 'Time is not the story of this roll, so no chapters: the payoff\'s one scene told plainly. The hook is the payoff\'s wind-up, then at most one earlier beat that belongs with it, then the payoff. One card at most, read aloud: the real gap into the payoff\'s scene. No montage and no absurd card.' },
   ],
   fits,
   // At speed 0.9 the cartoon narrator says about 1.6 to 1.9 words a second (measured on his cached lines), so eight words is a 4 to 5 s beat.
@@ -241,6 +239,7 @@ From other rolls, never reuse: "Ahh. Our little friend wants to reach ze roof." 
     // gap 0.8: he starts 0.4 s after each cut and leaves 0.4 s after his last word, so a card he reads stays up its line plus 0.8 s.
     ...VOICED, subtitles: null, lead: 0.08, gap: 0.8, outro: 2.6, still: 6, voVol: 2.4, bedVol: 0.32, clipVol: 0.2,
     chat: { bg: [SEA, SEA], bubble: CREAM, color: INK, label: 'rgba(255,246,226,0.85)', size: 84 }, // a chat is drawn as cream bubbles under the sea
+    cardUnder: null, // the sea and the painted cards are the ground, not the footage
     gradeOf: s => (s.kind !== 'card' ? GRADE : s.card?.kind === 'time' ? { filter: push(s.dur) } : null), // footage warm; a time card pushes in
   },
 };

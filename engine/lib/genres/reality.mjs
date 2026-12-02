@@ -1,10 +1,10 @@
 // L. Reality show: an upbeat "previously on". A bright announcer catches the viewer up on the week, in order, so the last scene makes
-// sense. The show's title grows in over a blurred still of the cold open with a sting; each recap scene gets its day and hour in the
+// sense. The show's title grows in over the cold open, blurred as it plays, with a sting; each recap scene gets its day and hour in the
 // corner (the item's own timestamp) or, once, a pink strap with the role of the person the story follows; a doubting text is a
 // notification card the narrator reads out in full; "But then..." over the payoff's wind-up is cut off by the sting and the title again,
 // then the payoff plays clean. Flat slabs, one hard shadow, Lilita One for the show's own type. Our own drawing, nobody's real show.
 // Research: scratchpad genre-reality.md (concept, cards, sounds, punch list) and decisions.md (one story, reading time, one lead at a time).
-import { VOICED } from '../looks.mjs';
+import { VOICED, threadOf } from '../looks.mjs';
 import { text, plate, panel, createCanvas, loadImage, W, H, SAFE, FPS, OUT } from '../dress.mjs';
 import { shareTime, clearOf, readTime, glanceable } from '../text.mjs';
 
@@ -13,6 +13,7 @@ const SHOW = { font: 'Lilita One', weight: '400', color: '#ffffff' }; // the sho
 const SUB_BOTTOM = 1236, MID = 760; // subtitles sit on the bottom of the area the apps leave clear; titles centre on the middle band
 const DAY = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
 const ANIMAL = /\b(?:dogs?|cats?|pupp(?:y|ies)|kittens?|birds?|horses?|rabbits?|hamsters?|pets?|animals?)\b/i;
+const GRADE = { saturation: 1.15, contrast: 1.04, brightness: 0.01, filter: 'colorbalance=rs=0.025:bs=-0.03:rm=0.025:gm=0.005:bm=-0.025:rh=0.015:bh=-0.015' };
 const ENERGETIC = '802e3bc2b27e49c2995d23ef70e6ac89'; // Fish "Energetic Male": a generic American promo voice (decision 16)
 
 // The day and hour an item was taken, the way the writer is told it (hourOf in ai.mjs: 9:51 pm is 10 PM): "MONDAY · 10 PM".
@@ -52,7 +53,7 @@ const grow = img => Array.from({ length: 11 }, (_, k) => {
   return c;
 });
 
-// Shot s's picture near its second `at`, blurred and darkened, full frame: under the title and the text card, so no title ever sits on
+// Shot s's picture near its second `at`, blurred and darkened, full frame: under the title at the payoff's sting, so it never sits on
 // a face. Never a screenshot, a meme or a censored picture (flat ink instead). A selfie whose frames were flipped for the describer is
 // flipped back, so it matches the reel.
 async function backdrop(s, at) {
@@ -87,24 +88,9 @@ function strap(role) {
   return { slab: panel({ w: word.width - word.margin * 2 + px * 2, h: b - a + py * 2, color: PINK }), word, dx: px - word.margin, dy: py - a };
 }
 
-// A subtitle: 48 px on a plate that (the words plus 30 px) stays inside the safe width. Two lines break by meaning (design.md 2.3): at
-// the first comma when each half fits a line, else with no short word left at the end of the first ("later, the / filter"). text()
-// balances by width alone, so such a pair is drawn here line by line, the way text() lays out its own (its `says` holds its lines).
+// A subtitle: 48 px on a plate that (the words plus 30 px) stays inside the safe width; text() breaks two lines by meaning (design.md 2.3).
 const SUB = { size: 48, maxWidth: SAFE.x1 - SAFE.x0 - 30, maxLines: 2, plate: 'rgba(20,6,31,0.72)', pad: 12 };
-function subtitle(str) {
-  const c = text(str, SUB);
-  if (c.lines !== 2 || c.size !== SUB.size) return c;
-  const comma = str.match(/^([^,]{10,},) (.+)$/), [a, b] = c.says, short = a.match(/^(.+) (a|an|the|to|of|in|on|at|for|with|and|or|my|our|their|his|her|its)$/i);
-  for (const two of [comma && [comma[1], comma[2]], short && [short[1], `${short[2]} ${b}`]]) {
-    const ls = two?.map(l => text(l, { size: SUB.size, maxWidth: 1e5, maxLines: 1 }));
-    if (!ls || ls.some(l => l.width - l.margin * 2 > SUB.maxWidth)) continue;
-    const w = Math.max(...ls.map(l => l.width - l.margin * 2)) + c.margin * 2, lh = Math.round(SUB.size * 1.2), out = createCanvas(w + (w % 2), c.height), x = out.getContext('2d');
-    x.fillStyle = SUB.plate; x.beginPath(); x.roundRect(c.margin / 2, c.margin / 2, out.width - c.margin, out.height - c.margin, 22); x.fill();
-    ls.forEach((l, k) => x.drawImage(l, Math.round((out.width - l.width) / 2), c.margin + lh * k - l.margin));
-    return Object.assign(out, { size: c.size, margin: c.margin, lines: 2 });
-  }
-  return c;
-}
+const subtitle = str => text(str, SUB);
 
 // The corner tag: the scene's day and hour, white tracked capitals on an ink slab with a pink bar. Read as "MONDAY 10 PM" (the dot is
 // punctuation), which is short enough to glance at.
@@ -112,7 +98,7 @@ const cornerTag = when => Object.assign(plate(when, { size: 36, tracking: 0.1, c
 
 // Layers for the finished timeline (README, "Genre files").
 async function dress({ total, shots, lines, owner, plan }) {
-  const out = [], starts = [], last = shots.at(-1), hook = shots[0], n = last.b;
+  const out = [], starts = [], last = shots.at(-1), n = last.b;
   // One lead at a time (decision 11): a graphic starts 6 frames or more after every unrelated entrance already placed, and none of
   // those starts while its own `len` frames of entrance still play.
   const free = (t, len = 6) => { let f = Math.round(t * FPS); while (starts.some(g => g > f - 6 && g < f + len)) f++; return f / FPS; };
@@ -141,14 +127,13 @@ async function dress({ total, shots, lines, owner, plan }) {
     });
   }
 
-  // The text card: the scene we were in, blurred like a lock screen, and the notification drops in with a ding 3 frames after the cut.
+  // The text card: the scene we were in, blurred like a lock screen (the renderer lays it, still moving, under the see-through card), and
+  // the notification drops in with a ding 3 frames after the cut.
   // The narrator reads it all out, so the card is up for the whole line (the timeline holds it). Its words are timed once, as the
   // card's own text, so the drawing does not count them again.
   const cards = [];
   for (const s of shots.filter(x => x.kind === 'card' && x.card?.kind && x.card.kind !== 'chat')) {
-    const end = s.t0 + s.dur, group = `text card ${s.b}`, before = shots.findLast(x => x.t0 < s.t0 && x.kind !== 'card');
-    const msg = s.card.text?.replace(/^["“]+|["”]+$/g, '').trim();
-    cards.push({ image: await backdrop(before, before ? before.start + before.dur : 0), x: 0, y: 0, t0: s.t0, t1: end, group, name: 'text card' });
+    const end = s.t0 + s.dur, group = `text card ${s.b}`, msg = s.card.text?.replace(/^["“]+|["”]+$/g, '').trim();
     if (msg) { const note = Object.assign(notification(msg), { says: [] }); cards.push({ image: note, x: Math.round((W - note.width) / 2), y: Math.round(MID - 60 - note.height / 2), t0: s.t0 + 3 / FPS, t1: end, enter: { kind: 'rise', from: 'top', dist: 48, frames: 8 }, sound: 'ding', soundAt: 5, group, name: 'notification' }); }
     take(s.t0);
   }
@@ -181,12 +166,12 @@ async function dress({ total, shots, lines, owner, plan }) {
     take(t0);
   }
 
-  // The cold open is the show's title over a blurred still of it, with the sting; it leaves growing a little as it fades, on the cut.
+  // The cold open is the show's title over the hook clip itself, blurred and dark as it plays (look.gradeOf), with the sting; it leaves
+  // growing a little as it fades, on the cut.
   // At the payoff the title comes in again, smaller words and no kicker, for 0.8 s (seen, not read: it was read at the top).
   const tonight = plan?.sub === 'tonight', open = title(owner, tonight ? 'tonight on' : 'previously on'), hookEnd = ends(0);
   const leave = { kind: 'zoom', scale: 1.04, frames: 6 };
-  const top = [{ image: await backdrop(hook, hook.start + 0.2), x: 0, y: 0, t0: 0, t1: hookEnd, name: 'title backdrop' },
-    { frames: grow(open), x: Math.round((W - open.width) / 2), y: Math.round(MID - open.height / 2), t0: 0, t1: hookEnd, exit: leave, sound: 'sting', name: 'title' }];
+  const top = [{ frames: grow(open), x: Math.round((W - open.width) / 2), y: Math.round(MID - open.height / 2), t0: 0, t1: hookEnd, exit: leave, sound: 'sting', name: 'title' }];
   const again = [];
   if (sting != null) {
     const t1 = Math.min(total, sting + 0.8), logo = title(owner);
@@ -196,14 +181,15 @@ async function dress({ total, shots, lines, owner, plan }) {
   return [...cards, ...out, ...subs, ...top, ...again];
 }
 
-// A recap needs a few moments, someone in them, and time passing between them (genre-reality.md 8). A roll that is one scene, has
-// nobody in it or has too little gets the plainer "tonight" episode instead of a recap of a week that did not happen.
+// A recap needs a few moments, someone in them, time passing between them (genre-reality.md 8), and a doubt, dare or claim for "But then..."
+// to turn on. A roll that is one scene, has nobody in it, too little or nothing to turn on gets the plainer "tonight" episode instead.
 function fits(usable) {
   const cast = usable.filter(i => !['screenshot', 'meme'].includes(i.desc?.kind) && (i.desc?.people_count > 0 || ANIMAL.test(i.desc?.main_subject ?? '')));
   const hours = usable.filter(i => i.taken).map(i => Date.parse(i.taken) / 36e5), span = hours.length > 1 ? Math.max(...hours) - Math.min(...hours) : 0;
   const why = usable.length < 3 ? `${usable.length} usable items, and a recap needs 3`
     : !cast.length ? 'nobody is in it, and a recap needs someone doing something'
-    : span < 2 ? 'it all happens within two hours, so there is no earlier to recap' : '';
+    : span < 2 ? 'it all happens within two hours, so there is no earlier to recap'
+    : !threadOf(usable) ? 'nothing in it doubts, dares or claims something a later clip answers, so "But then..." has nothing to turn on' : '';
   return why ? { ok: false, why, sub: 'tonight' } : { ok: true, why: `${cast.length} items with someone in them, over ${Math.round(span)} hours`, sub: 'previously' };
 }
 
@@ -219,14 +205,14 @@ An upbeat teen-show "previously on": a bright announcer with a smile in his voic
 - A chat that doubts what the payoff shows is the drama: a card beat right before the payoff, card {kind: "text", text: the line copied exactly, in quotation marks}, shots []. Its say reads it all out: when and who, then the line in quotation marks.
 - The payoff: say exactly: "But then..." over the wind-up; the show's sting cuts in. Start about two and a half seconds before the moment, no effects. The clip is the answer and the reel's one joke.
 - One freeze at most, on a set-up face scored 3 or more.
-- The tonight variant, for a roll that is one scene: "Tonight" in place of "Previously", that scene's beats in order, no days.
+- The tonight variant, for a roll with nothing to turn on: "Tonight" in place of "Previously", no days, and in place of "But then..." a short plain line of what happens next.
 
 From other rolls, never reuse: "The pizza went into the oven an hour early." "Two hours later, the canoe was back on the roof of the car."`,
   label: `The name strap, on the beat where the person (or animal) the story follows first appears: their plain role from what they do there ("the baker"), two words and sixteen letters at most, no joke. One in the reel at most, never on the hook, the payoff or a card; "" on every other beat. Never a name, a look, clothes, a face or a filter.`,
   subs: [
     { id: 'previously', name: 'previously', shape: 'Previously on over the cold open, one or two plain recap beats that lead to the last scene, in time order, a doubting chat as a text card, and "But then..." over the payoff, cut off by the sting.' },
-    // only when fits() says the roll is one scene, has nobody in it, or is too small (rushes.mjs asks for it): never picked by rotation
-    { id: 'tonight', name: 'tonight', needs: { items: Infinity }, shape: 'For a roll that is one scene: "Tonight, on <Name>\'s week..." over the cold open, that scene in two or three plain beats in order with no days, and "But then..." over the payoff, cut off by the sting.' },
+    // only when fits() names it (one scene, nobody in it, too small, nothing to turn on) or --sub asks for it: never picked by rotation
+    { id: 'tonight', name: 'tonight', fallback: true, shape: 'For a roll with nothing to turn on: "Tonight, on <Name>\'s week..." over the cold open, at most one plain beat that leads into the payoff\'s scene, and the payoff with a short plain line of what happens next, cut off by the sting.' },
   ],
   fits,
   target: { thin: 18, short: 24, full: 30 }, beats: { thin: [3, 4], short: [4, 5], full: [4, 6] }, // room to read: 30 to 40 s beats a rushed 20
@@ -236,7 +222,7 @@ From other rolls, never reuse: "The pizza went into the oven an hour early." "Tw
   bed: 'reality', captions: 'none', owner: true, // may say "Previously, on Sam's week"
   effects: ['freeze'], effectsMax: 1,
   cards: { text: 'a chat line (from said_in_chat) that doubts what the payoff shows, copied exactly inside quotation marks; the narrator reads all of it after a short lead-in. At most one.' }, cardMax: 1,
-  drawCard: () => panel({ w: W, h: H, color: INK }), // dress lays the blurred scene, the header and the notification over it
+  drawCard: () => createCanvas(W, H), // see-through: the renderer lays the scene before it under it, blurred; dress adds the notification
   dress,
   // made once into assets/genres/reality/<name>-<hash>.wav by ffmpeg (genre-reality.md 5): a rising power-chord "da-DAH" with a kick and
   // a crash for the title, a quiet tick when a strap or tag lands, a soft two-note ding for the text
@@ -249,7 +235,7 @@ From other rolls, never reuse: "The pizza went into the oven an hour early." "Tw
     ...VOICED, lead: 0.55, gap: 0.45, outro: 3, subtitles: false, clipVol: 0.16, bedVol: 0.24, bedFade: 0.03, // outro: the payoff plays on after the sting
     freeze: { hold: 0.7, grey: false },
     chat: { bg: [INK, INK], bubble: '#ffffff', color: INK, label: 'rgba(255,255,255,0.6)' }, // a chat shown as a thread instead of a card
-    // warm and a little punchy, no vignette
-    grade: { saturation: 1.15, contrast: 1.04, brightness: 0.01, filter: 'colorbalance=rs=0.025:bs=-0.03:rm=0.025:gm=0.005:bm=-0.025:rh=0.015:bh=-0.015' },
+    // warm and a little punchy, no vignette; the cold open blurred and dark under the title
+    gradeOf: s => (s.kind === 'card' ? null : s.hook ? { ...GRADE, blur: true } : GRADE),
   },
 };

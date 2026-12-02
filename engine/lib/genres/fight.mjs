@@ -9,6 +9,7 @@ import { VOICED } from '../looks.mjs';
 import { text, plate, createCanvas, stagger, tint, W, H, SAFE, FPS } from '../dress.mjs';
 import { clearOf } from '../text.mjs';
 import { soundFile } from '../sounds.mjs';
+import { replays } from '../pace.mjs';
 
 const INK = '#0B0C0E', PLATE = 'rgba(14,15,18,0.90)', TEXT = '#F3F0E8', MUTED = '#A7ABB1';
 const RED = '#D7263D', BLUE = '#2F6FDE', BRASS = '#C9A54C'; // red: the owner's corner; blue: the opponent; brass: thin rules and small labels
@@ -35,17 +36,17 @@ const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5 };
 const roundOf = say => { const m = /^\W*(final round|round\s+(\w+))/i.exec(say ?? ''); return !m ? null : /final/i.test(m[1]) ? 'FINAL' : NUM[m[2].toLowerCase()] ?? (Number(m[2]) || 1); };
 
 // The corners card (card kind "tape"): each corner a column, its small coloured label over its name, both centred on the column (x 330 and
-// 750, inside the safe area); the names top-aligned 24 px under the labels, the block centred on the safe area's middle (y 770) when a name
-// takes two lines. No stats: the only facts a roll has for both sides are times, and a row of them was one more thing to work out.
-const TAPE = { label: 647, name: 697, cols: [330, 750] }; // ink tops of the corner labels and of the names
+// 750, inside the safe area); the names top-aligned 24 px under the labels (their ink tops 50 apart), the block centred on the safe area's
+// middle. No stats: the only facts a roll has for both sides are times, and a row of them was one more thing to work out.
+const TAPE = { gap: 50, cols: [330, 750] }, SIZES = [112, 84, 64]; // both names at one size on the scale: the largest both fit at
+// The card's ground: each corner's colour washing in from its side over the walkout's footage, which the renderer lays under it blurred
+// and darkened (look.cardUnder); the labels and names are dress layers, placed by the names' height.
 function drawCard() {
   const c = createCanvas(W, H), x = c.getContext('2d');
-  x.fillStyle = INK; x.fillRect(0, 0, W, H);
   for (const [from, col] of [[0, RED], [W, BLUE]]) {
     const g = x.createLinearGradient(from, 0, W / 2, 0); g.addColorStop(0, `${col}2e`); g.addColorStop(1, `${col}00`);
     x.fillStyle = g; x.fillRect(Math.min(from, W / 2), 0, W / 2, H);
   }
-  [['Red corner', RED], ['Blue corner', BLUE]].forEach(([s, color], k) => { const l = text(s, { ...BARLOW, size: 36, color }); x.drawImage(l, Math.round(TAPE.cols[k] - l.width / 2), TAPE.label - inkOf(l)[0]); });
   return c;
 }
 
@@ -57,9 +58,9 @@ function band(h, tab) {
   return c;
 }
 
-function dress({ total, shots, lines, plan, owner }) {
+function dress({ total, shots, lines, plan }) {
   const out = [], beats = plan.beats, last = beats.length - 1;
-  const team = owner ? `Team ${owner}` : 'Home team'; // the owner's name only as whose side it is, never said
+  const team = 'Home team'; // never the owner's name: nothing says the person in the walkout is the owner
   const tape = shots.find(s => s.card?.kind === 'tape'), foe = (tape?.card.text ?? '').replace(/[.!?]+$/, '');
   const spanOf = b => { const mine = shots.filter(s => s.b === b); return mine.length ? [mine[0].t0, Math.max(...mine.map(s => s.t0 + s.dur))] : null; };
   const lineOf = b => lines.find(l => l.b === b);
@@ -82,13 +83,14 @@ function dress({ total, shots, lines, plan, owner }) {
     }
   }
 
-  // E2. The corners card: the two names rise in over the card's labels, red first.
+  // E2. The corners card: the labels are up with the card, the two names rise in under them, red first; the block's ink is centred on
+  // the safe area's middle, however many lines a name takes.
   if (tape) {
     const t0 = tape.t0 + 3 / FPS, t1 = tape.t0 + tape.dur, st = { ...GOTHIC, size: 112, spacing: 2, maxWidth: 340, maxLines: 2, lineHeight: 1 };
-    out.push(...stagger([team, foe || 'The opponent'].map((s, k) => {
-      const c = text(s, st);
-      return { image: c, x: Math.round(TAPE.cols[k] - c.width / 2), y: TAPE.name - inkOf(c)[0], t0, t1, enter: { kind: 'rise', dist: 16, frames: 6 }, name: k ? 'tape blue' : 'tape red' };
-    })));
+    const names = SIZES.map(size => [team, foe || 'The opponent'].map(s => text(s, { ...st, size }))).find((ns, k) => k === SIZES.length - 1 || ns.every(c => c.size === SIZES[k])), tall = Math.max(...names.map(c => inkOf(c)[1] - inkOf(c)[0]));
+    const top = Math.round((SAFE.y0 + SAFE.y1 - TAPE.gap - tall) / 2); // the labels' ink top
+    const g = stagger(names.map((c, k) => ({ image: c, x: Math.round(TAPE.cols[k] - c.width / 2), y: top + TAPE.gap - inkOf(c)[0], t0, t1, enter: { kind: 'rise', dist: 16, frames: 6 }, name: k ? 'tape blue' : 'tape red' })));
+    out.push(...[['Red corner', RED], ['Blue corner', BLUE]].map(([s, color], k) => { const l = text(s, { ...BARLOW, size: 36, color }); return { image: l, x: Math.round(TAPE.cols[k] - l.width / 2), y: top - inkOf(l)[0], t0: tape.t0, t1, read: 'chrome', group: g[0].group, name: 'tape label' }; }), ...g);
   }
 
   // E4. A round band on each beat whose call is a round ("Round one", "Final round"): low, off the faces, a bell as it opens; the
@@ -147,11 +149,9 @@ function mix(tl, plan) {
   }
   if (tl.shots[0]?.kind !== 'card') tl.fx.push(fx('murmur', tl.shots[0].t0 + 0.4));
   const pay = tl.shots.at(-1), fr = pay?.effects?.find(e => e.kind === 'freeze');
-  // The result frame is never past the clip's end, nor on its last three frames (the hand on the stop button): a freeze timed on the
-  // line's last word can outlast the footage and would hold that blur. With no face found near it, it goes back to the last face the
-  // phone found up to 0.6 s before (a clip too short to start earlier puts its face moment there, before the last word).
+  // The result frame is inside the clip's footage (the timeline keeps every freeze there). With no face found near it, it goes back to
+  // the last face the phone found up to 0.6 s before (a clip too short to start earlier puts its face moment there, before the last word).
   if (fr && pay.kind === 'video' && pay.clip > 0) {
-    fr.at = Math.max(0.05, Math.min(fr.at, pay.clip - pay.start - 3 / FPS));
     const seen = Math.max(...(pay.boxes ?? []).map(f => f.t - pay.start).filter(t => t >= 0.05 && t <= fr.at));
     if (fr.at - seen > 0.2 && fr.at - seen <= 0.6) fr.at = seen;
   }
@@ -178,7 +178,7 @@ function fits(usable) {
 }
 
 // The writer's plan, checked against what this genre draws.
-function lint(plan) {
+function lint(plan, { usable = [] } = {}) {
   const out = [], bs = plan.beats ?? [], last = bs.length - 1;
   if (!bs.some(b => b.card?.kind === 'tape')) out.push('there is no tale-of-the-tape card: a card of kind "tape" right after the hook, its text the opponent');
   if (last > 0 && !bs[last].label) out.push('the payoff has no label: the result as the broadcast prints it, the winner, a comma, then how');
@@ -187,7 +187,8 @@ function lint(plan) {
     if (b.label && i !== last) out.push(`beat ${i + 1} has a label. Only the payoff has one, the result`);
     if (b.role === 'montage') out.push(`beat ${i + 1} is a montage. The reel shows only the bout and a chat that doubts it`);
     // An exhibition is one clip: a rewrite that pads it with other clips (to show more of the roll) now scores worse than the draft it rewrites.
-    if (plan.sub === 'exhibition') for (const s of b.shots ?? []) if (s.item !== bout) out.push(`beat ${i + 1} shows ${s.item}. An exhibition shows only the bout clip, ${bout}`);
+    // A bout clip too short for the walkout and the result without showing the same seconds twice gives the walkout another item (P7).
+    if (plan.sub === 'exhibition' && !(i === 0 && replays([{ ...b, shots: [{ item: bout, start: 0 }] }, ...bs.slice(1)], usable))) for (const s of b.shots ?? []) if (s.item !== bout) out.push(`beat ${i + 1} shows ${s.item}. An exhibition shows only the bout clip, ${bout}`);
   });
   return out;
 }
@@ -209,25 +210,25 @@ export default {
   name: 'Fight night',
   outline: `STYLE: FIGHT NIGHT
 
-The roll is one bout on a TV fight-night broadcast, called by a ring announcer. The bout is one person against one thing they keep at: a song a chat says they will never learn, a pull-up bar, a trick, a hill. That thing is the opponent. The joke is a real broadcast taken seriously for something small, and an honest result.
+The roll is one bout on a TV fight-night broadcast, called by a ring announcer: one person against what stands in their way. When a chat doubts them, the opponent is the doubt itself (A friend's doubt), never a name or the thing doubted; otherwise it is the one thing they keep at (a pull-up bar, a hill). The joke is a real broadcast taken seriously for something small, and an honest result.
 
 The premise names the opponent and how the bout ends. The spine is the bout and nothing else: the clips where the person goes at the opponent, and a chat that doubts them. Leave every other item out, however funny.
 
 The announcer says only his calls, one short line each, and never the owner's name.
 - The hook is the walkout: the bout clip before the first real attempt, as the person squares up. Line: "In the red corner..."
-- Then a card of kind "tape" with shots [], its text the opponent as the notes or the chat name it. Line: "And in the blue corner... <the opponent>."
+- Then a card of kind "tape" with shots [], its text the opponent in one to three words. Line: "And in the blue corner... <the opponent>."
 - A chat that doubts the person comes next, shown silent: the pre-fight talk.
-- Then one round per real attempt, in time order, one shot each: a second clip of the bout, or a later moment of the same clip. A round's line is only its call: the word round and its number in words, or final round for the last of two or more. One attempt is one round, an exhibition. The last round is the payoff clip a few seconds before its moment.
+- Then one round per real attempt, in time order, one shot each: a second clip of the bout, or a later moment of the same clip. A round's line is only its call: the word round and its number in words, or final round for the last of two or more. One attempt is an exhibition: no round call, the walkout goes to the result. The last round is the payoff clip a few seconds before its moment.
 - The payoff is the moment the bout is decided, with effects [{"kind": "freeze", "at": -1}]. Its line calls the result in a few plain words and says the words of its label.
 
 Start every clip after any heard words that hold a name or a swear.
 
-From other rolls, never reuse: "And the ladder... is still standing!" "Winner by knockout, the red corner!"`,
-  label: `Only on the payoff beat, "" on every other: the result as the broadcast prints it on the frozen frame. The winner, a comma, then how it was won in two to four words. The winner is RED CORNER for the person's side or the opponent's name as on the card; when the notes do not show who won, DRAW, SPLIT DECISION or NO CONTEST (something else stops it) instead. How is what the payoff shows: BY KNOCKOUT when it clearly works, STILL STANDING when the opponent is untouched, or what happens when it stops.`,
+From other rolls, never reuse: "A draw. The canoe stays on the car." "Winner by knockout, the red corner!"`,
+  label: `Only on the payoff beat, "" on every other: the result the broadcast prints on the frozen frame. The winner, one comma, then two to four plain words for what the payoff shows. The winner is RED CORNER when the payoff shows the person doing what they went at, the opponent as on the card when it shows the opponent on top. When it shows neither, DRAW, or NO CONTEST when something else stops it: never invent a winner.`,
   subs: [
     { id: 'match', name: 'match', shape: 'The walkout on the bout clip, the tale-of-the-tape card naming the opponent, the doubting chat shown silent if the roll has one, one round per real attempt in time order, and the result frozen on the payoff.' },
-    // The plainest fallback, written only when fits() says the roll has no second round (needs nothing a roll has, so the rotation never offers it).
-    { id: 'exhibition', name: 'exhibition', needs: { items: Infinity }, shape: 'The roll has one short bout and no second attempt, so it is a one-round exhibition: the walkout, the tale-of-the-tape card, round one on the bout clip a second before its moment, and the honest result frozen on that moment. When nothing is won and nothing falls, the opponent is still standing. The reel shows the bout clip and nothing else, even when the roll has other good clips.' },
+    // The plain fallback, written only when fits() says the roll has no second round (or --sub asks for it), never by the day's rotation.
+    { id: 'exhibition', name: 'exhibition', fallback: true, shape: 'One short bout and no second attempt, so an exhibition with no round call: the walkout on the bout clip, the tale-of-the-tape card, then the honest result frozen on the bout\'s moment. The bout clip shows in the walkout and again in the result when it is long enough that the result shows none of the walkout\'s seconds; when it is not, the walkout is the picture of the person just before it. Nothing else is shown, even when the roll has other good clips.' },
   ],
   fits,
   // The announcer (am_onyx slowed) says about 2.2 words a second with breaths: a call of two words is a 2.5 s beat, the blue-corner line 3.5 s.
@@ -244,5 +245,5 @@ From other rolls, never reuse: "And the ladder... is still standing!" "Winner by
   // the very end of the payoff clip on the freeze frame (test.mjs), and the result band gets about 3.5 s.
   look: { ...VOICED, lead: 0.8, gap: 1.4, outro: 2.6, subtitles: false, still: 4, clipVol: 0.5, voVol: 2.6, bedVol: 0.42, fxVol: 1, cardGrain: 0,
     freeze: { hold: FROZEN, grey: false }, grade: { saturation: 1.06, contrast: 1.06 },
-    chat: { bg: ['#111216', INK], caption: 'PRE-FIGHT', captionStyle: { font: 'Barlow Condensed', weight: '600', size: 36, spacing: 4, color: BRASS } } },
+    chat: { bg: ['#111216', INK], font: 'Barlow Condensed', weight: '600', caption: 'PRE-FIGHT', captionStyle: { font: 'Barlow Condensed', weight: '600', size: 36, spacing: 4, color: BRASS } } },
 };

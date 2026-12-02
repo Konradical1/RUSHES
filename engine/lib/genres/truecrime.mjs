@@ -6,7 +6,7 @@
 // IBM Plex Sans Condensed 600 (the weights that draw). Sounds: a typewriter recording under each typed time, a camera shutter on a freeze,
 // and the boom (made by ffmpeg).
 import { fileURLToPath } from 'node:url';
-import { VOICED } from '../looks.mjs';
+import { VOICED, threadOf } from '../looks.mjs';
 import { text, plate, panel, chatThread, stagger, W, H, FPS, SAFE } from '../dress.mjs';
 import { shareTime, clearOf, readTime } from '../text.mjs';
 
@@ -38,7 +38,7 @@ async function dress({ total, shots, lines, look }) {
     if (shots.find(s => l.t0 >= s.t0 - 1e-3 && l.t0 < s.t0 + s.dur)?.card?.kind === 'chat') continue;
     const parts = l.text.match(/[^.!?]+[.!?]*["”]?/g)?.map(p => p.trim()).filter(Boolean) ?? [];
     for (const p of shareTime(parts, l.t0, l.t1 - l.t0, 0.8)) {
-      const image = plate(p.text, { ...SANS, size: 48, color: PAPER, maxWidth: 760, maxLines: 2 }, { fill: 'rgba(11,11,12,0.62)' });
+      const image = plate(p.text, { ...SANS, size: 48, color: PAPER, maxWidth: 712, maxLines: 2 }, { fill: 'rgba(11,11,12,0.62)' });
       out.push({ image, x: Math.round((W - image.width) / 2), y: SUB_BOTTOM - image.height, t0: p.t0, t1: p.t1, enter: { kind: 'fade', frames: 4 }, over: true, name: 'subtitle' });
       starts.push(p.t0);
     }
@@ -80,10 +80,12 @@ async function dress({ total, shots, lines, look }) {
     const l1 = clockOf(it.taken), a = text(l1, { ...MONO, size: 48, color: PAPER, maxWidth: 4000, maxLines: 1, ...SHADOW });
     const t0 = free(s.t0); // on a chat, after its first bubble has risen
     if (end - t0 < readTime(l1, { typed: true })) continue;
-    const ma = a.margin ?? 0, th = threads.get(s), y = clearOf(SUPER_Y - ma, a.height, s.faces, { ...SAFE, y1: 1080 });
-    if (th && y + a.height > Math.min(...th.map(l => l.y)) - 10) continue; // a chat that fills the screen keeps it to itself
-    // On a chat the super starts on the bubbles' left edge (SAFE.x0 + 10), so the card has one left edge.
-    out.push({ image: a, enter: 'type', x: SAFE.x0 + (th ? 10 : 0) - ma, y, t0, t1: end, sound: `type${(typed++ % 3) + 1}`, name: 'time' });
+    // On a chat the super is the thread's own time, 32 px over it on the bubbles' left edge, so the card is one block with one left edge.
+    const ma = a.margin ?? 0, th = threads.get(s), y = th ? Math.min(...th.map(l => l.y)) - 32 - a.height + ma : clearOf(SUPER_Y - ma, a.height, s.faces, { ...SAFE, y1: 1080 });
+    if (y + ma < SAFE.y0) continue; // a chat that fills the screen keeps it to itself
+    if (!th && (s.faces ?? []).some(f => f.x < SAFE.x1 && f.x + f.w > SAFE.x0 && y < f.y + f.h && y + a.height > f.y)) continue; // no clear band above or below the faces: no super over them
+    const typing = t0 > 0.01; // up on the first frame (the thumbnail): whole and silent, as a caption there is
+    out.push({ image: a, enter: typing ? 'type' : 'cut', x: (th ? th.at(-1).x : SAFE.x0) - ma, y, t0, t1: end, ...(typing ? { sound: `type${(typed++ % 3) + 1}` } : {}), name: 'time' });
     starts.push(t0);
   }
 
@@ -105,16 +107,10 @@ function fits(usable) {
     const m = SORE.exec([i.desc?.summary, i.desc?.main_subject, i.desc?.setting, i.desc?.details].flat().join(' '));
     if (m) return no(`${i.id}'s notes mention "${m[1]}", and a crime frame over that is in poor taste`);
   }
-  // A thread for the evidence to follow up to a later clip: a chat that can doubt it, the same place, or the same face filter.
-  const later = (i, same) => timed.some(j => j.kind === 'video' && j.taken > i.taken && same(j));
-  const spot = i => i.place?.split(',')[0];
-  const chat = timed.find(i => i.desc?.said_in_chat?.length && later(i, () => true));
-  if (chat) return { ok: true, why: `a chat (${chat.id}) comes before a clip that can answer it`, sub: 'case' };
-  const place = timed.find(i => spot(i) && later(i, j => spot(j) === spot(i)));
-  if (place) return { ok: true, why: `${spot(place)} comes back in a later clip`, sub: 'case' };
-  const filter = timed.find(i => i.desc?.filter && later(i, j => j.desc?.filter));
-  if (filter) return { ok: true, why: `a face filter (${filter.id}) turns up again in a later clip`, sub: 'case' };
-  return no('no thread to follow: no chat before a clip, and no place or filter that comes back in a later clip');
+  // The case is a question a later clip answers: a chat, or words said aloud that doubt, ask or claim (a place or a filter that comes back is not one).
+  const thread = threadOf(usable);
+  if (thread) return { ok: true, why: `${thread.desc.said_in_chat?.length ? 'a chat' : 'something said'} in ${thread.id} comes before a clip that can answer it`, sub: 'case' };
+  return no('nothing in the roll doubts, asks or claims something that a later clip can answer');
 }
 
 // The archive before the payoff (cool, faded, grain, a soft vignette) and the payoff in colour.
@@ -127,19 +123,19 @@ export default {
 
 A calm documentary narrator treats one small, harmless thing from this roll as a case, completely straight: unhurried, a little concerned, in whole plain sentences of six to ten words that follow from each other. The seriousness is the joke, so the thing stays small and true, and nobody did anything wrong.
 
-THE CASE is one question the payoff answers: best, whether someone can do what a chat doubts; otherwise, what the hook leaves open (what someone will reach for, finish or try). Every line is about it.
-1. The hook: the payoff clip well before the thing. One sentence with the day and the part of the day (the screen shows the minute) that says who is about to do what, and leaves the end open.
-2. The case file: card {kind: "casefile", text: "Case file:" and the thing the question is about in one to three words, in the chat's own word when a chat doubts it}, say "", hold 2.
+THE CASE is one question the payoff answers: whether someone can do what a chat, or something said aloud, doubts or claims. Every line is about it.
+1. The hook: the payoff clip well before the thing. One sentence with the day and the part of the day (the screen shows the minute) and what someone starts on, named plainly, its end left open.
+2. The case file: card {kind: "casefile", text: "Case file:" and the doubted thing in one to three words, in the doubt's own word}, say "", hold 2.
 3. The evidence: one or two spine items in time order that share that thing, activity or place. Each line opens with when, as a gap (that morning, the night before), and adds one fact the picture cannot show. A chat is quoted exactly, as what a friend wrote. Nothing comes between the doubt and the payoff. One freeze at most.
-4. The payoff, over its wind-up: "<gap> later, this was recorded." The gap is the real one from the doubt (with no chat, from the beat before), in words. Then the clip plays unexplained.
+4. The payoff, over its wind-up: "<gap> later, this was recorded." The gap is the real one from the doubt, in words. Then the clip plays unexplained.
 
-THE RECORD variant is the plainest fallback: the same narrator and order, no card and no case. Each line says plainly what happens; the payoff line says only what someone is about to try.
+THE RECORD variant is the plain fallback: the same narrator, no card and no case, each line saying plainly what happens.
 
 From other rolls, never reuse: "Two days earlier, someone carried a ladder into the hall." "By morning, the box was open."`,
   subs: [
     { id: 'case', name: 'case', shape: 'The hook on the payoff\'s wind-up with its day, the silent case file card, one or two pieces of evidence in time order, and the payoff line with the real gap from the doubt.' },
-    // The plainest fallback, written only when fits() says the roll is not a case (it needs more items than any roll has, so the day's rotation never offers it).
-    { id: 'record', name: 'record', needs: { items: Infinity }, shape: 'Not a case: no card. The hook on the payoff\'s wind-up with its day, one or two spine items that lead to it in time order, then the payoff with one plain line about what someone is about to try.' },
+    // The plain fallback, written only when fits() says the roll is not a case (or --sub asks for it), never by the day's rotation.
+    { id: 'record', name: 'record', fallback: true, shape: 'Not a case: no card. The hook on the payoff\'s wind-up says when and where, at most one earlier beat that belongs to it, then the payoff with one plain line about what happens.' },
   ],
   fits,
   target: { thin: 18, short: 24, full: 28 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },
@@ -168,7 +164,7 @@ From other rolls, never reuse: "Two days earlier, someone carried a ladder into 
     // lead and gap / 2 (0.6 s) leave room for the time super to type before the narrator speaks: cut, the minute, then the words.
     ...VOICED, subtitles: null, lead: 0.65, gap: 1.2, voVol: 2.4, bedVol: 0.26, clipVol: 0.22, outro: 2.4, zoom: 0.06, still: 99, musicStop: true,
     punch: { zoom: 0.12 }, freeze: { hold: 1, grey: true },
-    // the renderer's message thread as a plain rebuilt message: flat dark ground, grey bubbles, no caption
+    // the renderer's message thread as a plain rebuilt message: grey bubbles over the footage before it, blurred and dark, no caption
     chat: { bg: ['#0E1013', '#0E1013'], bubble: '#2A2E35', color: PAPER, label: MUTED, ...SANS, size: 64, caption: '' }, // 64 is on the type scale
     gradeOf: s => (s.kind === 'card' ? null : s.payoff ? COLOUR : ARCHIVE),
   },

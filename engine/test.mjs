@@ -2,10 +2,13 @@
 import './test-senses.mjs';
 import assert from 'node:assert/strict';
 import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip } from './lib/ai.mjs';
-import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf } from './lib/render.mjs';
+import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf, tintFilters } from './lib/render.mjs';
 import { pool, childEnv } from './lib/ff.mjs';
-import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES } from './lib/text.mjs';
-import { bar, counter, typewriter, plainCard, stamp, chatThread, SAFE, createCanvas } from './lib/dress.mjs';
+import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
+import { bar, counter, typewriter, plainCard, stamp, chatThread, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded } from './lib/dress.mjs';
+import os from 'node:os';
+import path from 'node:path';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { ttsKey, fishOf } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
 import { observed, placeCard } from './lib/genres/nature.mjs';
@@ -304,6 +307,66 @@ assert.equal(clearOf(600, 100, [{ x: 200, y: 280, w: 600, h: 980 }]), 600, 'no c
 for (const seq of [bar({ frames: 10 }), counter({ from: 0, to: 120, frames: 12 }), typewriter('ROUND ONE', { size: 80 })]) assert.ok(seq.frames.length > 5 && seq.frames.every(c => c.width === seq.frames[0].width && c.height === seq.frames[0].height));
 for (const [k, e] of Object.entries(ENTRANCES)) if (e) { const r = { x: 0, y: 0, s: 1, a: 1, ...e.pose(1, stamp('X').image, { x: 100, y: 100 }) }; assert.ok(Math.abs(r.x) < 1e-6 && Math.abs(r.y) < 1e-6 && Math.abs(r.s - 1) < 1e-6 && r.a >= 1, `${k} ends at rest`); }
 assert.deepEqual([plainCard({ text: 'two hours later' }).width, plainCard({ text: '' }).height], [1080, 1920]);
+
+// motion kit (motion.md): the curves start at 0 and end at 1, the eases never go back, back-out peaks where asked, the frame table holds
+const near = (a, b, e = 0.002) => Math.abs(a - b) <= e, samples = (f, n = 400) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
+for (const [k, f] of Object.entries({ OUT, HIT, IN, MOVE, back: backOut(0.04), SETTLE, SPRING })) assert.ok(f(0) === 0 && f(1) === 1, `${k} runs from 0 to 1`);
+for (const [k, f] of Object.entries({ OUT, HIT, IN, MOVE })) assert.ok(samples(f).every((v, i, a) => !i || v >= a[i - 1] - 1e-9), `${k} never goes back`);
+assert.deepEqual(Array.from({ length: 7 }, (_, k) => +OUT(k / 6).toFixed(3)), [0, 0.523, 0.805, 0.934, 0.984, 0.998, 1], 'OUT per frame over 6 frames, as in motion.md');
+assert.deepEqual(Array.from({ length: 7 }, (_, k) => +IN(k / 6).toFixed(3)), [0, 0.047, 0.163, 0.325, 0.521, 0.746, 1], 'IN per frame over 6 frames');
+assert.ok(near(Math.max(...samples(backOut(0.04), 2000)), 1.04, 0.0005) && near(Math.max(...samples(backOut(0.15), 2000)), 1.15, 0.0005), 'back-out peaks at 1 + o');
+assert.ok(SETTLE.frames === 12 && Math.max(...samples(SETTLE)) < 1.002 && SPRING.frames === 16 && near(Math.max(...samples(SPRING)), 1.046, 0.003), 'springs: SETTLE 12 frames and no visible overshoot, SPRING 16 frames at about 4.6 %');
+assert.deepEqual([20, 60, 120, 200, 300, 500, 800, 1080, 1920].map(p => `${inFrames(p)}/${outFrames(p)}`), ['5/4', '6/4', '7/5', '7/5', '8/6', '9/6', '10/7', '10/7', '12/8'], 'entrance and exit frames by travel');
+{
+  const img = createCanvas(1080, 236), pose = (k, p, l = {}) => ({ x: 0, y: 0, s: 1, a: 1, ...ENTRANCES[k].pose(p, img, { x: 0, y: 760, ...l }, moveOf({ enter: k, image: img, x: 0, y: 760, ...l }, 'enter').n) });
+  assert.ok(near(Math.max(...samples(p => pose('pop', p).s)), 1.03, 0.001), 'pop overshoots 3 % on scale, no more');
+  assert.ok(pose('slam', 0).s === 1.4 && Math.min(...samples(p => pose('slam', p).s)) >= 0.98, 'slam lands from 1.4 times its size and dips under 2 % as it settles');
+  for (const from of ['left', 'right', 'top', 'bottom']) assert.ok(samples(p => pose('slide', p, { from })).every(r => (from === 'left' ? r.x <= 0 : from === 'right' ? r.x >= 0 : from === 'top' ? r.y <= 0 : r.y >= 0)), `a full-width band sliding from the ${from} never passes its place (no edge gap)`);
+  assert.deepEqual(['cut', 'fade', 'pop', 'slam', 'rise', 'band'].map(enter => contactOf({ enter, image: img, t0: 1, t1: 2 })), [0, 0, 2, 2, 3, 3], 'contact frames: slam 2, pop 2, rise 3, band 3');
+  assert.ok(near(soundTime({ enter: 'slam', image: img, t0: 1 }), 1 + 2 / 30, 1e-9) && near(soundTime({ frames: [img], soundAt: 5, t0: 1 }), 1 + 5 / 30, 1e-9) && soundTime(tint('flash', { t0: 2 })) === 2, 'a sound fires on the contact frame');
+  assert.equal(moveOf({ enter: { kind: 'rise', frames: 9, dist: 24 }, image: img }, 'enter').n, 9, 'an entrance can be tuned by itself');
+  // exits: a 4-frame fade by default, nothing on a cut or at the end, nothing while a genre's own frames still play, nothing for a
+  // full-frame card (its end is a cut), 'cut' when asked
+  const L = { image: img, t0: 1, t1: 2.5 }, cuts = [0, 2.5, 4], card = createCanvas(1080, 1920);
+  assert.deepEqual([exitOf(L, { cuts: [0, 4], total: 6 }), exitOf(L, { cuts, total: 6 }), exitOf({ ...L, t1: 6 }, { cuts: [0], total: 6 }), exitOf({ ...L, exit: 'cut' }), exitOf({ ...L, exit: 'rise' }, { cuts }), exitOf({ frames: [img, img, img], t0: 1, t1: 1.1 }, { total: 6 }), exitOf({ ...L, image: card }, { total: 6 }), exitOf({ ...L, image: card, exit: 'fade' })], ['fade', null, null, null, 'rise', null, null, 'fade']);
+}
+{
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'rushes-kit-')), img = text('THE BIG JOB', { size: 80, tracking: 0.05 });
+  const a = await layerSprite(path.join(dir, 'a'), { image: img, enter: 'rise', x: 100, y: 800, t0: 1, t1: 2 }, { win: 30, exit: 'fade' });
+  assert.deepEqual([a.intro, a.exit, (await readdir(dir)).length], [7, 4, 12], 'an image layer: 7 frames in, one at rest, 4 out');
+  const b = await layerSprite(path.join(dir, 'b'), { frames: Array.from({ length: 12 }, () => createCanvas(40, 40)), loop: true, x: 0, y: 0, t0: 0, t1: 1 }, { win: 20, exit: { kind: 'rise', frames: 5 } });
+  assert.deepEqual([b.intro, b.exit, b.cycle, b.padY > 0], [14, 5, 0, true], 'a loop that leaves plays out over its window, then its exit');
+  const c = await layerSprite(path.join(dir, 'c'), { image: img, enter: 'slam', x: 100, y: 800, t0: 1, t1: 1.3 }, { win: 9, exit: 'fade' });
+  assert.equal(c.exit, 0, 'no exit when the window has no room left after the entrance');
+  await rm(dir, { recursive: true, force: true });
+}
+// drawing kit: tracking, one outline with room between letters, a redraw for track and type, a plate padded by the rule, a stamp printed by hand
+{
+  const plain = text('CASE', { size: 100 }), tracked = text('CASE', { size: 100, tracking: 0.1 }), outlined = text('CASE', { size: 100, outline: 0.07 });
+  assert.ok(tracked.width - plain.width >= 35 && outlined.width > plain.width, 'tracking and an outline widen the word');
+  assert.ok(tracked.redraw({ chars: 2 }).width < tracked.width && tracked.redraw({ spacing: 20 }).width > tracked.width && tracked.redraw({ spacing: 20 }).size === tracked.size, 'redrawn typed in part or wider, at the same size');
+  const p = plate('A WITNESS', { size: 48, weight: '700' }, { tab: '#e8322b' });
+  assert.ok(near(p.height, Math.round(48 * 1.2) + 2 * 16, 2), 'a plate is its line plus a third of the size above and below');
+  const r1 = stamp('UNSOLVED', { rough: true }).image, r2 = stamp('UNSOLVED', { rough: true }).image, smooth = stamp('UNSOLVED').image, px = c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  assert.ok(Buffer.from(px(r1)).equals(Buffer.from(px(r2))) && !(r1.width === smooth.width && Buffer.from(px(r1)).equals(Buffer.from(px(smooth)))), 'a rough stamp differs from a clean one and is the same every time');
+}
+// staging and tints: parts of one graphic 2 frames apart count once; unrelated entrances 2 frames apart are reported; a flash on the
+// leader's contact frame is its accent; at most 3 flashes a reel, 1 s apart; tints become ffmpeg filters that are off outside their window
+{
+  const img = createCanvas(10, 10), at = (t0, more) => ({ image: img, x: 0, y: 0, t0, t1: t0 + 1, ...more });
+  const parts = stagger([at(2, { enter: 'wipe' }), at(2, { enter: 'rise' }), at(2, { enter: 'rise' })]);
+  assert.deepEqual(parts.map(p => Math.round(p.t0 * 30)), [60, 62, 64]);
+  assert.equal(crowded(parts).length, 0, 'parts of one graphic are one entrance');
+  assert.equal(crowded([at(3, { enter: 'slam' }), at(3 + 2 / 30, { enter: 'pop' })]).length, 1, 'two unrelated entrances 2 frames apart are reported');
+  assert.equal(crowded([at(3, { enter: 'slam' }), tint('flash', { t0: 3 + 2 / 30 })]).length, 0, 'a flash on the slam contact frame is its accent');
+  const warn = console.warn;
+  console.warn = () => {};
+  const kept = capFlashes([0.5, 1.2, 1.9, 3, 5, 7].map(t0 => tint('flash', { t0, amount: 0.9 })));
+  console.warn = warn;
+  assert.deepEqual(kept.map(k => [k.t0, k.amount]), [[0.5, 0.45], [1.9, 0.45], [3, 0.45]], 'three flashes at most, 1 s apart, 0.45 at most');
+  const f = tintFilters([tint('flash', { t0: 1 }), tint('dim', { t0: 2, t1: 4 }), tint('grey', { t0: 5 }), tint('vignette', { t0: 3, t1: 2 })], 6);
+  assert.ok(f.length === 5 && f.slice(0, 3).every(x => x.startsWith('drawbox')) && /^eq=contrast=.*enable='between\(t,2,4\)'/.test(f[3]) && /enable='between\(t,5,6\)'/.test(f[4]), 'tints as filters, each on only in its window');
+}
 
 // senses in the reel: a quote must be something heard, chatted or written in the roll; the writer sees heard, faces and the chat
 const heardRoll = usable.map(i => (i.id === 'c03' ? { ...i, desc: { ...i.desc, heard: [{ t0: 2.3, t1: 3.8, text: 'You drum hog.' }], faces: [{ t0: 16.5, t1: 18.5, what: 'tips their head back, mouth open', funny: 4 }], sounds: [{ label: 'laughter', t0: 8, t1: 9, conf: 0.8 }] } } : i.id === 'c01' ? { ...i, desc: { ...i.desc, kind: 'screenshot', said_in_chat: ["You'll never finish that"] } } : i));

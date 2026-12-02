@@ -131,11 +131,16 @@ async function tidy(v, line, i, dir) {
   } catch { return v; }
 }
 
-async function raw(lines, { voice, speed = 1, age = 1, eleven: cloud, fish: fishCfg, dir }, whos = [], cast = {}) {
+// The Fish voices a style names by default are recognisable community clones the owner chose. --safe-voices (or RUSHES_SAFE_VOICES=1),
+// for an App Store build, uses each voice's safeFish = { id, speed } instead; a voice without one is spoken by the style's other voice.
+export const safeVoices = () => process.env.RUSHES_SAFE_VOICES === '1';
+export const fishOf = v => (safeVoices() ? v?.safeFish : v?.fish);
+
+async function raw(lines, { voice, speed = 1, age = 1, eleven: cloud, dir, ...style }, whos = [], cast = {}) {
   await mkdir(dir, { recursive: true });
   voiceUse.by = '';
   voiceUse.credits = 0;
-  const cfgs = lines.map((_, i) => ({ fish: cast[whos[i]]?.fish ?? fishCfg, voice: cast[whos[i]]?.kokoro ?? voice }));
+  const cfgs = lines.map((_, i) => ({ fish: fishOf(cast[whos[i]]) ?? fishOf(style), voice: cast[whos[i]]?.kokoro ?? voice }));
   const wantsFish = cfgs.every(c => c.fish);
   if (wantsFish && fishVoice()) {
     try {

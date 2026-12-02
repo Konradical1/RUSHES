@@ -119,6 +119,7 @@ Every spoken line is brought to the same level before mixing, and every finished
 | `--clean` | delete the work folder afterwards (a server should pass this) |
 | `RUSHES_VENC=h264_nvenc` | GPU encoding on the Dell (the Mac uses its own hardware encoder by default) |
 | `RUSHES_TTS=kokoro` | force the free local narrator |
+| `--safe-voices`, `RUSHES_SAFE_VOICES=1` | the build for the App Store. A style's Fish voice (`voice.fish`, or a speaker's `fish` in `cast`) is a recognisable community clone the owner chose; with this switch each one is replaced by its `safeFish: { id, speed }`, and a voice without one is spoken by the style's ElevenLabs or local voice |
 | `RUSHES_DESCRIBE_MODEL=haiku` | write notes with Haiku instead of Sonnet (cached apart, as `…-v6-haiku.json`) |
 | `RUSHES_WHISPER_MODEL` | whisper.cpp model for speech (default `~/radiopro-stt-bench/models/ggml-small.en-q8_0.bin`; `whisper-cli` must be on PATH). Without it clips get no transcript |
 | `RUSHES_ELEVEN_VOICE`, `RUSHES_ELEVEN_MODEL` | ElevenLabs voice id and model (default: "George", `eleven_v4`) |

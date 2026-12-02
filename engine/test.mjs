@@ -6,7 +6,7 @@ import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes,
 import { pool } from './lib/ff.mjs';
 import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES } from './lib/text.mjs';
 import { bar, counter, typewriter, plainCard, stamp } from './lib/dress.mjs';
-import { ttsKey } from './lib/voice.mjs';
+import { ttsKey, fishOf } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
 import { observed } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
@@ -235,6 +235,13 @@ for (const [id, st] of Object.entries(styles)) {
 // voice cache: the key changes with the voice, its settings or the words, and nothing else
 assert.equal(ttsKey(['fish', 'm', 'id', 1.2, 'hi']), ttsKey(['fish', 'm', 'id', 1.2, 'hi']));
 assert.equal(new Set([['fish', 'm', 'id', 1.2, 'hi'], ['fish', 'm', 'id', 1.1, 'hi'], ['fish', 'm', 'id2', 1.2, 'hi'], ['fish', 'm', 'id', 1.2, 'hi.']].map(ttsKey)).size, 4);
+// --safe-voices: a voice's safeFish replaces its community clone, and a voice without one leaves Fish out
+const was = process.env.RUSHES_SAFE_VOICES, clone = { fish: { id: 'clone' }, safeFish: { id: 'safe' } };
+process.env.RUSHES_SAFE_VOICES = '1';
+assert.deepEqual([fishOf(clone)?.id, fishOf({ fish: { id: 'clone' } })], ['safe', undefined]);
+delete process.env.RUSHES_SAFE_VOICES;
+assert.equal(fishOf(clone).id, 'clone');
+if (was !== undefined) process.env.RUSHES_SAFE_VOICES = was;
 
 // the owner's name: only as the owner of the roll itself ("Seb's week"), never for a person, and only for a style that opts in
 assert.deepEqual(["Previously on Seb's week.", 'PREVIOUSLY ON SEB’S LIFE', 'Seb is on the couch.', "Seb's friend sits down.", 'Sebastian waves'].map(l => ownerSlip(l, 'Seb')), [false, false, true, true, false]);

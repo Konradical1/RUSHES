@@ -18,7 +18,7 @@ import { timer, ffmpeg } from './lib/ff.mjs';
 import { ingest } from './lib/ingest.mjs';
 import { describe, story, spend, facts, MODELS } from './lib/ai.mjs';
 import { beatOf } from './lib/beat.mjs';
-import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, voiceUse } from './lib/voice.mjs';
+import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, fishOf, voiceUse } from './lib/voice.mjs';
 import { timeline, cut, render } from './lib/render.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -110,8 +110,9 @@ if (undescribed.length + sensitive.length === items.length) {
 // With the cloud narrator (ElevenLabs) there is nothing to load; the local one then loads only if the cloud fails.
 // It starts here, while the story is being written: started earlier, its half second was counted as describe time.
 const loadStart = performance.now();
-const usesFish = fishVoice() && (style.voice?.fish || style.cast);
-const warm = style.voice && cmd === 'make' && !usesFish && (!cloudVoice() || style.voice.fish || style.cast) ? loadVoice().then(() => Math.round(performance.now() - loadStart)) : null;
+if (has('safe-voices')) process.env.RUSHES_SAFE_VOICES = '1'; // safeFish voices instead of the community clones (lib/voice.mjs)
+const usesFish = fishVoice() && (fishOf(style.voice) || style.cast);
+const warm = style.voice && cmd === 'make' && !usesFish && (!cloudVoice() || fishOf(style.voice) || style.cast) ? loadVoice().then(() => Math.round(performance.now() - loadStart)) : null;
 warm?.catch(() => {});
 
 // A saved plan skips the writer entirely: free, so the look of a reel can be worked on by rendering the same plan again.

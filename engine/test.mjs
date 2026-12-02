@@ -14,7 +14,7 @@ import { styles } from './lib/styles.mjs';
 import { observed, placeCard } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
 import { pickBed, soundFile } from './lib/sounds.mjs';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -533,6 +533,12 @@ for (const [k, b] of Object.entries(beds)) {
   for (const x of [b].flat()) assert.ok(x.file.startsWith('local/') ? readFileSync(path.join(engine, 'tools', 'get-music.sh'), 'utf8').includes(` ${x.file} `) : existsSync(path.join(engine, 'assets', 'music', x.file)), `${k}: ${x.file}`);
   assert.ok(pickBed(b, 'fresh', f => !f.startsWith('local/')), `${k} has a committed track`);
 }
+// every style's bed is a key there; every committed track is in a list (an unused one only bloats the public repo);
+// no Free Music Archive file URL is in the repo (FMA forbids deep links to its files: we cite track pages)
+for (const [id, s] of Object.entries(styles)) assert.ok(!s.bed || s.bed in beds, `${id}: no bed "${s.bed}" in beds.json`);
+const used = new Set(Object.values(beds).flat().map(x => x.file));
+assert.deepEqual(readdirSync(path.join(engine, 'assets', 'music')).filter(f => f.endsWith('.m4a') && !used.has(f)), [], 'tracks no list uses');
+for (const f of ['assets/music/beds.json', 'assets/music/CREDITS.md', 'tools/get-music.sh']) assert.ok(!readFileSync(path.join(engine, f), 'utf8').includes('files.freemusicarchive.org'), f);
 // a genre's sound is a recording in assets/sfx/<genre>/ or a recipe made into assets/genres/<genre>/
 assert.ok(existsSync(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' })));
 assert.equal(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' }), path.join(engine, 'assets', 'sfx', 'fight', 'crowd-roar.m4a'));

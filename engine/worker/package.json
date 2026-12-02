@@ -1,0 +1,16 @@
+{
+  "name": "rushes-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node worker.mjs",
+    "test": "node --test test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "aws4fetch": "^1.0.20"
+  }
+}

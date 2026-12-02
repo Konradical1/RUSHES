@@ -48,8 +48,9 @@ const hits = it => [...(it.desc?.faces ?? []).filter(f => f.funny >= 3 && f.t1 >
   ...(it.desc?.sounds ?? []).filter(s => PEAK.test(s.label)).map(s => ({ t0: s.t0, t1: s.t1 }))];
 // Where a clip shot starts so the face or laugh the writer pointed at (a hit within 2 s of the asked second) is on screen. When the beat
 // stops there (a freeze or punch `at` seconds into the shot), the face's middle lands on that frame; otherwise it comes in a little after the cut.
+const hitNear = (it, asked) => hits(it).filter(h => asked >= h.t0 - 2 && asked <= h.t1 + 0.5).sort((a, b) => Math.abs(a.t0 - asked) - Math.abs(b.t0 - asked))[0];
 export function onMoment(it, asked, from, len, at = null) {
-  const m = hits(it).filter(h => asked >= h.t0 - 2 && asked <= h.t1 + 0.5).sort((a, b) => Math.abs(a.t0 - asked) - Math.abs(b.t0 - asked))[0];
+  const m = hitNear(it, asked);
   if (!m) return from;
   const key = m.face ? (m.t0 + m.t1) / 2 : m.t0 + 0.3;
   const want = at != null ? key - at : key < from + 0.4 || key > from + len - 0.4 ? key - Math.min(0.6, len / 3) : from;
@@ -102,6 +103,7 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
     const mine = (beat.effects ?? []).map(e => ({ ...e, T: t + Math.min(dur - 0.05, e.at >= 0 ? e.at : /punch|freeze/.test(e.kind) ? (v ? lead + Math.max(0, v.dur - 0.35) : dur * 0.5) : 0) }));
     want.push(...mine);
     const stop = mine.find(e => /freeze|punch/.test(e.kind))?.T; // where this beat stops: a funny face in it lands on that frame
+    const held = mine.some(e => e.kind === 'freeze') ? look.freeze?.hold ?? 0.8 : 0; // a freeze holds one frame, so its shot needs that much less footage
     const color = cast[beat.who]?.color;
     const cues = (beat.sfx ?? []).filter(name => sfx[name]);
     // The hook line is the thumbnail, so it stays whole. A caption nobody reads aloud gets longer per group than a spoken one.
@@ -130,11 +132,12 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
       const rolls = same && it.kind === 'video' && !payoff && Math.abs(before.asked - s.start) < 0.05;
       let from = rolls ? before.start + before.dur : hook || payoff ? s.start : windowStart(it, s.start, each);
       // A funny face or a laugh near the asked second is put on screen, on the freeze or punch when the beat stops inside this shot. Never in the hook: it must not give the payoff away.
-      if (it.kind === 'video' && !rolls && !hook) from = onMoment(it, s.start, from, each, stop >= t && stop < t + each ? stop - t : null);
+      const stops = stop >= t && stop < t + each, need = Math.max(0.1, each - (stops ? held : 0));
+      if (it.kind === 'video' && !rolls && !hook) from = onMoment(it, s.start, from, need, stops ? stop - t : null);
       // A run of lines that would pass the clip's end is pulled back as a whole, so no second of the clip plays twice.
       const over = rolls ? from - Math.max(0, it.dur - each) : 0;
       for (let i = shots.length - 1; over > 0.01 && i >= 0 && shots[i].item === it.id && !shots[i].hook && Math.abs(shots[i].asked - s.start) < 0.05; i--) shots[i].start = Math.max(0, shots[i].start - over);
-      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - each)) : 0, hook, payoff, b, boxes: faceBoxes(it.faces), ...(it.kind === 'photo' ? { blur: blurRects(it) ?? [{ x: 0, y: 0, w: 1, h: 1 }] } : {}), ...((hook || payoff) && !v ? { vol: 1 } : {}) });
+      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - need)) : 0, hook, payoff, b, ...(stops && held ? { held } : {}), boxes: faceBoxes(it.faces), ...(it.kind === 'photo' ? { blur: blurRects(it) ?? [{ x: 0, y: 0, w: 1, h: 1 }] } : {}), ...((hook || payoff) && !v ? { vol: 1 } : {}) });
       t += each;
     });
   });
@@ -145,7 +148,7 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
   const last = shots.at(-1);
   const payoffAt = last.t0;
   last.dur += tail;
-  if (last.kind === 'video') last.start = Math.max(0, Math.min(last.start, byId.get(last.item).dur - last.dur)); // the hold needs footage too
+  if (last.kind === 'video') last.start = Math.max(0, Math.min(last.start, byId.get(last.item).dur - last.dur + (last.held ?? 0))); // the hold needs footage too (a freeze's hold does not)
   if (last.kind === 'video' && n > 1) {
     // The wind-up lines right before the payoff are timed backwards from it, so the clip rolls into the payoff on the frame the last line starts.
     let run = shots.length - 1;
@@ -153,7 +156,8 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
     // A payoff pointed past the clip's best moment shows only the aftermath (someone already lying there): it is pulled back to start a second before that moment ends.
     const it = byId.get(last.item), best = it.desc?.moments?.find(m => Math.abs(m.t0 - it.desc.best_start) < 0.6);
     const late = best ? shots[run].start - (best.t1 - 1) : 0;
-    if (best && shots[run].start > best.t1) for (let i = run; i < shots.length; i++) shots[i].start = Math.max(0, shots[i].start - late);
+    // Not when the writer pointed it at a funny face or a laugh: that is the moment, wherever the best one was.
+    if (best && shots[run].start > best.t1 && !hitNear(it, shots[run].asked)) for (let i = run; i < shots.length; i++) shots[i].start = Math.max(0, shots[i].start - late);
     // A hook that teases the payoff clip stops before any of that starts.
     if (shots[0].item === last.item) shots[0].start = Math.max(0, Math.min(shots[0].start, shots[run].start - shots[0].dur));
     // A voiced payoff that plays on after the last word: the clip's own sound comes up as the voice stops, and the music steps back for it.

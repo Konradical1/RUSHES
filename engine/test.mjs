@@ -313,6 +313,10 @@ assert.equal(onMoment(faceClip, 7, 6.5, 2), 7.7, 'a laugh is a moment too');
 assert.equal(onMoment(faceClip, 3, 3, 0.5), 3, 'a face scored 1 is not worth moving for');
 const frozen = timeline({ title: '', end_card: '', beats: [{ say: 'h', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { say: 'x', text: '', hold: 2, shots: [{ item: 'v3', start: 16.5 }], effects: [{ kind: 'freeze', at: -1 }, { kind: 'punch', at: -1 }] }, { say: 'y', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, [...items, faceClip], [1, 2, 1].map(dur => ({ file: 'v.wav', dur, rate: 24000, age: 1 })), styles.reality.look, null).shots[1];
 assert.ok(Math.abs(frozen.start + frozen.effects.find(e => e.kind === 'freeze').at - 17.5) < 0.01, 'the freeze frame is the middle of the face moment');
+// a payoff face at the very end of its clip: the freeze's hold needs no footage, so the clip is not pulled back off the face
+const endFace = { ...faceClip, id: 'v4', dur: 15.3, desc: desc({ kind: 'video', best_start: 14, moments: [{ t0: 9, t1: 11, what: 'a' }, { t0: 14, t1: 15.3, what: 'leans in' }], faces: [{ t0: 14, t1: 15.3, what: 'leans in, mouth open', funny: 4 }] }) };
+const ko = timeline({ title: '', end_card: '', beats: [{ say: 'h', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { say: 'x', text: '', hold: 2, shots: [{ item: 'v4', start: 14 }], effects: [{ kind: 'freeze', at: -1 }] }] }, [...items, endFace], [1, 0.5].map(dur => ({ file: 'v.wav', dur, rate: 24000, age: 1 })), styles.fight.look, null).shots.at(-1);
+assert.ok(Math.abs(ko.start + ko.effects.find(e => e.kind === 'freeze').at - 14.65) < 0.01, `freeze frame at ${ko.start} + ${ko.effects[0].at}`);
 // face boxes from ingest become plain boxes, background faces are dropped, and a box keeps the second it was seen at
 assert.deepEqual(faceBoxes([{ t: 1.5, boxes: [[0.1, 0.2, 0.3, 0.4], [0.8, 0.8, 0.02, 0.03]] }]), [{ x: 0.1, y: 0.08, w: 0.3, h: 0.54, t: 1.5 }], 'grown upward for the hair');
 assert.equal(screenBoxes(faceBoxes([{ t: 9, boxes: [[0.1, 0.2, 0.3, 0.4]] }]), 1080, 1920, 0, 2).length, 0, 'a face seen outside the shot is left out');

@@ -2,6 +2,10 @@
 //   sense faces a.jpg b.jpg ...   one JSON line per image: {"file", "faces": [[x, y, w, h, mouth, eyes, brows, roll, yaw], ...]}
 //   sense photo a.jpg             the same plus "text": [{"s": line, "b": [x, y, w, h], "w": [[word, x, y, w, h], ...]}]
 //   sense sound a.wav             one JSON line per window: {"t0", "t1", "l": [[label, confidence], ...]}
+//   sense hands a.jpg ...         one JSON line per image: {"file", "hands": [[x, y, w, h, confidence], ...]} (the box round every joint it is sure of)
+//   sense prints dir a.jpg ...    one JSON line per image: {"file", "faces": [[x, y, w, h]], "prints": [[float, ...]], "crops": [path]}: each face
+//                                 big enough to read, turned upright by its roll, cropped tight, saved into dir and described by Vision's
+//                                 generic image feature print (not a face recogniser: see lib/cast.mjs for how well it tells people apart)
 // Boxes are 0..1 of the picture, top-left origin. Face numbers come from the landmarks, inside the face's own box:
 // mouth = inner lips height / outer lips width, eyes = eye height / width (both eyes), brows = brow height above the eyes, roll and yaw in radians.
 import Foundation
@@ -47,6 +51,42 @@ func text(_ cg: CGImage) -> [[String: Any]] {
     }
 }
 
+func hands(_ cg: CGImage) -> [[Double]] {
+    let req = VNDetectHumanHandPoseRequest()
+    req.maximumHandCount = 4
+    try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+    return (req.results ?? []).compactMap { h in
+        let p = ((try? h.recognizedPoints(.all)) ?? [:]).values.filter { $0.confidence > 0.3 }
+        guard p.count >= 4 else { return nil }
+        let xs = p.map { Double($0.location.x) }, ys = p.map { Double($0.location.y) }
+        return box(CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)) + [r(Double(h.confidence))]
+    }
+}
+
+let ci = CIContext()
+func prints(_ cg: CGImage, _ dir: String, _ name: Int) -> [String: Any] {
+    let req = VNDetectFaceRectanglesRequest()
+    try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+    var boxes: [[Double]] = [], out: [[Double]] = [], crops: [String] = []
+    let W = Double(cg.width), H = Double(cg.height), img = CIImage(cgImage: cg)
+    for (k, f) in (req.results ?? []).enumerated() where f.boundingBox.height * H >= 48 {
+        // upright: turn the picture about the face's middle by its roll, then cut the face out with a little room round it
+        let b = f.boundingBox, cx = b.midX * W, cy = b.midY * H, s = max(b.width * W, b.height * H) * 1.15
+        let turn = CGAffineTransform(translationX: cx, y: cy).rotated(by: -CGFloat(f.roll?.doubleValue ?? 0)).translatedBy(x: -cx, y: -cy)
+        let rect = CGRect(x: cx - s / 2, y: cy - s / 2, width: s, height: s)
+        guard let face = ci.createCGImage(img.transformed(by: turn).cropped(to: rect), from: rect) else { continue }
+        let fp = VNGenerateImageFeaturePrintRequest()
+        fp.imageCropAndScaleOption = .scaleFill
+        try? VNImageRequestHandler(cgImage: face, options: [:]).perform([fp])
+        guard let o = fp.results?.first as? VNFeaturePrintObservation, o.elementType == .float else { continue }
+        let path = "\(dir)/\(name)-f\(k).jpg"
+        if let d = NSBitmapImageRep(cgImage: face).representation(using: .jpeg, properties: [.compressionFactor: 0.85]) { try? d.write(to: URL(fileURLWithPath: path)) }
+        boxes.append(box(b)); crops.append(path)
+        out.append(o.data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }.map { (Double($0) * 10000).rounded() / 10000 })
+    }
+    return ["faces": boxes, "prints": out, "crops": crops]
+}
+
 class Heard: NSObject, SNResultsObserving {
     func request(_ request: SNRequest, didProduce result: SNResult) {
         guard let c = result as? SNClassificationResult else { return }
@@ -65,6 +105,14 @@ if mode == "sound" {
         let obs = Heard()
         try? an.add(req, withObserver: obs)
         an.analyze()
+    }
+} else if mode == "hands" || mode == "prints" {
+    let dir = mode == "prints" ? args.dropFirst().first ?? "." : ""
+    for (n, path) in args.dropFirst(mode == "prints" ? 2 : 1).enumerated() {
+        guard let img = NSImage(contentsOfFile: path), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { emit(["file": path, "hands": [], "faces": [], "prints": [], "crops": []]); continue }
+        var o: [String: Any] = mode == "hands" ? ["hands": hands(cg)] : prints(cg, dir, n)
+        o["file"] = path
+        emit(o)
     }
 } else {
     for path in args.dropFirst() {

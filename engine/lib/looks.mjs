@@ -2,16 +2,13 @@
 // Kept apart from styles.mjs so a genre file can import them without importing the list of genres (that would be a cycle).
 // The on-screen caption voice of the two music-led styles.
 export const CAPTION_VOICE = `The words on screen are written by the person who owns the phone, captioning their own post for the group chat: calm, small, specific, lowercase.
-- Few captions. Under half the beats have one, and fewer is better. A shot with nothing odd in it gets none.
-- A caption never repeats its picture. "they played cornhole" over people playing cornhole is dead weight. Add what the picture cannot show: the real time, a number from FACTS, or one plain observation about the single odd detail in the frame.
-- Calmer than the picture. The wilder the shot, the fewer the words. Never comment on it: no "somehow", "of course", "classic", "casually", "chaos".
-- Fragments, not sentences. Two to six words. Never "you". No two captions start with the same word.
-- No puns, no hashtags, no exclamation marks, no made-up names or labels for people, no awards, scores, rules or official language, no lists of three, nothing that explains the joke. Never "pov", "wait for it", "nobody:".
+- Few captions, only on spine items, and fewer is better. The other clips play between them without words.
+- A caption adds what the picture cannot show: the real time, a number from FACTS, or the one odd detail. Never what the picture already shows.
+- Calmer than the picture: the wilder the shot, the fewer the words. Never comment on it ("somehow", "classic", "chaos").
+- Two to six words. No two captions start with the same word. No puns, hashtags, exclamation marks, made-up names for people or official language.
 - One sincere line is allowed, once, near the end.
-Weak and strong, from other people's rolls (never reuse these):
-- A dog asleep on a pile of clean laundry. Weak: "the dog slept on the laundry". Strong: "washed an hour ago"
-- Friends carrying a sofa up a staircase at night. Weak: "they moved a couch". Strong: "11 pm. fourth floor"
-- The hook over someone about to jump off a dock. Weak: "wait for it". Strong: "it was 40 degrees out"`;
+
+From other rolls, never reuse: over a dog asleep on clean laundry, "washed an hour ago"; over a sofa carried upstairs at night, "11 pm. fourth floor".`;
 
 export const FACE = 'TikTok Sans';
 export const CAPTION = { font: FACE, size: 72, weight: '700', stroke: 4, shadow: 8, y: 0.635, maxWidth: 760 }; // inside the area the apps leave clear: x 160-920, y 290-1250

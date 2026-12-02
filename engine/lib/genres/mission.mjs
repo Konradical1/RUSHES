@@ -352,32 +352,17 @@ export default {
   name: 'Mission',
   outline: `STYLE: MISSION
 
-The camera roll is a mission in an open-world crime game. A gruff contact rings and hands out a job like a crime boss ordering a hit, except the job is something tiny and real from this roll. Then the game takes over: every clip is the next objective, printed on screen in the game's flat orders. The contact mutters down the phone now and then, bored and dry, never excited, never impressed. The software draws the phone, the objectives, the map and the result screen from your words and labels.
+The camera roll is a mission in an open-world crime game. A gruff contact rings with a job like a crime boss, except the job is tiny and real, from this roll, and mutters down the phone, bored and dry. Every beat: who is "", text is "", end_card is "". say is the contact; label is what the game prints.
 
-Every beat: who is "", text is "", end_card is "". say is the contact on the phone. label is what the game prints.
+- The hook, over the payoff's wind-up, is the call: two or three quick whole sentences giving the job from the payoff's real facts, the thing and its time. A chat that doubts the payoff is why the job exists. Never how it ends. label: the mission's name, one to three words.
+- One or two objectives, one spine item each, in time order. label: a flat order of two to five words about what really happens there, ending on its key noun. say: one short sentence only the phone line knows (the real hour, words someone said, what he thinks of the job), never the objective's words. A doubting chat may be one, an order to read it, with his reply.
+- The payoff: label exactly "PASSED" when the job gets done or the doubt is answered, "WASTED" only when the clip plainly shows it going harmlessly wrong, "BUSTED" only when someone is plainly caught in the act. say: his last word, two to five words, never passed or failed.
+- At most three effects: a punch on a face scored 4 or 5, a shake on a shout, and on WASTED or BUSTED a slowmo at the second it goes wrong.
+- He gives orders and never says "you". No names, no swears, nothing about what anyone wears.
 
-Every example below is from someone else's roll (a canoe, a laundry room, a dog). Never reuse one of their lines, names or phrasings: build every word from this roll.
-
-THE CALL (the hook, first beat, over the wind-up to the payoff)
-- say: the job, in four to six clipped sentences of one to four words, the way a boss gives orders on a burner phone. Built from the payoff's real facts: the thing, its real time of day, one more true detail that only this roll has. When a chat in said_in_chat doubts what the payoff shows, the doubt is why the job exists. It never says how it ends. Nine to fourteen words. Example: "Yeah. It's me. Got a job. The laundry. Midnight. Come alone."
-- label: the mission's name, one to three words, the way a game names a mission, from the payoff's action or object (other rolls: "Spin Cycle", "Wet Paint"). Never a person.
-
-OBJECTIVES (the middle beats, one clip each, in time order)
-- label: the objective, two to five words, a flat order in the game's voice that ends on its key noun, which the game draws in white. Plain and literal about what really happens in that item; the joke is that it is an order (other rolls: "Carry the canoe." "Lose the dog.").
-- say: the contact, two to five words down the phone, NEVER the objective's words or a description of the picture. Something only the phone line knows, and specific to this item: its real hour, a count, a word someone said in heard, or a boss order about the tiny thing in it (other rolls: "Nobody touches the dog." "It's 6 am. Move."). Never a filler like "keep moving" or "good", and never what anyone wears.
-- Exactly one objective beat, near the middle, gets the dry aside instead: six to eleven words, the funniest line in the reel, the contact's flat opinion of this job or this crew, about something real in that item (other roll: "I don't ask questions. I'm asking about the canoe."). It may quote someone from heard or a friend from said_in_chat, exactly, in quotation marks.
-- A chat in said_in_chat that doubts what another item shows is the best objective in the roll: use it ("Read the message." or an order about what it says), with the contact's reply to it, placed just before the item that answers it. Never first or last.
-
-THE PAYOFF (last beat)
-- label: exactly "PASSED" when the job gets done or the doubt is answered. "WASTED" only when the payoff clip plainly shows the attempt going harmlessly wrong (a miss, a slip, a flop). "BUSTED" only when someone is plainly caught in the act.
-- say: the contact's last word before the result screen, two to five words, flat (other rolls: "Unbelievable." "Fine. Lose my number."). It never says passed, failed or wasted: the screen does.
-- PASSED: start the clip on its best moment. WASTED or BUSTED: put a slowmo at the second it goes wrong (at = seconds after the payoff beat starts) so the picture drains on it.
-
-EFFECTS: a punch on a face moment scored 4 or 5, a shake on a shout the phone heard, a slowmo only on a WASTED or BUSTED payoff. At most three in the reel.
-
-The result screen prints the counts by itself (objectives, clips, hours): never say them as a tally. The contact is a man of few words: the word budget is a hard limit. Never quote a name or a swear. The contact never says "you": he gives orders ("Don't be late."). Nothing he says or the game prints is about what anyone wears or how they look (no socks, sleeves, hoodies, hair, faces): only what they do and the things around them.`,
-  label: `The game's on-screen text. The hook: the mission's name, one to three words. Each objective beat: the objective, a flat order of two to five words ending on its key noun ("Go to the gym."). The payoff: exactly PASSED, WASTED or BUSTED. Only the action or the object, never a person, a face, hair, a body, clothes or a filter.`,
-  subs: one('job', 'The call over the wind-up gives the job, one objective per clip in time order with the contact muttering, one dry aside, then passed or wasted on the payoff.'),
+From other rolls, never reuse: "Yeah, it's me. Got a job at the laundry, midnight." "Fine. Lose my number."`,
+  label: `The game's on-screen text. The hook: the mission's name, one to three words. Each objective beat: the objective, a flat order of two to five words ending on its key noun ("Carry the canoe."). The payoff: exactly PASSED, WASTED or BUSTED. Only the action or the object, never a person, a face, hair, a body, clothes or a filter.`,
+  subs: one('job', 'The call over the wind-up gives the job, one or two objectives from the spine with the contact muttering, then passed or wasted on the payoff.'),
   target: { thin: 12, short: 16, full: 18 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },
   words: { thin: 20, short: 26, full: 28 }, lineMax: 10,
   voice: { voice: 'am_fenrir', speed: 0.95, age: 0.92, fish: { id: '190b68fcfc3d4ea6b34cf23051159b44', speed: 1.05 }, safeFish: { id: 'f8dfe9c83081432386f143e2fe9767ef', speed: 1.1 } },

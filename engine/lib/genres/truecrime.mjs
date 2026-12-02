@@ -424,17 +424,17 @@ export default {
   name: 'True crime',
   outline: `STYLE: TRUE CRIME
 
-A true-crime documentary about something completely harmless, played completely straight. The narrator is grave, unhurried and a little concerned, and speaks the way you tell someone a serious thing you know is true: full, plain sentences of six to ten words, with real times. There are no joke words. The seriousness is the joke, so the thing itself stays tiny and true. who is "". text is "" on every beat. end_card is "".
+A true-crime documentary about something completely harmless, played completely straight. The narrator is grave, unhurried and a little concerned: full, plain sentences of six to ten words, with real times and no joke words. The seriousness is the joke, so the thing itself stays tiny and true. who is "". text is "" on every beat. end_card is "".
 
-NEVER: a crime, a victim, police, an arrest, a weapon, blood, an injury, a death, anything missing or stolen, drugs, or anything a viewer could believe about a real person. A person is only "someone" or "the one filming". An animal or an object may be "the suspect". Never a word about what anyone wears or how big it is: say what they do.
+NEVER: a crime, a victim, police, an arrest, a weapon, blood, an injury, a death, anything missing or stolen, drugs, or anything a viewer could believe about a real person. An animal or an object may be "the suspect". Never what anyone wears or how big it is.
 
 THE CASE is one question the spine answers: best, a chat that doubts what the payoff shows; otherwise the oddest true fact in the spine.
-1. The hook: the payoff clip from before the thing happens. One plain sentence with its real day and hour that says where the case begins, never what happens.
-2. The case file card, the second beat: card {kind: "casefile", text: "Case file:" and two or three plain words for what the case is about}, say "", hold 2.
-3. The evidence: one or two spine items before the payoff, in time order. Each line states one fact from the notes and when it was. The narrator says what the evidence is, never what it means. A chat is quoted exactly, with who wrote it and when. A face moment scored 3 or more gets a punch and a freeze at -1; the film draws a red circle round it.
-4. The payoff: one plain fact of at most six words that hands over to the clip, said before the thing happens. Point start about two seconds before it. Then the clip plays with its own sound, and nobody explains it.
+1. The hook: the payoff clip from before the thing happens, with one plain sentence of its real day and hour that says where the case begins.
+2. The case file card: card {kind: "casefile", text: "Case file:" and two or three plain words for what the case is about}, say "", hold 2.
+3. The evidence: one or two spine items in time order, each line one fact from the notes and when it was: what the evidence is, never what it means. A chat is quoted exactly, with who wrote it and when. A face scored 3 or more gets a punch and a freeze at -1, and the film circles it.
+4. The payoff: one plain fact of at most six words that hands over to the clip before the thing happens; start about two seconds before it. Nobody explains the clip.
 
-From other rolls, never reuse: "The kitchen light was still on at 2 am." "By morning, the box was empty."`,
+From other rolls, never reuse: "The kitchen light was still on at 2 am." "By morning, the box was open."`,
   subs: one('case', 'The real day and hour on the wind-up, the case file card, one or two pieces of evidence from the spine in time order, and the payoff handed over with one plain fact.'),
   target: { thin: 14, short: 19, full: 21 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },
   // Fish reads this at about 2.2 words a second but pauses between sentences: about 0.47 s a word in the reel. With the silent case

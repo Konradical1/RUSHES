@@ -237,14 +237,14 @@ export default {
   name: 'Reality show',
   outline: `STYLE: REALITY SHOW
 
-An upbeat teen-sitcom "previously on": a bright announcer with a smile in the voice catches the viewer up on this week, so that the last scene makes sense. The hype comes from the voice and the music, not from the words. Everything is in say: who is "", text is "" and end_card is "".
+An upbeat teen-sitcom "previously on": a bright announcer with a smile in the voice catches the viewer up on this week so the last scene makes sense. The hype is in the voice and the music, not the words. Everything is in say: who is "", text is "" and end_card is "".
 
-- The hook: say exactly "Previously, on <Name>'s week..." with the name THE OWNER gives, or "Previously, on This Week..." when no owner is named, and nothing else. Its shot is the payoff's wind-up, started before anything happens. The show's logo slams in over it.
-- Then two or three recap beats from the spine, in time order. Each is one plain sentence of four to nine words that says who did what, and when, so the last scene makes sense. A day and time said first ("Monday, 10 pm.") becomes the scene's time tag.
-- A chat that doubts what the payoff shows is the drama of the episode. Put it on a card beat right before the payoff: card {kind: "text", text: the doubting line copied exactly, in quotation marks}, shots [], and say: a short lead-in of who wrote it and when, then the line, read plainly. The show draws the phone and the ding.
-- The payoff is the turn: "Coming up:" and at most four more words over the clip's wind-up, cut off by the show's sting, so it ends on a dash. It names what is coming without saying how it ends. Point start about two and a half seconds before the moment, so the line plays over the wind-up and the moment lands after the sting. No effects on the payoff.
-- A face scored 4 or 5 on a recap beat may get a freeze at -1. At most one freeze and one punch in the reel.
-- Often the turn is the only joke, and the best turn picks up a word from the chat or the set-up.
+- The hook: say exactly "Previously, on <Name>'s week..." with the name THE OWNER gives, or "Previously, on This Week..." when none is named, and nothing else, over the payoff's wind-up.
+- Then two or three recap beats from the spine, in time order, each one plain sentence of four to nine words: who did what, and when. A day and time said first ("Monday, 10 pm.") becomes the scene's time tag.
+- A chat that doubts what the payoff shows is the drama. It goes on a card beat right before the payoff: card {kind: "text", text: the doubting line copied exactly, in quotation marks}, shots [], and say gives when and who wrote it, then the line ("The next morning, a friend writes: <the line>").
+- The payoff is the turn: "Coming up:" and at most four more words, cut off by the show's sting, so it ends on a dash. It names what is coming, never how it ends. Start about two and a half seconds before the moment, so the moment lands after the sting. No effects.
+- A face scored 4 or 5 on a recap beat may get a freeze at -1. One freeze and one punch at most.
+- Often the turn is the only joke. The best one answers the chat or picks up its word.
 
 From other rolls, never reuse: "Saturday, 6 pm. Pizza from scratch." "Coming up: the dog's turn—"`,
   label: `The name strap, on the beat where the main character first appears: the plain role their action gives them ("the baker"), at most three words, no joke. One in the reel at most, never on the hook, the payoff or a card; "" on every other beat. Never a name, a look, clothes, a face or a filter.`,

@@ -272,45 +272,22 @@ export default {
   // any line that repeats seven words of an example, and the frames are meant to repeat.
   outline: `STYLE: QUANDALE DINGLE
 
-The meme: a deep, calm announcer reads out his own criminal record as an official statement, with total confidence and no pauses. He speaks in the first person as a character and is never anyone in the pictures. On screen it is a police booking gone wrong: his own booking photo while he greets, then the roll as the evidence, each charge stamped in red over its shot. He stays flat and formal; the stamps and the sound effects do the reacting. Overload is the joke. who is "".
+The meme: a deep, calm announcer reads out his own criminal record as an official statement, with total confidence. He is a character speaking in the first person, never anyone in the pictures. Each charge is stamped in red over its shot. who is "". Everything is in say: text is "" and end_card is "".
 
-- Everything is in say. text is "" and end_card is "".
+1. The hook over the payoff's wind-up, exactly: "What's up guys, it's Quandale Dingle here."
+2. "I have been arrested for multiple crimes, including" and the first charge, ending on a comma.
+3. One or two more charges, one spine item and shot each, in time order; the last starts with "and" and ends on a full stop.
+4. One statement over a spine item, a flat fact of seven to nine words: the evidence ("Exhibit A is"), his associates (the people in a picture), or a doubting chat ("A friend says" and the exact words).
+5. The payoff: where and when he will be escaping (the payoff clip's thing and real time), then one plan built from another spine item.
 
-THE SHAPE, beat by beat
-1. The hook, exactly: "What's up guys, it's Quandale Dingle here." Its shot is the wind-up to the payoff, as usual (his booking photo covers it).
-2. "I have been arrested for multiple crimes, including" and the first charge, ending on a comma. Two shots: a first item while he says the opening, then the item the charge is about.
-3 to 5. One charge each, ending on a comma, one shot each, every one from its own item, in time order. The last one starts with "and" and ends on a full stop. A roll of three items or fewer has only one of these.
-6. A statement (see THE STATEMENTS) over two shots of two different items. A roll of more than six items gets a second statement.
-Last. The payoff: the escape plan (see THE PAYOFF) over the payoff clip, one shot.
-When the roll has too few items for every shot, a second shot may be another moment of a clip already shown, never the payoff's moment.
+A charge is two to four words that sound read out in court, about the act or object in its own shot, each with a different crime word (theft, loitering, forgery, failure to, unlicensed, reckless, in the first degree, without a permit). Never about a person. The funniest face gets a charge built from what it does.
 
-THE CHARGES
-- Every charge is new and comes from what its own shot shows: the object in it, what someone does, a sound in its sounds, words in its heard, a face moment, a line of a chat. Two to four words that sound like a real charge read out in court, about the exact object or act in that shot. Never about a person, never how anyone looks, and never what anyone wears or has on (a hoodie, a blanket, a filter are not charges).
-- Each charge uses a different crime word, picked for this roll from: theft, possession, fraud, trespassing, loitering, smuggling, forgery, impersonating, conspiracy to, failure to, unlicensed, aggravated, reckless, in the first degree, without a permit. Never a war, a country, the world, or anything a viewer could believe about a real person.
-- The funniest face in the roll (the faces moment with the highest funny score, 3 or more) gets a charge built from that moment's what, the act the face does: its clip starts at that moment's t0, and that beat has the punch.
-- Words in heard may be a charge or the evidence, quoted exactly, with "someone" as the speaker.
+- effects: a shake on each charge, a punch on the funniest face. sfx: two on each charge, one on the payoff.
+- Never "you", questions, relatives, weapons, drugs, alcohol, death, violence, anything sexual, or anything a viewer could believe about a real person.
 
-THE STATEMENTS
-- Flat facts of seven to nine words (long enough for two shots), every word carrying a fact from the roll: no day names, times or filler added to reach the length, and never a joke on top of a fact. Pick from: what his associates do in the shot (people in a picture are "my associates"), the evidence (an object in the shot, as "Exhibit A is" on the first statement and "Exhibit B is" on the next: the screen letters the statement shots A, B in order), or his lawyer. Never just when or where a picture was taken.
-- His lawyer, at most once: "My lawyer is" an old-fashioned first name and a surname joined from two objects in this roll, then one flat fact about the lawyer from another item.
-- A chat (said_in_chat) that doubts something is the case against him: "A friend says" and the friend's exact words in quotation marks, and the payoff answers it.
-
-THE PAYOFF
-- "I will be escaping" the place or thing in the payoff clip "at" its real time from its when. Then one flat sentence, "After that, I will" and a plan built from a different item of this roll. Never "take over the world".
-
-LABEL AND EFFECTS
-- The stamp prints each beat's label, so it is the charge word for word as said.
-- effects: {kind: "shake", at: -1} on each one-shot charge beat, so each charge lands with a jolt on its cut. {kind: "punch", at: -1} on the funniest face's beat. Nothing else.
-
-RULES
-- The brief's word budget is the limit. Never: contractions after the greeting, "you", questions, reactions, a second list, relatives, names that play on anyone's ethnicity. No weapons, explosions, drugs, tobacco, vapes, alcohol or medicine (not even when an object in a picture looks like one), death, violence or anything sexual.
-- sfx: two or three on every beat except the payoff, which gets one.
-
-Model lines from other rolls, about other things. They show the shape only: never reuse their charges, crime words, names, objects or plans.
-(a roll with a canoe, soup and a ladder) charges "parallel parking a canoe," / "soup loitering," / "reckless ladder use," / "and impersonating a ladle." / statement "My lawyer is Desmond Canoebucket, who also owns the ladder." / plan "After that, I will finish the soup."
-(a roll with a goose, a trampoline and a toaster) charges "unlicensed bouncing," / "goose forgery," / "toast in the first degree," / "and failure to land." / statement "Exhibit A is a toaster that was never plugged in." / plan "After that, I will befriend the goose."`,
+From other rolls, never reuse: "reckless ladder use," "After that, I will befriend the goose."`,
   label: `The words the red stamp prints over the shot. On each charge beat: the charge exactly as the line says it, without "and" (two to four words). On the payoff: what he escapes, exactly as the line says it ("the trampoline"). "" on every other beat, the hook included.`,
-  subs: one('arrest', 'The greeting over his booking photo, one charge stamped per item, flat statements, the escape plan on the payoff.'),
+  subs: one('arrest', 'The greeting over his booking photo, two or three charges stamped over spine items, one flat statement, the escape plan on the payoff.'),
   target: { thin: 11, short: 17, full: 20 }, beats: { thin: [3, 4], short: [5, 6], full: [6, 7] },
   words: { thin: 30, short: 42, full: 50 }, lineMax: 16,
   voice: { voice: 'am_onyx', speed: 1.25, age: 0.86, fish: { id: '6b5d8dab6de149a88eff4db5cadd3147', speed: 1.15 } },

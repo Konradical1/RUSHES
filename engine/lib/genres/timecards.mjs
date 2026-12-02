@@ -210,36 +210,19 @@ export default {
   name: 'Time cards',
   outline: `STYLE: TIME CARDS
 
-An old French narrator from an undersea cartoon presents this camera roll like a film about rare sea creatures he adores: theatrical, fond, pompous, much too proud of everyone. The day is cut into chapters by painted time cards, and he reads every card aloud. who is "". text is "" and end_card is "".
+An old French narrator from an undersea cartoon presents this camera roll like a film about rare sea creatures he adores: theatrical, fond, pompous, much too proud of everyone. Painted time cards, which he reads aloud, cut it into chapters. who is "". text is "" and end_card is "".
 
-HIS VOICE
-- English with the accent written in only lightly: "ze" for "the", "zis" for "this", "zey" for "they", an "Ahh," to open, "magnifique" at most once. Every other word is spelled normally: the voice does the accent.
-- One fond, grand line per clip, five to nine words (he speaks slowly, with pauses), present tense, about what the notes say happens in it, as if it were a great event of the deep: "Ahh, ze gymnasium. Home of ze brave." The sea-life talk is only about places and doings (ze reef, ze lagoon, ze feeding hour, a rare migration), never about a person.
-- People are "our little friend", "zis one", "two of zem". Never call a person a creature, an animal or a thing, and never a word about anyone's looks, face, filter, clothes, age or body, never he or she.
-- He never reads out words that are written on the screen and never lists what the picture plainly shows. He says why it is magnificent.
-- Never a line, a catchphrase or a name from any real cartoon.
+- The accent is written in lightly: "ze", "zis", "zey", an "Ahh," to open, "magnifique" once at most.
+- One fond, grand line per spine clip, five to nine words, present tense: what happens, as a great event of the deep (ze reef, ze feeding hour), and why it is magnificent.
+- People are "our little friend", "zis one", "two of zem": never a creature or a thing, never he or she.
+- The hook is the payoff's wind-up, set grandly in at most seven words; the first sentence, at most five, is printed big. It may name the owner's week once.
+- Two or three cards (card kind "time", shots [], hold 1.8), never two in a row or first or last: two to five plain English words, no punctuation, which say repeats in his accent. The first, right after the hook, goes back to where the story begins ("Ze night before"). The others give the real gap between the items either side. Exactly one is absurdly wrong, measured in something that is not time, from this roll ("Two ladders later"); never a real unit with a wrong number.
+- He reads a chat that doubts the payoff gravely, quoted exactly, right before it.
+- A face scored 4 or 5 may get a freeze while he marvels at it.
+- The payoff: he starts to describe it and gives up, three to six words. The clip plays on. No effect.
 
-THE CARDS (card kind "time", shots [], hold 1.8)
-- The card text is plain English, two to five words, no accent spelling, no punctuation: "Three hours later". The say of that beat is the same words as he reads them out, with the accent: "Three hours later...", "Ze next morning...".
-- Most cards state the REAL gap between the item before the card and the item after it, worked out from their "when", said grandly: "A few moments later" (same hour), "Three hours later", "Ze next morning", "Ze following evening".
-- Right after the hook, the first card takes us back to where the roll begins: the real gap between the payoff item and the first item of the middle, said as "earlier": "Ze night before", "Two days earlier", "Earlier zat day".
-- Exactly ONE card in the reel is absurdly, obviously wrong, measured in something that is not time and taken from this roll: "One eternity later", "Two drum solos later", "Eleven minutes, one regret later". Put it where the real gap matters least: before an item whose "when" is unknown, or between two items of the same hour. Never a real unit of time with a wrong number: that could be taken for fact.
-- Three or four cards in a reel (two on a thin roll), two to five words each, never two in a row, never the first or last beat. The cards are the format: when the word budget is tight, shorten the clip lines, never drop a card or the wrong one.
-
-THE HOOK AND THE PAYOFF
-- The hook is the wind-up to the payoff and only sets the scene grandly in at most seven words, giving nothing away; its first sentence is printed big on screen, so make it at most five words: "Ahh, ze drum kit. Great danger." It may name the owner's week once: "Ahh, Sam's week. Let us begin."
-- The payoff is the last beat. He starts to describe it and gives up: his shortest line, three to six words, "And zen... no. I have no words." or "Ahh... I cannot." Then the clip plays on with its own sound. No effect on the payoff.
-
-THE ROLL'S OWN MATERIAL
-- heard: he may repeat words someone said in a clip, exactly as written there, in quotation marks, said by "someone".
-- A chat (said_in_chat) that doubts what a later clip shows is the set-up: he reads the doubt gravely, quoted exactly, on the beat right before that clip (the chat may be that beat), and the clip answers it.
-- A face moment scored 4 or 5: freeze on it while he marvels at what the face does. Freeze at most twice and punch at most once in a reel, on the line that lands.
-
-PACE
-- A clip beat is one line over 2 to 3 seconds of it; a plain photo beat may show two or three photos as a fast run under one line.
-- The cards must not crowd out the roll: when the roll has four or more items worth showing, at least four different items play between the hook and the payoff.
-- The word budget in the brief is a hard limit, the card lines included.`,
-  subs: one('chapters', 'Ahh on the wind-up, a card back to the start, the roll in time order cut by read-aloud time cards (one absurdly wrong), the payoff he cannot describe.'),
+From other rolls, never reuse: "Ahh, ze ladder. Our little friend goes up alone." "And now ze ladder... I cannot."`,
+  subs: one('chapters', 'Ahh on the wind-up, a card back to the start, the spine in time order cut by two or three read-aloud time cards (one absurdly wrong), the payoff he cannot describe.'),
   // The cartoon narrator at speed 0.9 speaks about 1.75 words a second with his pauses; with the cards' gaps and the payoff's ring-out
   // that is about 1.5 words for each second of reel (measured: 34 words made 24.9 s, 32 made 22.7 s, 23 made 19.0 s).
   target: { thin: 12, short: 16, full: 19 }, beats: { thin: [3, 5], short: [5, 7], full: [6, 8] },

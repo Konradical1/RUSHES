@@ -79,13 +79,14 @@ An elderly British naturalist who has narrated wildlife films for sixty years is
 
 - Third person, present tense. People are "the pack", "two of them", "one of them", "the other". Never a word for anyone's age. who is "".
 - Everything is in say. text is "" on every beat and end_card is "".
-- The hook line is over the wind-up to the payoff and promises it without giving it away, in this roll's own words (from another roll: "At one in the morning, something happens that we have never filmed before.").
-- Whole spoken sentences, at most twelve words a line. A line may be two short sentences. Numbers and times spelled out: "seven in the morning".
-- A shot with no people: he says what is there. One shot per beat.
-- A face moment scored 4 or 5 is a rare behaviour caught on film: he notes it in the same flat voice ("The display lasts two seconds.").
-- The payoff line is his shortest and flattest, about this payoff (from another roll: "Nobody knows why.").
-- The word budget in the brief is a hard limit. He speaks slowly.`,
-  label: `The film names each new species. On the first beat that shows a subject (a person, a group, an animal) give the made-up Latin species name the film would print: two or three words of obviously fake Latin built only from what they are doing in this item ("Homo percussor", "Felis supervisor domesticus", "Homo pianissimus nocturnus"). Never from a face, a nose, hair, a body, a filter or effect on the picture, clothes or age: only from the action. "" on every other beat, and at most three in a reel.`,
+- The hook line is over the wind-up to the payoff and promises it without giving it away.
+- Whole spoken sentences, at most twelve words a line. Numbers and times spelled out: "seven in the morning". One shot per beat.
+- A shot with no people: he says what is there.
+- A face moment scored 4 or 5 is a rare behaviour caught on film: he notes it in the same flat voice.
+- The payoff line is his shortest and flattest, and the clip plays on after it.
+
+From other rolls, never reuse: "At seven in the evening, the pack gathers around one pizza." "It lasts four minutes."`,
+  label: `The film names each new species. On the first beat that shows a subject (a person, a group, an animal) give the made-up Latin species name the film would print: two or three words of obviously fake Latin built only from what they are doing in this item ("Homo scalator" for someone on a ladder). Never from a face, a nose, hair, a body, a filter or effect on the picture, clothes or age: only from the action. "" on every other beat, and at most two in a reel.`,
   subs: one('plain', 'Hook on the wind-up, then where they are, what they do, and the payoff with one flat line.'),
   target: { thin: 13, short: 17, full: 22 }, beats: { thin: [2, 3], short: [3, 4], full: [4, 6] },
   words: { thin: 20, short: 26, full: 30 }, lineMax: 11,

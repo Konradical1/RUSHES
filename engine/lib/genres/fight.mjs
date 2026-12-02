@@ -339,31 +339,23 @@ export default {
   name: 'Fighting game',
   outline: `STYLE: FIGHTING GAME
 
-The camera roll is one match of an arcade fighting game. The software draws the whole game around the footage: a VS screen with the two name plates, health bars and a round timer, a hit spark and a combo count on every cut, the shouted words slammed on screen, a dark screen for the finish and the K.O. freeze. A huge arcade announcer shouts two to four words at a time and nothing else. The clips' own sound, the crowd and the hits fill the rest. who is "". text is "" and end_card is "".
+The camera roll is one match of an arcade fighting game. The software draws the game around the footage. A huge arcade announcer shouts one to three words at a time and nothing else. who is "". text is "" and end_card is "".
 
-EVERY BEAT IS ONE SHOUT. The whole reel is under 16 spoken words. In order:
-1. The hook: say is always exactly "Round one... fight!", word for word, on every reel: the game's own call, never with another word in place of "fight". Here the hook is NOT the payoff clip (its wind-up is the "Finish them!" beat): it is the liveliest other clip with a person in it, started on its best moment (a shout, a laugh, a face scored 3 or more). Its label is the opponent (see LABEL).
-2. Two to four middle beats in time order, each one shout of one to three words ending in "!":
-   - "Combo!" on a clip where someone does one thing fast and over and over (drumming, hitting a bag, typing, jumping).
-   - "A new challenger!" once, on the first beat where a new person, an animal or a big object comes in.
-   - Otherwise the move as a game would name it, built from what the people or the object really do in this item, in two or three words. From other rolls, never reuse them or their words: "Double drum combo!", "Cat counter!", "Stair dash special!". A move is an action or an object, never a person, a face, a body, a filter or anything someone wears (no hoodie, fleece, hat, glasses, shirt).
-   - A shout is the game's call, never a caption: it never says what is plainly on screen ("Drumming!" over drumming is dead).
-   - Each middle beat lists two shots (two items, or two moments of one clip) so the picture cuts under the shout: the software draws every cut as a hit.
-   - A chat (said_in_chat) that doubts what a later item shows is the opponent's taunt: show the chat as a middle beat with "A new challenger!", make the doubted thing the opponent, and let the payoff answer it. Never quote it.
-   - Start a middle clip on a shout or laugh in its sounds, or on a face scored 3 or more.
-3. "Finish them!": the beat right before the payoff, on the payoff clip, started a second or two before its moment. Its effects are [{"kind": "slowmo", "at": -1}]: the picture slows, goes dark and a heartbeat plays.
-4. The payoff: the payoff clip at its moment (start at the t0 of its funniest face, its laugh, or the moment it goes wrong). say "K.O.!" when it goes wrong, someone pulls a face or gives up; "Perfect!" when it goes right (the song is played, the trick lands). Its effects are [{"kind": "freeze", "at": -1}, {"kind": "punch", "at": -1}]: the picture stops on the face as the word lands.
+1. The hook: exactly "Round one... fight!" over the liveliest spine clip with a person in it (not the payoff clip), started on its best moment. Its label is the opponent.
+2. Two or three middle beats in time order, one spine item and one shout each, ending in "!": a game call ("Combo!" on something done fast and over and over, "Round two!", "Final round!"), or the move as a game would name it, two or three words built from what really happens in that item. A shout never says what is plainly on screen.
+3. A chat that doubts what the payoff shows is the opponent's taunt: a silent middle beat (say ""), and the doubted thing is the opponent.
+4. "Finish them!": the beat right before the payoff, on the payoff clip a second or two before its moment, with effects [{"kind": "slowmo", "at": -1}].
+5. The payoff at its moment: "K.O.!" when it goes wrong or someone gives up, "Perfect!" when it goes right. effects [{"kind": "freeze", "at": -1}, {"kind": "punch", "at": -1}].
 
-RULES
-- Only shouts: no sentences, no names, no "you", no times, no numbers that are not real counts.
-- Nobody gets hurt: no blood, injury, weapons, "kill", "fatality", "die", "destroy". "fight", "hit", "combo", "counter" and "K.O." are the fighting words.
-- Effects: the slowmo and the payoff's freeze and punch above, and a shake on one or two middle shouts. Nothing else.
-- The software prints whose week it is on player one's name plate. Never say the owner's name.
-- Two different rolls must never get the same middle shouts: build the moves from this roll's own actions and objects.`,
-  label: `The opponent this match is against, printed on the VS screen and under the right health bar, on the hook beat only ("" on every other beat). Two or three words, like an arcade boss name: the thing, task or day the people in this roll are up against, "THE DRUMS", "THE SONG", "THE PIANO", "THE BAG", "MONDAY" (a weekday only if the hook's own item was taken that day). What a chat doubts makes the best opponent. Never a person, a face, a body, a filter or anything someone wears ("THE HOODIE", "THE FLEECE" are about how someone looks: never).`,
-  subs: one('match', 'VS screen and "Round one... fight!" on the wind-up, one shout per middle beat with two shots each, "Finish them!" on the payoff\'s wind-up, the K.O. frozen on the payoff.'),
+- A move is an action or an object, never a person, a body or anything someone wears. No sentences, names, "you" or times. Nobody gets hurt: no blood, weapons, "kill", "die".
+- A shake on one or two middle shouts.
+- The software prints whose week it is on player one's name plate: never say the owner's name.
+
+From other rolls, never reuse: "Ladder dash special!" "Pizza counter!"`,
+  label: `The opponent this match is against, printed on the VS screen and under the right health bar, on the hook beat only ("" on every other beat). Two or three words, like an arcade boss name: the thing, task or day the people in this roll are up against, "THE LADDER", "THE PIZZA", "MONDAY" (a weekday only if the hook's own item was taken that day). What a chat doubts makes the best opponent. Never a person, a face, a body, a filter or anything someone wears ("THE HOODIE", "THE FLEECE" are about how someone looks: never).`,
+  subs: one('match', 'VS screen and "Round one... fight!" on the wind-up, one shout and one shot per middle beat, "Finish them!" on the payoff\'s wind-up, the K.O. frozen on the payoff.'),
   target: { thin: 10, short: 13, full: 16 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },
-  words: { thin: 8, short: 10, full: 10 }, lineMax: 4, owner: true,
+  words: { thin: 8, short: 10, full: 12 }, lineMax: 4, owner: true,
   // Fish Audio: an arcade announcer; safeFish is the plain low-risk pick for --safe-voices. The local stand-in is deep and slowed.
   voice: { voice: 'am_onyx', speed: 1.05, age: 0.86, fish: { id: '88872b3d83694d8490b55d75480205a0', speed: 1.0 }, safeFish: { id: '4c6a6762e4ac4bdebdb4fa8525d054a2', speed: 1.0 } },
   bed: 'fight', captions: 'none',

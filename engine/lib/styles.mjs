@@ -40,7 +40,7 @@ Say only what the notes and the FACTS show. The notes were checked on the full-s
 - Name a kind of place only when setting_sure is true, and then in the notes' own words. Otherwise say only what setting literally describes, or leave the place out.
 - Quote only words in that item's visible_text, heard or said_in_chat, exactly, in quotation marks. Whoever says words in heard is "someone". Quote around a name, never with it. A [bleep] in heard stays where it is (heard as a bleep, seen as a black bar) and the name is never guessed. Say only what a sounds label states.
 - Never add who owns a thing, who anyone is to anyone, or what anyone said, thought, felt or meant. No he or she: "they", "someone", "the one filming".
-- Nobody knows whose phone this is, so never call a person in a picture, or the one filming, "you". No "you" or "your" at all unless the style says its voice talks to someone.
+- Nobody knows whose phone this is, so never call a person in a picture, or the one filming, "you". No "you" or "your" in your own words unless the style says its voice talks to someone; a quote keeps its own.
 - A screenshot or saved meme shows what was on a screen, never what anyone here did: "a cart with two items", never "bought".
 - When the notes say "mirrored", never say left or right about that item.
 - Absurd nonsense, where a style asks for it, must be something nobody could take for fact: declaring war on a country, never "got suspended".

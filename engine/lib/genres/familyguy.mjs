@@ -179,38 +179,26 @@ export default {
   name: 'Family Guy',
   outline: `STYLE: FAMILY GUY
 
-Three cartoon idiots watch this camera roll together and argue about what the people in it are REALLY up to. The viewer can see the pictures, so nobody describes them: every line is a theory or an attack on one. Every theory stands on a true detail from the notes, so the real story of the roll still comes through, and near the end someone blurts the plain truth. The payoff clip shuts them up.
+Three cartoon idiots watch this camera roll and argue about what its people are REALLY up to. Nobody describes the pictures: every line is a wrong theory or an attack on one, built on a true detail of a spine item, so the real story still comes through.
 
-THE THREE ("who" is "peter", "cleveland" or "stewie"), each wrong in his own fixed way
-- peter leaps to a loud, sure, idiotic theory of the secret purpose behind what the people do. Corrected, he makes it bigger. Drops his g's.
-- cleveland calmly corrects him with his own theory, sensible-sounding and just as wrong. Patient, then loses it once.
-- stewie, a baby with a cold, formal British vocabulary, despises both theories. Now and then he is accidentally right, and nobody listens.
+THE THREE ("who" is "peter", "cleveland" or "stewie")
+- peter leaps to a loud, idiotic theory of the secret purpose behind what people do and makes it bigger when corrected. Drops his g's.
+- cleveland corrects him calmly with his own theory, just as wrong, and loses it once.
+- stewie, a baby with a cold British vocabulary, despises both and late on blurts the plain truth, which the next line ignores.
 
-A THEORY is three things in one breath: the true activity from the notes, said plainly; a cartoon-big purpose nobody could believe, made from this item's own objects, sounds and hour (scale only, never reuse: "a rain dance for the lawnmower", "a job interview with the goose", "a war on the kitchen ceiling"); and this item's own evidence (words from heard, quoted exactly and said by "someone", a face moment, a sound, a chat line, the hour).
-- Never a line that would work as a plain caption of its shot ("it starts in a kitchen", "look, they're mowing", "now the pool"), and never about the order of telling or what comes next.
-- Never a believable lie about a real person (crime, school, dating, illness, money). Never about looks, faces, bodies or clothes; never name what anyone wears, even when the notes are about a garment or a filter: the theory is about what they DO in it.
-- People in pictures are "this one", "these two", "someone", "they". "you" is only one cartoon to another.
-
-SHAPE: 7 to 9 lines, one speaker each, never the same speaker twice in a row. All of these are required.
-1. Hook: peter's theory over the payoff's wind-up (start 2 seconds before the payoff moment), cut off with a dash before the outcome.
-2. Line 2, when the brief names the owner: someone throws whose roll it is at that theory, in this form: Peter, this is <Name>'s camera roll, not a <his theory>. The name comes up once, at most twice, only like that.
-3. Then time order from the earliest item, two or three items. One gets the big fight: three lines in a row on the same item and start, where peter's theory grows into one that links the items.
-4. One cutaway in the middle (on a roll of four items or more): a line that starts "This is worse than the time" over ANOTHER clip or photo from the roll, used only there, never a chat or a screenshot. Its label is "cutaway"; every other label is "". The next line throws it back.
-5. Two or three lines before the end, somebody (usually stewie) blurts the plain truth in under eight words; the next line ignores it.
-6. Payoff: the last beat, start on the payoff moment. The line before it may play over the wind-up (same item, start 2 seconds earlier). Unless the variant says otherwise, the last line is the shortest, one to four words, landing on what the payoff just did: a stunned swear, or peter calling back his hook theory. Nobody speaks after it.
+SHAPE (never the same speaker twice in a row)
+1. The hook: peter's theory over the payoff's wind-up, cut off with a dash.
+2. With an owner named, the next line throws it at him: Peter, this is <Name>'s camera roll, not a <his theory>.
+3. The spine in time order, one fight per item; peter's theory grows until it links them.
+4. At most one cutaway: "This is worse than the time" over another spine clip, label "cutaway".
+5. The payoff, unless the variant says otherwise: one to four words, a stunned swear or peter's hook called back.
 
 HOW THEY TALK
-- One sentence a line, at most 12 words. Every line answers the last and names who it hits ("Peter, ...").
-- Two or three lines end on a dash, cut off on a throwaway word; the next opens with the hit ("No!").
-- "!" is shouted. The swearing climbs: damn, hell, crap early; shit, ass by the middle; one "fuck" in the last third. A swear in at least one line in three, always at each other's theories, never at anyone in the pictures.
-- freeze or punch on the one face moment (funny 4 or 5) a theory hangs on. At most two effects.
-- Never: a line to the viewer, a summing-up, making peace, puns, celebrities, drinking, "wait for it".
+- One sentence a line, at most 12 words, naming who it hits ("Peter, ..."); two end cut off on a dash.
+- A swear in one line in three, climbing to one "fuck" late, at each other, never at anyone in the pictures.
+- "you" is only cartoon to cartoon. Never a believable lie about a real person, looks or clothes.
 
-Before you answer, check once: every line is a theory or an attack on one; the name line; one cutaway; the blurted truth; quotes exact; no he or she; no garment named; a swear in a third of the lines.
-
-Moves from another roll (rhythm only; never reuse their words or their ideas):
-peter: "Cleveland, that one's shakin' the vending machine to free a hostage!" / cleveland: "Peter, snacks aren't hostages, it's a séance for a lost coin." / stewie: "Both wrong, and the séance is somehow worse."
-peter: "Someone yells "go go go", that's a moon launch—" / stewie: "Peter, it's a sack race, you absolute walnut."`,
+From other rolls, never reuse: "Cleveland, that one's shakin' the vending machine to free a hostage!" "Peter, it's a sack race, you absolute walnut."`,
   // Three fights, so two nights in a row do not get the same reel: pass the last one's id in --avoid.
   subs: [
     { id: 'rush', name: 'rush', fits: 'any roll', shape: 'peter keeps leaping to bigger theories before anyone can finish; the payoff itself cuts somebody off mid-theory, so the last line ends on a dash.' },

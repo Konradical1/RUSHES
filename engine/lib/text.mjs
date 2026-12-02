@@ -20,8 +20,8 @@ if (existsSync(POSTER)) GlobalFonts.registerFromPath(POSTER, 'League Gothic');
 
 // ---------------------------------------------------------------- words: which are on screen, and when
 
-// What is shown of a line: stage directions for the voice ("[shouting]") are never drawn.
-export const shown = text => text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+// What is shown of a line: stage directions for the voice ("[shouting]") are never drawn. "[bleep]" (a name taken out of a quote) stays: textCanvas draws it as a black bar.
+export const shown = text => text.replace(/\[(?!bleep\])[^\]]*\]/gi, ' ').replace(/\s+/g, ' ').trim();
 
 // Does this text fit on one line in this caption style?
 export function fitter(st) {
@@ -143,8 +143,22 @@ export function textCanvas(text, st, tries = 2) {
       ctx.fillStyle = g;
     } else ctx.fillStyle = color;
     ctx.fillText(line, x, y);
+    bleepBars(ctx, line, x, y, size, stroke);
   });
   return canvas;
+}
+
+// Every "[bleep]" in a drawn line (centred on x) is covered by a black bar the width of the word, the way a name is blacked out.
+function bleepBars(ctx, line, x, y, size, stroke) {
+  const left = x - ctx.measureText(line).width / 2;
+  for (const m of line.matchAll(/\[bleep\]/gi)) {
+    const bx = left + ctx.measureText(line.slice(0, m.index)).width, ink = ctx.measureText(m[0]), pad = stroke + 2; // the brackets' ink and outline, all of it
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.roundRect(bx - pad, y - ink.actualBoundingBoxAscent - pad, ink.width + pad * 2, ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent + pad * 2, size * 0.1);
+    ctx.fill();
+  }
 }
 
 // Ease out past the target by a little and come back: arrives at exactly 1 with no speed left, so the last moving frame meets the held one.

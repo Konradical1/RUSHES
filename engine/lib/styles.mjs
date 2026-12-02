@@ -47,7 +47,7 @@ The way people say them: "7 am", "1 am", "at noon", "friday night". Never "01:15
 THE PLAN
 - premise: one plain sentence: what the payoff is and how the hook sets it up. Never on screen.
 - sub: the id of the variant you are writing.
-- title: two or three plain words that label this reel. Not shown on screen.
+- title: two or three plain words that label this reel. The app shows it under the reel, so every rule for a line holds for it too.
 - beats: in order. The first beat is the hook and the last beat is the payoff. Each beat has
   - who: the speaker of this beat's line when the style has several voices, otherwise "".
   - say: the spoken line for this beat, or "" when the style has no voice.

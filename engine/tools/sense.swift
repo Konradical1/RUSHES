@@ -2,7 +2,8 @@
 //   sense faces a.jpg b.jpg ...   one JSON line per image: {"file", "faces": [[x, y, w, h, mouth, eyes, brows, roll, yaw], ...]}
 //   sense photo a.jpg             the same plus "text": [{"s": line, "b": [x, y, w, h], "w": [[word, x, y, w, h], ...]}]
 //   sense sound a.wav             one JSON line per window: {"t0", "t1", "l": [[label, confidence], ...]}
-//   sense hands a.jpg ...         one JSON line per image: {"file", "hands": [[x, y, w, h, confidence], ...]} (the box round every joint it is sure of)
+//   sense hands a.jpg ...         one JSON line per image: {"file", "hands": [[x, y, w, h, confidence, mid], ...]} (the box round every joint it
+//                                 is sure of; mid tells a raised middle finger, see hands())
 //   sense prints dir a.jpg ...    one JSON line per image: {"file", "faces": [[x, y, w, h]], "prints": [[float, ...]], "crops": [path]}: each face
 //                                 big enough to read, turned upright by its roll, cropped tight, saved into dir and described by Vision's
 //                                 generic image feature print (not a face recogniser: see lib/cast.mjs for how well it tells people apart)
@@ -51,15 +52,25 @@ func text(_ cg: CGImage) -> [[String: Any]] {
     }
 }
 
+// mid: how much farther the middle fingertip is from the wrist than the farther of the index and ring tips (in pixels, so a tall
+// picture does not stretch it); 0 when any of the four is unsure. About 1.1 on an open hand, about 2 with only the middle finger up.
 func hands(_ cg: CGImage) -> [[Double]] {
     let req = VNDetectHumanHandPoseRequest()
-    req.maximumHandCount = 4
+    req.maximumHandCount = 12
     try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+    let W = Double(cg.width), H = Double(cg.height)
     return (req.results ?? []).compactMap { h in
-        let p = ((try? h.recognizedPoints(.all)) ?? [:]).values.filter { $0.confidence > 0.3 }
+        let all = (try? h.recognizedPoints(.all)) ?? [:]
+        let p = all.values.filter { $0.confidence > 0.3 }
         guard p.count >= 4 else { return nil }
         let xs = p.map { Double($0.location.x) }, ys = p.map { Double($0.location.y) }
-        return box(CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)) + [r(Double(h.confidence))]
+        func far(_ j: VNHumanHandPoseObservation.JointName) -> Double? {
+            guard let w = all[.wrist], let t = all[j], w.confidence > 0.3, t.confidence > 0.3 else { return nil }
+            return hypot(Double(t.location.x - w.location.x) * W, Double(t.location.y - w.location.y) * H)
+        }
+        var mid = 0.0
+        if let m = far(.middleTip), let i = far(.indexTip), let g = far(.ringTip) { mid = m / max(i, g, 1) }
+        return box(CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)) + [r(Double(h.confidence)), r(mid)]
     }
 }
 

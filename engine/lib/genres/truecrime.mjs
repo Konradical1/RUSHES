@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { VOICED, one } from '../looks.mjs';
 import { text, stamp, lowerThird, chatThread, createCanvas, loadImage, W, H, FPS, SAFE } from '../dress.mjs';
-import { shareTime, clearOf } from '../text.mjs';
+import { shareTime, clearOf, readTime } from '../text.mjs';
 import { still } from '../ff.mjs';
 import { blurRects } from '../ingest.mjs';
 import { screenBoxes } from '../render.mjs';
@@ -269,7 +269,7 @@ async function dress({ total, plan, shots, lines, look }) {
     if (s.kind === 'card') continue;
     if (spans.at(-1)?.t1 >= s.t0 - 0.01) spans.at(-1).t1 = endOf(s); else spans.push({ t0: s.t0, t1: endOf(s) });
   }
-  for (const sp of spans) marks.push({ frames: rec(), loop: true, x: 156, y: 290, ...sp });
+  for (const sp of spans) marks.push({ frames: rec(), loop: true, x: 156, y: 290, ...sp, read: 'chrome' }); // HUD furniture: no reading time (pacing.md 4.3)
 
   for (const s of shots) {
     if (s.t0 >= payT) break;
@@ -278,37 +278,31 @@ async function dress({ total, plan, shots, lines, look }) {
       clockWas = '';
       if (s.card.kind === 'casefile') {
         const st = stamp('UNSOLVED', { color: RED, size: 140, angle: -0.15 });
-        marks.push({ ...st, x: 410, y: 1048 - st.image.height / 2, t0: s.t0 + 0.45, t1: end, sound: 'hit' });
+        marks.push({ ...st, x: 410, y: 1048 - st.image.height / 2, t0: s.t0 + 0.45, t1: end, sound: 'hit', read: 'chrome' });
       } else if (s.card.kind === 'board') await board(s);
       else if (s.card.kind === 'chat') {
         // A chat the renderer draws as a message thread (no pixel of the screenshot): it is the next exhibit, and its sender is redacted.
         const letter = String.fromCharCode(65 + letters.size), t = tag(letter), [who] = chatThread(s.card.lines, { ...look.chat, t0: s.t0, dur: s.dur });
         letters.set(s.item.id, letter);
         marks.push({ image: block(Math.max(280, who.image.width + 60), who.image.height * 0.9), x: who.x - 8, y: who.y + who.image.height * 0.05, t0: who.t0, t1: end });
-        marks.push({ image: t, enter: 'pop', x: 920 - t.width + 12, y: SUB_TOP - t.height - 20, t0: s.t0 + 0.3, t1: end, sound: 'hit' });
+        marks.push({ image: t, enter: 'pop', x: 920 - t.width + 12, y: SUB_TOP - t.height - 20, t0: s.t0 + 0.3, t1: end, sound: 'hit', read: 'chrome' });
       }
       continue;
     }
     // The camcorder clock, typed out whenever the time changes.
     const c = clock(s.item.taken);
-    if (s.hook || c === clockWas) marks.push({ image: mono(c), x: 160, y: 362, t0: s.t0, t1: end });
-    else marks.push({ frames: typed(c), x: 160, y: 362, t0: s.t0, t1: end, sound: 'tick' });
+    if (s.hook || c === clockWas) marks.push({ image: mono(c), x: 160, y: 362, t0: s.t0, t1: end, read: 'chrome' });
+    else marks.push({ frames: typed(c), x: 160, y: 362, t0: s.t0, t1: end, sound: 'tick', read: 'chrome' });
     clockWas = c;
-    if (s.hook && first) {
-      // The cold open's disclaimer, as true-crime films open: on the first frame, so it is on the thumbnail too.
+    // The cold open's disclaimer, as true-crime films open: on the first frame, so it is on the thumbnail too. It is decoration, so it
+    // comes only when the hook holds long enough to read it (readTime, pacing.md) and it has room off every face.
+    const t1 = readTime('THE FOLLOWING IS BASED ON TRUE EVENTS', { caps: true });
+    if (s.hook && first && end - 0.2 >= t1) {
       const a = mono('THE FOLLOWING IS', { size: 50 }), b = mono('BASED ON TRUE EVENTS', { size: 50 }), d = createCanvas(b.width, a.height + b.height - 22);
       d.getContext('2d').drawImage(a, (b.width - a.width) / 2, 0); d.getContext('2d').drawImage(b, 0, a.height - 22);
-      let t1 = Math.min(end - 0.2, 2.6), y = 560;
       const seen = s.faces.filter(f => f.t == null || f.t <= s.start + t1);
-      y = clearOf(y, d.height, seen, { ...SAFE, y0: 440, y1: SUB_TOP - 20 });
-      if (seen.some(f => f.x < SAFE.x1 && f.x + f.w > SAFE.x0 && y < f.y + f.h && y + d.height > f.y)) {
-        // A close-up leaves no room off the face: the disclaimer comes first on black, the clip fades up under it.
-        const black = createCanvas(W, H), g = black.getContext('2d');
-        g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-        t1 = Math.min(t1, 1.2); y = Math.round(760 - d.height / 2);
-        pics.push({ image: black, x: 0, y: 0, t0: 0, t1, exit: 'fade' });
-      }
-      marks.push({ image: d, x: Math.round((W - d.width) / 2), y, t0: 0, t1, exit: 'fade' });
+      const y = clearOf(560, d.height, seen, { ...SAFE, y0: 440, y1: SUB_TOP - 20 });
+      if (!seen.some(f => f.x < SAFE.x1 && f.x + f.w > SAFE.x0 && y < f.y + f.h && y + d.height > f.y)) marks.push({ image: d, x: Math.round((W - d.width) / 2), y, t0: 0, t1, exit: 'fade' });
     }
     if (s.hook || !first) continue;
 
@@ -317,7 +311,7 @@ async function dress({ total, plan, shots, lines, look }) {
     letters.set(s.item.id, letter);
     // Every exhibit's tag pops in the top right corner.
     const t = tag(letter);
-    marks.push({ image: t, enter: 'pop', x: 920 - t.width + 12, y: 292, t0: s.t0 + 0.15, t1: end, sound: 'hit' });
+    marks.push({ image: t, enter: 'pop', x: 920 - t.width + 12, y: 292, t0: s.t0 + 0.15, t1: end, sound: 'hit', read: 'chrome' });
     // A print dropped on the desk from t0 with a red ring round its biggest face. A tall picture is cut to a 4:5 print round
     // that face, so it is big between the clock and the subtitles.
     const onDesk = (img, t0, f) => {
@@ -366,7 +360,7 @@ async function dress({ total, plan, shots, lines, look }) {
     if (s.beat.label) { // the witness is named first; it leaves as the ring (or the print) comes
       const lt = lowerThird({ title: 'A WITNESS', sub: s.beat.label.toUpperCase(), color: RED, w: 560 }), t1 = Math.min(end - 0.1, s.t0 + 3, r >= 120 ? s.t0 + tau : Infinity, printAt);
       const y = clearOf(SUB_TOP - 24 - lt.image.height, lt.image.height, s.faces, { ...SAFE, y0: 440, y1: SUB_TOP - 10 });
-      if (t1 - s.t0 > 1.3) marks.push({ ...lt, x: 160, y, t0: s.t0 + 0.4, t1, exit: 'fade' });
+      if (t1 - s.t0 - 0.4 >= readTime(`A WITNESS ${s.beat.label}`, { caps: true })) marks.push({ ...lt, x: 160, y, t0: s.t0 + 0.4, t1, exit: 'fade' }); // only when it can be read
     }
   }
 
@@ -385,7 +379,7 @@ async function dress({ total, plan, shots, lines, look }) {
       if (!img) continue;
       const p = print(img, { maxW: two.length === 2 ? 340 : 640, maxH, angle: spots[k].angle, letter: letters.get(x.item.id) ?? '', pin: true, filter: 'saturate(0.45) brightness(0.85) contrast(1.1)' });
       const px = Math.round(spots[k].x - p.image.width / 2), py = Math.round(spots[k].y - p.image.height / 2), d = drop(p.image);
-      marks.push({ frames: d.frames, x: px - d.m, y: py - d.m, t0: s.t0 + 0.25 * k, t1: end, sound: 'hit' });
+      marks.push({ frames: d.frames, x: px - d.m, y: py - d.m, t0: s.t0 + 0.25 * k, t1: end, sound: 'hit', read: 'chrome' }); // a repeat of what was shown: recognised, not read
       pins.push({ x: px + p.pin.x, y: py + p.pin.y });
       const f = !ringed && x.kind !== 'card' && faceIn(x.item, x.kind === 'video' ? img.t : null);
       const { o, r } = ringOn(p, f); // never round a face under the pin and the string
@@ -394,7 +388,7 @@ async function dress({ total, plan, shots, lines, look }) {
     if (pins.length === 2) { const st = string(pins[0], pins[1]); marks.push({ ...st, t0: s.t0 + 0.6, t1: end }); }
     // Last, an index card slams on with the time of the tape that comes next (the payoff's clock, the hour the cold open said).
     const pay = shots.find(x => x.payoff)?.item;
-    if (pay?.taken && end - s.t0 > 2.6) { const c = indexCard([[clock(pay.taken), INK], ['???', RED]]); marks.push({ image: c, enter: 'slam', x: Math.round(W / 2 - c.width / 2), y: 1072 - c.height, t0: s.t0 + 1.8, t1: end, sound: 'hit' }); }
+    if (pay?.taken && end - s.t0 > 2.6) { const c = indexCard([[clock(pay.taken), INK], ['???', RED]]); marks.push({ image: c, enter: 'slam', x: Math.round(W / 2 - c.width / 2), y: 1072 - c.height, t0: s.t0 + 1.8, t1: end, sound: 'hit', read: 'chrome' }); }
   }
 
   // Documentary subtitles: whole sentences, one or two lines, each up for its share of the spoken line.

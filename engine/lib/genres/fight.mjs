@@ -10,7 +10,7 @@ const GOLD = '#ffcc33', INK = '#1a0700';
 const HOT = ['#fffbe0', '#ffe14d', '#ff9a00', '#e3260c']; // the calls: white-hot at the top to red at the bottom
 const RED = ['#ffe6dc', '#ff5233', '#b00d00']; // FINISH THEM and K.O.
 const ICE = ['#ffffff', '#c9f4ff', '#3cc8ff', '#1a5cff']; // PERFECT
-const SPLIT = 1.0; // seconds the VS screen holds before it breaks apart; look.lead starts the announcer just after
+const SPLIT = 2.3; // seconds the VS screen holds before it breaks apart: the two names' reading time (pacing.md); look.lead starts the announcer just after
 const BAND = { ...SAFE, y0: 500 }; // words, sparks and the combo counter: the safe area under the HUD, with air between them
 const M = 49; // the margin words() leaves round its letters (rim stroke + shadow)
 const ease = p => 1 - (1 - Math.max(0, Math.min(1, p))) ** 3;
@@ -250,8 +250,8 @@ function dress({ total, shots, lines, plan, owner, look }) {
   const finishT = finish > 0 ? firstOf(finish)?.t0 ?? ko : ko;
 
   // The VS screen, then it breaks apart onto the first shot.
-  const card = vsCard(p1, foe);
-  out.push({ image: card, x: 0, y: 0, t0: 0, t1: SPLIT, sound: 'crowd' }, { frames: vsBreak(card), x: 0, y: 0, t0: SPLIT, t1: SPLIT + 8 / FPS, sound: 'whoosh' });
+  const card = Object.assign(vsCard(p1, foe), { says: [p1.toUpperCase(), foe.toUpperCase()] }); // what is read on it: the names (VS and CHALLENGER are decoration)
+  out.push({ image: card, x: 0, y: 0, t0: 0, t1: SPLIT, sound: 'crowd' }, { frames: vsBreak(card), x: 0, y: 0, t0: SPLIT, t1: SPLIT + 8 / FPS, sound: 'whoosh', read: 'chrome' }); // the card leaving, already read
 
   // Hits: every cut and every shouted call between FIGHT and FINISH THEM, each with a spark and a thud; the opponent's bar drops a step each.
   const hits = [];
@@ -311,7 +311,7 @@ function dress({ total, shots, lines, plan, owner, look }) {
     const free = ([X, Y]) => !busy.some(o => X < o.x + o.w && X + w > o.x && Y < o.y + o.h && Y + h > o.y);
     const at = slot && free(slot) ? slot : [...ys.map(Y => [165, Y]), ...ys.map(Y => [915 - w, Y])].find(free);
     if (at) { slot = at; shown++; }
-    if (at) out.push({ image: img, x: at[0] - M, y: at[1] - M, t0: t, t1, enter: 'pop' }); // nowhere clear: the count waits for the next hit
+    if (at) out.push({ image: img, x: at[0] - M, y: at[1] - M, t0: t, t1, enter: 'pop', read: 'chrome' }); // nowhere clear: the count waits for the next hit
   });
 
   // The HUD, from the moment the VS screen breaks: the bars fill up, then take the hits. A face under it (from the brows down,
@@ -325,7 +325,7 @@ function dress({ total, shots, lines, plan, owner, look }) {
   };
   // FINISH THEM: the picture goes dark at the edges and a heartbeat starts, until the payoff (under the HUD: its empty bar stays bright).
   if (finish > 0) out.push({ image: vignette(), x: 0, y: 0, t0: finishT, t1: pay.t0 + 0.15, enter: 'fade', exit: 'fade', sound: 'heartbeat' });
-  out.push({ frames: hudFrames({ t0: SPLIT, t1: total, p1, foe, hits: barHits, tStop: ko, ghost }), x: HUD.x, y: HUD.y, t0: SPLIT, t1: total });
+  out.push({ frames: hudFrames({ t0: SPLIT, t1: total, p1, foe, hits: barHits, tStop: ko, ghost }), x: HUD.x, y: HUD.y, t0: SPLIT, t1: total, read: 'chrome' });
   return [...out, ...calls];
 }
 function vignette() {
@@ -372,6 +372,6 @@ From other rolls, never reuse: "Ladder dash special!" "Pizza counter!"`,
   dress,
   // 0.7 s of breath round every shout, so the clips play and are heard. The announcer starts under the VS screen, which breaks on "round".
   // gap/2 + outro <= 0.3 + freeze hold keeps a funny face at the very end of the payoff clip on the freeze frame (test.mjs).
-  look: { ...VOICED, lead: 0.45, gap: 1.4, outro: 0.9, subtitles: false, still: 4, clipVol: 1, voVol: 2.6, bedVol: 0.36, fxVol: 1,
+  look: { ...VOICED, lead: SPLIT + 0.1, gap: 1.4, outro: 0.9, subtitles: false, still: 4, clipVol: 1, voVol: 2.6, bedVol: 0.36, fxVol: 1,
     freeze: { hold: HOLD, grey: false }, punch: { zoom: 0.3 }, grade: { saturation: 1.22, contrast: 1.1, vignette: 'PI/5' } },
 };

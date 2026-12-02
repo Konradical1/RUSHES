@@ -80,7 +80,7 @@ function letters(str, p, seed, { start = 250, maxW = 760, maxH = 820 } = {}) {
     each(ch => { x.translate(d, d * 1.2); x.lineWidth = o; x.strokeStyle = x.fillStyle = p.drop; x.strokeText(ch.ch, 0, 0); x.fillText(ch.ch, 0, 0); });
     each(ch => { x.lineWidth = o; x.strokeStyle = INK; x.strokeText(ch.ch, 0, 0); });
     each(ch => { x.fillStyle = p.fill; x.fillText(ch.ch, 0, 0); });
-    return c;
+    return Object.assign(c, { says: [words.join(' ')] }); // drawn a letter at a time: what it says, with its spaces, for pace()
   }
 }
 

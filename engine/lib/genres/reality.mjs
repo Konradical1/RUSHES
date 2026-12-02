@@ -6,7 +6,7 @@
 // sting, then the payoff plays out clean. All drawn here, nobody's real show.
 import { VOICED, one } from '../looks.mjs';
 import { text, createCanvas, loadImage, W, H, SAFE } from '../dress.mjs';
-import { shareTime, clearOf } from '../text.mjs';
+import { shareTime, clearOf, readTime } from '../text.mjs';
 
 const PINK = '#ff2d87', GOLD = '#ffd23f', NIGHT = '#1d0730';
 const GLOSS = ['#ffffff', '#fff1c2', '#ffc93c', '#ff8a1f']; // each line of the logo: white shine on top, gold to orange below
@@ -213,9 +213,12 @@ async function dress({ total, shots, lines, owner }) {
   // A name strap on the first shot of each new cast member the writer labelled ("baker: third attempt tonight"), just above the subtitles
   // (never on them); when that would cross a face's eyes it goes above the faces if there is room.
   for (const s of shots.filter(x => x.b > 0 && x.kind !== 'card' && x.beat?.label && first(x)).slice(0, 3)) {
-    const [role, ...joke] = s.beat.label.split(':'), t0 = s.t0 + 0.5, t1 = Math.min(ends(s.b) - 0.1, t0 + 2.8, sting); // after the time tag
-    if (t1 - t0 < 1.2) continue;
-    const image = nameStrap(role.trim(), joke.join(':').trim()), ih = image.height;
+    // Up for its reading time (readTime, pacing.md); with no room for the joke the role alone, with no room for that none.
+    const [role, ...rest] = s.beat.label.split(':'), t0 = s.t0 + 0.5, room = Math.min(ends(s.b) - 0.1, sting) - t0; // after the time tag
+    const joke = readTime(`THE ${role.trim().toUpperCase()} ${rest.join(':').trim()}`) <= room ? rest.join(':').trim() : '';
+    const need = readTime(`THE ${role.trim().toUpperCase()} ${joke}`), t1 = t0 + Math.min(room, Math.max(need, 2.8));
+    if (need > room) continue;
+    const image = nameStrap(role.trim(), joke), ih = image.height;
     const near = subs.filter(u => u.t0 < t1 && u.t1 > t0), faces = facesAt(t0, t1);
     let y = clearOf(Math.min(SUB_TOP, ...near.filter(u => u.y > H / 2).map(u => u.y)) - 16 - ih, ih, near, { ...SAFE, y0: 420 });
     const up = Math.min(...faces.map(f => f.y)) - 24 - ih;
@@ -228,7 +231,7 @@ async function dress({ total, shots, lines, owner }) {
   // then the payoff plays out to the end with nothing over it (a face that lunges at the lens is the last thing seen).
   if (last.b > 0) {
     const end = lockup(showName(owner), 'WEEK', '', 1.4), t1 = Math.min(total, sting + OPEN);
-    over.push(flash(sting), { image: dimmer(), x: 0, y: 0, t0: sting, t1, exit: 'fade' }, { frames: end.frames, x: (W - end.w) / 2, y: (SAFE.y0 + SAFE.y1 - end.height) / 2 - 60 - end.top, t0: sting, t1, exit: 'fade', sound: 'sting' });
+    over.push(flash(sting), { image: dimmer(), x: 0, y: 0, t0: sting, t1, exit: 'fade' }, { frames: end.frames, x: (W - end.w) / 2, y: (SAFE.y0 + SAFE.y1 - end.height) / 2 - 60 - end.top, t0: sting, t1, exit: 'fade', sound: 'sting', read: 'chrome' }); // the logo again: seen, not read
   }
   return [...out, ...over.map(l => ({ ...l, over: true }))];
 }

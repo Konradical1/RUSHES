@@ -3,7 +3,7 @@
 // tally of real counts, or, on a harmless fail, the picture drains and one word lands. No real game's logo, lettering or map.
 import { VOICED, one } from '../looks.mjs';
 import { text, shear, panel, createCanvas, W, H, FPS, SAFE } from '../dress.mjs';
-import { clearOf, shareTime } from '../text.mjs';
+import { clearOf, shareTime, readTime } from '../text.mjs';
 
 const YELLOW = '#f6c84a', CASH = '#7bdc6c', GLASS = 'rgba(12,14,19,0.84)';
 const GOLD = ['#fff3b0', '#f8cb3a', '#d68f0c'], BLOOD = ['#ff5a45', '#c4170f', '#4a0404'];
@@ -260,7 +260,7 @@ function dress({ total, shots, lines, owner, facts, plan }) {
   const cost = y => onFaces({ x: cardX, y, w: CARD.w, h: CARD.h }, hookFaces) + onFaces({ x: cardX, y, w: CARD.w, h: CARD.h }, first);
   let cardY = SAFE.y1 - CARD.h;
   for (let y = cardY; y >= hudBottom; y -= 8) if (cost(y) < cost(cardY)) cardY = y;
-  out.push({ frames: at15(Math.round(callEnd * FPS), t => callCard(t, hookLine, subs)), x: cardX, y: cardY, t0: 0, t1: callEnd, exit: 'fade', sound: 'ring' });
+  out.push({ frames: at15(Math.round(callEnd * FPS), t => callCard(t, hookLine, subs)), x: cardX, y: cardY, t0: 0, t1: callEnd, exit: 'fade', sound: 'ring', read: 'chrome' }); // caller ID: HUD furniture
   // The mission's name slams in big as the call ends: as high as it can go (under the contact's words) on the least of a face, never
   // on the first objective.
   const name = plan.beats[hookB]?.label && objs.length ? trim(shear(text(plan.beats[hookB].label.toUpperCase(), { ...POSTER, size: 196, color: GOLD, stroke: 8, shadow: 16, spacing: 6, maxWidth: 700, maxLines: 2 }), 0.12)) : null;
@@ -277,7 +277,7 @@ function dress({ total, shots, lines, owner, facts, plan }) {
   const steps = [start, ...pay.map((p, k) => start + pay.slice(0, k + 1).reduce((a, b) => a + b, 0))];
   const wide = text(cash(steps.at(-1) + reward), MONEY).width + 30;
   const times = [0, ...objs.map(o => o.t1)];
-  times.forEach((t, k) => out.push({ frames: money(steps[Math.max(0, k - 1)], steps[k], wide), x: SAFE.x1 - wide, y: SAFE.y0, t0: t, t1: (times[k + 1] ?? (verdict ? total : end + 0.6)) + 2 / FPS })); // on a pass the reward counter takes over
+  times.forEach((t, k) => out.push({ frames: money(steps[Math.max(0, k - 1)], steps[k], wide), x: SAFE.x1 - wide, y: SAFE.y0, t0: t, t1: (times[k + 1] ?? (verdict ? total : end + 0.6)) + 2 / FPS, read: 'chrome' })); // on a pass the reward counter takes over
   // a star lights at each objective done, the last one when the ending lands; each blinks as it comes on
   const lights = [...objs.map(o => o.t1), ...(objs.length < 5 ? [end] : [])].slice(0, 5), starsX = SAFE.x1 - STARS.w;
   // (each row of stars stays two frames into the next, which can start a frame or two late: otherwise they all wink out at the change)
@@ -294,7 +294,7 @@ function dress({ total, shots, lines, owner, facts, plan }) {
     return { x: d * Math.cos(heading[o.k]), y: d * Math.sin(heading[o.k]) };
   };
   // it bows out as the payoff starts: that picture stays clean (a face the phone missed, side-on, is often in it)
-  out.push({ frames: at15(Math.round((payT0 - callEnd) * FPS), t => (covers(t + callEnd) ? blank : radar(tile, (t + callEnd) * 46, destAt(t + callEnd)))), x: mapBox.x, y: mapY, t0: callEnd, t1: payT0, exit: 'fade' });
+  out.push({ frames: at15(Math.round((payT0 - callEnd) * FPS), t => (covers(t + callEnd) ? blank : radar(tile, (t + callEnd) * 46, destAt(t + callEnd)))), x: mapBox.x, y: mapY, t0: callEnd, t1: payT0, exit: 'fade', read: 'chrome' }); // HUD furniture
 
   // 3. The mission's name, then one objective per clip, typed on bottom left; a flash and a tick as each clip ends.
   if (title) out.push(title);
@@ -302,7 +302,7 @@ function dress({ total, shots, lines, owner, facts, plan }) {
     out.push({ frames: o.frames, x: SAFE.x0 - 14, y: o.y, t0: o.t0, t1: o.t1, exit: 'fade', over: true });
     out.push({ frames: flash(), x: 0, y: 0, t0: o.t1, t1: o.t1 + 4 / FPS, sound: 'tick' });
     const plus = text(`+${cash(pay[o.k])}`, { ...MONEY, size: 58 });
-    out.push({ image: plus, x: SAFE.x1 - plus.width, y: hudBottom, t0: o.t1, t1: o.t1 + 0.9, enter: 'pop', exit: 'fade' });
+    out.push({ image: plus, x: SAFE.x1 - plus.width, y: hudBottom, t0: o.t1, t1: o.t1 + 0.9, enter: 'pop', exit: 'fade', read: 'chrome' }); // the cash HUD's tick
   }
 
   // 4. Every line after the call: the pill top left with the words under it, kept off faces.
@@ -310,7 +310,7 @@ function dress({ total, shots, lines, owner, facts, plan }) {
     const parts = sentences(l), t1 = Math.min(end, l.t1 + 0.35);
     const imgs = parts.map(p => text(p.text, SUB)), hgt = PILL.h + 12 + Math.max(...imgs.map(i => i.height));
     const y = clearOf(SAFE.y0, hgt, facesIn(l.t0 - 0.2, t1).filter(f => f.x < SAFE.x0 + 470), { ...SAFE, y1: mapY - 10 });
-    out.push({ frames: at15(Math.round((t1 - l.t0 + 0.2) * FPS), t => pill(t, t + l.t0 - 0.2 <= l.t1)), x: SAFE.x0, y, t0: l.t0 - 0.2, t1, exit: 'fade', over: true });
+    out.push({ frames: at15(Math.round((t1 - l.t0 + 0.2) * FPS), t => pill(t, t + l.t0 - 0.2 <= l.t1)), x: SAFE.x0, y, t0: l.t0 - 0.2, t1, exit: 'fade', over: true, read: 'chrome' }); // the caller from the call card again: recognised, not read
     parts.forEach((p, k) => out.push({ image: imgs[k], x: SAFE.x0 - 6, y: y + PILL.h + 8, t0: p.t0, t1: k === parts.length - 1 ? t1 : p.t1, over: true }));
   }
 
@@ -329,7 +329,9 @@ function dress({ total, shots, lines, owner, facts, plan }) {
   out.push({ frames: Array.from({ length: 8 }, (_, k) => veil((k + 1) / 8, false)), x: 0, y: 0, t0: end, t1: total, over: true });
   const passed = shear(text('MISSION PASSED', { ...POSTER, size: 196, color: '#1a1206', shadow: 0, spacing: 5, maxWidth: 820, maxLines: 1 }), 0.14);
   const hours = (() => { const ts = shots.map(s => s.item?.taken).filter(Boolean).map(t => new Date(t).getTime()); return ts.length > 1 ? (Math.max(...ts) - Math.min(...ts)) / 36e5 : 0; })();
-  const rows = [['OBJECTIVES', `${objs.length}/${objs.length}`], ['CLIPS', facts.clips], ...(hours >= 48 ? [['DAYS', Math.round(hours / 24)]] : hours >= 1 ? [['HOURS', Math.round(hours)]] : []), ['RESPECT', '+']];
+  // The tally's rows come 0.6 s apart (one thing at a time), and only those that can be read before the reel ends (readTime, pacing.md).
+  const rows = [['OBJECTIVES', `${objs.length}/${objs.length}`], ['CLIPS', facts.clips], ...(hours >= 48 ? [['DAYS', Math.round(hours / 24)]] : hours >= 1 ? [['HOURS', Math.round(hours)]] : []), ['RESPECT', '+']]
+    .filter(([l, v], k) => total - (end + 0.45 + k * 0.6) >= readTime(`${l} ${v}`, { caps: true }));
   const head = owner ? text(`${owner}'s camera roll`.toUpperCase(), { size: 36, spacing: 7, shadow: 0, color: 'rgba(255,255,255,0.75)', maxWidth: 660 }) : null;
   const box = panel({ w: BOX, h: rows.length * ROW + 44 + (head ? head.height : 0), color: 'rgba(8,10,14,0.82)', radius: 24 });
   const top = clearOf(hudBottom + 16, BAND + 24 + box.height, faces, { ...SAFE, y0: hudBottom + 16 });
@@ -338,9 +340,9 @@ function dress({ total, shots, lines, owner, facts, plan }) {
   out.push({ image: box, x: Math.round((W - box.width) / 2), y: top + BAND + 24, t0: end + 0.45, t1: total, enter: 'fade', over: true });
   let y = top + BAND + 44;
   if (head) { out.push({ image: head, x: Math.round((W - head.width) / 2), y: y - 6, t0: end + 0.5, t1: total, enter: 'fade', over: true }); y += head.height; }
-  rows.forEach(([l, v], k) => out.push({ frames: statRow(l, v, typeof v === 'number' ? 16 : 1), x: Math.round((W - BOX) / 2) + 40, y: y + k * ROW, t0: end + 0.45 + k * 0.18, t1: total, over: true }));
+  rows.forEach(([l, v], k) => out.push({ frames: statRow(l, v, typeof v === 'number' ? 16 : 1), x: Math.round((W - BOX) / 2) + 40, y: y + k * ROW, t0: end + 0.45 + k * 0.6, t1: total, over: true }));
   // the reward lands on the cash counter
-  out.push({ frames: money(steps.at(-1), steps.at(-1) + reward, wide), x: SAFE.x1 - wide, y: SAFE.y0, t0: end + 0.6, t1: total, over: true });
+  out.push({ frames: money(steps.at(-1), steps.at(-1) + reward, wide), x: SAFE.x1 - wide, y: SAFE.y0, t0: end + 0.6, t1: total, over: true, read: 'chrome' });
   return out;
 }
 

@@ -101,8 +101,11 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       const { urls } = await call<{ urls: { n: number; url: string; headers: Record<string, string> }[] }>('media/upload-urls', { job_id: row.id });
       const signed = urls?.find((u) => u.n === i + 1);
       if (!signed) throw new Error('The server sent no upload link for a clip. Try again.');
-      // Exactly the headers the URL was signed with (type and length). A background session keeps going if the app is left.
-      const res = await r.file.upload(signed.url, { httpMethod: 'PUT', headers: signed.headers, sessionType: 'background' });
+      // Exactly the headers the URL was signed with (type and length).
+      // ponytail: foreground session. expo-file-system 58.0.15 crashes the app when it creates its background session
+      // (it reads a main-thread-only list off the main thread), so an upload stops if the app is left for long. Each
+      // item is signed just before it goes, so coming back carries on from the next item; go back to 'background' once fixed.
+      const res = await r.file.upload(signed.url, { httpMethod: 'PUT', headers: signed.headers, sessionType: 'foreground' });
       if (res.status < 200 || res.status >= 300) throw new Error(`An upload failed (${res.status}). Try again.`);
       set({ sent: i + 1 });
     }

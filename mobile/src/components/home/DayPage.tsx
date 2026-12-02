@@ -169,6 +169,7 @@ function shrink() {
 /** The small line and the countdown to 9 pm. The one part of the page that follows the clock. */
 function Hero({ width, height, onClock }: { width: number; height: number; onClock: (clock: Clock) => void }) {
   const now = useNow();
+  const { roll } = useStore();
   const { to, hour } = clockOf(now);
   useEffect(() => onClock({ to, hour }), [to, hour]);
 
@@ -176,7 +177,7 @@ function Hero({ width, height, onClock }: { width: number; height: number; onClo
     // As tall as the day's digits: the last hour's bigger ones hang out of the bottom of it, over the stack's box.
     <View style={[s.hero, { height }]}>
       <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-        {new Date(to).getDate() === new Date(now).getDate() ? 'your reel in' : "tomorrow's reel in"}
+        {new Date(to).getDate() === new Date(now).getDate() ? 'your reel in' : roll.items.length ? "tonight's is ready. tomorrow's in" : "tomorrow's reel in"}
       </Text>
       <LayoutAnimationConfig skipEntering>
         <Animated.View key={hour ? 'hour' : 'day'} entering={hour ? grow : shrink} style={s.digits}>

@@ -42,13 +42,13 @@ export async function load(days: number): Promise<RollItem[]> {
       .within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO])
       .gte(AssetField.CREATION_TIME, start.getTime())
       .orderBy({ key: AssetField.CREATION_TIME, ascending: true })
-      .exeForMetadata(), // cheap: no file paths resolved
+      .exeForMetadata(), // cheap: no file paths resolved. On iOS each id is already a ph:// address
     readRemoved(),
   ]);
   return rows.flatMap((r): RollItem[] =>
     r.creationTime == null || removed[isoDate(new Date(r.creationTime))]?.includes(r.id)
       ? []
-      : [{ id: r.id, uri: `ph://${r.id}`, kind: r.mediaType === MediaType.VIDEO ? 'video' : 'photo', at: r.creationTime, duration: r.duration }],
+      : [{ id: r.id, uri: r.id.startsWith('ph://') ? r.id : `ph://${r.id}`, kind: r.mediaType === MediaType.VIDEO ? 'video' : 'photo', at: r.creationTime, duration: r.duration }],
   );
 }
 

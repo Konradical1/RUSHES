@@ -20,6 +20,9 @@ export const cloudVoice = () => !!process.env.ELEVENLABS_API_KEY && process.env.
 
 // What spoke the last reel, for the report: { by, credits } (credits = ElevenLabs characters billed).
 export const voiceUse = { by: '', credits: 0 };
+// What the voice of a reel cost in dollars (lines from cache/tts cost nothing): Fish bills $15 per million bytes of text (s2.1-pro), and
+// an ElevenLabs credit is about $0.0003. ponytail: that is the Creator plan's overage price; a bigger plan pays less, so this errs high.
+export const voiceUsd = () => voiceUse.credits * (voiceUse.by.startsWith('fish') ? 15e-6 : voiceUse.by.startsWith('elevenlabs') ? 3e-4 : 0);
 
 // Every spoken line is kept in cache/tts under a hash of everything that shapes it (engine, voice, settings, text),
 // so a reel rendered again from a saved plan never pays for the same line twice. make(file) writes a new one.
@@ -132,7 +135,8 @@ async function tidy(v, line, i, dir) {
 }
 
 // The Fish voices a style names by default are recognisable community clones the owner chose. --safe-voices (or RUSHES_SAFE_VOICES=1),
-// for an App Store build, uses each voice's safeFish = { id, speed } instead; a voice without one is spoken by the style's other voice.
+// for an App Store build, uses each voice's safeFish = { id, speed } instead; a voice without one is spoken by the free local voice
+// (never by ElevenLabs: that would bill a voice nobody chose for the style, and give every speaker of a cast the same one).
 export const safeVoices = () => process.env.RUSHES_SAFE_VOICES === '1';
 export const fishOf = v => (safeVoices() ? v?.safeFish : v?.fish);
 
@@ -150,7 +154,7 @@ async function raw(lines, { voice, speed = 1, age = 1, eleven: cloud, dir, ...st
     }
   } else if (wantsFish) {
     console.error('No FISH_API_KEY in .env: this style is spoken by the free local stand-in voice, not its real meme voice.');
-  } else if (cloudVoice()) {
+  } else if (cloudVoice() && !(safeVoices() && (style.fish || whos.some(w => cast[w]?.fish)))) {
     try {
       return await eleven(lines, cloud, dir);
     } catch (e) {

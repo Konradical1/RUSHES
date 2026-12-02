@@ -102,6 +102,49 @@ export function stamp(str, { color = '#e8322b', size = 150, angle = -0.12 } = {}
   return { image: c, enter: 'slam' };
 }
 
+// A chat screenshot (an item with said_in_chat) is never shown: the renderer draws its lines as our own message thread instead, so no
+// name in it can leak. chatCard is the full-frame background, chatThread the bubbles: grey, rounded, popping in one by one inside the
+// safe area, "a friend" over the first. A genre restyles both with look.chat (any of CHAT's fields, plus caption: 'MESSAGE RECOVERED').
+export const CHAT = { bg: ['#202127', '#0e0f13'], bubble: '#3a3b41', color: '#ffffff', label: 'rgba(255,255,255,0.55)', font: 'TikTok Sans', weight: '700', size: 64, caption: '', captionStyle: { size: 40, spacing: 6, color: 'rgba(255,255,255,0.7)' } };
+export function chatCard(st = {}) {
+  const s = { ...CHAT, ...st };
+  const c = panel({ w: W, h: H, color: s.bg }), ctx = c.getContext('2d');
+  if (s.caption) { const t = text(s.caption, { ...CHAT.captionStyle, ...s.captionStyle, maxWidth: SAFE.x1 - SAFE.x0 }); ctx.drawImage(t, Math.round((W - t.width) / 2), SAFE.y0 + 10); }
+  return c;
+}
+// One bubble: the words left-aligned, wrapped at `max` px.
+function bubble(str, s, max) {
+  const font = `${s.weight} ${s.size}px "${s.font}", "Helvetica Neue", Arial, sans-serif`, m = createCanvas(8, 8).getContext('2d');
+  m.font = font;
+  const lines = [];
+  for (const w of str.split(' ')) { const next = lines.length ? `${lines.at(-1)} ${w}` : w; if (lines.length && m.measureText(next).width <= max) lines[lines.length - 1] = next; else lines.push(w); }
+  const lh = Math.round(s.size * 1.22), px = Math.round(s.size * 0.62), py = Math.round(s.size * 0.42);
+  const c = createCanvas(Math.ceil(Math.min(max, Math.max(...lines.map(l => m.measureText(l).width)))) + px * 2, lh * lines.length + py * 2), ctx = c.getContext('2d');
+  ctx.fillStyle = s.bubble; ctx.beginPath(); ctx.roundRect(0, 0, c.width, c.height, Math.min(s.size * 0.8, c.height / 2)); ctx.fill();
+  ctx.font = font; ctx.fillStyle = s.color; ctx.textBaseline = 'middle';
+  lines.forEach((l, i) => ctx.fillText(l, px, py + lh * i + lh / 2));
+  return c;
+}
+// The layers for a chat shown from t0 for dur seconds. Too many words for the area: the type shrinks, then the earliest lines go.
+export function chatThread(said, { t0 = 0, dur = 2, ...st } = {}) {
+  const s0 = { ...CHAT, ...st }, top = SAFE.y0 + (s0.caption ? 90 : 30), room = 1080 - top; // above the captions' band
+  let lines = said.map(l => String(l).replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[⃣‍️]/gu, '').replace(/\s+/g, ' ').trim()).filter(l => l && !/https?:|www\.|@\w/i.test(l));
+  let s = s0, label, bubbles, height;
+  for (;;) {
+    label = text('a friend', { size: Math.round(s.size * 0.6), weight: '700', color: s.label, maxWidth: 600 });
+    bubbles = lines.map(l => bubble(l, s, SAFE.x1 - SAFE.x0 - 120));
+    height = label.height + bubbles.reduce((n, b) => n + b.height + 18, 0);
+    if (height <= room || lines.length <= 1) break;
+    if (s.size > 40) s = { ...s, size: Math.round(s.size * 0.9) }; else lines = lines.slice(1);
+  }
+  const step = Math.max(0.25, Math.min(0.7, (dur - 0.9) / Math.max(1, bubbles.length)));
+  let y = top + Math.max(0, (room - height) / 2);
+  const out = [{ image: label, x: SAFE.x0 + 6, y, t0: t0 + 0.15, t1: t0 + dur, enter: 'fade' }];
+  y += label.height - 6;
+  bubbles.forEach((image, k) => { out.push({ image, x: SAFE.x0 + 10, y, t0: t0 + 0.15 + k * step, t1: t0 + dur, enter: 'pop' }); y += image.height + 18; });
+  return out;
+}
+
 // The card a style gets when it draws none of its own: its words in white poster type on black.
 export function plainCard(card) {
   const c = createCanvas(W, H), ctx = c.getContext('2d');

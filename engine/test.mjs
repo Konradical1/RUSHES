@@ -5,7 +5,7 @@ import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSl
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf } from './lib/render.mjs';
 import { pool } from './lib/ff.mjs';
 import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES } from './lib/text.mjs';
-import { bar, counter, typewriter, plainCard, stamp } from './lib/dress.mjs';
+import { bar, counter, typewriter, plainCard, stamp, chatThread, SAFE } from './lib/dress.mjs';
 import { ttsKey, fishOf } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
 import { observed } from './lib/genres/nature.mjs';
@@ -331,6 +331,14 @@ assert.equal(screenBoxes(faceBoxes([{ t: 9, boxes: [[0.1, 0.2, 0.3, 0.4]] }]), 1
 const chatShot = timeline({ title: '', end_card: '', beats: [{ say: 'x', text: '', hold: 2, shots: [{ item: 'n1', start: 0 }] }] }, [{ id: 'n1', kind: 'photo', dur: 0, file: 'n.png', text: [{ s: 'Avery', w: [['Avery', 0.02, 0.06, 0.1, 0.2]] }], desc: desc({ redact: ['Avery'] }) }], [{ file: 'v.wav', dur: 1, rate: 24000, age: 1 }], styles.reality.look, null).shots[0];
 assert.ok(chatShot.blur.length === 1 && chatShot.blur[0].x < 0.02 && /crop=iw\*0\.\d+.*gblur.*overlay/.test(blurOf(chatShot.blur)));
 assert.deepEqual(timeline({ title: '', end_card: '', beats: [{ say: 'x', text: '', hold: 2, shots: [{ item: 'n1', start: 0 }] }] }, [{ id: 'n1', kind: 'photo', dur: 0, file: 'n.png', desc: desc({ redact: ['Avery'] }) }], [{ file: 'v.wav', dur: 1, rate: 24000, age: 1 }], styles.reality.look, null).shots[0].blur, [{ x: 0, y: 0, w: 1, h: 1 }], 'a name that cannot be found blurs the whole picture');
+// a chat is drawn as our own thread instead of the screenshot: a card shot carrying its lines; bubbles pop in one by one inside the safe area
+const chatRoll = [{ id: 'n2', kind: 'photo', dur: 0, file: 'n.png', desc: desc({ kind: 'screenshot', said_in_chat: ['bet the kite stays on the ground', 'watch me \u{1FA81}', 'see https://x.y'] }) }];
+const drawn = timeline({ title: '', end_card: '', beats: [{ say: 'x', text: '', hold: 2, shots: [{ item: 'n2', start: 0 }] }] }, chatRoll, [{ file: 'v.wav', dur: 2, rate: 24000, age: 1 }], styles.reality.look, null).shots[0];
+assert.deepEqual([drawn.kind, drawn.card.kind, drawn.item, drawn.blur], ['card', 'chat', 'n2', undefined]);
+const inSafe = ls => ls.every((l, k) => l.y >= SAFE.y0 && l.y + l.image.height <= SAFE.y1 && l.x >= SAFE.x0 && l.x + l.image.width <= SAFE.x1 && (!k || l.t0 >= ls[k - 1].t0));
+const thread = chatThread(drawn.card.lines, { t0: drawn.t0, dur: drawn.dur });
+assert.ok(thread.length === 3 && inSafe(thread) && thread[2].t0 > thread[1].t0, 'the label and two bubbles, one after the other; a link is never drawn');
+assert.ok(inSafe(chatThread(Array(30).fill('a long message that wraps over two lines at least'), { dur: 3 })), 'a long thread shrinks and drops its first lines');
 
 // nature's species card says the hour the way the narrator does (hourOf)
 assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(observed), ['observed Monday, 10 PM', 'observed Tuesday, 7 PM', 'observed Tuesday, 7 AM']);

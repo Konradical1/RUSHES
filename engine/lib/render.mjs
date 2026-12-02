@@ -8,7 +8,7 @@ import path from 'node:path';
 import { mkdir, rename, unlink, rm, writeFile } from 'node:fs/promises';
 import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
 import { captionSprite, faceSprite, layerSprite, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP } from './text.mjs';
-import { plainCard } from './dress.mjs';
+import { plainCard, chatCard, chatThread } from './dress.mjs';
 import { pad, blurRects } from './ingest.mjs';
 
 export const W = 1080, H = 1920, FPS = 30;
@@ -127,6 +127,8 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
       const before = shots.at(-1), same = before && !before.hook && before.item === it.id;
       // Several lines over one photo are one shot, so its slow zoom carries on instead of jumping back at every sentence.
       if (same && it.kind !== 'video' && !payoff) { before.dur += each; t += each; return; }
+      // A chat is drawn as our own message thread (chatCard and chatThread in dress.mjs): no pixel of the screenshot, so no name, is shown or uploaded.
+      if (it.desc?.said_in_chat?.length) { shots.push({ kind: 'card', card: { kind: 'chat', text: '', lines: it.desc.said_in_chat }, item: it.id, t0: t, dur: each, b, hook, payoff }); t += each; return; }
       // Lines in a row over one clip, pointed at the same second, keep rolling: the next carries on from the frame the last stopped on.
       // The payoff never rolls: it starts on the second it was pointed at.
       const rolls = same && it.kind === 'video' && !payoff && Math.abs(before.asked - s.start) < 0.05;
@@ -333,7 +335,7 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   for (const [i, s] of tl.shots.entries()) {
     if (s.kind !== 'card') continue;
     s.comp = path.join(dir, `card${pad(i)}.png`);
-    await writeFile(s.comp, await (await drawCard(s.card, { W, H, dur: s.dur, b: s.b })).encode('png'));
+    await writeFile(s.comp, await (s.card.kind === 'chat' ? chatCard(look.chat) : await drawCard(s.card, { W, H, dur: s.dur, b: s.b })).encode('png'));
   }
 
   // 2. Text: every title and caption is drawn as a short run of frames that pops in (scale and rise, motion blur drawn in), then holds.
@@ -351,8 +353,9 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   // One sprite per speaker, however often they come in: the picture slides in from its own edge, overshoots, settles, and leaves the same way.
   const pics = {};
   for (const f of tl.faces ?? []) pics[f.file] ??= await faceSprite(path.join(dir, `face${Object.keys(pics).length}`), f.file, f.side, look.face);
-  // A genre's dress layers, each a sprite with its own entrance.
-  const layers = await Promise.all((tl.layers ?? []).map(async (l, i) => ({ ...l, sp: await layerSprite(path.join(dir, `layer${pad(i)}`), l) })));
+  // A genre's dress layers, each a sprite with its own entrance, over a chat's bubbles.
+  const chats = tl.shots.flatMap(s => (s.card?.kind === 'chat' ? chatThread(s.card.lines, { ...look.chat, t0: s.t0, dur: s.dur }) : []));
+  const layers = await Promise.all([...chats, ...(tl.layers ?? [])].map(async (l, i) => ({ ...l, sp: await layerSprite(path.join(dir, `layer${pad(i)}`), l) })));
 
   // 3. One ffmpeg run.
   const inputs = [], graph = [], audio = [];

@@ -253,9 +253,10 @@ export async function describe(items, { cacheDir, fresh = false, model = MODELS[
     const full = d => enforce(d.sensitive ? d : { ...d, heard: it.heard ?? d.heard ?? [], sounds: it.sounds ?? d.sounds ?? [] });
     const done = d => {
       it.desc = full(d);
-      // A photo, or a clip of a chat, with names that cannot be found to blur is never shown (decided here, not cached: on a Mac they may be
-      // found next time). ponytail: clips have no text boxes, so a name badge in a clip is shown as before; only a recorded chat is left out.
-      const blurs = it.kind === 'photo' || it.desc.said_in_chat?.length;
+      // A photo with names that cannot be found to blur is never shown (decided here, not cached: on a Mac they may be found next time).
+      // A chat needs no blur: it is drawn from its lines (names already out) as our own message thread, never shown.
+      // ponytail: clips have no text boxes, so a name badge in a clip is shown as before.
+      const blurs = it.kind === 'photo' && !it.desc.said_in_chat?.length;
       if (!it.desc.sensitive && blurs && it.desc.redact?.length && !blurRects(it)) it.desc = { sensitive: true, sensitive_why: 'it shows names that could not be found to blur' };
     };
     if (!call) {

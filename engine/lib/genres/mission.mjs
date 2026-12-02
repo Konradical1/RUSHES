@@ -1,388 +1,301 @@
-// J. Open-world crime game mission. A gruff contact rings with a job made of the day's real facts, every clip is the next objective
-// on a game screen of our own drawing (a radar disc, cash, five stars, yellow objective text), and it ends on MISSION PASSED with a
-// tally of real counts, or, on a harmless fail, the picture drains and one word lands. No real game's logo, lettering or map.
-import { VOICED, one } from '../looks.mjs';
-import { text, shear, panel, createCanvas, W, H, FPS, SAFE } from '../dress.mjs';
-import { clearOf, shareTime, readTime } from '../text.mjs';
+// J. An open-world crime game from the PS2 days. The player's contact rings with a job that someone in the roll really set (a chat that
+// doubts it, a dare said out loud); its name opens the reel, each step prints an order in the subtitle line, and it ends on "mission
+// passed!" with the real time it took, or wasted or busted. A roll where nobody asked for anything gets the plain fallback, free roam:
+// the contact on the phone and the day's real times, no job and no end screen. No real game's logo, lettering, map or money.
+// Research: scratchpad/research/genre-mission.md (punch list section 7, sounds section 5, licence check at its end).
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GlobalFonts } from '@napi-rs/canvas';
+import { VOICED } from '../looks.mjs';
+import { text, panel, createCanvas, tint, W, SAFE } from '../dress.mjs';
+import { readTime, shareTime, reads, shown, saysOf } from '../text.mjs';
 
-const YELLOW = '#f6c84a', CASH = '#7bdc6c', GLASS = 'rgba(12,14,19,0.84)';
-const GOLD = ['#fff3b0', '#f8cb3a', '#d68f0c'], BLOOD = ['#ff5a45', '#c4170f', '#4a0404'];
-const SANS = '"TikTok Sans", "Helvetica Neue", Arial, sans-serif';
-const POSTER = { font: 'League Gothic', weight: '400' };
-const R = 132, RB = 11, MAP_D = 2 * (R + RB) + 28, MAP_H = MAP_D + 6; // radar disc radius, rim, sprite size: bottom-left, above the objective line
-const ease = p => 1 - (1 - Math.min(1, Math.max(0, p))) ** 3;
-const pad2 = n => String(n).padStart(2, '0');
-// A deterministic dice from a string, so a roll keeps its own city map from render to render and two rolls get different ones.
-const dice = str => { let s = [...str].reduce((a, c) => (Math.imul(a, 31) + c.charCodeAt(0)) >>> 0, 7); return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32); };
-// A canvas cut down to the rows that hold any ink, so poster type (tall line boxes) is placed by what shows.
-const trim = c => {
-  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, rows = [];
-  for (let y = 0; y < c.height; y++) for (let x = 3; x < c.width * 4; x += 16) if (d[y * c.width * 4 + x] > 8) { rows.push(y); break; }
-  const y0 = Math.max(0, rows[0] - 4), h = Math.min(c.height, rows.at(-1) + 6) - y0, o = createCanvas(c.width, h + (h % 2));
-  o.getContext('2d').drawImage(c, 0, -y0);
-  return o;
-};
-// n frames drawn at 15 a second (each canvas shown twice): half the memory for the long animated pieces.
-const at15 = (n, draw) => { const out = []; for (let f = 0; f < n; f += 2) { const c = draw(f / FPS); out.push(c); if (f + 1 < n) out.push(c); } return out; };
+// Of Passion One's two files only the one registered last draws as "Passion One" (README); the Black is wanted, under its own name.
+GlobalFonts.registerFromPath(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'assets', 'fonts', 'PassionOne-Black.ttf'), 'Passion One Black');
 
-// ---------------------------------------------------------------- the HUD
+// GTA V's HUD colours (FiveM hud-colors): white text, one keyword coloured by what it is; San Andreas' gold for "mission passed!".
+const INK = '#F0F0F0', GREY = '#9B9B9B', GOLD = '#E3C066', RED = '#E03232';
+const KEY = { place: '#F0C850', friend: '#5DB6E5', target: RED, pickup: '#72CC72' };
+const JOST = { font: 'Jost', weight: '600' }, BLACK = { font: 'Passion One Black', weight: '900' };
+const EDGE = { stroke: 4, strokeColor: '#000000', drop: { x: 0, y: 3, blur: 6, color: 'rgba(0,0,0,0.6)' } }; // the one outline, the one shadow
+const LEAD = 3, RING = 1.3; // the first word comes LEAD s in: the title (or the day) is read first, the phone rings RING s before he talks
+const SLOT = 1250; // the bottom of the subtitle line, which the objective shares (one text at a time)
+const CORNER = 1060; // the bottom of the corner pieces (the phone, the day): 64 px over a subtitle of two lines
 
-// The objective line: warm yellow with a black outline, the key noun in white (everything after the last article, else the last word),
-// typed on a letter a frame. Wraps at 740 px.
+// ---------------------------------------------------------------- the pieces
+
+const sentences = str => str.match(/[^.!?]+(?:[.!?]+["”’]?|$)/g)?.map(p => p.trim()).filter(Boolean) ?? [str]; // a closing quote stays with its stop
+const subtitle = str => text(str, { ...JOST, ...EDGE, size: 48, maxWidth: 760, maxLines: 2 });
+// Short sentences of one line share a subtitle (up to 44 letters, two lines) so the text does not flick; an order stands alone.
+const pack = (ss, order) => ss.reduce((a, s) => { const p = a.at(-1); if (p && !(order && (reads(s, order) || reads(p, order))) && `${p} ${s}`.length <= 44) a[a.length - 1] = `${p} ${s}`; else a.push(s); return a; }, []);
+
+// The objective: white, its last noun phrase in the colour of what it is (a place to go yellow, a person to meet blue, one to lose red,
+// anything to get green; a pronoun stays white). It rises in whole, as the game's does: no typing (design.md 2.6).
+const ROLES = [[/^(go|get|head|come|drive|walk|run)( back)? (to|over|home|in|out)\b|^(leave|return|get away)\b/i, KEY.place], [/^(follow|meet|help|call|wait for)\b/i, KEY.friend], [/^(lose|beat|escape|stop|take out)\b/i, KEY.target]];
 function objective(str) {
-  const words = str.split(' ').filter(Boolean), size = 68, stroke = 7;
-  const art = words.map(w => /^(the|a|an|some)$/i.test(w)).lastIndexOf(true), key = art >= 0 && art < words.length - 1 ? art + 1 : words.length - 1;
+  const line = shown(str), words = line.split(' ');
+  const art = words.findLastIndex((w, i) => i < words.length - 1 && /^(the|a|an|some|that|this|those|your)$/i.test(w)), k = art >= 0 ? art + 1 : words.length - 1;
+  const plain = /^(it|them|this|that|him|her|there|here|me|us)\W*$/i.test(words.slice(k).join(' ')); // "Get back to it." has nothing to colour
+  const head = plain ? line : words.slice(0, k).join(' '), color = ROLES.find(([re]) => re.test(line))?.[1] ?? KEY.pickup;
   const m = createCanvas(8, 8).getContext('2d');
-  m.font = `700 ${size}px ${SANS}`;
-  const sp = m.measureText(' ').width, lh = Math.round(size * 1.2), pad = stroke + 8, placed = [];
-  let x = 0, row = 0;
-  words.forEach((word, i) => { const w = m.measureText(word).width; if (x && x + w > 760) { x = 0; row++; } placed.push({ word, i, x: pad + x, y: pad + row * lh + lh / 2 }); x += w + sp; });
-  const cw = Math.ceil(Math.max(...placed.map(p => p.x + m.measureText(p.word).width)) + pad), ch = (row + 1) * lh + pad * 2;
-  const frame = n => { // the first n letters
-    const c = createCanvas(cw + (cw % 2), ch + (ch % 2)), ctx = c.getContext('2d');
-    ctx.font = m.font; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-    let left = n;
-    const parts = placed.map(p => { const s = p.word.slice(0, Math.max(0, left)); left -= p.word.length; return { ...p, s }; }).filter(p => p.s);
-    ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 8; ctx.lineWidth = stroke * 2; ctx.strokeStyle = '#050505';
-    for (const p of parts) ctx.strokeText(p.s, p.x, p.y);
-    ctx.shadowColor = 'transparent';
-    for (const p of parts) { ctx.fillStyle = p.i >= key ? '#ffffff' : YELLOW; ctx.fillText(p.s, p.x, p.y); }
-    return c;
-  };
-  const total = words.join('').length;
-  return Array.from({ length: total }, (_, k) => frame(k + 1));
-}
-
-// An abstract city for the radar: roads that run the whole height (so it scrolls without a seam), cross streets, parks and water.
-function city(rand) {
-  const S = 640, c = createCanvas(S, S), x = c.getContext('2d');
-  x.fillStyle = '#1d2726'; x.fillRect(0, 0, S, S);
-  x.fillStyle = '#2c4f69'; x.fillRect(rand() < 0.5 ? 0 : S - 130, 70 + rand() * 260, 130, 150 + rand() * 140);
-  x.fillStyle = '#2d5a39';
-  for (let k = 0; k < 4; k++) x.fillRect(rand() * (S - 120), 30 + rand() * (S - 170), 50 + rand() * 80, 40 + rand() * 80);
-  const road = (a, b, c2, d) => { x.lineWidth = rand() < 0.3 ? 11 : 5; x.beginPath(); x.moveTo(a, b); x.lineTo(c2, d); x.stroke(); };
-  x.strokeStyle = '#8f9a9c';
-  for (let px = 20 + rand() * 40; px < S; px += 60 + rand() * 80) road(px, 0, px, S);
-  for (let py = 25 + rand() * 30; py < S - 15; py += 55 + rand() * 75) road(0, py, S, py);
-  return c;
-}
-// One frame of the radar: the map scrolling south under a player arrow, a GPS route to the yellow destination blip (pinned to the rim
-// while it is far), a north badge, a thick rim.
-function radar(tile, scroll, dest) {
-  const B = RB, D = MAP_D, cx = D / 2, cy = D / 2 + 6, c = createCanvas(D, MAP_H), x = c.getContext('2d');
-  x.save(); x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.clip();
-  x.globalAlpha = 0.92;
-  const oy = cy - R - tile.height + (scroll % tile.height);
-  for (const k of [0, 1]) x.drawImage(tile, cx - tile.width / 2, oy + k * tile.height);
-  x.globalAlpha = 1;
-  if (dest) {
-    const d = Math.hypot(dest.x, dest.y), k = Math.min(1, (R - 14) / d), bx = cx + dest.x * k, by = cy + dest.y * k;
-    x.strokeStyle = YELLOW; x.lineWidth = 7; x.lineJoin = 'round';
-    x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx, cy + dest.y); x.lineTo(cx + dest.x, cy + dest.y); x.stroke();
-    x.fillStyle = YELLOW; x.strokeStyle = '#000'; x.lineWidth = 3;
-    x.beginPath(); x.arc(bx, by, 11, 0, Math.PI * 2); x.fill(); x.stroke();
-  }
-  x.restore();
-  x.lineWidth = B; x.strokeStyle = '#0b0c0c'; x.beginPath(); x.arc(cx, cy, R + B / 2, 0, Math.PI * 2); x.stroke();
-  x.lineWidth = 2.5; x.strokeStyle = 'rgba(255,255,255,0.55)'; x.beginPath(); x.arc(cx, cy, R + B + 1, 0, Math.PI * 2); x.stroke();
-  // the player: a white arrow pointing north
-  x.fillStyle = '#ffffff'; x.strokeStyle = '#000'; x.lineWidth = 3; x.lineJoin = 'round';
-  x.beginPath(); x.moveTo(cx, cy - 16); x.lineTo(cx + 12, cy + 12); x.lineTo(cx, cy + 5); x.lineTo(cx - 12, cy + 12); x.closePath(); x.stroke(); x.fill();
-  // north: a small badge on the rim
-  x.fillStyle = '#0b0c0c'; x.beginPath(); x.arc(cx, cy - R - B / 2, 17, 0, Math.PI * 2); x.fill();
-  x.strokeStyle = 'rgba(255,255,255,0.8)'; x.lineWidth = 2; x.stroke();
-  x.fillStyle = '#ffffff'; x.font = `700 22px ${SANS}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('N', cx, cy - R - B / 2 + 1);
+  let size = 64; // one step over the subtitle's 48 on the type scale; a long order shrinks to fit 760 px, never under 48
+  for (m.font = `600 ${size}px "Jost"`; m.measureText(line).width > 760 && size > 48; m.font = `600 ${--size}px "Jost"`);
+  const pad = 14, w = Math.ceil(m.measureText(line).width) + pad * 2, h = Math.round(size * 1.35) + pad * 2, split = head ? head.length + 1 : 0;
+  const c = createCanvas(w + (w % 2), h + (h % 2)), x = c.getContext('2d');
+  x.font = m.font; x.textBaseline = 'middle'; x.lineJoin = 'round';
+  const parts = [[line.slice(0, split), pad, INK], [line.slice(split), pad + m.measureText(line.slice(0, split)).width, color]].filter(p => p[0].trim());
+  x.shadowColor = EDGE.drop.color; x.shadowBlur = EDGE.drop.blur; x.shadowOffsetY = EDGE.drop.y; x.lineWidth = EDGE.stroke * 2; x.strokeStyle = '#000000';
+  for (const [s, px] of parts) x.strokeText(s, px, h / 2);
+  x.shadowColor = 'transparent';
+  for (const [s, px, fill] of parts) { x.fillStyle = fill; x.fillText(s, px, h / 2); }
   return c;
 }
 
-// Five small stars, `lit` of them white; `blink` (a star's index) is drawn off, for the flashing as one lights.
-const STARS = { w: 310, h: 68 };
-function stars(lit, blink = -1) {
-  const c = createCanvas(STARS.w, STARS.h), x = c.getContext('2d');
-  for (let k = 0; k < 5; k++) {
-    const cx = 32 + k * 61.5, cy = 34, on = k < lit && k !== blink;
-    x.beginPath();
-    for (let i = 0; i < 10; i++) { const r = i % 2 ? 12.5 : 29, a = -Math.PI / 2 + (i * Math.PI) / 5; x.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a)); }
-    x.closePath(); x.lineJoin = 'round';
-    x.lineWidth = 6; x.strokeStyle = on ? '#000' : 'rgba(0,0,0,0.7)'; x.stroke();
-    x.fillStyle = on ? '#ffffff' : 'rgba(255,255,255,0.38)'; x.fill();
-  }
-  return c;
-}
-const cash = n => `$${Math.round(n).toLocaleString('en-US')}`;
-const MONEY = { size: 84, color: CASH, stroke: 7, strokeColor: '#060806', shadow: 6, maxLines: 1, maxWidth: 700 };
-// A cash figure counting from a to b, right-aligned on one canvas width so the $ never jumps. It starts on a, so it can sit two frames
-// over the counter before it (a sprite can start a frame or two late; without the overlap the cash winks out at the change).
-function money(a, b, wide) {
-  const n = a === b ? 1 : 15;
-  return Array.from({ length: n }, (_, k) => {
-    const t = text(cash(a + (b - a) * ease(k / Math.max(1, n - 1))), MONEY), c = createCanvas(wide, t.height);
-    c.getContext('2d').drawImage(t, wide - t.width, 0);
-    return c;
-  });
-}
-
-// ---------------------------------------------------------------- the phone
-
-// The contact's avatar: an unknown caller's grey silhouette in a disc.
-function avatar(x, cx, cy, r) {
+// The game phone: a dark handset with an unknown caller's silhouette, the name and a red hang-up button. No rings, no waveform, no timer.
+function phone() {
+  const w = 240, h = 400, c = createCanvas(w, h), x = c.getContext('2d');
+  x.drawImage(panel({ w, h, color: '#101114', radius: 34 }), 0, 0);
+  x.drawImage(panel({ w: w - 24, h: h - 24, color: '#1B1D22', radius: 24 }), 12, 12);
+  const cx = w / 2, cy = 124, r = 54;
   x.save(); x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fillStyle = '#2b3038'; x.fill(); x.clip();
-  x.fillStyle = '#6d7480';
-  x.beginPath(); x.arc(cx, cy - r * 0.18, r * 0.38, 0, Math.PI * 2); x.fill();
-  x.beginPath(); x.ellipse(cx, cy + r * 0.78, r * 0.72, r * 0.55, 0, 0, Math.PI * 2); x.fill();
-  x.restore();
-}
-// Waveform bars that move while the contact talks and lie flat otherwise.
-function wave(x, x0, x1, cy, maxH, t, level, color = '#ffffff') {
-  x.fillStyle = color;
-  for (let i = 0, n = Math.floor((x1 - x0) / 20); i < n; i++) {
-    const h = 6 + level * maxH * Math.abs(Math.sin(t * 13 + i * 1.7) * Math.sin(t * 7.3 + i * 0.9) + 0.25 * Math.sin(t * 29 + i));
-    x.beginPath(); x.roundRect(x0 + i * 20, cy - h / 2, 10, h, 5); x.fill();
-  }
-}
-// The incoming call, the hero of the opening: a wide dark-glass card with the unknown caller, two rings pulsing out of the avatar
-// until it is answered, then a call timer, a waveform while they talk and what they say in big type underneath. Whole on frame one.
-const CARD = { w: 700, h: 356 };
-function callCard(t, line, subs) {
-  const c = createCanvas(CARD.w, CARD.h), x = c.getContext('2d'), live = line && t >= line.t0, talking = live && t <= line.t1;
-  x.drawImage(panel({ w: CARD.w, h: CARD.h, color: GLASS, radius: 42, border: 3, borderColor: 'rgba(255,255,255,0.2)' }), 0, 0);
-  if (!live) for (const k of [0, 0.5]) { // ringing
-    const p = (t * 1.4 + k) % 1;
-    x.strokeStyle = `rgba(118,226,124,${(0.8 * (1 - p)).toFixed(3)})`; x.lineWidth = 6;
-    x.beginPath(); x.arc(106, 108, 64 + p * 32, 0, Math.PI * 2); x.stroke();
-  }
-  avatar(x, 106, 108, 62);
-  x.textBaseline = 'middle'; x.fillStyle = '#ffffff'; x.font = `700 66px ${SANS}`; x.letterSpacing = '5px'; x.fillText('UNKNOWN', 200, 84);
-  x.font = `700 32px ${SANS}`; x.letterSpacing = '4px'; x.fillStyle = live ? 'rgba(118,226,124,0.95)' : 'rgba(255,255,255,0.65)';
-  x.fillText(live ? `00:${pad2(Math.floor(t - line.t0))}` : 'MOBILE', 203, 144);
-  wave(x, 44, 670, 224, 44, t, talking ? 1 : 0, live ? '#ffffff' : 'rgba(255,255,255,0.35)');
-  if (!live) { // ringing: the big line says so, pulsing with the rings
-    x.font = `700 54px ${SANS}`; x.letterSpacing = '7px'; x.textAlign = 'center'; x.fillStyle = `rgba(255,255,255,${(0.6 + 0.4 * Math.abs(Math.cos(t * Math.PI * 1.4))).toFixed(3)})`;
-    x.fillText('INCOMING CALL', CARD.w / 2 + 4, 306); x.textAlign = 'left';
-  }
-  x.letterSpacing = '0px';
-  const s = subs.find(p => t >= p.t0 && t < p.t1);
-  if (s) x.drawImage(s.img, Math.round((CARD.w - s.img.width) / 2), 262 + Math.round((84 - s.img.height) / 2));
+  x.fillStyle = '#6d7480'; x.beginPath(); x.arc(cx, cy - r * 0.18, r * 0.38, 0, Math.PI * 2); x.fill();
+  x.beginPath(); x.ellipse(cx, cy + r * 0.78, r * 0.72, r * 0.55, 0, 0, Math.PI * 2); x.fill(); x.restore();
+  const name = text('UNKNOWN', { ...JOST, size: 36, tracking: 0.06, color: GREY, maxWidth: 200 });
+  x.drawImage(name, Math.round((w - name.width) / 2), 200);
+  x.fillStyle = RED; x.beginPath(); x.arc(cx, h - 70, 32, 0, Math.PI * 2); x.fill();
+  x.fillStyle = INK; x.beginPath(); x.roundRect(cx - 17, h - 75, 34, 10, 5); x.fill();
   return c;
 }
-// The call kept going mid-mission: a small glass pill with the caller and a waveform.
-const PILL = { w: 440, h: 104 };
-function pill(t, talking) {
-  const c = createCanvas(PILL.w, PILL.h), x = c.getContext('2d');
-  x.drawImage(panel({ w: PILL.w, h: PILL.h, color: GLASS, radius: 52, border: 3, borderColor: 'rgba(255,255,255,0.2)' }), 0, 0);
-  avatar(x, 52, 52, 36);
-  x.textBaseline = 'middle'; x.fillStyle = '#ffffff'; x.font = `700 36px ${SANS}`; x.letterSpacing = '4px'; x.fillText('UNKNOWN', 104, 34); x.letterSpacing = '0px';
-  wave(x, 106, 420, 72, 24, t, talking ? 1 : 0.05);
-  return c;
-}
-const SUB = { size: 50, maxWidth: 430, maxLines: 2, plate: 'rgba(0,0,0,0.62)', pad: 12 };
-const sentences = l => shareTime(l.text.match(/[^.!?]+[.!?]*/g)?.map(p => p.trim()).filter(Boolean) ?? [l.text], l.t0, l.t1 - l.t0, 0.7);
 
-// ---------------------------------------------------------------- the ending
-
-// MISSION PASSED: a gold band wipes across, the sheared title slams onto it, and real counts tick up on a panel under it.
-const BAND = 236, ROW = 80, BOX = 760;
-function banner() {
-  const h = BAND, band = createCanvas(W, h), x = band.getContext('2d');
-  x.drawImage(panel({ w: W, h, color: GOLD }), 0, 0);
-  x.fillStyle = 'rgba(0,0,0,0.85)'; x.fillRect(0, 0, W, 9); x.fillRect(0, h - 9, W, 9);
-  x.fillStyle = 'rgba(255,255,255,0.4)'; x.fillRect(0, 16, W, 4);
-  return band;
-}
-// One row of the tally: the label left, the value counting up on the right. RESPECT + is one phrase across the row.
-function statRow(label, value, n = 1) {
-  const w = BOX - 80;
-  if (value === '+') { const t = text(`${label} +`, { size: 58, spacing: 5, color: YELLOW, shadow: 0 }), c = createCanvas(w, t.height); c.getContext('2d').drawImage(t, Math.round((w - t.width) / 2), 0); return [c]; }
-  const l = text(label, { size: 52, spacing: 4, shadow: 0 });
-  return Array.from({ length: n }, (_, k) => {
-    const v = text(typeof value === 'number' ? String(Math.round(value * ease((k + 1) / n))) : value, { size: 60, color: YELLOW, shadow: 0 });
-    const c = createCanvas(w, Math.max(l.height, v.height)), x = c.getContext('2d');
-    x.drawImage(l, 0, Math.round((c.height - l.height) / 2)); x.drawImage(v, c.width - v.width, Math.round((c.height - v.height) / 2));
-    return c;
-  });
-}
-// A full-frame veil: the picture dims (passed) or drains to grey with a dark red floor (failed).
-function veil(p, fail) {
-  const c = createCanvas(W, H), x = c.getContext('2d');
-  if (!fail) { x.fillStyle = `rgba(0,0,0,${(0.42 * p).toFixed(3)})`; x.fillRect(0, 0, W, H); return c; }
-  x.fillStyle = `rgba(78,78,78,${(0.6 * p).toFixed(3)})`; x.fillRect(0, 0, W, H);
-  const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, `rgba(0,0,0,${(0.35 * p).toFixed(3)})`); g.addColorStop(0.5, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(60,0,0,${(0.55 * p).toFixed(3)})`);
-  x.fillStyle = g; x.fillRect(0, 0, W, H);
+// When: the weekday in brush script over the hour in small capitals, the hour rounded the way the voice says it (9:51 pm is "10 PM").
+const near = taken => new Date(new Date(taken).getTime() + 15 * 60e3);
+const weekday = taken => near(taken).toLocaleString('en-US', { weekday: 'long' });
+function when(taken) {
+  const d = near(taken), day = text(weekday(taken), { font: 'Kaushan Script', weight: '400', size: 84, color: INK, ...EDGE }); // the edge: white script over a pale wall
+  const hr = text(d.toLocaleString('en-US', { hour: 'numeric' }).toUpperCase(), { ...JOST, ...EDGE, size: 36, tracking: 0.12 });
+  const c = createCanvas(Math.max(day.width, hr.width), day.height + hr.height - 34), x = c.getContext('2d');
+  x.drawImage(day, c.width - day.width, 0);
+  x.drawImage(hr, c.width - hr.width, day.height - 34);
   return c;
 }
-const flash = () => [0.5, 0.3, 0.14, 0.05].map(a => { const c = createCanvas(W, H), x = c.getContext('2d'); x.fillStyle = `rgba(255,250,225,${a})`; x.fillRect(0, 0, W, H); return c; });
+
+// How long the job took: from the item that set it to the payoff, the way the game's end screen gives the mission's time.
+function took(a, b) {
+  const min = Math.round((new Date(b) - new Date(a)) / 60e3);
+  if (!(min >= 1)) return null;
+  const h = Math.floor(min / 60), m = min % 60;
+  return `TIME TAKEN  ${min >= 2880 ? `${Math.round(min / 1440)} DAYS` : h ? `${h} HR${h > 1 ? 'S' : ''}${m ? ` ${m} MIN` : ''}` : `${m} MIN`}`;
+}
+
+// A soft dark band behind the end screen's words: transparent at its edges, `peak` in the middle.
+function band(h, peak) {
+  const c = createCanvas(W, h), x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, `rgba(0,0,0,${peak})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0, 0, W, h);
+  return c;
+}
+
+// ---------------------------------------------------------------- what the roll holds
+
+// A job needs a task: something someone said or wrote that was then done or not done. A chat or a heard line that asks, dares or doubts.
+const ASK = /\b(never|can'?t|cannot|won'?t|bet|dare|have to|has to|need to|needs to|gotta|got to|must|don'?t forget|remember to|make sure|you should|try to|go get|let'?s)\b/i;
+const asks = it => [...(it?.desc?.said_in_chat ?? []), ...(it?.desc?.heard ?? []).map(h => h.text)].some(s => ASK.test(s));
+function fits(usable) {
+  const clips = usable.filter(i => i.kind === 'video').length, task = usable.find(asks);
+  if (usable.length < 3 || !clips) return { ok: false, why: `${usable.length} items and ${clips} clips are too few for a job with steps`, sub: 'roam' };
+  if (!task) return { ok: false, why: 'nobody in the roll asks, dares or doubts anything, in a chat or out loud, so there is no job to give', sub: 'roam' };
+  return { ok: true, why: `${task.desc.said_in_chat?.length ? 'a chat' : 'something said'} in ${task.id} sets a job` };
+}
 
 // ---------------------------------------------------------------- the layers
 
-// How much of the faces a box covers from the eyes down (face boxes are grown up over the hair and forehead, which may be covered).
-const onFaces = (b, faces) => faces.reduce((a, f) => a + Math.max(0, Math.min(b.x + b.w, f.x + f.w) - Math.max(b.x, f.x)) * Math.max(0, Math.min(b.y + b.h, f.y + f.h) - Math.max(b.y, f.y + 0.35 * f.h)), 0);
+// How much of the faces from the brows down a box covers (face boxes are grown up over the hair, which may be covered).
+const onFaces = (b, faces) => faces.reduce((a, f) => a + Math.max(0, Math.min(b.x + b.w, f.x + f.w) - Math.max(b.x, f.x)) * Math.max(0, Math.min(b.y + b.h, f.y + f.h) - Math.max(b.y, f.y + 0.3 * f.h)), 0);
 
-function dress({ total, shots, lines, owner, facts, plan }) {
-  const out = [], beats = new Map();
-  for (const s of shots) (beats.get(s.b) ?? beats.set(s.b, []).get(s.b)).push(s);
-  const span = b => { const ss = beats.get(b); return [ss[0].t0, ss.at(-1).t0 + ss.at(-1).dur]; };
-  const shotAt = t => shots.find(s => t >= s.t0 && t < s.t0 + s.dur) ?? shots.at(-1);
-  // The faces on screen between two reel times: a shot's boxes carry their clip time t (sampled now and then) and a shot plays its clip
-  // from s.start, so it is the samples inside the window plus the nearest one on each side.
+function dress({ total, shots, lines, plan }) {
+  const out = [], roam = plan.sub === 'roam', first = shots[0], last = shots.at(-1), hookB = first.b, payB = last.b;
+  const span = b => { const ss = shots.filter(s => s.b === b); return [ss[0].t0, ss.at(-1).t0 + ss.at(-1).dur]; };
+  // The faces on screen between two reel times: the samples inside the window plus the nearest one on each side.
   const facesIn = (t0, t1) => shots.filter(s => s.t0 < t1 && s.t0 + s.dur > t0).flatMap(s => {
     const a = s.start + Math.max(0, t0 - s.t0), b = s.start + Math.min(s.dur, t1 - s.t0), ts = [...new Set(s.faces.map(f => f.t).filter(t => t != null))].sort((p, q) => p - q);
     const keep = new Set([...ts.filter(t => t >= a && t <= b), ts.findLast(t => t < a), ts.find(t => t > b)]);
     return s.faces.filter(f => f.t == null || keep.has(f.t));
   });
-  const hookB = shots[0].b, last = shots.at(-1), payB = last.b, [payT0] = span(payB), hookEnd = span(hookB)[1];
-  const lineOf = b => lines.find(l => l.b === b), payLine = lineOf(payB);
-  const verdict = /wasted|busted/i.exec(last.beat?.label ?? '')?.[0].toUpperCase();
-  const objs = [...beats.keys()].filter(b => b !== hookB && b !== payB && beats.get(b)[0].beat?.label).map((b, k) => {
-    const [t0, t1] = span(b), label = beats.get(b)[0].beat.label;
-    return { b, k, label, frames: objective(label), t0: t0 + (k ? 0.12 : 0.45), t1: Math.max(t0 + 0.9, t1 - 0.22) };
-  });
-  // When the ending lands: a fail where the clip slows down; a pass as late as the tally's first row (0.45 s in) can still be read before
-  // the reel ends, so the payoff plays out first, but never before the contact's last word.
-  const slow = last.effects.find(e => e.kind === 'slowmo' || e.kind === 'freeze');
-  const end = verdict && slow ? Math.min(total - 1.6, last.t0 + slow.at) : Math.min(total - 1.8, Math.max(total - 0.45 - readTime(`OBJECTIVES ${objs.length}/${objs.length}`, { caps: true }), (payLine?.t1 ?? payT0) + 0.15));
-  // The bottom-left stack: the radar right above the tallest objective, hidden where it would sit on a face from the eyes down; each
-  // objective on the bottom line, climbing (over the radar only when that is hidden) when a face is there.
-  const mapY = SAFE.y1 + 10 - Math.max(110, ...objs.map(o => o.frames[0].height)) - 8 - MAP_H, mapBox = { x: SAFE.x0 - 14, y: mapY, w: MAP_D, h: MAP_H };
-  const mapHit = faces => onFaces(mapBox, faces) > 0.08 * mapBox.w * mapBox.h;
-  for (const o of objs) {
-    const h = o.frames[0].height, w = o.frames.at(-1).width, faces = facesIn(o.t0, o.t1), map = !mapHit(faces);
-    const at = y => onFaces({ x: SAFE.x0 - 14, y, w, h }, faces) + (map && y < mapY + MAP_H && y + h > mapY ? 0.5 * w * h : 0);
-    o.y = SAFE.y1 + 10 - h;
-    for (let y = o.y; y >= 560; y -= 8) if (at(y) < at(o.y) - 0.05 * w * h) o.y = y;
-  }
-  const moneyH = text(cash(0), MONEY).height, starsY = SAFE.y0 + moneyH - 34, hudBottom = starsY + STARS.h + 10;
-
-  // 1. The call: the card over the hook, ringing until the contact speaks, then his words in it. It goes where it covers the least of
-  // a face below the forehead, the lowest such place (a phone comes up from below).
-  const hookLine = lineOf(hookB), callEnd = hookLine ? Math.min(hookEnd, hookLine.t1 + 0.3) : hookEnd;
-  const subs = hookLine ? sentences(hookLine).map(p => ({ ...p, img: text(p.text, { size: 60, maxWidth: 640, maxLines: 1, shadow: 0 }) })) : [];
-  const hookFaces = facesIn(0, callEnd), first = facesIn(0, 1.5), cardX = Math.round((W - CARD.w) / 2); // the first second and a half counts twice
-  const cost = y => onFaces({ x: cardX, y, w: CARD.w, h: CARD.h }, hookFaces) + onFaces({ x: cardX, y, w: CARD.w, h: CARD.h }, first);
-  let cardY = SAFE.y1 - CARD.h;
-  for (let y = cardY; y >= hudBottom; y -= 8) if (cost(y) < cost(cardY)) cardY = y;
-  out.push({ frames: at15(Math.round(callEnd * FPS), t => callCard(t, hookLine, subs)), x: cardX, y: cardY, t0: 0, t1: callEnd, exit: 'fade', sound: 'ring', read: 'chrome' }); // caller ID: HUD furniture
-  // The mission's name slams in big as the call ends: as high as it can go (under the contact's words) on the least of a face, never
-  // on the first objective.
-  const name = plan.beats[hookB]?.label && objs.length ? trim(shear(text(plan.beats[hookB].label.toUpperCase(), { ...POSTER, size: 196, color: GOLD, stroke: 8, shadow: 16, spacing: 6, maxWidth: 700, maxLines: 2 }), 0.12)) : null;
-  const title = name && { image: name, x: Math.round((W - name.width) / 2), y: hudBottom, t0: callEnd - 0.1, t1: Math.min(callEnd + 1.6, objs[0].t1 - 0.1), enter: 'slam', exit: 'fade', sound: 'hit' };
-  if (title) { // (when the only clear place is the first objective's, the name leaves as that starts typing)
-    const faces = facesIn(title.t0, title.t1), o = objs[0], oh = o.frames[0].height;
-    const at = (y, both = true) => onFaces({ ...title, y, w: name.width, h: name.height }, faces) + (both && y < o.y + oh + 10 && y + name.height > o.y - 10 ? 1e9 : 0);
-    const both = (() => { for (let y = hudBottom; y <= SAFE.y1 + 10 - name.height; y += 8) if (at(y) < at(title.y)) title.y = y; return at(title.y) < 1e9; })();
-    if (!both) { title.t1 = o.t0 + 0.1; for (let y = hudBottom; y <= SAFE.y1 + 10 - name.height; y += 8) if (at(y, false) < at(title.y, false)) title.y = y; }
-  }
-
-  // 2. The HUD, all along until the ending: cash and stars top right; the radar bottom left once the call is over.
-  const start = 1000 + 250 * facts.items, pay = objs.map((_, k) => 250 * (k + 1)), reward = 500 * (objs.length + 2);
-  const steps = [start, ...pay.map((p, k) => start + pay.slice(0, k + 1).reduce((a, b) => a + b, 0))];
-  const wide = text(cash(steps.at(-1) + reward), MONEY).width + 30;
-  const times = [0, ...objs.map(o => o.t1)];
-  times.forEach((t, k) => out.push({ frames: money(steps[Math.max(0, k - 1)], steps[k], wide), x: SAFE.x1 - wide, y: SAFE.y0, t0: t, t1: (times[k + 1] ?? (verdict ? total : end + 0.6)) + 2 / FPS, read: 'chrome' })); // on a pass the reward counter takes over
-  // a star lights at each objective done, the last one when the ending lands; each blinks as it comes on
-  const lights = [...objs.map(o => o.t1), ...(objs.length < 5 ? [end] : [])].slice(0, 5), starsX = SAFE.x1 - STARS.w;
-  // (each row of stars stays two frames into the next, which can start a frame or two late: otherwise they all wink out at the change)
-  out.push({ image: stars(0), x: starsX, y: starsY, t0: 0, t1: (lights[0] ?? total) + 2 / FPS });
-  lights.forEach((t, k) => out.push({ frames: [0, 1, 0, 1, 0, 1, 0].flatMap(off => Array(3).fill(stars(k + 1, off ? k : -1))), x: starsX, y: starsY, t0: t, t1: lights[k + 1] ? lights[k + 1] + 2 / FPS : total }));
-  // the radar: hidden on a drawn card, on a face, under the mission's name and under an objective that had to climb onto it
-  const rand = dice(plan.title || plan.premise || 'mission'), tile = city(rand), onMap = (y, h) => y < mapY + MAP_H && y + h > mapY;
-  const covers = t => shotAt(t).kind === 'card' || mapHit(facesIn(t - 0.2, t + 0.2)) || objs.some(o => t > o.t0 - 0.15 && t < o.t1 + 0.15 && onMap(o.y, o.frames[0].height)) || (title && t < title.t1 + 0.15 && onMap(title.y, name.height));
-  const heading = objs.map(() => rand() * Math.PI * 2), blank = createCanvas(mapBox.w, mapBox.h);
-  const destAt = t => {
-    const o = objs.find(q => t < q.t1 + 0.1) ?? null;
-    if (!o) return null;
-    const p = t < o.t0 ? 0 : ease((t - o.t0) / (o.t1 - o.t0)), d = R * (1.7 - 1.55 * p);
-    return { x: d * Math.cos(heading[o.k]), y: d * Math.sin(heading[o.k]) };
+  const clear = (box, t0, t1) => onFaces(box, facesIn(t0, t1)) < 0.08 * box.w * box.h;
+  // Where a centred block of h px sits off the faces: in the headline band (y 560 to 1000) if it can, else above it, else where it covers least.
+  const spot = (w, h, t0, t1) => {
+    const x = Math.round((W - w) / 2), f = facesIn(t0, t1), cost = y => onFaces({ x, y, w, h }, f), ys = [];
+    for (let y = 560; y + h <= 1000; y += 20) ys.push(y);
+    for (let y = 540; y >= SAFE.y0; y -= 20) ys.push(y);
+    return ys.find(y => cost(y) < 0.08 * w * h) ?? ys.reduce((p, q) => (cost(q) < cost(p) ? q : p));
   };
-  // it bows out as the payoff starts: that picture stays clean (a face the phone missed, side-on, is often in it)
-  out.push({ frames: at15(Math.round((payT0 - callEnd) * FPS), t => (covers(t + callEnd) ? blank : radar(tile, (t + callEnd) * 46, destAt(t + callEnd)))), x: mapBox.x, y: mapY, t0: callEnd, t1: payT0, exit: 'fade', read: 'chrome' }); // HUD furniture
+  const labelOf = b => shown(plan.beats[b]?.label ?? '');
+  const lineOf = b => lines.find(l => l.b === b), hookLine = lineOf(hookB), payLine = lineOf(payB);
+  const footage = b => b !== hookB && b !== payB && shots.some(s => s.b === b && s.kind !== 'card');
 
-  // 3. The mission's name, then one objective per clip, typed on bottom left; a flash and a tick as each clip ends.
-  if (title) out.push(title);
-  for (const o of objs) {
-    out.push({ frames: o.frames, x: SAFE.x0 - 14, y: o.y, t0: o.t0, t1: o.t1, exit: 'fade', over: true });
-    out.push({ frames: flash(), x: 0, y: 0, t0: o.t1, t1: o.t1 + 4 / FPS, sound: 'tick' });
-    const plus = text(`+${cash(pay[o.k])}`, { ...MONEY, size: 58 });
-    out.push({ image: plus, x: SAFE.x1 - plus.width, y: hudBottom, t0: o.t1, t1: o.t1 + 0.9, enter: 'pop', exit: 'fade', read: 'chrome' }); // the cash HUD's tick
+  // 1. The opening, read before anyone talks: the mission's name (free roam has none). Whole on the first frame (the thumbnail), off the
+  // faces; it has gone before the phone comes up, so the two never share the screen.
+  const name = !roam && labelOf(hookB);
+  const open = name ? text(name, { ...BLACK, size: 112, color: INK, stroke: 8, strokeColor: '#000000', maxWidth: 760, maxLines: 2 }) : null;
+  const openUp = open ? readTime(name) : 0, phoneIn = Math.max(0.2, (hookLine?.t0 ?? LEAD) - RING, open ? openUp + 0.1 : 0);
+  if (open) {
+    const t1 = Math.min((hookLine?.t0 ?? LEAD) - 0.1, phoneIn - 0.05);
+    out.push({ image: open, x: Math.round((W - open.width) / 2), y: spot(open.width, open.height, 0, t1), t0: 0, t1, exit: { kind: 'fade', frames: 6 }, name: 'opening' });
   }
 
-  // 4. Every line after the call: the pill top left with the words under it, kept off faces.
-  for (const l of lines.filter(x => x.b !== hookB && x.t0 < end)) {
-    const parts = sentences(l), t1 = Math.min(end, l.t1 + 0.35);
-    const imgs = parts.map(p => text(p.text, SUB)), hgt = PILL.h + 12 + Math.max(...imgs.map(i => i.height));
-    const y = clearOf(SAFE.y0, hgt, facesIn(l.t0 - 0.2, t1).filter(f => f.x < SAFE.x0 + 470), { ...SAFE, y1: mapY - 10 });
-    out.push({ frames: at15(Math.round((t1 - l.t0 + 0.2) * FPS), t => pill(t, t + l.t0 - 0.2 <= l.t1)), x: SAFE.x0, y, t0: l.t0 - 0.2, t1, exit: 'fade', over: true, read: 'chrome' }); // the caller from the call card again: recognised, not read
-    parts.forEach((p, k) => out.push({ image: imgs[k], x: SAFE.x0 - 6, y: y + PILL.h + 8, t0: p.t0, t1: k === parts.length - 1 ? t1 : p.t1, over: true }));
+  // 2. The call: the phone rises in the bottom corner that covers less face (the right on a tie) and rings; he talks; it drops away as he
+  // hangs up.
+  if (hookLine) {
+    const ph = phone(), y = CORNER - ph.height, [, hookEnd] = span(hookB), t1 = Math.min(hookLine.t1 + 0.4, hookEnd - 0.05), f = facesIn(phoneIn, t1);
+    const x = [SAFE.x1 - ph.width, SAFE.x0].reduce((p, q) => (onFaces({ x: q, y, w: ph.width, h: ph.height }, f) < onFaces({ x: p, y, w: ph.width, h: ph.height }, f) ? q : p));
+    out.push({ image: ph, x, y, t0: phoneIn, t1, enter: { kind: 'rise', frames: 9, dist: 90 }, exit: { kind: 'rise', frames: 6, dist: 90 }, sound: 'ring', read: 'chrome', name: 'phone' });
   }
 
-  // 5. The ending.
-  const faces = facesIn(end, total);
-  if (verdict) {
-    const drain = Array.from({ length: 14 }, (_, k) => veil(ease((k + 1) / 14), true)).flatMap(c => [c, c]);
-    out.push({ frames: drain, x: 0, y: 0, t0: end, t1: total, over: true });
-    const word = shear(text(verdict, { ...POSTER, size: 270, color: BLOOD, stroke: 8, shadow: 18, spacing: 8, maxWidth: 760, maxLines: 1 }), 0.1);
-    const sub = text('MISSION FAILED', { size: 54, spacing: 9, shadow: 10, stroke: 4 }), y = clearOf(640, word.height + sub.height, faces, SAFE);
-    const at = Math.min(end + 0.6, total - 1.3);
-    out.push({ image: word, x: Math.round((W - word.width) / 2), y, t0: at, t1: total, enter: 'slam', over: true, sound: 'wasted' });
-    out.push({ image: sub, x: Math.round((W - sub.width) / 2), y: y + word.height - 18, t0: at + 0.35, t1: total, enter: 'fade', over: true });
+  // 3. When the day moves on: the weekday and the hour at the bottom right on a step whose picture is from another day or hours later
+  // than the one before. Never on the call, a chat or the payoff, never on a face, never when his line already names the day (the same
+  // fact twice on screen), and only when the step is long enough to read it.
+  let told = first.item?.taken;
+  for (const b of [...new Set(shots.map(s => s.b))].filter(footage)) {
+    const s = shots.find(x => x.b === b && x.kind !== 'card'), taken = s.item?.taken, [t0, t1] = span(b);
+    if (!taken || (told && Math.abs(new Date(taken) - new Date(told)) < 2 * 36e5 && near(taken).getDay() === near(told).getDay())) continue;
+    if (new RegExp(`\\b${weekday(taken)}\\b`, 'i').test(lineOf(b)?.text ?? '')) { told = taken; continue; }
+    const card = when(taken), box = { x: SAFE.x1 - card.width, y: CORNER - card.height, w: card.width, h: card.height }, up = Math.max(2, readTime(saysOf(card)));
+    if (t1 - t0 < up + 0.3 || !clear(box, t0, t0 + up)) continue;
+    out.push({ image: card, x: box.x, y: box.y, t0: t0 + 0.15, t1: t0 + 0.15 + up, enter: { kind: 'slide', from: 'right', dist: 20, frames: 9 }, exit: { kind: 'fade', frames: 6 }, name: 'when' });
+    told = taken;
+  }
+
+  // 4. The ending: when it lands and what it says. A pass waits until the payoff's moment has played after his last word and the screen
+  // can still be read before the reel ends; a fail lands where the clip slows down.
+  const verdict = roam ? null : /wasted|busted|passed/i.exec(labelOf(payB))?.[0].toLowerCase() ?? 'passed';
+  const task = !roam && shots.find(s => asks(s.item))?.item, row = verdict === 'passed' && task?.taken && last.item?.taken ? took(task.taken, last.item.taken) : null;
+  const passed = 'mission passed!', screen = row ? 0.47 + Math.max(readTime(passed), 0.27 + readTime(row)) : 0.2 + readTime(passed);
+  const slow = last.effects.find(e => e.kind === 'slowmo' || e.kind === 'freeze'), said = payLine ? payLine.t1 + 0.4 : last.t0 + 0.6;
+  const E = !verdict ? total : verdict !== 'passed' ? Math.min(total - 3, Math.max(said, slow ? last.t0 + slow.at + 0.3 : said)) : Math.max(said, total - screen - 0.15);
+
+  // 5. The subtitle line, one text at a time: what he says, sentence by sentence, and in its place the order a step prints. An order he
+  // says comes up as he says it and stays to the cut; one he does not say comes up first, and the voice carries what he says over it.
+  const slot = [];
+  for (const l of lines) {
+    const b = l.b, order = footage(b) && labelOf(b), [, cut] = span(b), parts = shareTime(pack(sentences(l.text), order), l.t0, l.t1 - l.t0, 0.6);
+    parts.forEach((p, k) => slot.push({ b, t0: p.t0, t1: k === parts.length - 1 ? l.t1 + 0.3 : p.t1, text: p.text, obj: order && reads(p.text, order) ? order : null, cut, end: k === parts.length - 1 }));
+    if (order && !slot.some(x => x.b === b && x.obj)) {
+      const [t0] = span(b), at = t0 + 0.5, up = readTime(order);
+      slot.push({ b, t0: at, t1: Math.min(cut, at + up), text: order, obj: order, cut, first: true });
+    }
+  }
+  for (const b of [...new Set(shots.map(s => s.b))].filter(footage)) { // a step with an order and no line at all
+    const order = labelOf(b), [t0, cut] = span(b);
+    if (order && !slot.some(x => x.b === b)) slot.push({ b, t0: t0 + 0.5, t1: cut, text: order, obj: order, cut, first: true });
+  }
+  // The order shown first has the line to itself: what he says under it is subtitled from when it goes, if enough of it is left.
+  const kept = slot.filter(x => { const o = !x.obj && slot.find(o => o.first && o.b === x.b && x.t0 < o.t1 - 0.05); if (!o) return true; x.t0 = o.t1; return x.t1 - x.t0 >= 0.6; })
+    .sort((p, q) => p.t0 - q.t0);
+  kept.forEach((x, i) => {
+    const next = kept[i + 1];
+    if (x.obj && !x.first) x.t1 = next?.b === x.b ? next.t0 : x.cut; // a said order stays to the cut
+    if (x.end && x.t1 > x.cut - 0.5 && x.t1 < x.cut + 0.5) x.t1 = x.cut; // no change of text just before or after a cut: on it
+    if (x.b === payB) x.t1 = Math.min(x.t1, E - 0.05);
+    if (next) x.t1 = Math.min(x.t1, next.t0);
+  });
+  kept.forEach((x, i) => {
+    const prev = kept[i - 1], swap = prev && x.t0 - prev.t1 < 2 / 30; // sentences of one line swap on the frame; a new line fades in
+    const image = x.obj ? objective(x.obj) : subtitle(x.text), next = kept[i + 1], cutAway = next && next.t0 - x.t1 < 2 / 30;
+    out.push({ image, x: Math.round((W - image.width) / 2), y: SLOT - image.height + (x.obj ? 12 : 8), t0: x.t0, t1: x.t1, enter: x.obj ? 'rise' : swap ? 'cut' : { kind: 'fade', frames: 5 },
+      ...(cutAway ? { exit: 'cut' } : x.obj && x.t1 < x.cut - 0.05 ? { exit: { kind: 'fade', frames: 6 } } : {}), ...(x.obj && x.first ? { read: 'required' } : {}), name: x.obj ? 'objective' : 'subtitle' });
+  });
+
+  // 6. The end screen. Passed: the picture dims and greys a little, a soft band, "mission passed!" in gold, and under it the real time
+  // the job took. Wasted: the picture drains to grey, a steel bar is struck and the word lands flat red with one flash. Busted: dark, white.
+  if (!verdict) return out;
+  const group = 'end';
+  if (verdict === 'passed') {
+    const head = text(passed, { ...BLACK, size: 132, color: GOLD, stroke: 10, strokeColor: '#000000', maxWidth: 820, maxLines: 1 });
+    const r = row && total - (E + 0.47) >= readTime(row) && text(row, { ...JOST, ...EDGE, size: 48, tracking: 0.06 }), y = spot(head.width, head.height + (r ? r.height - 18 : 0), E, total);
+    out.push(tint('dim', { t0: E, amount: 0.28 }), tint('grey', { t0: E, amount: 0.35 }));
+    out.push({ image: band(340, 0.55), x: 0, y: y + Math.round((head.height + (r ? r.height - 18 : 0)) / 2) - 170, t0: E, t1: total, enter: { kind: 'fade', frames: 9 }, group, read: 'chrome', name: 'end band' });
+    out.push({ image: head, x: Math.round((W - head.width) / 2), y, t0: E + 0.2, t1: total, enter: { kind: 'zoom', scale: 0.96, frames: 12 }, sound: 'passed', group, name: 'mission passed' });
+    if (r) {
+      out.push({ image: r, x: Math.round((W - r.width) / 2), y: y + head.height - 18, t0: E + 0.47, t1: total, enter: { kind: 'rise', frames: 9, dist: 10 }, group, name: 'time taken' });
+    }
     return out;
   }
-  out.push({ frames: Array.from({ length: 8 }, (_, k) => veil((k + 1) / 8, false)), x: 0, y: 0, t0: end, t1: total, over: true });
-  const passed = shear(text('MISSION PASSED', { ...POSTER, size: 196, color: '#1a1206', shadow: 0, spacing: 5, maxWidth: 820, maxLines: 1 }), 0.14);
-  const hours = (() => { const ts = shots.map(s => s.item?.taken).filter(Boolean).map(t => new Date(t).getTime()); return ts.length > 1 ? (Math.max(...ts) - Math.min(...ts)) / 36e5 : 0; })();
-  // The tally's rows come 0.6 s apart (one thing at a time), and only those that can be read before the reel ends (readTime, pacing.md).
-  const rows = [['OBJECTIVES', `${objs.length}/${objs.length}`], ['CLIPS', facts.clips], ...(hours >= 48 ? [['DAYS', Math.round(hours / 24)]] : hours >= 1 ? [['HOURS', Math.round(hours)]] : []), ['RESPECT', '+']]
-    .filter(([l, v], k) => total - (end + 0.45 + k * 0.6) >= readTime(`${l} ${v}`, { caps: true }));
-  // no row to read, no panel: an empty dark plate under MISSION PASSED reads as a bug
-  const head = owner && rows.length ? text(`${owner}'s camera roll`.toUpperCase(), { size: 36, spacing: 7, shadow: 0, color: 'rgba(255,255,255,0.75)', maxWidth: 660 }) : null;
-  const box = panel({ w: BOX, h: rows.length * ROW + 44 + (head ? head.height : 0), color: 'rgba(8,10,14,0.82)', radius: 24 });
-  const top = clearOf(hudBottom + 16, BAND + 24 + box.height, faces, { ...SAFE, y0: hudBottom + 16 });
-  out.push({ image: banner(), x: 0, y: top, t0: end + 0.05, t1: total, enter: 'slide', from: 'left', over: true });
-  out.push({ image: passed, x: Math.round((W - passed.width) / 2), y: top + Math.round((BAND - passed.height) / 2), t0: end + 0.2, t1: total, enter: 'slam', over: true, sound: 'fanfare' });
-  if (rows.length) out.push({ image: box, x: Math.round((W - box.width) / 2), y: top + BAND + 24, t0: end + 0.45, t1: total, enter: 'fade', over: true });
-  let y = top + BAND + 44;
-  if (head) { out.push({ image: head, x: Math.round((W - head.width) / 2), y: y - 6, t0: end + 0.5, t1: total, enter: 'fade', over: true }); y += head.height; }
-  rows.forEach(([l, v], k) => out.push({ frames: statRow(l, v, typeof v === 'number' ? 16 : 1), x: Math.round((W - BOX) / 2) + 40, y: y + k * ROW, t0: end + 0.45 + k * 0.6, t1: total, over: true }));
-  // the reward lands on the cash counter
-  out.push({ frames: money(steps.at(-1), steps.at(-1) + reward, wide), x: SAFE.x1 - wide, y: SAFE.y0, t0: end + 0.6, t1: total, over: true, read: 'chrome' });
+  const wasted = verdict === 'wasted', word = text(verdict, { ...BLACK, size: 200, color: wasted ? RED : INK, maxWidth: 760, maxLines: 1 }), lands = E + (wasted ? 0.35 : 0.22);
+  out.push(tint('grey', { t0: E, amount: wasted ? 1 : 0.5, sound: wasted ? 'wasted' : 'thud' }), tint('dim', { t0: E, amount: wasted ? 0.18 : 0.3 }));
+  const wy = spot(word.width, word.height, E, total);
+  out.push({ image: band(300, 0.62), x: 0, y: wy + Math.round(word.height / 2) - 150, t0: E, t1: total, enter: { kind: 'fade', frames: 9 }, group, read: 'chrome', name: 'end band' });
+  out.push({ image: word, x: Math.round((W - word.width) / 2), y: wy, t0: lands - 0.1, t1: total, enter: { kind: 'zoom', scale: 1.06, frames: 8 }, group, name: verdict });
+  if (wasted) out.push(tint('flash', { t0: lands, amount: 0.35 }));
   return out;
 }
 
-// Sounds, made by ffmpeg from sine tones: a phone trill, an objective tick, a short brass-ish fanfare, and the low drop of a fail.
-const tone = (f, a, b, decay = 3) => `gte(t,${a})*lt(t,${b})*(sin(2*PI*${f}*t)+0.5*sin(4*PI*${f}*t)+0.25*sin(6*PI*${f}*t))*exp(-${decay}*(t-${a}))*min(1,(t-${a})*60)`;
-const FANFARE = [[392, 0, 0.13], [523, 0.13, 0.26], [659, 0.26, 0.39], [523, 0.39, 0.5], [784, 0.5, 1.9, 1.6], [988, 0.5, 1.9, 1.6], [1175, 0.5, 1.9, 1.8]];
+// ---------------------------------------------------------------- the sounds (research section 5: synthesised, rendered and checked)
+
+// A three-note ringtone played twice, like a marimba, with a fourth-harmonic tick and a short echo.
+const note = (a, f) => `gte(t,${a})*(sin(2*PI*${f}*(t-${a}))*exp(-9*(t-${a}))+0.22*sin(2*PI*${f * 4}*(t-${a}))*exp(-28*(t-${a})))`;
+const RINGTONE = `aevalsrc='0.32*(${[[0, 1318.5], [0.14, 987.8], [0.28, 1174.7], [0.56, 1318.5], [0.7, 987.8], [0.84, 1174.7]].map(([a, f]) => note(a, f)).join('+')})':s=48000,aecho=0.8:0.5:45:0.18,volume=15.0dB`;
+// Brass stabs on B flat major 9 from detuned saws (two short, one held), a kick under each and a cymbal wash.
+const saw = f => `2*(${f}*t-floor(0.5+${f}*t))`;
+const stab = (a, b, d, fs) => fs.map(f => `gte(t,${a})*lt(t,${b})*(${saw(f)}+0.7*${saw(f * 1.006)}+0.5*${saw(f / 2)})*exp(-${d}*(t-${a}))*min(1,(t-${a})*70)*min(1,(${b}-t)*30)`);
+const kick = a => `gte(t,${a})*sin(2*PI*(50*(t-${a})+5*(1-exp(-30*(t-${a})))))*exp(-7*(t-${a}))`;
+const CHORD = [233.08, 293.66, 349.23, 440];
+const STAB = `aevalsrc='0.10*(${[...stab(0, 0.14, 6, CHORD), ...stab(0.2, 0.34, 6, CHORD), ...stab(0.42, 2.35, 1.6, [...CHORD, 523.25])].join('+')})+0.9*(${[0, 0.2, 0.42].map(kick).join('+')})+0.22*(2*random(0)-1)*gte(t,0.42)*exp(-2.2*(t-0.42))':s=48000,lowpass=f=3200,aecho=0.8:0.55:90|160:0.25|0.15,volume=5.5dB`;
 
 export default {
-  name: 'Mission',
+  name: 'Mission (open-world game job)',
   outline: `STYLE: MISSION
 
-The camera roll is a mission in an open-world game. A contact rings the player with a job, like a game's phone contact, except the job is tiny and real, from this roll; he is dry and a little tired of it. say is the contact; label is what the game prints.
+The roll is played as an open-world crime game from the PS2 days. Every line is the player's contact on the phone: an older man, tired and dry, giving orders he has given a hundred times. He calls the player "you" and never says who the player is. He talks in plain whole sentences, one or two short ones a line. The humour is his patience running out, never a joke about the picture.
 
-- The job is the premise. The hook, over the payoff's wind-up, is the call: one or two whole sentences giving the job from the payoff's real facts, the thing and its time. A chat that doubts the payoff is why the job exists. Never how it ends.
-- One or two objectives, in time order, each a step toward the job that its own spine clip shows. When the spine is one action done again, the job is that action and each objective is one more go at it. say: one sentence only the phone line knows (the hour, what someone said, what he thinks of the job), never the objective's words. A doubting chat may be one, an order to read it, with his reply.
-- The payoff: label exactly "PASSED" when the job gets done or the doubt is answered, "WASTED" only when the clip plainly shows it going harmlessly wrong, "BUSTED" only when someone is plainly caught in the act. say: his last word, two to five words, never passed or failed.
-- At most three effects: a punch on a face scored 4 or 5, a shake on a shout, and on WASTED or BUSTED a slowmo at the second it goes wrong.
-- He talks to the player as "you", and never calls a person in a picture "you". No swears.
+The job variant. Someone in the roll asked for something, dared it or doubted it, in a chat or out loud. That is the job, and the story is whether it got done. The hook is his call over the payoff clip's wind-up: he gives the job as an order and says who doubts it, without quoting them. When a chat set the job, it comes right after the call, a beat with no line; what happened before it is left out. Each other spine beat is a step on the way or a detour from it: his line says what he sees and ends on an order, which is also its label. The payoff shows how it went; his last line, two to five words, agrees with it.
 
-From other rolls, never reuse: "Okay. The canoe goes in the water before seven." "That's the whole job. Don't make it weird."`,
-  label: `The game's on-screen text. The hook: the mission's name, one to three words. Each objective beat: the objective, a flat order of two to five words ending on its key noun ("Carry the canoe."). The payoff: exactly PASSED, WASTED or BUSTED. Only the action or the object, never a person, a face, hair, a body, clothes or a filter.`,
-  subs: one('job', 'The call over the wind-up gives the job, one or two objectives from the spine with the contact muttering, then passed or wasted on the payoff.'),
-  target: { thin: 12, short: 16, full: 18 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },
-  words: { thin: 20, short: 26, full: 28 }, lineMax: 10, you: true, // the contact talks to the player, never to a person in a picture
-  voice: { voice: 'am_fenrir', speed: 0.95, age: 0.92, fish: { id: '190b68fcfc3d4ea6b34cf23051159b44', speed: 1.05 }, safeFish: { id: 'f8dfe9c83081432386f143e2fe9767ef', speed: 1.1 } },
+The roam variant is the plain fallback: no job, no mission name, no orders, no end screen. He calls to check in while the player roams. The spine is the roll in time order, each line saying plainly what the player is doing, a little less impressed each time; a time he says is the clip's own. His last line, two to four words, gives up, and the payoff clip plays out after it.
+
+Effects, two at most: a punch on a face scored 4 or 5, and on WASTED a slowmo at the second it goes wrong.
+
+From other rolls, never reuse: "Somebody wrote that you won't lift the canoe. Lift the canoe." "That's a pizza. The canoe is outside."`,
+  label: `The game's own text. Job variant: on the hook, the mission's name, one to three words for what was asked ("Canoe Day"); on each step or detour, the order his line ends on, at most four words and 20 letters ("Lift the canoe."); on the payoff, exactly PASSED when it got done, WASTED only when the clip plainly shows it going harmlessly wrong, BUSTED only when someone plainly catches the player at it. A chat beat has "". Roam variant: "" on every beat.`,
+  subs: [
+    { id: 'job', name: 'job', shape: 'The call over the payoff clip\'s wind-up passes on what someone in the roll asked, dared or doubted; the chat that set it, on its own; one or two steps or detours, each line ending on an order; the payoff shows whether it got done.' },
+    // the plain fallback: fits() names it for a roll with no task; `needs` no roll can meet keeps the daily rotation from offering it
+    { id: 'roam', name: 'free roam', needs: { items: Infinity }, shape: 'The plain fallback: no job, no mission name, no orders, no end screen. The contact is on the phone while the player roams and says plainly what the player does, in time order; the payoff clip plays out after his last word.' },
+  ],
+  fits,
+  lint,
+  target: { thin: 20, short: 26, full: 30 }, beats: { thin: [3, 4], short: [4, 5], full: [4, 6] },
+  words: { thin: 16, short: 22, full: 26 }, lineMax: 9, you: true, // the contact talks to the player (decision 17)
+  // Fish "Frank" (Fish Official, an older New York voice) through a phone's band; "Beau" (Fish Official) for --safe-voices. Slowed: the
+  // old voice ran 3.4 words a second against 1.8 to 2.6 (pacing notes).
+  voice: { voice: 'am_fenrir', speed: 0.8, age: 0.92, fish: { id: 'ec9989569fe64051a09963b104dedb7f', speed: 0.9 }, safeFish: { id: '732ea755bd9e446eb31dc79966b50428', speed: 0.9 }, filter: 'phone' },
   bed: 'mission', captions: 'none', owner: true,
-  effects: ['punch', 'shake', 'slowmo'], effectsMax: 3,
+  effects: ['punch', 'slowmo'], effectsMax: 2,
   sounds: {
-    ring: { synth: "aevalsrc='0.22*(sin(2*PI*1180*t)+sin(2*PI*1480*t))*gt(sin(2*PI*17*t),0)*(lt(t,0.32)+gte(t,0.42)*lt(t,0.74))':s=48000", secs: 0.8, vol: 0.75 },
-    hit: { synth: "aevalsrc='0.9*sin(2*PI*(96*t-46*t*t))*exp(-4.5*t)+0.3*sin(2*PI*(192*t-60*t*t))*exp(-7*t)':s=48000", secs: 0.9, vol: 0.9 },
-    tick: { synth: "aevalsrc='0.6*sin(2*PI*1568*t)*exp(-22*t)+0.5*gte(t,0.06)*sin(2*PI*2349*t)*exp(-16*(t-0.06))':s=48000", secs: 0.4, vol: 0.7 },
-    fanfare: { synth: `aevalsrc='0.16*(${FANFARE.map(([f, a, b, d]) => tone(f, a, b, d)).join('+')})*min(1,(1.9-t)*4)':s=48000`, secs: 1.9, vol: 1 },
-    wasted: { synth: "aevalsrc='0.9*sin(2*PI*(70*t-12*t*t))*exp(-1.6*t)+0.35*sin(2*PI*(520*t-140*t*t))*exp(-2.2*t)':s=48000", secs: 2, vol: 0.8 },
+    ring: { synth: RINGTONE, secs: 1.2, vol: 0.6 },
+    passed: { synth: STAB, secs: 2.4, vol: 0.85 },
+    // a 0.35 s swell into a struck steel bar (196 / 540 / 1059 / 1751 Hz) and a low boom: the word lands on the strike
+    wasted: { synth: "aevalsrc='0.4*(2*random(0)-1)*lt(t,0.35)*pow(t/0.35,4)+gte(t,0.35)*(0.55*sin(2*PI*196*(t-0.35))*exp(-1.6*(t-0.35))+0.4*sin(2*PI*540.2*(t-0.35))*exp(-2.6*(t-0.35))+0.25*sin(2*PI*1059.2*(t-0.35))*exp(-4*(t-0.35))+0.15*sin(2*PI*1750.9*(t-0.35))*exp(-6*(t-0.35))+0.9*sin(2*PI*(48*(t-0.35)-6*(t-0.35)*(t-0.35)))*exp(-2.2*(t-0.35))+0.3*(2*random(1)-1)*exp(-40*(t-0.35)))':s=48000,aecho=0.8:0.6:120|240:0.3|0.18,volume=0.0dB", secs: 2.6, vol: 0.85 },
+    // a 0.22 s noise swell into a falling thud: busted lands on it
+    thud: { synth: "aevalsrc='0.35*(2*random(0)-1)*lt(t,0.22)*pow(t/0.22,3)+gte(t,0.22)*(0.95*sin(2*PI*(62*(t-0.22)-16*(t-0.22)*(t-0.22)))*exp(-5.5*(t-0.22))+0.45*(2*random(1)-1)*exp(-30*(t-0.22)))':s=48000,lowpass=f=2600,aecho=0.7:0.4:70:0.22,volume=10.8dB", secs: 1.1, vol: 0.9 },
   },
   dress,
   look: {
-    ...VOICED, subtitles: false, lead: 0.7, gap: 0.9, outro: 2.8, clipVol: 0.22, bedVol: 0.3, voVol: 2, fxVol: 1,
-    // game footage: sharper, a little more contrast and colour, cooler shadows
-    grade: { saturation: 1.12, contrast: 1.1, gamma: 0.97, filter: 'colorbalance=rs=-0.03:bs=0.05:rm=-0.02:bm=0.03,unsharp=5:5:0.8:5:5:0' },
+    ...VOICED, subtitles: false, lead: LEAD, gap: 0.9, outro: 4, clipVol: 0.22, bedVol: 0.3, voVol: 2, fxVol: 1, still: 4,
+    labelRead: 'required', // an order too long to glance at is read before he talks
+    chat: { font: 'Jost', weight: '600', bg: ['#15171c', '#0b0c10'], bubble: '#2b2e36', label: 'rgba(240,240,240,0.55)' },
+    grade: { saturation: 1.05, contrast: 1.05 },
   },
 };
+
+// The genre's own rule check: what the labels may be, per variant, and an order his line does not say.
+export function lint(plan) {
+  const out = [], beats = plan.beats ?? [], n = beats.length, roam = plan.sub === 'roam';
+  beats.forEach((b, i) => {
+    const label = shown(b.label ?? ''), where = i === 0 ? 'the hook' : i === n - 1 ? 'the payoff' : `beat ${i + 1}`, words = label.split(' ').filter(Boolean).length;
+    if (roam) { if (label) out.push(`${where}: free roam has no mission name, orders or end screen. Its label is ""`); return; }
+    if (i === n - 1) { if (!/^(PASSED|WASTED|BUSTED)$/.test(label.toUpperCase())) out.push('the payoff\'s label is PASSED, WASTED or BUSTED, nothing else'); return; }
+    if (i === 0) { if (!label || words > 3 || label.length > 16) out.push('the hook\'s label is the mission\'s name: one to three words, 16 letters at most'); return; }
+    if (label && (words > 4 || label.length > 20)) out.push(`${where}: the order "${label}" is ${label.length} letters. Four words and 20 letters at most`);
+    else if (label && b.say && !reads(b.say, label)) out.push(`${where}: his line does not give the order "${label}". End the line on it`);
+  });
+  return out;
+}

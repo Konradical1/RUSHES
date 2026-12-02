@@ -1,22 +1,24 @@
-// The live pictures beside onboarding's words: Cover (page 1), Rating (page 2), Credit (page 4) and Buzz (page 7).
-// (Roll is pages 5 and 7, Channels page 6, FirstReel page 8.)
-import { useEventListener } from 'expo';
+// The live pictures of onboarding: Opening (page 1, the whole screen), Rating (page 2), Credit (page 4) and Buzz
+// (page 7). (Roll.tsx has the camera-roll pictures of pages 5 and 7, Channels page 6, FirstReel page 8.)
+import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AppState, Text as RNText, StyleSheet, View } from 'react-native';
 import Animated, {
-  ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming,
+  Easing, FadeIn, LinearTransition, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay,
+  withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Caps, Poster, StyleTag } from '@/components/film';
-import { Press, Text } from '@/components/ui';
+import { Caps, Poster, Shade } from '@/components/film';
+import { Button, Dot, Press, Text } from '@/components/ui';
 import { previews } from '@/data/previews';
 import { holdAudio, land } from '@/lib/feedback';
-import { displayType, motion, radius, space, useTheme, videoChrome } from '@/theme';
+import { displayType, FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 // An ordinary day: a dog asleep, pancakes, feet on a desk, laundry. The nature-doc preview is cut from the same scenes.
-const CLIPS = [
+export const CLIPS = [
   require('../../../assets/clips/clip1.jpg'),
   require('../../../assets/clips/clip2.jpg'),
   require('../../../assets/clips/clip3.jpg'),
@@ -53,97 +55,124 @@ export function Stage({ children }: { children: (w: number, h: number) => ReactN
 
 type Box = { w: number; h: number };
 
-// ---------- page 1: a camera roll is cut into a reel ----------
+// ---------- page 1: the dot becomes the name ----------
 
-// Where each photo lands, in poster widths from the centre, back to front. The dog is in front: it is the reel's first shot.
-const ROLL = [
-  { clip: CLIPS[3], x: -0.56, y: -0.2, tilt: -7 },
-  { clip: CLIPS[1], x: 0.54, y: -0.26, tilt: 6 },
-  { clip: CLIPS[2], x: -0.24, y: 0.24, tilt: -4 },
-  { clip: CLIPS[0], x: 0.26, y: 0.12, tilt: 2 },
-];
-/** How long the photos have the screen before the cut: the four have landed by about 600 ms, then a beat. */
-const ROLL_MS = 1400;
+const NAME = 'rushes';
+const MARK = 76; // the name's size; a logo, so not scaled with Dynamic Type
+const TYPE_AT = 1700; // ms: the first letter, as the dot shrinks into a full stop; then one each TYPE_MS
+const TYPE_MS = 100;
+const OPEN_AT = 3000; // the name drops and the reel cuts in
+// Main.dc.html's landing curve, one overshoot, on a clock (not a spring) so the letters can be timed against it.
+const OVERSHOOT = Easing.bezier(0.34, 1.56, 0.64, 1);
+const DROP = LinearTransition.springify().mass(OBJECT.mass).stiffness(OBJECT.stiffness).damping(OBJECT.damping);
+let opened = false; // once a launch: back on page 1, the reel is already playing
 
 /**
- * Four photos from a day land as a loose stack, then one hard cut turns them into the nature-doc reel playing in a
- * poster: the same scenes, now narrated. It loops, and tells the page at each cut (`onCut(true)` as the reel starts).
- * Muted until the speaker is tapped (video sound ignores the silent switch, so a first launch must not make any).
+ * Page 1, the whole screen. On ink the orange dot lands alone, pulses once, and "rushes" is typed in front of it, the
+ * dot the caret and then the full stop. The name drops to the foot of the screen and the nature-doc preview cuts in
+ * behind it, full bleed, with the line and Get started; the dot then blinks like a record light. With Reduce Motion
+ * (and on coming back) it opens there. Muted until the speaker is tapped (video sound ignores the silent switch, so a
+ * first launch must not make any).
  */
-export function Cover({ w, h, onCut }: Box & { onCut: (reel: boolean) => void }) {
-  const [phase, setPhase] = useState<'roll' | 'reel'>('roll');
+export function Opening({ onStart }: { onStart: () => void }) {
+  const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
+  const skip = reduced || opened;
+  const [typed, setTyped] = useState(skip ? NAME.length : 0);
+  const [open, setOpen] = useState(skip);
   const [sound, setSound] = useState(false);
+  const grow = useSharedValue(skip ? 1 : 0);
   const player = useVideoPlayer(previews.nature.video, (p) => {
     p.muted = true;
+    p.loop = true;
   });
-  useEventListener(player, 'playToEnd', () => setPhase('roll'));
 
   useEffect(() => {
-    onCut(phase === 'reel');
-    if (phase === 'roll') {
-      player.currentTime = 0; // rewound behind the photos, so the cut lands on a frame, not on an empty poster
-      // An edit point, not an animation: the photos get a beat on screen, then the cut.
-      const cut = setTimeout(() => setPhase('reel'), ROLL_MS);
-      return () => clearTimeout(cut);
-    }
+    if (skip) return;
+    // Lands at 0.5 s, pulses at 1.2 s, is the full stop by 2 s.
+    grow.set(withSequence(
+      withDelay(490, withTiming(2.6, { duration: 420, easing: OVERSHOOT })),
+      withDelay(280, withTiming(3.2, { duration: 175 })),
+      withTiming(2.6, { duration: 175 }),
+      withDelay(140, withTiming(1, { duration: 280, easing: motion.ease })),
+    ));
+    const timers = [...NAME].map((_, i) => setTimeout(() => setTyped(i + 1), TYPE_AT + i * TYPE_MS));
+    timers.push(setTimeout(() => {
+      opened = true;
+      setOpen(true);
+    }, OPEN_AT));
+    return () => timers.forEach(clearTimeout);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
     player.play();
     // expo-video pauses in the background; pick the reel up again on return.
     const sub = AppState.addEventListener('change', (state) => state === 'active' && player.play());
     return () => sub.remove();
-  }, [phase]);
+  }, [open]);
 
   useEffect(() => {
     holdAudio(player, sound);
     return () => holdAudio(player, false);
   }, [sound]);
 
-  const reelW = Math.min(w * 0.7, ((h - space.xl) * 9) / 16);
-  const photoW = reelW * 0.58;
-  const photoH = (photoW * 16) / 9;
+  const growing = useAnimatedStyle(() => ({ transform: [{ scale: grow.get() }] }));
 
-  const reel = phase === 'reel';
   return (
-    <View style={s.fill}>
-      {/* The reel stays mounted, hidden and paused on its first frame while the photos have the screen. */}
-      <View pointerEvents={reel ? 'box-none' : 'none'} accessibilityElementsHidden={!reel} style={[s.centre, !reel && s.hidden]}>
-        <Poster source={previews.nature.poster} tilt={-1.5} style={{ width: reelW }}>
+    <OnVideo>
+      <View style={[StyleSheet.absoluteFill, s.ink]}>
+        {/* Mounted from the start, hidden and paused on its first frame, so the cut lands on a picture. */}
+        <View accessibilityElementsHidden={!open} style={[StyleSheet.absoluteFill, !open && s.hidden]}>
+          <Image source={previews.nature.poster} style={StyleSheet.absoluteFill} contentFit="cover" />
           <VideoView
             player={player}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             nativeControls={false}
             allowsVideoFrameAnalysis={false}
-            accessibilityLabel="The same day as a 20 second reel."
+            accessibilityLabel="A day as a 20 second reel."
           />
-          <StyleTag id="nature" style={s.tag} />
+          <Shade />
+        </View>
+        <View style={[s.room, { paddingTop: insets.top, paddingBottom: insets.bottom + space.s }]}>
+          {/* Centred while it is typed, then at the foot: the layout change is the drop. */}
+          <View style={[s.splash, open && s.footed]}>
+            <Animated.View
+              layout={typed === NAME.length ? DROP : undefined}
+              accessible
+              accessibilityRole="header"
+              accessibilityLabel="rushes."
+              style={s.mark}
+            >
+              {/* A zero-width space holds the line's height before the first letter. */}
+              <Text variant="display" allowFontScaling={false} style={{ fontSize: MARK }}>{NAME.slice(0, typed) || '\u200B'}</Text>
+              <Dot size={MARK} line={displayType(MARK).lineHeight} mascot={open ? 'rec' : undefined} style={growing} />
+            </Animated.View>
+            {open && (
+              <Animated.View entering={FadeIn.duration(motion.screenMs).delay(120)}>
+                <Text maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>every night, your day as a 20 second reel.</Text>
+              </Animated.View>
+            )}
+          </View>
+          {open && <Button title="Get started" onPress={onStart} />}
+        </View>
+        {open && (
           <Press
             onPress={() => {
               player.muted = sound;
               setSound(!sound);
             }}
             accessibilityLabel={sound ? 'Turn sound off' : 'Turn sound on'}
-            style={s.speaker}
+            style={[s.speaker, { top: insets.top, right: space.s }]}
           >
             <View style={s.speakerDisc}>
               <SymbolView name={sound ? 'speaker.wave.2.fill' : 'speaker.slash.fill'} size={15} tintColor={videoChrome.text} />
             </View>
           </Press>
-        </Poster>
+        )}
       </View>
-      {!reel && (
-        <View style={StyleSheet.absoluteFill} accessible accessibilityRole="image" accessibilityLabel="Four photos from a day: a dog asleep, pancakes, feet on a desk, laundry.">
-          {ROLL.map((p, i) => (
-            <Animated.View
-              key={i}
-              entering={landing(i * 110)}
-              style={{ position: 'absolute', left: (w - photoW) / 2 + p.x * photoW, top: (h - photoH) / 2 + p.y * photoW }}
-            >
-              <Poster source={p.clip} tilt={p.tilt} style={{ width: photoW }} />
-            </Animated.View>
-          ))}
-        </View>
-      )}
-    </View>
+    </OnVideo>
   );
 }
 
@@ -261,12 +290,16 @@ export function Credit({ name, height, source }: { name: string; height: number;
 
 const s = StyleSheet.create({
   stage: { flex: 1 },
-  fill: { flex: 1 },
   centre: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   hidden: { opacity: 0 },
 
-  tag: { position: 'absolute', left: space.s, top: space.s },
-  speaker: { position: 'absolute', right: 0, top: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  ink: { backgroundColor: videoChrome.bg },
+  room: { flex: 1, paddingHorizontal: space.side },
+  splash: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  footed: { alignItems: 'flex-start', justifyContent: 'flex-end', paddingBottom: space.xl },
+  mark: { flexDirection: 'row', alignItems: 'flex-end' },
+  line: { marginTop: space.s },
+  speaker: { position: 'absolute', width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   speakerDisc: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,17,15,0.6)' },
 
   ratingRoom: { flex: 1, justifyContent: 'center', paddingHorizontal: space.side },

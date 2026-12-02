@@ -12,10 +12,10 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { Glow, Grain } from '@/components/film';
 import { Channels } from '@/components/onboarding/Channels';
-import { Buzz, Cover, Credit, Rating, Stage } from '@/components/onboarding/Pictures';
+import { Buzz, Credit, Opening, Rating, Stage } from '@/components/onboarding/Pictures';
 import { FirstReel } from '@/components/onboarding/FirstReel';
-import { Roll } from '@/components/onboarding/Roll';
-import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
+import { Making, Roll, Wall } from '@/components/onboarding/Roll';
+import { Avatar, BigWords, Button, Press, Text, type Mascot } from '@/components/ui';
 import { previews } from '@/data/previews';
 import { CONSENT, useReels, useStore } from '@/data/store';
 import type { Job, Style } from '@/data/types';
@@ -56,9 +56,11 @@ const yearsOld = (born: Date, now = new Date()) =>
 /**
  * Eight pages on one screen: what RUSHES is, age, sign in, username, the last 7 days, style, consent and the first
  * reel being made, then the reel and friends. A page change is a cut: the new page is simply there and its button can
- * be pressed from the first frame; only its picture lands. The orange dot is the full stop of the big words and the
- * caret of the name field. Where the user is lives in me.onboardingPage, so a relaunch comes back to the same page;
- * the effects below move a signed-out user back to sign in and a returning one (who already has a profile) to Home.
+ * be pressed from the first frame; only its picture lands. The first page is the one exception: it opens with the dot
+ * alone becoming the name (Opening). The orange dot is the full stop of the big words, the caret of the name field and
+ * the mascot: it blinks, hops and buzzes. Where the user is lives in me.onboardingPage, so a relaunch comes back to
+ * the same page; the effects below move a signed-out user back to sign in and a returning one (who already has a
+ * profile) to Home.
  */
 export default function Onboarding() {
   const store = useStore();
@@ -69,7 +71,6 @@ export default function Onboarding() {
   const { width, height } = useWindowDimensions();
 
   const [page, setPage] = useState(me.onboardingPage);
-  const [cut, setCut] = useState(false); // page 1: the photos have been cut into the reel
   const [birthday, setBirthday] = useState(() => (me.birthday ? new Date(`${me.birthday}T12:00`) : DEFAULT_BIRTHDAY));
   // "That's me" waits until the wheels have been turned, so a double tap on "Get started" cannot answer with the default.
   const [answered, setAnswered] = useState(me.birthday !== null);
@@ -86,6 +87,7 @@ export default function Onboarding() {
   const creating = useRef(false); // createProfile is running: the username that turns up is new, not a returning user's
 
   const locked = me.under13Lock;
+  const opening = page === 0 && !locked; // page 1 is the whole screen: <Opening>
   const canRead = roll.access === 'all' || roll.access === 'limited';
   const first = reels.find((r) => r.userId === me.id && r.kind === 'first');
   const consent =
@@ -212,25 +214,6 @@ export default function Onboarding() {
       );
     }
     switch (page) {
-      case 0:
-        return (
-          <>
-            <Stage>{(w, h) => <Cover w={w} h={h} onCut={setCut} />}</Stage>
-            {/* Both sets of words are laid out, so the picture keeps its size at the cut. */}
-            <View style={s.words}>
-              <View style={cut && s.hidden} accessibilityElementsHidden={cut}>
-                <BigWords words={["it's all in", 'your phone.']} variant="displayMedium" style={s.column} />
-                <Line>hundreds of photos a week. nobody sees them. not even you.</Line>
-              </View>
-              {cut && (
-                <View style={s.over}>
-                  <BigWords words={['rushes.']} />
-                  <Line>every night, your day as a 20 second reel.</Line>
-                </View>
-              )}
-            </View>
-          </>
-        );
       case 1:
         return (
           <>
@@ -302,7 +285,7 @@ export default function Onboarding() {
         return (
           <>
             <Words words={['your last', '7 days.']} line={line} />
-            <Stage>{(w, h) => <Roll w={w} h={h} photos={canRead ? 'allowed' : roll.access === 'none' ? 'denied' : 'ask'} />}</Stage>
+            <Stage>{(w, h) => (roll.access === 'none' ? <Roll w={w} h={h} photos="denied" /> : <Wall w={w} h={h} allowed={canRead} />)}</Stage>
           </>
         );
       }
@@ -361,8 +344,12 @@ export default function Onboarding() {
           default:
             return (
               <>
-                <Words words={['making', 'your reel.']} line={asked ? progress(job) : `${progress(job)} want a nudge at 9 each night?`} />
-                <Stage>{(w, h) => (asked ? <Roll w={w} h={h} photos="allowed" /> : <Buzz w={w} h={h} />)}</Stage>
+                <Words
+                  words={['making', 'your reel.']}
+                  line={asked ? progress(job) : `${progress(job)} want a nudge at 9 each night?`}
+                  mascot={asked ? 'hop' : 'buzz'}
+                />
+                <Stage>{(w, h) => (asked ? <Making w={w} h={h} /> : <Buzz w={w} h={h} />)}</Stage>
               </>
             );
         }
@@ -385,7 +372,6 @@ export default function Onboarding() {
   const controls = (() => {
     if (locked) return null;
     switch (page) {
-      case 0: return <Button title="Get started" onPress={() => go(1)} />;
       case 1:
         return <Button title="That's me" onPress={confirmAge} disabled={!answered} accessibilityHint={answered ? undefined : 'Turn the wheels to your birthday first.'} />;
       case 2:
@@ -503,7 +489,7 @@ export default function Onboarding() {
 
   return (
     <View style={[s.fill, { backgroundColor: colors.bg }]}>
-      <Stack.Screen options={statusBar(reelOn ? 'light' : 'auto')} />
+      <Stack.Screen options={statusBar(reelOn || opening ? 'light' : 'auto')} />
       {/* The style picker tints the room itself. */}
       {!(page === 5 && genres.length) && <Glow size={width * 1.6} style={[s.glow, { left: -width * 0.3, top: height * 0.4 - width * 0.8 }]} />}
       {/* The keyboard covers the home indicator, so take back the safe-area padding the controls add. */}
@@ -518,6 +504,7 @@ export default function Onboarding() {
           {controls}
         </View>
       </KeyboardAvoidingView>
+      {opening && <Opening onStart={() => go(1)} />}
       <Grain />
       {page === 7 && !locked && showReel && first?.videoUrl && <FirstReel reel={first} onPlaying={setReelOn} onKeep={() => setKept(true)} />}
       {/* Page 1 is the reel, the wordmark and one button: no progress bar yet. */}
@@ -599,10 +586,10 @@ function Page({ top, canBack, onBack, children }: { top: number; canBack: boolea
 }
 
 /** A page's big words, one entry per line, and the small line under them. */
-function Words({ words, line }: { words: string[]; line: string }) {
+function Words({ words, line, mascot }: { words: string[]; line: string; mascot?: Mascot }) {
   return (
     <View style={s.words}>
-      <BigWords words={words} variant="displayMedium" style={s.column} />
+      <BigWords words={words} variant="displayMedium" mascot={mascot} style={s.column} />
       <Line>{line}</Line>
     </View>
   );
@@ -618,7 +605,6 @@ function Line({ children }: { children: string }) {
 
 const s = StyleSheet.create({
   fill: { flex: 1 },
-  hidden: { opacity: 0 },
   glow: { position: 'absolute' },
   header: { position: 'absolute', left: 0, right: 0, height: HEADER, flexDirection: 'row', alignItems: 'center', paddingRight: space.side },
   back: { width: 44, height: HEADER, alignItems: 'center', justifyContent: 'center' },
@@ -627,7 +613,6 @@ const s = StyleSheet.create({
   segment: { flex: 1, height: 3, borderRadius: 1.5 },
   edge: { position: 'absolute', left: 0, bottom: 0, width: space.xl },
   words: { paddingHorizontal: space.side, paddingTop: space.s },
-  over: { position: 'absolute', left: space.side, right: space.side, top: space.s },
   column: { flexDirection: 'column' },
   line: { marginTop: space.s },
   controls: { paddingHorizontal: space.side, paddingTop: space.m, gap: space.xs },

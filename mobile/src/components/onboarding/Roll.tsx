@@ -1,49 +1,58 @@
+// The camera-roll pictures of onboarding: Roll (page 7, and page 5 with photos off), Wall (page 5) and Making (page 7
+// while the first reel is made). Photos are read here, shown here and kept nowhere.
 import { AssetField, Query } from 'expo-media-library';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, {
+  Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 
 import { Caps, Poster, Shade } from '@/components/film';
 import { shutter } from '@/lib/feedback';
-import { space, videoChrome } from '@/theme';
-import { landing } from './Pictures';
+import { motion, space, useTheme, videoChrome } from '@/theme';
+import { CLIPS, landing } from './Pictures';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const LAUNDRY = require('../../../assets/clips/clip4.jpg');
 const REDACTED = [0.82, 0.6, 0.7]; // the bars across the poster while photos are off, as parts of its width
+const OBJECT = motion.object;
 
-type Props = {
-  w: number;
-  h: number;
-  photos: 'ask' | 'allowed' | 'denied';
-};
+type Box = { w: number; h: number };
 
 /**
- * Pages 5 and 7: a poster for the camera roll, on a still of somebody's floor of laundry. Once photos are allowed, up
- * to eight from the last seven days land on it as a growing stack of posters. They are read here, shown here and kept
- * nowhere. Denied, the poster is redacted.
+ * Up to `limit` of the last seven days' photos and videos, newest first, as ids expo-image shows (`ph://...`). null
+ * until read (and while `on` is false); [] for an empty week or a failed read (the page's words come from the store).
  */
-export function Roll({ w, h, photos }: Props) {
-  const [ids, setIds] = useState<string[] | null>(null); // null until read; [] when the week is empty
-
+function useWeek(on: boolean, limit: number) {
+  const [ids, setIds] = useState<string[] | null>(null);
   useEffect(() => {
-    if (photos !== 'allowed') return;
+    if (!on) return;
     let live = true;
     new Query()
       .gte(AssetField.CREATION_TIME, Date.now() - WEEK_MS)
       .orderBy({ key: AssetField.CREATION_TIME, ascending: false })
-      .limit(8)
+      .limit(limit)
       .exeForMetadata()
-      .then((items) => {
-        if (!live) return;
-        setIds(items.map((a) => a.id).reverse()); // oldest at the back, newest lands last, on top
-        if (items.length) shutter();
-      })
-      .catch(() => {}); // the page's words come from the store; a failed read here only leaves the poster bare
+      .then((items) => live && setIds(items.map((a) => a.id)))
+      .catch(() => live && setIds([]));
     return () => {
       live = false;
     };
-  }, [photos]);
+  }, [on]);
+  return ids;
+}
+
+/**
+ * A poster for the camera roll, on a still of somebody's floor of laundry. Once photos are allowed, up to eight from
+ * the last seven days land on it as a growing stack of posters. Denied, the poster is redacted.
+ */
+export function Roll({ w, h, photos }: Box & { photos: 'allowed' | 'denied' }) {
+  const week = useWeek(photos === 'allowed', 8);
+  const ids = week && [...week].reverse(); // oldest at the back, newest lands last, on top
+  useEffect(() => {
+    if (week?.length) shutter();
+  }, [week]);
 
   const posterW = Math.min(w * 0.54, ((h - space.xl * 2) * 9) / 16);
   const posterH = (posterW * 16) / 9;
@@ -88,9 +97,156 @@ export function Roll({ w, h, photos }: Props) {
   );
 }
 
+// ---------- page 5: the dot opens into your week ----------
+
+const GAP = 6;
+const SEED = 44;
+const BURST = { duration: 280, easing: motion.ease };
+
+/** `entering` for a photo bursting out of the dot: from the centre, `dx`, `dy` from its place, springing there. */
+const burst = (dx: number, dy: number, delay: number) => () => {
+  'worklet';
+  const spring = (to: number) => withDelay(delay, withSpring(to, OBJECT));
+  return {
+    initialValues: { opacity: 0, transform: [{ translateX: dx }, { translateY: dy }, { scale: 0.1 }] },
+    animations: {
+      opacity: withDelay(delay, withTiming(1, { duration: 60 })),
+      transform: [{ translateX: spring(0) }, { translateY: spring(0) }, { scale: spring(1) }],
+    },
+  };
+};
+
+/**
+ * The orange dot alone, pulsing, until photos are allowed. Then it bursts into a grid of up to twelve of the week's
+ * photos, four across, each flying out of the centre to its place (with Reduce Motion the grid is simply there). An
+ * empty week leaves the dot, still.
+ */
+export function Wall({ w, h, allowed }: Box & { allowed: boolean }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const ids = useWeek(allowed, 12);
+  const n = ids?.length ?? 0;
+  const grow = useSharedValue(1);
+  const fade = useSharedValue(1);
+
+  useEffect(() => {
+    if (n) shutter();
+    if (reduced) fade.set(n ? 0 : 1);
+    else if (n) {
+      grow.set(withTiming(7, BURST));
+      fade.set(withTiming(0, BURST));
+    } else if (!ids) {
+      grow.set(withRepeat(withSequence(withTiming(1.14, { duration: 400 }), withTiming(1, { duration: 400, easing: motion.ease }), withTiming(1, { duration: 700 })), -1));
+    } else grow.set(1); // nothing to open into
+  }, [ids]);
+
+  const seed = useAnimatedStyle(() => ({ opacity: fade.get(), transform: [{ scale: grow.get() }] }));
+  const tw = Math.min((w - space.side * 2 - GAP * 3) / 4, ((h - space.l * 2 - GAP * 2) / 3) * 0.75);
+  const th = (tw * 4) / 3;
+  const cols = Math.min(n, 4);
+  const rows = Math.ceil(n / 4);
+
+  return (
+    <View
+      style={s.fill}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={n ? `${n} of your photos from the last 7 days` : 'The orange dot, where your photos will show.'}
+    >
+      <Animated.View
+        style={[s.seed, { width: SEED, height: SEED, borderRadius: SEED / 2, left: (w - SEED) / 2, top: (h - SEED) / 2 }, { backgroundColor: colors.accent, shadowColor: colors.accent }, seed]}
+      />
+      {ids?.map((id, i) => {
+        const x = ((i % 4) - (cols - 1) / 2) * (tw + GAP);
+        const y = (Math.floor(i / 4) - (rows - 1) / 2) * (th + GAP);
+        return (
+          <Animated.View key={id} entering={reduced ? undefined : burst(-x, -y, i * 30)} style={[s.slot, { left: (w - tw) / 2 + x, top: (h - th) / 2 + y }]}>
+            <Poster source={id} style={{ width: tw, aspectRatio: 3 / 4 }} />
+          </Animated.View>
+        );
+      })}
+    </View>
+  );
+}
+
+// ---------- page 7: photos fly into the dot ----------
+
+// Where each photo waits beside the dot, in points from the centre of a 390 x 480 room, and its tilt (Making.dc.html).
+const SLOTS = [
+  { x: -128, y: -150, tilt: -8 }, { x: 124, y: -160, tilt: 6 }, { x: -138, y: 40, tilt: 5 },
+  { x: 134, y: 30, tilt: -6 }, { x: -70, y: 168, tilt: -3 }, { x: 84, y: 170, tilt: 7 },
+];
+const SIT_MS = 720; // a photo lands and sits this long, then is pulled in; the next lands GONE_MS later
+const GONE_MS = 280;
+const PULL = { duration: 400, easing: Easing.bezier(0.6, 0, 0.9, 0.5) }; // slow away, fast in
+const GULP = 1.28;
+
+/** `exiting` for a photo pulled into the dot `dx`, `dy` away, which gulps as it arrives. */
+const pull = (dx: number, dy: number, gulp: SharedValue<number>) => () => {
+  'worklet';
+  return {
+    initialValues: { transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] },
+    animations: { transform: [{ translateX: withTiming(dx, PULL) }, { translateY: withTiming(dy, PULL) }, { scale: withTiming(0.14, PULL) }] },
+    callback: (finished: boolean) => {
+      'worklet';
+      if (finished) gulp.set(withSequence(withTiming(GULP, { duration: 120 }), withTiming(1, { duration: 220 })));
+    },
+  };
+};
+
+/**
+ * While the first reel is made: a big orange dot, and the week's photos landing beside it one a second and being
+ * pulled in, a gulp each, round and round for as long as the making takes. The bundled stills stand in if no photo can
+ * be read. With Reduce Motion, the dot over a small stack of them.
+ */
+export function Making({ w, h }: Box) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const week = useWeek(true, 12);
+  const [beat, setBeat] = useState(0); // even: photo beat / 2 sits beside the dot; odd: it has gone in
+  const gulp = useSharedValue(1);
+
+  useEffect(() => {
+    if (reduced || !week) return;
+    const next = setTimeout(() => setBeat((b) => b + 1), beat % 2 ? GONE_MS : SIT_MS);
+    return () => clearTimeout(next);
+  }, [beat, week, reduced]);
+
+  const gulping = useAnimatedStyle(() => ({ transform: [{ scale: gulp.get() }] }));
+  const photos: (string | number)[] = week?.length ? week : CLIPS;
+  const k = Math.min(w / 390, h / 480);
+  const tw = 72 * k;
+  const th = (tw * 16) / 9;
+  const dot = 56 * k;
+  const i = Math.floor(beat / 2);
+  const slot = SLOTS[i % SLOTS.length];
+
+  return (
+    <View style={s.fill} accessible accessibilityRole="image" accessibilityLabel="Your photos going into your reel.">
+      {reduced && photos.slice(0, 3).map((p, j) => (
+        <Poster key={j} source={p} style={[s.slot, { width: tw, left: (w - tw) / 2 + (j - 1) * tw * 0.6, top: (h - th) / 2 }]} />
+      ))}
+      {!reduced && week && beat % 2 === 0 && (
+        <Animated.View
+          key={beat}
+          entering={landing()}
+          exiting={pull(-slot.x * k, -slot.y * k, gulp)}
+          style={[s.slot, { left: w / 2 + slot.x * k - tw / 2, top: h / 2 + slot.y * k - th / 2 }]}
+        >
+          <Poster source={photos[i % photos.length]} tilt={slot.tilt} style={{ width: tw }} />
+        </Animated.View>
+      )}
+      <Animated.View
+        style={[s.seed, { width: dot, height: dot, borderRadius: dot / 2, left: (w - dot) / 2, top: (h - dot) / 2 }, { backgroundColor: colors.accent, shadowColor: colors.accent }, gulping]}
+      />
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
   fill: { flex: 1 },
   slot: { position: 'absolute' },
+  seed: { position: 'absolute', shadowOpacity: 0.5, shadowRadius: 22, shadowOffset: { width: 0, height: 0 } },
   top: { position: 'absolute', left: 0, right: 0, top: space.l, alignItems: 'center' },
   bottom: { position: 'absolute', left: space.m, right: space.m, bottom: space.l, gap: space.s },
   redacted: { position: 'absolute', left: 0, right: 0, top: '30%', alignItems: 'center', gap: space.s, transform: [{ rotate: '-3deg' }] },

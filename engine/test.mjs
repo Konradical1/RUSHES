@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip, examplesOf } from './lib/ai.mjs';
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf, tintFilters } from './lib/render.mjs';
 import { pool, childEnv } from './lib/ff.mjs';
-import { textCanvas, groupWords, shareTime, fitter, clearOf, readTime, glanceable, reads, PRE_PAYOFF, POST_PAYOFF, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
+import { textCanvas, groupWords, shareTime, fitter, clearOf, readTime, glanceable, reads, saysOf, PRE_PAYOFF, POST_PAYOFF, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
 import { bar, counter, typewriter, plainCard, stamp, chatThread, chatLines, chatNeed, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded } from './lib/dress.mjs';
 import os from 'node:os';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -624,6 +624,14 @@ assert.equal(+chatNeed(['no way', 'you will fall']).toFixed(3), +(0.15 + 0.25 + 
   const p = pace(fake, {});
   for (const want of [/"A LONG LINE NOBODY READS IN TIME" is up 1\.00 s at 1\.0 s and needs 3\.\d\d s/, /talks for 80 %/, /the reel is 10\.0 s, outside 12 to 40 s/]) assert.match(p.breaks.join('\n'), want);
   assert.equal(pace({ ...fake, layers: [{ ...fake.layers[0], read: 'chrome' }] }, {}).texts.length, 0, 'chrome needs no reading time');
+  // T7: a cut and the words that land on its frame are one impact; five impacts in a second are too many
+  const busy = { ...fake, total: 12, shots: [0, 1, 1.3, 1.5, 1.7].map(t0 => ({ t0, dur: 0.2, kind: 'photo', b: 0 })), texts: [1.02, 1.05].map(t0 => ({ t0, t1: 2, text: 'ok', role: 'caption', spoken: true })), layers: [] };
+  assert.doesNotMatch(pace(busy, {}).breaks.join('\n'), /things arrive/);
+  assert.match(pace({ ...busy, shots: [...busy.shots, { t0: 1.9, dur: 0.2, kind: 'photo', b: 0 }] }, {}).breaks.join('\n'), /5 things arrive within one second at 1\.0 s/);
+  // what a canvas says: a letter-by-letter drop pass and fill pass read once, a word drawn twice (a shadow) once; "one" reads "1"
+  const says = (...strs) => { const c = createCanvas(8, 8); for (const s of strs) c.getContext('2d').fillText(s, 0, 0); return saysOf(c); };
+  assert.deepEqual([says('H', 'I', 'H', 'I'), says('HI', 'HI', 'YO')], ['HI', 'HI YO']);
+  assert.ok(reads('Round one. Fight!', 'ROUND 1'));
 }
 
 // ffmpeg, whisper and the Swift tools read other people's files: no key of any kind reaches them

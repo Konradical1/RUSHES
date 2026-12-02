@@ -81,7 +81,9 @@ export function pace(tl, look = {}) {
     if (l.group != null) groups.add(l.group);
     events.push(l.t0);
   }
-  const busy = events.map(e => ({ at: e, k: events.filter(x => x >= e && x < e + 1).length })).reduce((m, x) => (x.k > m.k ? x : m), { k: 0 });
+  // what lands within 2 frames of something else (a word, its flash and its spark on one frame) is one impact
+  const hits = events.sort((a, b) => a - b).filter((e, i, a) => !i || e - a[i - 1] > 2.5 / 30);
+  const busy = hits.map(e => ({ at: e, k: hits.filter(x => x >= e && x < e + 1).length })).reduce((m, x) => (x.k > m.k ? x : m), { k: 0 });
   if (busy.k > EVENTS_MAX) out.push(`${busy.k} things arrive within one second at ${busy.at.toFixed(1)} s; ${EVENTS_MAX} at most`);
   // T8 length
   if (tl.total < REEL.min - 0.01 || tl.total > REEL.max + 0.01) out.push(`the reel is ${tl.total.toFixed(1)} s, outside ${REEL.min} to ${REEL.max} s`);

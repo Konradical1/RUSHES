@@ -31,9 +31,10 @@ for (const f of readdirSync(path.dirname(FONT))) if (f.endsWith('.ttf') && ![FON
   ctx.fillText = function (str, ...rest) { (this.canvas.says ??= []).push(String(str)); return fill.call(this, str, ...rest); };
   ctx.drawImage = function (img, ...rest) { const w = img?.says && saysOf(img); if (w) (this.canvas.says ??= []).push(w); return draw.call(this, img, ...rest); };
 }
-// What a canvas says: letters drawn one at a time join into their words, and a second pass over the same text (a drop, a shadow) counts once.
+// What a canvas says: letters drawn one at a time join into their words, and a second pass over the same text (a drop, a shadow) counts
+// once. A genre that draws letters without their spaces sets canvas.says = [text] itself.
 export function saysOf(c) {
-  const s = c?.says ?? [], p = s.findIndex((_, k) => s.length % (k + 1) === 0 && s.every((x, i) => x === s[i % (k + 1)])) + 1;
+  const s = (c?.says ?? []).filter((x, i, a) => x.length === 1 || x !== a[i - 1]), p = s.findIndex((_, k) => s.length % (k + 1) === 0 && s.every((x, i) => x === s[i % (k + 1)])) + 1;
   return s.slice(0, p).map(x => (x.length === 1 ? x : ` ${x} `)).join('').replace(/\s+/g, ' ').trim();
 }
 
@@ -106,7 +107,8 @@ export function readTime(str, { caps = isCaps(shown(String(str ?? ''))), typed =
 // One or two fixations: 16 characters and 3 words at most. Only such text may sit under a voice that says something else.
 export const glanceable = str => { const s = shown(String(str ?? '')); return s.length <= 16 && s.split(' ').length <= 3; };
 // Does the line say this text? 75 % of its words in the line: then the voice reads it to the viewer, who needs no time of their own.
-const tokens = s => shown(String(s ?? '')).toLowerCase().replace(/[’']/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+const NUMBER = Object.fromEntries('zero one two three four five six seven eight nine ten'.split(' ').map((w, i) => [w, String(i)])); // "Round one" reads "ROUND 1"
+const tokens = s => (shown(String(s ?? '')).toLowerCase().replace(/[’']/g, '').match(/[\p{L}\p{N}]+/gu) ?? []).map(w => NUMBER[w] ?? w);
 export function reads(line, str) {
   const heard = new Set(tokens(line)), w = tokens(str);
   return w.length > 0 && w.filter(x => heard.has(x)).length >= 0.75 * w.length;

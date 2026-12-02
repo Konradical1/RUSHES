@@ -50,6 +50,8 @@ Run these from the repo root, the folder that holds `supabase/`.
    SUPABASE_URL=https://<ref>.supabase.co SUPABASE_SERVICE_ROLE_KEY=... TEST_PASSWORD=... node supabase/seed-test-users.mjs
    ```
    They sign in as `rushes-test-a@example.com`, `-b` and `-c` with `TEST_PASSWORD`.
+   On this Mac the password lives in `supabase/.env.test` (gitignored), so the same thing is:
+   `node --env-file=engine/.env --env-file=supabase/.env.test supabase/seed-test-users.mjs`
 
 Never add the `private` schema to the API's exposed schemas: its functions read past the access rules.
 

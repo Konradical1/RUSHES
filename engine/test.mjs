@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip, examplesOf, facts } from './lib/ai.mjs';
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf, tintFilters } from './lib/render.mjs';
 import { pool, childEnv } from './lib/ff.mjs';
-import { textCanvas, groupWords, shareTime, fitter, clearOf, readTime, glanceable, reads, saysOf, PRE_PAYOFF, POST_PAYOFF, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
+import { textCanvas, groupWords, sentences, shareTime, fitter, clearOf, readTime, glanceable, reads, saysOf, PRE_PAYOFF, POST_PAYOFF, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
 import { bar, counter, typewriter, plainCard, stamp, chatThread, chatLines, chatNeed, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded } from './lib/dress.mjs';
 import os from 'node:os';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -200,6 +200,8 @@ assert.deepEqual(g('Peter, you jackass, those are bags.'), ['Peter, you jackass,
 assert.deepEqual(g('that out-of-pocket half-eaten bagel'), ['that out-of-pocket', 'half-eaten bagel'], 'hyphenated words stay whole');
 assert.deepEqual(g('extraordinarily uncomfortable circumstances'), ['extraordinarily', 'uncomfortable', 'circumstances'], 'three long words do not fit on one line');
 assert.deepEqual(g('[laughs]'), []);
+// sentences: a stop may be "…", every closing quote and bracket stays with it, and marks left over join the sentence before
+assert.deepEqual(sentences('He did it… (She said "done.") ?!'), ['He did it…', '(She said "done.") ?!']);
 const st = shareTime(['shut the', 'fuck up.'], 2, 1.2);
 assert.ok(Math.abs(st.at(-1).t1 - 3.2) < 1e-9 && st.every(x => x.t1 - x.t0 >= 0.3 - 1e-9) && st[1].t0 === st[0].t1);
 assert.deepEqual(shareTime(['a', 'b', 'c'], 0, 0.6).map(x => +(x.t1 - x.t0).toFixed(3)), [0.2, 0.2, 0.2], 'a line too short for the floor is shared equally');
@@ -743,15 +745,34 @@ assert.equal(+chatNeed(['no way', 'you will fall']).toFixed(3), +(0.25 + 6 / 15 
 // time for, a middle beat that is not a set-up, turn or montage
 {
   const b = (role, say, more = {}) => ({ role, say, text: '', label: '', hold: 2, shots: [{ item: 'c01', start: 0 }], ...more });
-  const found = planPace({ beats: [b('hook', 'They gather.'), b('setup', 'They drum.', { label: 'Homo percussor nocturnus' }), b('turn', 'One.', { shots: [0, 1, 2].map(() => ({ item: 'c01', start: 0 })) }), b('hook', 'Two.'), b('setup', 'Three.'), b('payoff', 'It holds.')] }, usable, { maxBeats: 6, spineMax: 2 }).join('\n');
+  const drums = { beats: [b('hook', 'They gather.'), b('setup', 'They drum.', { label: 'Homo percussor nocturnus' }), b('turn', 'One.', { shots: [0, 1, 2].map(() => ({ item: 'c01', start: 0 })) }), b('hook', 'Two.'), b('setup', 'Three.'), b('payoff', 'It holds.')] };
+  const found = planPace(drums, usable, { maxBeats: 6, spineMax: 2, labelRead: 'required' }).join('\n');
   for (const want of [/4 beats between the hook and the payoff\. Keep 3/, /beat 2: the label "Homo percussor nocturnus" is 24 characters/, /beat 3: 3 shots under a line spoken in about 1\.0 s\. Each shot needs 1\.6 s: list 1/, /beat 4: is a hook in the middle/]) assert.match(found, want);
+  // a label drawn where nothing else is read (fight's result, after the line) needs no rewrite; one the genre holds its line to (mission's
+  // order, quandale's charge, nature's species card, left off under a subtitle) sends the plan back, through the limits brief() hands lint()
+  assert.doesNotMatch(planPace(drums, usable, { maxBeats: 6, spineMax: 2 }).join('\n'), /the label/);
+  assert.deepEqual(['mission', 'quandale', 'fight', 'nature'].map(id => /the label "Homo percussor nocturnus"/.test(lint(drums, usable, brief(usable, styles[id]).limits).join('\n'))), [true, true, false, true]);
+  // ...so nature asks for a name the card can show under a subtitle, not one P2 sends back
+  assert.match(styles.nature.label, /two words of obviously fake Latin, 16 characters at most/);
   assert.deepEqual(planPace({ beats: [b('hook', 'x')] }, usable, { silent: true }), [], 'a caption style is music-led');
 }
 // the finished reel's checks: text up shorter than its reading time, talk share, length
 {
   const fake = { total: 10, musicLed: false, talkMax: 0.7, shots: [{ t0: 0, dur: 10, kind: 'photo', b: 0 }], texts: [], vos: [{ t0: 0.5, dur: 8, text: 'w w w w w w w w w w', b: 0 }], layers: [{ image: text('A LONG LINE NOBODY READS IN TIME'), t0: 1, t1: 2 }] };
   const p = pace(fake, {});
-  for (const want of [/"A LONG LINE NOBODY READS IN TIME" is up 1\.00 s at 1\.0 s and needs 3\.\d\d s/, /talks for 80 %/, /the reel is 10\.0 s, outside 12 to 40 s/]) assert.match(p.breaks.join('\n'), want);
+  // (its 4-frame fade out mid-shot is not time to read it)
+  for (const want of [/"A LONG LINE NOBODY READS IN TIME" is up 1\.00 s at 1\.0 s, whole for 0\.87 s, and needs 3\.\d\d s/, /talks for 80 %/, /the reel is 10\.0 s, outside 12 to 40 s/]) assert.match(p.breaks.join('\n'), want);
+  // ...but one that goes with a cut or the reel's end loses nothing, and one that names a 12-frame exit loses all 12 (it needs 3.46 s)
+  const up35 = (more, shots = fake.shots) => pace({ ...fake, shots, layers: [{ ...fake.layers[0], t0: 1, t1: 4.5, ...more }] }, {}).breaks.filter(b => /IN TIME/.test(b)).join('');
+  assert.deepEqual([up35({}, [{ t0: 0, dur: 4.5, kind: 'photo', b: 0 }, { t0: 4.5, dur: 5.5, kind: 'photo', b: 0 }]), up35({ t0: 6.5, t1: 10 }), up35({ exit: { kind: 'fade', frames: 12 } }).match(/whole for [\d.]+ s/)?.[0]], ['', '', 'whole for 3.10 s']);
+  // T4: a long strap under another line's subtitle is two texts to read at once; a short one can be glanced at
+  const strap = word => pace({ ...fake, total: 12, vos: [{ t0: 4.5, dur: 2.2, text: 'The rain comes back at night.', b: 0 }], texts: [{ role: 'caption', text: 'The rain comes back at night.', t0: 4.5, t1: 6.7, spoken: true, line: 0 }], layers: [{ image: text(word), t0: 3.5, t1: 7.5 }] }, {}).breaks.join('\n');
+  assert.deepEqual([/2 texts to read at once at 4\.5 s/.test(strap('THE NIGHT DRUMMER AND HIS DOG')), /texts to read/.test(strap('THE DRUMMER'))], [true, false]);
+  // ...and every crowded moment is reported, not only the first
+  const sub = (text, t0, t1, line) => ({ role: 'caption', text, t0, t1, spoken: true, line });
+  const twice = pace({ ...fake, total: 12, vos: [{ t0: 4.5, dur: 2.2, text: 'The rain comes back at night.', b: 0 }, { t0: 9, dur: 2, text: 'The pack stays dry.', b: 0 }],
+    texts: [sub('The rain comes back at night.', 4.5, 6.7, 0), sub('The pack stays dry.', 9, 11, 1)], layers: [{ image: text('THE NIGHT DRUMMER AND HIS DOG'), t0: 3.5, t1: 7.5 }, { image: text('THE DAY DRUMMER AND HIS CAT'), t0: 8.5, t1: 11.5 }] }, {}).breaks;
+  assert.deepEqual(twice.filter(b => /texts to read at once/.test(b)).map(b => b.match(/at ([\d.]+) s/)[1]), ['4.5', '9.0']);
   assert.equal(pace({ ...fake, layers: [{ ...fake.layers[0], read: 'chrome' }] }, {}).texts.length, 0, 'chrome needs no reading time');
   // T7: a cut and the words that land on its frame are one impact; five impacts in a second are too many
   const busy = { ...fake, total: 12, shots: [0, 1, 1.3, 1.5, 1.7].map(t0 => ({ t0, dur: 0.2, kind: 'photo', b: 0 })), texts: [1.02, 1.05].map(t0 => ({ t0, t1: 2, text: 'ok', role: 'caption', spoken: true })), layers: [] };
@@ -793,6 +814,12 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
   const days = (await dressOf('mission', wk)).filter(l => l.name === 'when').map(saidBy);
   gRoll.forEach(it => delete it.taken);
   assert.deepEqual(days, ['Tuesday 10 AM']);
+  // the opening and the day card stay whole their reading time before their 6-frame fades
+  assert.deepEqual([tl, wk].flatMap(x => pace(x, mi.look).breaks.filter(b => /whole for/.test(b))), []);
+  // the voice waits for a long order mission puts up half a second into the beat, never for a charge quandale stamps as the line says it
+  // (labelRead 'said') or a result fight prints after the line (no labelRead)
+  const lead = id => { const x = timeline({ title: '', end_card: '', beats: [gBeat('Got a job.', 'g1'), gBeat('She climbs.', 'g2', 'Reach the top shelf now'), gBeat('Fine.', 'g3')] }, gRoll, [gLine(1), gLine(1), gLine(1)], styles[id].look, null); return x.vos[1].t0 - x.shots.find(s => s.b === 1).t0; };
+  assert.deepEqual(['mission', 'quandale', 'fight'].map(id => lead(id) > 2), [true, false, false]);
   // fits: a job needs someone asking, daring or doubting; without that it is free roam, which lint keeps free of names and orders
   const at = (id, kind, over = {}) => ({ id, kind, dur: kind === 'video' ? 5 : 0, desc: desc({ kind, ...over }) });
   assert.deepEqual([mi.fits([at('a', 'video'), at('b', 'photo'), at('c', 'video')]).sub, mi.fits([at('a', 'video'), at('b', 'photo', { said_in_chat: ['you won\'t finish it'] }), at('c', 'video')]).ok], ['roam', true]);
@@ -808,6 +835,27 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
   const ls = await dressOf('reality', tl, { owner: 'Sam' });
   assert.deepEqual(ls.find(l => /canoe was back/.test(l.name ?? '')).image.says, ['Five days later,', 'the canoe was back on the car.']);
   for (const l of ls.filter(l => l.image && l.image.width < 1080)) assert.ok(l.x + (l.image.margin ?? 0) / 2 >= SAFE.x0 && l.x + l.image.width - (l.image.margin ?? 0) / 2 <= SAFE.x1, `${l.name} leaves the safe width`);
+  // a closing quote stays with its sentence: no subtitle is a lone mark
+  const quote = timeline({ title: '', end_card: '', beats: [gBeat("Previously, on Sam's week...", 'g1'), gBeat('It was. She said "done."', 'g2'), gBeat('But then...', 'g3')] }, gRoll, [gLine(2), gLine(2), gLine(0.8)], styles.reality.look, null);
+  const said = (await dressOf('reality', quote, { owner: 'Sam' })).filter(l => /^subtitle/.test(l.name ?? '')).map(saidBy);
+  assert.ok(said.includes('She said "done."') && said.every(x => /\p{L}/u.test(x)), JSON.stringify(said));
+}
+{
+  // a species card and a strap sized to their reading time leave room for their own exits, however long the beat's line runs, or the
+  // silent beat holds
+  for (const [id, label, hook] of [['nature', 'Homo scalator', 'They gather.'], ['reality', 'the paddler', 'Previously, on this week...']]) for (let d = 1; d <= 4.001; d += 0.1) for (const silent of [false, true]) {
+    const tl = timeline({ title: '', end_card: '', beats: [gBeat(hook, 'g1'), silent ? { ...gBeat('', 'g2', label), hold: d } : gBeat('One of them climbs.', 'g2', label), gBeat('It holds.', 'g3')] }, gRoll, [gLine(1.5), silent ? null : gLine(d), gLine(1)], styles[id].look, null);
+    await dressOf(id, tl);
+    assert.deepEqual(pace(tl, styles[id].look).breaks.filter(b => /whole for/.test(b)), [], `${id} ${d.toFixed(1)}${silent ? ' silent' : ''}`);
+  }
+  // under a subtitle the species card is glanceable: the day and hour go, and a long name goes too unless the line says it (two texts at once)
+  gRoll[1].taken = '2026-11-10T19:01:00';
+  for (const [label, say, want] of [['Homo scalator', 'One of them climbs the shelf.', 'Homo scalator'], ['Homo scalator nocturnus', 'One of them climbs the shelf.', undefined], ['Homo scalator nocturnus', 'Homo scalator nocturnus climbs.', 'Homo scalator nocturnus']]) {
+    const tl = timeline({ title: '', end_card: '', beats: [gBeat('They gather.', 'g1'), gBeat(say, 'g2', label), gBeat('It holds.', 'g3')] }, gRoll, [gLine(1.5), gLine(3.2), gLine(1)], styles.nature.look, null);
+    const ls = await dressOf('nature', tl);
+    assert.deepEqual([ls.filter(l => !l.over && /Homo/.test(saidBy(l) ?? '')).map(saidBy)[0], pace(tl, styles.nature.look).breaks.filter(b => /at once/.test(b))], [want, []], label);
+  }
+  delete gRoll[1].taken;
 }
 {
   // fight: both corner names at one size on the scale, no owner's name on any graphic, and the chat in the labels' face (two faces a reel)
@@ -824,6 +872,21 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
   const ls = await dressOf('truecrime', tl), hook = ls.find(l => l.name === 'time' && l.t0 === 0);
   assert.ok(ls.filter(l => l.name === 'subtitle').every(l => l.x >= SAFE.x0 && l.x + l.image.width <= SAFE.x1) && hook.enter === 'cut' && !hook.sound);
   assert.ok(!(await dressOf('truecrime', tl, { faces: [{ x: 300, y: 0, w: 480, h: 1100 }] })).some(l => l.name === 'time'), 'no super over the eyes');
+  // a closing quote stays with its sentence (no subtitle is a lone mark), and the case file's words are up their reading time from the cut
+  const file = { say: '', text: '', hold: 2, shots: [], card: { kind: 'casefile', text: 'Case file: the heavy canoe' } };
+  const cased = timeline({ title: '', end_card: '', beats: [gBeat('One Tuesday evening, a canoe went missing.', 'g1'), file, gBeat("It was. She said 'done.'", 'g3')] }, gRoll, [gLine(3), null, gLine(2)], styles.truecrime.look, null);
+  const subs = (await dressOf('truecrime', cased)).filter(l => l.name === 'subtitle').map(saidBy);
+  assert.ok(subs.includes("She said 'done.'") && subs.every(x => /\p{L}/u.test(x)), JSON.stringify(subs));
+  assert.deepEqual(pace(cased, styles.truecrime.look).breaks.filter(x => /Case file/.test(x)), []);
+  // ...and a subtitle made of the card's words, under a line spoken over the card, is the line's, not the card's words coming in late
+  const voiced = timeline({ title: '', end_card: '', beats: [gBeat('One evening, a canoe went missing.', 'g1'), { ...file, say: 'Nobody believed her. The heavy canoe.' }, gBeat('It was back by morning.', 'g2'), gBeat('It holds.', 'g3')] }, gRoll, [gLine(2.4), gLine(2.2), gLine(2), gLine(1)], styles.truecrime.look, null);
+  await dressOf('truecrime', voiced);
+  assert.deepEqual(pace(voiced, styles.truecrime.look).breaks.filter(x => /Case file/.test(x)), []);
+  // a time super sits over the subtitle, so it is glanceable: in a week with a Wednesday every day is in three letters
+  gRoll.forEach((it, i) => { it.taken = `2026-11-1${i + 1}T19:0${i}:00`; });
+  const wed = timeline({ title: '', end_card: '', beats: [gBeat('One Wednesday evening, they gather by the water.', 'g1'), gBeat('The next night, a friend said it could not be done.', 'g2'), gBeat('It was.', 'g3')] }, gRoll, [gLine(3), gLine(3), gLine(1)], styles.truecrime.look, null);
+  const supers = (await dressOf('truecrime', wed)).filter(l => l.name === 'time').map(saidBy);
+  assert.deepEqual([supers, pace(wed, styles.truecrime.look).breaks.filter(x => /at once/.test(x))], [['WED 7:00 PM', 'THU 7:01 PM'], []]);
   gRoll.forEach(it => delete it.taken);
 }
 
@@ -864,6 +927,11 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
   assert.deepEqual([/words a second/.test(quick(4)), /words a second/.test(quick(5))], [false, true]);
   const carded = { ...base, vos: [], shots: [{ t0: 0, dur: 2, kind: 'photo', b: 0 }, { t0: 2, dur: 3, kind: 'card', b: 1, card: { kind: 'time', text: 'Two hours later' } }, { t0: 5, dur: 7, kind: 'photo', b: 2 }], layers: [{ image: text('TWO HOURS LATER'), t0: 2.1, t1: 5 }] };
   assert.deepEqual(pace(carded, {}).texts.map(x => x.kind), ['card']);
+  assert.deepEqual(pace({ ...carded, shots: carded.shots.map(s => (s.card ? { ...s, card: { ...s.card, text: 'Two hours later.' } } : s)) }, {}).texts.map(x => x.kind), ['card'], 'drawn without its stop');
+  // ...and when they come in a second after the cut, that second is not time to read the card
+  assert.match(pace({ ...carded, layers: [{ ...carded.layers[0], t0: 3 }] }, {}).breaks.join('\n'), /"Two hours later" is up 3\.00 s at 2\.0 s, whole for 2\.00 s/);
+  // (other words that come in later are not the card's)
+  assert.deepEqual(pace({ ...carded, layers: [...carded.layers, { image: text('BLUE CORNER'), t0: 3, t1: 5 }] }, {}).breaks.filter(b => /Two hours later/.test(b)), []);
   assert.match((await import('./lib/looks.mjs')).CAPTION_VOICE, /A day or an hour in one caption at most/);
 }
 

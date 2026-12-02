@@ -36,6 +36,7 @@ export type Me = {
   id: string; // '' when signed out
   onboarded: boolean; // phone; false again after sign out
   onboardingPage: number; // phone; 0-based, 0..7
+  replay?: boolean; // phone; dev tools: walking onboarding again while signed in, so it does not skip to Home
   under13Lock: boolean; // phone; an under-13 answer locks the app across relaunches
   username: string; // server; '' until createProfile
   birthday: string | null; // ISO date; the phone's answer until the profile exists, then the server's. Never stored for under 13

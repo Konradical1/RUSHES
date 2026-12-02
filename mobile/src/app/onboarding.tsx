@@ -108,7 +108,7 @@ export default function Onboarding() {
   const finish = () => {
     Keyboard.dismiss();
     success();
-    setMe({ onboarded: true, onboardingPage: 0 });
+    setMe({ onboarded: true, onboardingPage: 0, replay: false });
   };
 
   // Signed out (or the session ran out) part way: back to signing in. Signed in on that page: on to the username.
@@ -120,7 +120,8 @@ export default function Onboarding() {
 
   // A returning user: their profile turned up after signing in, so there is nothing left to set up.
   useEffect(() => {
-    if (page === 3 && store.hasProfile && !creating.current) finish();
+    // A dev replay (profile's dev tools) has a profile too: step past the username page instead.
+    if (page === 3 && store.hasProfile && !creating.current) me.replay ? go(4) : finish();
   }, [page, store.hasProfile]);
 
   // The styles load with the rest after signing in; ask again if they are not here (that load failed).

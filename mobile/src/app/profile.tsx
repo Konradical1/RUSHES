@@ -18,6 +18,9 @@ import { isoDate } from '@/lib/rules';
 import { OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 const FRAME_GAP = 6;
+// Dev tools: on in dev builds, and in a release build made with EXPO_PUBLIC_DEV_TOOLS=1 (Konrad's phone).
+const DEV_TOOLS = __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1';
+const PAGES = ['What it is', 'Age', 'Sign in', 'Username', 'Last 7 days', 'Style', 'Consent', 'First reel'];
 
 export default function Profile() {
   const router = useRouter();
@@ -196,6 +199,22 @@ export default function Profile() {
                 <Chip title="Unblock" accessibilityLabel={`Unblock ${u.username}`} onPress={() => unblock(u.id)} />
               </Row>
             ))}
+          </Group>
+        )}
+
+        {DEV_TOOLS && (
+          <Group title="dev">
+            <Row label="Replay onboarding" onPress={() => setMe({ onboarded: false, onboardingPage: 0, replay: true })} />
+            <Row
+              label="Onboarding from page…"
+              chevron
+              onPress={() =>
+                Alert.alert('Start onboarding at', 'Signed in, Sign in and Username step on to the next page.', [
+                  ...PAGES.map((p, i) => ({ text: `${i + 1}. ${p}`, onPress: () => setMe({ onboarded: false, onboardingPage: i, replay: true }) })),
+                  { text: 'Cancel', style: 'cancel' as const },
+                ])
+              }
+            />
           </Group>
         )}
 

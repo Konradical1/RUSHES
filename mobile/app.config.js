@@ -17,6 +17,7 @@ module.exports = {
     userInterfaceStyle: 'automatic',
     ios: {
       bundleIdentifier: 'com.konradfischer.rushes',
+      appleTeamId: 'QH96BJ4G7W', // Kyle Fischer's team, where the App ID and Sign in with Apple live
       supportsTablet: false,
       usesAppleSignIn: true,
       icon: { light: './assets/images/icon.png', dark: './assets/images/icon-dark.png' },

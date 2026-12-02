@@ -42,10 +42,11 @@ const heard = async (file, age) => {
   return { file, rate: Number(p.streams[0].sample_rate) || 44100, age, dur: Number(p.format.duration) / age };
 };
 
-// speed: the style's (style.voice.speed, or eleven.speed), sent only when it is not 1 so the lines already cached keep their keys.
-// ElevenLabs takes 0.7 to 1.2.
-async function eleven(lines, cfg, dir, speed = 1) {
-  const { voiceId, model, age } = { ...ELEVEN, ...cfg }, pace = Math.min(1.2, Math.max(0.7, cfg?.speed ?? speed));
+// speed: only the voice's own (eleven.speed, 0.7 to 1.2), sent only when it is not 1 so the lines already cached keep their keys.
+// style.voice.speed was tuned for the local stand-in voice, the way every Fish voice sets its own; it never reaches ElevenLabs.
+export const elevenPace = cfg => Math.min(1.2, Math.max(0.7, cfg?.speed ?? 1));
+async function eleven(lines, cfg, dir) {
+  const { voiceId, model, age } = { ...ELEVEN, ...cfg }, pace = elevenPace(cfg);
   const out = await pool(lines, 3, async (line, i) => {
     if (!line) return null;
     const file = await remember(['eleven', voiceId, model, ...(pace !== 1 ? [pace] : []), line], 'mp3', async to => {
@@ -173,7 +174,7 @@ async function raw(lines, { voice, speed = 1, age = 1, eleven: cloud, dir, ...st
     console.error('No FISH_API_KEY in .env: this style is spoken by the free local stand-in voice, not its real meme voice.');
   } else if (cloudVoice() && !(safeVoices() && (style.fish || whos.some(w => cast[w]?.fish)))) {
     try {
-      return await eleven(lines, cloud, dir, speed);
+      return await eleven(lines, cloud, dir);
     } catch (e) {
       console.error(`${String(e.message).split('\n')[0]}. Using the local voice for this reel.`);
     }

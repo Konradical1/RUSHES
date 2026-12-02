@@ -9,7 +9,7 @@ import { textCanvas, groupWords, shareTime, fitter, clearOf, readTime, glanceabl
 import { bar, counter, typewriter, plainCard, stamp, chatThread, chatLines, chatNeed, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded } from './lib/dress.mjs';
 import os from 'node:os';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
-import { ttsKey, fishOf, truncated, noCues } from './lib/voice.mjs';
+import { ttsKey, fishOf, truncated, noCues, elevenPace } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
 import { observed, placeCard } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
@@ -259,6 +259,9 @@ process.env.RUSHES_SAFE_VOICES = '1';
 assert.deepEqual([fishOf(clone)?.id, fishOf({ fish: { id: 'clone' } })], ['safe', undefined]);
 delete process.env.RUSHES_SAFE_VOICES;
 assert.equal(fishOf(clone).id, 'clone');
+// ElevenLabs keeps its own speed: style.voice.speed is the local voice's (story's 1.1 and nature's 0.95 never reach it)
+assert.deepEqual([styles.story, styles.nature].map(st => elevenPace(st.voice.eleven)), [1, 1]);
+assert.deepEqual([elevenPace({ speed: 0.9 }), elevenPace({ speed: 2 })], [0.9, 1.2]);
 if (was !== undefined) process.env.RUSHES_SAFE_VOICES = was;
 
 // the owner's name: only as the owner of the roll itself ("Sam's week"), never for a person, and only for a style that opts in

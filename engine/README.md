@@ -169,7 +169,7 @@ What a genre can use:
 | another talk share | `look.talkMax: 0.6` (1 for none) |
 | a lower words-a-second cap | `look.wpsMax: 3` |
 | a say on the sound | `mix(tl, plan) { tl.shots.at(-1).vol = 1; }` on the style: after the timeline, before the cut |
-| a slower narrator | `voice: { speed: 0.9 }` reaches the local voice, ElevenLabs (0.7 to 1.2) and Fish when its own config sets no speed |
+| a slower narrator | `voice: { speed: 0.9 }` reaches the local voice, and Fish when its own config sets no speed; ElevenLabs takes only its own `eleven: { speed }` (0.7 to 1.2) |
 
 `drawCard(card, ctx)` and `dress(ctx)` get the plan as the timeline cut it, so `ctx.plan.beats[s.b]` is a shot's own beat with chats split off. A style's `target` no longer trims a plan: the reel runs as long as its reading needs, from 12 to 40 s.
 

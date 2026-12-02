@@ -6,6 +6,8 @@ cache/
 .DS_Store
 **/assets/sfx-local/
 **/assets/characters-local/
+# a genre's sounds are made by ffmpeg from the recipe in its genre file on first use
+**/assets/genres/**/*.wav
 
 # local only
 docs/video-transcripts-local/

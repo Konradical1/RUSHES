@@ -125,8 +125,14 @@ function dress({ total, shots, lines, plan, captions = [] }) {
   lines.forEach((l, i) => {
     if (l.b === cut) return; // the cutaway is footage alone; its line is heard over it
     const side = i % 2, next = lines[i + 1], stop = next ? next.t0 : end, talk = Math.min(l.t1, stop), p = at(l.who, side, l);
-    // Each piece runs one frame long: the renderer shows a layer from the frame after its start, so pieces that only touch leave a blank frame.
-    const put = (layer, t0, t1) => t1 - t0 > f / 2 && out.push({ ...p, ...layer, t0, t1: t1 + f });
+    // Pieces are snapped to whole frames so one ends on the frame the next starts: the renderer rounds each end, and a time on a half frame
+    // rounded one way for the end and the other for the start, showing two speakers for a frame or two.
+    // All of a line's pieces (pop, flap, shake, the one across) are one speaker on screen, so the pacing check counts one arrival. A piece
+    // leaves on a cut, never the default 4-frame fade: faded, it ghosted under the next piece at another size (two caps for 4 frames).
+    const put = (layer, t0, t1) => {
+      const a = Math.round(t0 / f) * f, b = Math.round(t1 / f) * f;
+      if (b > a) out.push({ ...p, exit: 'cut', ...layer, t0: a, t1: b, group: `line ${i}` });
+    };
     // The hook's speaker stands there from the first frame, mouth open, so the thumbnail already shows the format; later lines pop in.
     if (i) put({ frames: POP.map(([a, b]) => pose(l.who, side, { sx: a, sy: b, open: true })) }, l.t0, l.t0 + POP.length * f);
     else put({ image: pose(l.who, side, { open: true }) }, 0, l.t0);
@@ -188,7 +194,7 @@ THE THREE ("who" is "peter", "cleveland" or "stewie")
 SHAPE (never the same speaker twice in a row)
 1. The hook: peter's theory over the payoff's wind-up, cut off with a dash.
 2. With an owner named, the next line throws it at him: Peter, this is <Name>'s camera roll, not a <his theory>.
-3. The spine in time order. A chat that doubts something is peter's best evidence, and the fight turns on its words.
+3. The spine in time order. A chat that doubts something is peter's best evidence, and the fight turns on its words: one beat on the chat, whose line quotes it.
 4. At most one cutaway: "This is worse than the time" over the next spine clip, label "cutaway".
 5. The payoff, unless the variant says otherwise: one to four words, a stunned swear or peter's hook called back.
 
@@ -211,9 +217,11 @@ From other rolls, never reuse: "Cleveland, that one's shakin' the vending machin
   cast: {
     peter: { fish: { id: '6a7ffdb16f624ba49b8aa17ff46bcfaf', speed: 1.2 }, kokoro: 'am_michael', color: SKIN.peter },
     cleveland: { fish: { id: 'c0fd550bae2c4cc49deec3cd99ab1067', speed: 1.2 }, kokoro: 'am_fenrir', color: SKIN.cleveland },
-    stewie: { fish: { id: '8848a5c41d4341adbb4021686e5d8256', speed: 1.15 }, kokoro: 'bm_lewis', color: SKIN.stewie },
+    // stewie says the real story, so he must be followed: at 1.15 his cached lines ran 3.8 to 6.4 words a second (peter's median 3.6,
+    // cleveland's 3.3); the one line voiced at 1.0 so far ran 2.4, so a few more are needed before this is settled.
+    stewie: { fish: { id: '8848a5c41d4341adbb4021686e5d8256', speed: 1 }, kokoro: 'bm_lewis', color: SKIN.stewie },
   },
-  bed: 'story', captions: 'none', sfx: 'some', you: true, owner: true, // "you" is one cartoon talking to another; with --owner they may say "Sam's week"
+  bed: 'familyguy', captions: 'none', sfx: 'some', you: true, owner: true, // "you" is one cartoon talking to another; with --owner they may say "Sam's week"
   effects: ['punch', 'freeze'], effectsMax: 3,
   label: 'The cutaway tag: the one word "cutaway" on the one beat that is the cutaway (see SHAPE), "" on every other beat.',
   sounds: { cutaway: { synth: 'anoisesrc=d=0.5:c=pink:r=48000:a=0.8,highpass=f=500,lowpass=f=7000,volume=3,afade=t=in:d=0.22:curve=exp,afade=t=out:st=0.22:d=0.28', secs: 0.5, vol: 0.7 } }, // the cutaway plays it by itself

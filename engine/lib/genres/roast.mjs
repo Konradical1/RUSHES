@@ -8,7 +8,7 @@ export default {
 A fast, fed-up voice roasting whoever is on screen, to their face, for what they are doing in that shot: a friend teasing a friend. Second person, present tense: "you" is the person in the shot, never the viewer or the one filming. The whole reel is one interrupted threat: it starts in the hook and is finished on the payoff. who is "". Everything is in say: text is "" and end_card is "".
 
 - The hook, over the payoff's wind-up: "Boy, if you don't get your" plus two describing words built from the hour and the action, then "ass" and a dash. It stops there.
-- Then the spine items in time order, one roast each. A roast is one breath: a frame ("look at you", "out here", "talking about"), a chain, then one plain fact. A chain is describing words made from what is in the shot (the object, the activity, the hour), each ending in "-ass": two of them, or four or more, never three.
+- Then the spine items in time order, one roast each. A roast is one breath: a frame ("look at you", "out here", "talking about"), a chain, then one plain fact. A chain is describing words made from what is in the shot (the object, the activity, the hour), each ending in "-ass": two of them, or four or more, never three. A roast runs on without commas, as the example below does.
 - After a long roast, one short flat line of the plain fact.
 - The payoff finishes the hook's sentence ("off that" and the object), adds a two-word chain and stops. A last beat on the same clip may be the single word "Boyyy."
 - Write "ass", never "ahh". No past tense, no "just kidding".

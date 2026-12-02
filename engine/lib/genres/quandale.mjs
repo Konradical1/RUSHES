@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { VOICED, one } from '../looks.mjs';
 import { text, panel, createCanvas, loadImage, W, H, FPS, SAFE } from '../dress.mjs';
-import { shareTime, groupWords, fitter } from '../text.mjs';
+import { shareTime, groupWords, fitter, readTime, saysOf } from '../text.mjs';
 
 const RED = '#d8231b', INK = '#3a2312';
 const PIC = fileURLToPath(new URL('../../assets/characters-local/quandale.png', import.meta.url));
@@ -97,8 +97,6 @@ function poster(label, top) {
   x.drawImage(t, Math.round((W - t.width) / 2), by - 28);
   const s = text(label ? `for escaping ${label}` : 'on the run', { font: 'League Gothic', weight: '400', size: 60, upper: true, color: INK, spacing: 5, maxWidth: 760, maxLines: 1 });
   x.drawImage(s, Math.round((W - s.width) / 2), by + 172);
-  const d = text('do not approach', { font: 'League Gothic', weight: '400', size: 64, upper: true, color: INK, spacing: 10 });
-  x.drawImage(d, Math.round((W - d.width) / 2), top ? win.y + win.h + 30 : by + 300);
   x.lineWidth = 10; x.strokeRect(win.x - 5, win.y - 5, win.w + 10, win.h + 10);
   return { image: c, win };
 }
@@ -126,9 +124,9 @@ function marker(letter) {
   return c;
 }
 
-// A white flash that dies in five frames.
+// A white flash that dies in five frames, at most 0.45 like the kit's flash tint (0.85 left a near-white frame on every stamp).
 let FLASH;
-const flash = t0 => ({ frames: (FLASH ??= [0.85, 0.5, 0.25, 0.1, 0].map(a => panel({ w: W, h: H, color: `rgba(255,255,255,${a})` }))), x: 0, y: 0, t0, t1: t0 + 5 / FPS + 0.02, over: true });
+const flash = t0 => ({ frames: (FLASH ??= [0.45, 0.2, 0.08, 0.03, 0].map(a => panel({ w: W, h: H, color: `rgba(255,255,255,${a})` }))), x: 0, y: 0, t0, t1: t0 + 5 / FPS + 0.02, over: true });
 
 // Police lights on the two edges, outside the area the apps leave clear: red on the left and blue on the right, taking turns
 // once every `period` frames. One canvas list per period, kept.
@@ -185,7 +183,7 @@ async function dress({ total, shots, lines, owner, plan, facts }) {
 
   // The booking photo covers the greeting, and the camera goes off.
   if (hookEnd) {
-    under.push({ image: await mugshot(owner, shots[0].item?.taken, facts.items), x: 0, y: 0, t0: 0, t1: hookEnd });
+    under.push({ image: await mugshot(owner, shots[0].item?.taken, facts.items), x: 0, y: 0, t0: 0, t1: hookEnd, read: 'chrome' }); // the set: its name is said aloud
     over.push({ ...flash(0.3), sound: 'shutter' });
   }
 
@@ -193,8 +191,8 @@ async function dress({ total, shots, lines, owner, plan, facts }) {
   // A face box is grown upward over the hair (22% of it): stamps and the poster's banner may cover that part, never the face itself.
   const core = (a, b) => faces(a, b).map(f => ({ ...f, y: f.y + f.h * 0.22, h: f.h * 0.78 }));
   const BAND = { ...SAFE, y0: 420 }; // the clear area under the counter
-  // A stamp slams in with a thud and a flash; captions keep off it.
-  const hit = l => { under.push({ ...l, enter: 'slam', sound: 'stamp' }); busy.push({ x: l.x, y: l.y, w: l.image.width, h: l.image.height, t0: l.t0, t1: l.t1 }); over.push(flash(l.t0)); };
+  // A stamp slams in with a thud and a flash, one impact (with the lights speeding up: group `hit <t0>`); captions keep off it.
+  const hit = l => { const group = `hit ${l.t0}`; under.push({ ...l, enter: 'slam', sound: 'stamp', group }); busy.push({ x: l.x, y: l.y, w: l.image.width, h: l.image.height, t0: l.t0, t1: l.t1 }); over.push({ ...flash(l.t0), group }); };
 
   // Each charge is stamped big over its shot as the voice says it, off the faces. One said just after a cut lands on the cut (and the writer's shake).
   const charged = [...new Set(shots.filter(s => s.beat?.label && !s.payoff && !s.hook && s.kind !== 'card').map(s => s.b))];
@@ -213,7 +211,9 @@ async function dress({ total, shots, lines, owner, plan, facts }) {
   }
   // ponytail: the renderer shows a layer's first frame one frame late, so what runs on across a change (counter, lights) overlaps the next by a frame instead of blinking out
   const ONE = 1 / FPS;
-  marks.forEach((T, k) => over.push({ image: tally(k + 1), x: 170, y: 300, t0: T, t1: (marks[k + 1] ?? payoff?.t0 ?? total) + ONE, enter: 'pop' }));
+  // The counter ticks 6 frames after its stamp, so one thing lands at a time.
+  const TICK = 6 / FPS;
+  marks.forEach((T, k) => over.push({ image: tally(k + 1), x: 170, y: 300, t0: T + TICK, t1: (marks[k + 1] != null ? marks[k + 1] + TICK : payoff?.t0 ?? total) + ONE, enter: 'pop', read: 'chrome' }));
 
   // The statements are evidence: a lettered marker stands on the floor of each shot (low, under the captions), and the camera clicks.
   shots.filter(s => !s.hook && !s.payoff && !s.beat?.label && s.kind !== 'card').forEach((s, k) => {
@@ -223,22 +223,19 @@ async function dress({ total, shots, lines, owner, plan, facts }) {
     busy.push({ x, y, w: image.width, h: image.height, t0, t1 });
   });
 
-  // The escape line under a WANTED poster with a siren, the escape time stamped in its window as the voice says it. On the plan after
-  // it the poster comes down, so the payoff ends full screen, and AT LARGE lands on the last words.
+  // The escape line under a WANTED poster with a siren, up at least its reading time. On the plan after it the poster comes down, so the
+  // payoff ends full screen, and AT LARGE with the escape hour lands on the last words.
   let up = null; // the poster's time and the clear part of its window
   if (payoff) {
     const l = lines.find(x => x.b === payoff.b), cut = l ? l.text.search(/[.!?]\s+\S/) : -1;
-    const down = cut > 0 ? Math.min(total - 0.8, said(l, l.text.slice(cut + 1))) : total, fs = core(payoff.t0, down);
+    const need = readTime(saysOf(poster(payoff.beat?.label ?? '', true).image));
+    const down = cut > 0 ? Math.min(total - 0.8, Math.max(payoff.t0 + need, said(l, l.text.slice(cut + 1)))) : total, fs = core(payoff.t0, down);
     const top = overlap(fs, SAFE.x0, 290, SAFE.x1 - SAFE.x0, 250) <= overlap(fs, SAFE.x0, 1010, SAFE.x1 - SAFE.x0, 240);
     const { image, win } = poster(payoff.beat?.label ?? '', top);
     up = { t0: payoff.t0, t1: down, band: { ...SAFE, y0: Math.max(SAFE.y0, win.y) + 16, y1: Math.min(SAFE.y1, win.y + win.h) - 16 } };
-    under.push({ image, x: 0, y: 0, t0: payoff.t0, t1: down, sound: 'siren' });
-    over.push(flash(payoff.t0));
-    const hour = hourOf(payoff.item?.taken), m = l && /\b\d{1,2}\s*[ap]\.?m\b|\bnoon\b|\bmidnight\b/i.exec(l.text);
-    if (hour) {
-      const T = Math.min(down - 0.5, m ? said(l, m[0]) : payoff.t0 + 1);
-      hit({ ...slam(`escape ${hour}`, core(T, down), up.band, { sizes: [130, 110, 90], width: 340, angle: 0.12, prefY: up.band.y0 }), t0: T, t1: down });
-    }
+    under.push({ image, x: 0, y: 0, t0: payoff.t0, t1: down, sound: 'siren', group: `hit ${payoff.t0}` });
+    over.push({ ...flash(payoff.t0), group: `hit ${payoff.t0}` });
+    const hour = hourOf(payoff.item?.taken);
     if (down < total) {
       over.push(flash(down));
       const T = Math.max(down + 0.5, Math.min(total - 0.5, l.t1 - 0.3));
@@ -261,7 +258,8 @@ async function dress({ total, shots, lines, owner, plan, facts }) {
   for (let i = 0; i < turns.length - 1; i++) {
     if (turns[i + 1] - turns[i] < 0.05) continue;
     const [left, right] = lights(payoff && turns[i] >= payoff.t0 - 1e-6 ? 5 : [22, 16, 12, 9, 7, 6][Math.min(i, 5)]);
-    edge.push({ frames: left, loop: true, x: 0, y: 0, t0: turns[i], t1: turns[i + 1] + ONE, over: true }, { frames: right, loop: true, x: W - 150, y: 0, t0: turns[i], t1: turns[i + 1] + ONE, over: true });
+    const group = `hit ${turns[i]}`; // the lights speed up on the stamp's own impact
+    edge.push({ frames: left, loop: true, x: 0, y: 0, t0: turns[i], t1: turns[i + 1] + ONE, over: true, group }, { frames: right, loop: true, x: W - 150, y: 0, t0: turns[i], t1: turns[i + 1] + ONE, over: true, group });
   }
   return [...under, ...over.filter(o => o.image), ...caps, ...over.filter(o => o.frames), ...edge];
 }
@@ -290,7 +288,9 @@ From other rolls, never reuse: "pancake forgery," "After that, I will befriend t
   subs: one('arrest', 'The greeting over his booking photo, two or three charges stamped over spine items, one flat statement, the escape plan on the payoff.'),
   target: { thin: 11, short: 17, full: 20 }, beats: { thin: [3, 4], short: [5, 6], full: [6, 7] },
   words: { thin: 30, short: 42, full: 50 }, lineMax: 16,
-  voice: { voice: 'am_onyx', speed: 1.25, age: 0.86, fish: { id: '6b5d8dab6de149a88eff4db5cadd3147', speed: 1.15 } },
+  // Words a second (trimmed) of one reel's six lines: at 1.15 median 4.27, the escape line 4.75, over the 4.5 cap; at 1.0 median 4.1 and
+  // the escape line 4.19. A four-word charge stays near 4.7 at any speed (Fish rushes fragments).
+  voice: { voice: 'am_onyx', speed: 1.25, age: 0.86, fish: { id: '6b5d8dab6de149a88eff4db5cadd3147', speed: 1 } },
   bed: 'quandale', captions: 'none', sfx: 'overload', owner: true,
   effects: ['punch', 'shake'], effectsMax: 6,
   sounds: {
@@ -299,5 +299,5 @@ From other rolls, never reuse: "pancake forgery," "After that, I will befriend t
     siren: { synth: "aevalsrc='0.4*sin(2*PI*760*t+85*sin(2*PI*1.7*t))*min(1,t*12)*min(1,(1.8-t)*5)':s=48000", secs: 1.8, vol: 0.55 }, // fired by the wanted poster
   },
   dress,
-  look: { ...VOICED, clipVol: 0.25, voVol: 2.8, fxVol: 0.6, bedVol: 0.2, subtitles: false, punch: { zoom: 0.3 } }, // the voice stays on top of the effects; dress draws the captions
+  look: { ...VOICED, outro: 2.4, clipVol: 0.25, voVol: 2.8, fxVol: 0.6, bedVol: 0.2, subtitles: false, punch: { zoom: 0.3 } }, // the voice stays on top of the effects; dress draws the captions; the payoff holds 2.4 s so AT LARGE SINCE 7 PM is read
 };

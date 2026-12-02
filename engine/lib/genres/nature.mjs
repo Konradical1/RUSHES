@@ -1,7 +1,7 @@
 // C. The nature documentary, said plainly. Also the reference for dressing a genre with lib/dress.mjs: a film grade with letterbox
 // bars (look.grade), a species lower third on each new subject (the writer's per-beat `label`), a corner channel mark, and subtitles.
 import { HOOK, END, one } from '../looks.mjs';
-import { text, createCanvas, W } from '../dress.mjs';
+import { text, createCanvas, W, SAFE } from '../dress.mjs';
 import { shareTime, clearOf } from '../text.mjs';
 
 const AMBER = '#e4b968';
@@ -43,8 +43,9 @@ function dress({ total, shots, lines }) {
     const end = Math.min(total - 0.2, s.t0 + 3.6, ...shots.filter(x => x.b === s.b).map(x => x.t0 + x.dur - 0.15));
     if (end - s.t0 < 1.5) continue;
     const image = species(s.beat.label, observed(s.item?.taken));
-    // off the faces in the shot when there is a clear band (s.faces are screen boxes); a face that fills the frame leaves it where it is
-    out.push({ image, x: 160, y: clearOf(SUB_BOTTOM - 175 - image.height, image.height, s.faces), t0: s.t0 + 0.3, t1: end, enter: 'fade', exit: 'fade' });
+    // off the faces in the shot when there is a clear band above the subtitles (s.faces are screen boxes); a face that fills the frame leaves it where it is
+    const y = clearOf(SUB_BOTTOM - 175 - image.height, image.height, s.faces, { ...SAFE, y0: 400, y1: SUB_BOTTOM - 160 });
+    out.push({ image, x: 160, y, t0: s.t0 + 0.3, t1: end, enter: 'fade', exit: 'fade' });
   }
   // Documentary subtitles: whole sentences, one or two lines, each up for its share of the spoken line.
   for (const l of lines) {

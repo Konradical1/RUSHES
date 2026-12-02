@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rm, utimes } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
 import { styles } from '../lib/styles.mjs';
 
 export const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg'; // the same lookup as lib/ff.mjs
@@ -112,7 +112,7 @@ export async function handleJob(job, { db, s3, run, engine, signal }) {
   const t0 = Date.now();
   const dir = path.join(engine, 'worker', 'jobs', job.id), media = path.join(dir, 'media'), outDir = path.join(engine, 'out');
   const items = Array.isArray(job.items) ? job.items : [];
-  let genre = job.genre, report = null;
+  let genre = job.genre, report = null, ran = false;
   const setStage = stage => db.from('jobs').update({ stage }).eq('id', job.id).then(() => {}, () => {}); // progress only: never fails a job
   // A retry whose earlier call went through but lost its reply finds the job no longer running: that is finished.
   const finish = args => retry(() => rpc(db, 'finish_job', { job: job.id, ...args }).catch(e => { if (!/not_running/.test(e.message)) throw e; }), 5);
@@ -145,6 +145,7 @@ export async function handleJob(job, { db, s3, run, engine, signal }) {
 
     await setStage('ingest');
     let stage = 'ingest';
+    ran = true; // from here the engine may be paying for AI calls
     await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent.data ?? [] }), {
       cwd: engine, signal, timeout: 300_000,
       onLine: l => { const s = stageFromLine(l); if (s && s !== stage) setStage(stage = s); },
@@ -176,17 +177,32 @@ export async function handleJob(job, { db, s3, run, engine, signal }) {
       return { job: job.id, ok: false, genre, requeued: true, ms: Date.now() - t0 };
     }
     const error = userSafeError(e);
-    await finish({ ok: false, reel: null, error, usd: report?.usd ?? null, report });
+    // A failed engine run has still paid for what it got through, and the daily cap only sees jobs.usd.
+    // ponytail: 0.035 per item + 0.06 mirror settings est_usd_per_item and est_usd_story; this overcounts an early
+    // failure, the safe side for the cap. Read the real settings if they change.
+    const usd = report?.usd ?? (ran ? items.length * 0.035 + 0.06 : null);
+    await finish({ ok: false, reel: null, error, usd, report });
     // The raw clips stay for the second try and go once the job has failed for good.
     const { data } = await db.from('jobs').select('status').eq('id', job.id).maybeSingle();
     if (data?.status === 'failed') await dropRaw();
-    return { job: job.id, ok: false, genre, error, usd: report?.usd ?? null, ms: Date.now() - t0 };
+    return { job: job.id, ok: false, genre, error, usd, ms: Date.now() - t0 };
   } finally {
     // Nothing of the roll stays on this machine. genre is only part of a path once it is a known style.
-    await Promise.all([
+    // allSettled: one delete failing (no out/ yet, a file still held open on Windows) must not skip or outrun the others.
+    await Promise.allSettled([
       rm(dir, { recursive: true, force: true }),
       Object.hasOwn(styles, genre) && rm(path.join(engine, 'work', `${job.id}-${genre}`), { recursive: true, force: true }),
       readdir(outDir).then(fs => Promise.all(fs.filter(f => f.startsWith(`${job.id}-`)).map(f => rm(path.join(outDir, f), { force: true })))),
-    ]).catch(() => {});
+      // The engine's notes on each photo and video (cache/desc: what it shows, overheard speech, on-screen text) and
+      // its spoken lines (cache/tts) would outlive the user's account. One job runs at a time, so every file written
+      // since t0 is this attempt's; older ones stay (the owner's own notes, the Dell's demo roll). A second try pays for describe again.
+      ...['desc', 'tts'].map(async d => {
+        const c = path.join(engine, 'cache', d);
+        for (const f of await readdir(c).catch(() => [])) {
+          const p = path.join(c, f);
+          if ((await stat(p).catch(() => null))?.mtimeMs >= t0) await rm(p, { force: true }).catch(() => {});
+        }
+      }),
+    ]);
   }
 }

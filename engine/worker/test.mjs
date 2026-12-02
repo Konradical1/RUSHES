@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
-import { access, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, run, handleJob } from './lib.mjs';
 
 const REPORT = {
@@ -175,6 +175,7 @@ test('handleJob fails with a safe message and keeps the raw clips until the job 
     const fin = db.calls.find(c => c.rpc === 'finish_job').args;
     assert.deepEqual({ ok: fin.ok, reel: fin.reel, error: fin.error }, { ok: false, reel: null, error: 'this reel could not be made. try again.' });
     assert.equal(res.error, fin.error);
+    assert.equal(fin.usd.toFixed(2), '0.13'); // the engine ran and failed: 2 items x 0.035 + 0.06 still counts against the daily cap
     assert.equal(log.del.length, status === 'failed' ? 2 : 0);
     await gone(path.join(engine, 'worker', 'jobs', JOB.id));
   }
@@ -194,10 +195,38 @@ test('handleJob refuses oversized jobs, bad items and unknown styles before down
     const { s3, log } = fakeS3(), { run, ran } = fakeRun(engine);
     const res = await handleJob(job, { db, s3, run, engine });
     assert.match(res.error, error);
+    assert.equal(db.calls.find(c => c.rpc === 'finish_job').args.usd, null); // nothing was spent
     assert.equal(log.get.length + ran.length, 0);
     assert.ok(log.del.every(k => !k.includes('..')));
   }
   await access(keep); // a genre never becomes part of a deleted path
+});
+
+test('handleJob reports null spend when the download fails before the engine starts', async t => {
+  const engine = await tmpEngine(t);
+  const db = fakeDb({ genres: [{ id: 'recap' }] });
+  const { s3 } = fakeS3(), { run, ran } = fakeRun(engine);
+  s3.get = async () => { throw new Error('storage answered 500'); };
+  await handleJob({ ...JOB, genre: 'recap' }, { db, s3, run, engine });
+  assert.equal(ran.length, 0);
+  assert.equal(db.calls.find(c => c.rpc === 'finish_job').args.usd, null);
+});
+
+test('handleJob deletes the cache files written during the job and keeps older ones', async t => {
+  const engine = await tmpEngine(t);
+  const desc = path.join(engine, 'cache', 'desc'), tts = path.join(engine, 'cache', 'tts');
+  await mkdir(desc, { recursive: true }); await mkdir(tts);
+  const old = path.join(desc, 'owner-v6.json'), day = new Date(Date.now() - 864e5);
+  await writeFile(old, '{}'); await utimes(old, day, day);
+  const db = fakeDb({ genres: [{ id: 'recap' }] });
+  const { s3 } = fakeS3(), fake = fakeRun(engine);
+  const run = async (cmd, args, opts) => {
+    if (cmd === process.execPath) await Promise.all([writeFile(path.join(desc, 'roll-v6.json'), '{}'), writeFile(path.join(tts, 'line.mp3'), 'mp3')]);
+    return fake.run(cmd, args, opts);
+  };
+  await handleJob({ ...JOB, genre: 'recap' }, { db, s3, run, engine });
+  assert.deepEqual(await readdir(desc), ['owner-v6.json']);
+  assert.deepEqual(await readdir(tts), []);
 });
 
 test('handleJob takes not_running from finish_job (a lost reply, then a retry) as finished', async t => {

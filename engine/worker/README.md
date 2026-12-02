@@ -2,7 +2,7 @@
 
 Takes reel jobs from Supabase one at a time and makes them with the engine. Nothing listens on the machine: it asks `claim_job` every 5 s.
 
-For each job it downloads the raw clips to `worker/jobs/{job_id}/media/` (each file dated by when it was taken), runs `node rushes.mjs make ... --clean`, grabs a poster frame 1 s in, uploads `reels/{user_id}/{reel_id}.mp4` and `.jpg`, calls `finish_job`, then deletes the job folder, the `out/` files and the job's `raw/` objects. A failed job gets a short message for the app; its raw clips stay for the second try and go once it has failed for good. On start it adds every engine style to `genres` (new ones get the table's default colour and no line; nothing set in the dashboard is overwritten) and deletes job folders older than a day.
+For each job it downloads the raw clips to `worker/jobs/{job_id}/media/` (each file dated by when it was taken), runs `node rushes.mjs make ... --clean`, grabs a poster frame 1 s in, uploads `reels/{user_id}/{reel_id}.mp4` and `.jpg`, calls `finish_job`, then deletes the job folder, the `out/` files, the `cache/desc` and `cache/tts` files written during the job (older ones stay; a second try pays for describe again) and the job's `raw/` objects. A failed job gets a short message for the app and counts its spend (the engine's report, or the `settings` estimate once the engine has started); its raw clips stay for the second try and go once it has failed for good. On start it adds every engine style to `genres` (new ones get the table's default colour and no line; nothing set in the dashboard is overwritten) and deletes job folders older than a day.
 
 ## Settings
 

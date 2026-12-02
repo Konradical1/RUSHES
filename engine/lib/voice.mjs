@@ -42,15 +42,17 @@ const heard = async (file, age) => {
   return { file, rate: Number(p.streams[0].sample_rate) || 44100, age, dur: Number(p.format.duration) / age };
 };
 
-async function eleven(lines, cfg, dir) {
-  const { voiceId, model, age } = { ...ELEVEN, ...cfg };
+// speed: the style's (style.voice.speed, or eleven.speed), sent only when it is not 1 so the lines already cached keep their keys.
+// ElevenLabs takes 0.7 to 1.2.
+async function eleven(lines, cfg, dir, speed = 1) {
+  const { voiceId, model, age } = { ...ELEVEN, ...cfg }, pace = Math.min(1.2, Math.max(0.7, cfg?.speed ?? speed));
   const out = await pool(lines, 3, async (line, i) => {
     if (!line) return null;
-    const file = await remember(['eleven', voiceId, model, line], 'mp3', async to => {
+    const file = await remember(['eleven', voiceId, model, ...(pace !== 1 ? [pace] : []), line], 'mp3', async to => {
       const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
         method: 'POST',
         headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'content-type': 'application/json' },
-        body: JSON.stringify({ text: line, model_id: model }),
+        body: JSON.stringify({ text: line, model_id: model, ...(pace !== 1 ? { voice_settings: { speed: pace } } : {}) }),
         signal: AbortSignal.timeout(20000),
       });
       if (!res.ok) throw new Error(`ElevenLabs said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
@@ -73,10 +75,10 @@ export const truncated = (dur, line, speed = 1) => dur * speed < 0.22 * noCues(l
 
 // Fish Audio: one call per line, each line with its own voice model (a style can have several speakers).
 export const fishVoice = () => !!process.env.FISH_API_KEY && process.env.RUSHES_TTS !== 'kokoro';
-async function fish(lines, cfgs, dir) {
+async function fish(lines, cfgs, dir, styleSpeed = 1) {
   const out = await pool(lines, 2, async (line, i) => {
     if (!line) return null;
-    const { id, speed = 1 } = cfgs[i].fish;
+    const { id, speed = styleSpeed } = cfgs[i].fish; // a Fish voice's own speed, else the style's
     // The model goes in a header. A missing or misspelled one silently becomes the paid default, so it is always sent.
     // s2.1-pro costs $15 per million bytes of text (about half a cent a reel); s2.1-pro-free is the same model at $0 with no speed promise.
     const call = (model, text) => fetch('https://api.fish.audio/v1/tts', {
@@ -163,7 +165,7 @@ async function raw(lines, { voice, speed = 1, age = 1, eleven: cloud, dir, ...st
   const wantsFish = cfgs.every(c => c.fish);
   if (wantsFish && fishVoice()) {
     try {
-      return await fish(lines, cfgs, dir);
+      return await fish(lines, cfgs, dir, speed);
     } catch (e) {
       console.error(`${String(e.message).split('\n')[0]}. Using the local voice for this reel.`);
     }
@@ -171,7 +173,7 @@ async function raw(lines, { voice, speed = 1, age = 1, eleven: cloud, dir, ...st
     console.error('No FISH_API_KEY in .env: this style is spoken by the free local stand-in voice, not its real meme voice.');
   } else if (cloudVoice() && !(safeVoices() && (style.fish || whos.some(w => cast[w]?.fish)))) {
     try {
-      return await eleven(lines, cloud, dir);
+      return await eleven(lines, cloud, dir, speed);
     } catch (e) {
       console.error(`${String(e.message).split('\n')[0]}. Using the local voice for this reel.`);
     }

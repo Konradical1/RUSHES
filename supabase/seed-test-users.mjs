@@ -1,5 +1,6 @@
 // Makes the three test accounts that the dev-only email sign-in and the end-to-end check use:
 // rushes-test-a and rushes-test-b are friends, rushes-test-c is a stranger to both. Safe to run again.
+// It also makes rushes-test-d, which has not been through onboarding (and is wiped back to that each run).
 // It needs the service-role key, so it runs on your own machine only, never in the app:
 //   SUPABASE_URL=https://<ref>.supabase.co SUPABASE_SERVICE_ROLE_KEY=... TEST_PASSWORD=... node supabase/seed-test-users.mjs
 const { SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: key, TEST_PASSWORD: password } = process.env;
@@ -40,4 +41,10 @@ await call('POST', '/rest/v1/profile_private', Object.values(ids).map((id) => ({
 const [userA, userB] = [ids.a, ids.b].sort();
 await call('POST', '/rest/v1/friendships', [{ user_a: userA, user_b: userB, requested_by: ids.a, status: 'accepted' }]);
 
-console.log('test.a, test.b (friends) and test.c (stranger) are ready:', ids);
+// rushes-test-d has no profile, so signing in with it lands in onboarding. Made new each run: its rows go with it.
+const fresh = 'rushes-test-d@example.com';
+const old = users.find((u) => u.email === fresh);
+if (old) await call('DELETE', `/auth/v1/admin/users/${old.id}`);
+await call('POST', '/auth/v1/admin/users', { email: fresh, password, email_confirm: true });
+
+console.log('test.a, test.b (friends) and test.c (stranger) are ready:', ids, `and ${fresh} is new, for onboarding.`);

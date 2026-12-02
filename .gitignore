@@ -1,17 +1,17 @@
 .env
-node_modules/
-work/
-out/
-cache/
+node_modules
+work
+out
+cache
 .DS_Store
-**/assets/sfx-local/
-**/assets/characters-local/
+**/assets/sfx-local
+**/assets/characters-local
 # a genre's sounds are made by ffmpeg from the recipe in its genre file on first use
 **/assets/genres/**/*.wav
 # the cast list's face model (engine/tools/get-face-model.sh), downloaded, never committed
-engine/assets/models/
+engine/assets/models
 # music whose site forbids re-posting the bare file: engine/tools/get-music.sh fetches it
-**/assets/music/local/
+**/assets/music/local
 
 # local only
 docs/video-transcripts-local/

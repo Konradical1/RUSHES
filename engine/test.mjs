@@ -422,8 +422,12 @@ assert.ok(Math.abs(frozen.start + frozen.effects.find(e => e.kind === 'freeze').
 const endFace = { ...faceClip, id: 'v4', dur: 15.3, desc: desc({ kind: 'video', best_start: 14, moments: [{ t0: 9, t1: 11, what: 'a' }, { t0: 14, t1: 15.3, what: 'leans in' }], faces: [{ t0: 14, t1: 15.3, what: 'leans in, mouth open', funny: 4 }] }) };
 const ko = timeline({ title: '', end_card: '', beats: [{ say: 'h', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { say: 'x', text: '', hold: 2, shots: [{ item: 'v4', start: 14 }], effects: [{ kind: 'freeze', at: -1 }] }] }, [...items, endFace], [1, 0.5].map(dur => ({ file: 'v.wav', dur, rate: 24000, age: 1 })), styles.fight.look, null).shots.at(-1);
 assert.ok(Math.abs(ko.start + ko.effects.find(e => e.kind === 'freeze').at - 14.65) < 0.01, `freeze frame at ${ko.start} + ${ko.effects[0].at}`);
-// fight's result frame: never past its clip's footage, and back on the last face seen up to 0.6 s before
-for (const [at, boxes, want] of [[4, [], 2.9], [2.5, [{ t: 4 }], 2], [2.5, [{ t: 3.5 }], 2.5]]) {
+// every genre's freeze stays inside its clip's footage, off its last three frames, however late the line's last word falls
+const short = { ...faceClip, id: 'v5', dur: 3, desc: desc({ kind: 'video' }) };
+const late = timeline({ title: '', end_card: '', beats: [{ say: 'h', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { say: 'x', text: '', hold: 2, shots: [{ item: 'v5', start: 1 }], effects: [{ kind: 'freeze', at: -1 }] }] }, [...items, short], [1, 4].map(dur => ({ file: 'v.wav', dur, rate: 24000, age: 1 })), styles.fight.look, null).shots.at(-1);
+assert.ok(late.start + late.effects[0].at <= 3 - 3 / 30 + 1e-6, `freeze frame at ${late.start} + ${late.effects[0].at} in a 3 s clip`);
+// fight's result frame: back on the last face seen up to 0.6 s before
+for (const [at, boxes, want] of [[2.5, [{ t: 4 }], 2], [2.5, [{ t: 3.5 }], 2.5]]) {
   const fl = { shots: [{ kind: 'video', t0: 0, dur: 2 }, { kind: 'video', b: 1, t0: 2, dur: 4, clip: 5, start: 2, boxes, effects: [{ kind: 'freeze', at }] }], music: [], fx: [] };
   styles.fight.mix(fl, { beats: [{ say: '' }, { say: '' }] });
   assert.ok(Math.abs(fl.shots[1].effects[0].at - want) < 0.01, `fight freeze ${at} → ${fl.shots[1].effects[0].at}`);
@@ -559,9 +563,12 @@ for (const [id, s] of Object.entries(styles)) if (s.fits) for (const roll of [[]
 // reality: someone doing things over hours is a recap; one scene (all within two hours) gets the tonight episode
 {
   const re = styles.reality, at = (id, h) => ({ id, kind: 'video', dur: 5, taken: new Date(Date.UTC(2026, 0, 1, h)).toISOString(), desc: desc({ kind: 'video', people_count: 1 }) });
-  assert.deepEqual(re.fits([at('a', 9), at('b', 12), at('c', 20)]).sub, 'previously');
+  const chat = { ...at('b', 12), kind: 'photo', desc: desc({ kind: 'screenshot', said_in_chat: ['no way you lift that canoe'] }) };
+  assert.deepEqual(re.fits([at('a', 9), chat, at('c', 20)]).sub, 'previously');
   const one = re.fits([at('a', 9), at('b', 9), at('c', 10)]);
   assert.ok(!one.ok && one.sub === 'tonight', one.why);
+  // a recap with nothing to turn on (no doubt, dare or claim before a later clip) is the tonight episode: "But then..." needs a set-up
+  assert.deepEqual([re.fits([at('a', 9), at('b', 12), at('c', 20)]).sub, re.fits([at('a', 9), at('c', 20), chat]).sub], ['tonight', 'tonight']);
 }
 // time cards: a chat with a clip hours after it is a thread to time; a roll shot within the hour, or with nothing that comes back, gets the
 // plain scene. A card's words say what they spell (drawn a letter at a time), and the bubble reveal starts only when the card is gone.
@@ -586,6 +593,52 @@ for (const f of ['assets/music/beds.json', 'assets/music/CREDITS.md', 'tools/get
 assert.ok(existsSync(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' })));
 assert.equal(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' }), path.join(engine, 'assets', 'sfx', 'fight', 'crowd-roar.m4a'));
 assert.match(soundFile(engine, 'fight', 'bell', { synth: 'sine=f=900', secs: 1 }), /assets\/genres\/fight\/bell-[0-9a-f]{8}\.wav$/);
+{
+  // sound, voice and privacy. Notes with no names analysis for the words the phone heard (null: made from another transcript; or none at
+  // all) never play a capitalised name-like word: it is bleeped out of heard and the clip is quiet over that line.
+  const { finishNotes } = await import('./lib/score.mjs'), { namedSpans } = await import('./lib/censor.mjs');
+  for (const heard_names of [null, undefined]) {
+    const it = { id: 'v9', kind: 'video', dur: 6, hasAudio: true, desc: { ...desc({ kind: 'video', heard: [{ t0: 2.3, t1: 3.8, text: 'Sam B., you took my canoe.' }] }), heard_names } };
+    finishNotes([it]);
+    assert.ok(!/Sam/.test(it.desc.heard[0].text) && it.desc.heard[0].bleeped, it.desc.heard[0].text);
+    assert.deepEqual(namedSpans({ start: 0, dur: 6 }, it), [[2.2, 3.9]]);
+  }
+  // a name the transcript writes in lowercase is still a name; "Will" is a name, not an everyday word
+  const { bleepHeard, guessNames } = await import('./lib/score.mjs'), lower = { heard: [{ t0: 1, t1: 2.5, text: 'Yo sam, give it back' }], heard_names: ['Sam'] };
+  assert.deepEqual([bleepHeard(lower)[0].text, namedSpans({ start: 0, dur: 6 }, { desc: { heard: bleepHeard(lower) } })], ['Yo [bleep], give it back', [[0.9, 2.6]]]);
+  assert.ok(guessNames([{ text: 'Will, give it back' }]).includes('Will'));
+  // the guess only quiets the clip: the narrator's own words stay, and a doubt said aloud still reads as one
+  const { bleepNames } = await import('./lib/cast.mjs'), { threadOf } = await import('./lib/looks.mjs');
+  const stale = { id: 'v8', kind: 'video', dur: 6, desc: { ...desc({ kind: 'video', heard: [{ t0: 1, t1: 2, text: 'Ahh! In here, come on.' }, { t0: 3, t1: 4, text: 'Never gonna lift that canoe.' }] }), heard_names: null } };
+  finishNotes([stale]);
+  const ring = { title: '', end_card: '', beats: [{ say: 'In the red corner.', text: '', label: '', shots: [{ item: 'v8', start: 0 }] }] };
+  assert.ok(!bleepNames(ring, [stale]) && threadOf([stale, { id: 'v7', kind: 'video' }]) === stale, ring.beats[0].say);
+  // a chat's bubbles are drawn from its lines: a name heard in a clip that nobody tagged is taken out of them too
+  const chatItem = { id: 'p8', kind: 'photo', desc: desc({ kind: 'screenshot', said_in_chat: ['Sam you will never lift it'] }) };
+  bleepNames(ring, [{ ...stale, desc: { ...stale.desc, heard_names: ['Sam'] } }, chatItem]);
+  assert.ok(!chatLines(chatItem.desc.said_in_chat).some(l => /Sam/.test(l)), chatItem.desc.said_in_chat[0]);
+  // a CC BY recording the reel plays carries its credit line into the report; a CC0 or public-domain one has none; every bed names its licence
+  const { soundCredit } = await import('./lib/sounds.mjs');
+  assert.deepEqual(['fight/crowd-roar.m4a', 'fight/crowd-murmur.m4a', 'fight/applause.m4a', 'truecrime/typewriter1.m4a', 'timecards/steel-guitar.m4a'].map(f => /CC BY 4\.0/.test(soundCredit(path.join(engine, 'assets', 'sfx', f)) ?? '')), [true, true, false, false, false]);
+  for (const x of Object.values(beds).flat()) assert.match(x.credit ?? '', /CC0|CC[ -]BY|public domain/i, `${x.file} has no credit naming its licence`);
+  // a style's eleven.voice_settings reach ElevenLabs with the speed; with neither nothing is sent (cached lines keep their keys)
+  const { elevenSettings } = await import('./lib/voice.mjs');
+  assert.deepEqual([elevenSettings({ voice_settings: { stability: 0.3, style: 0.4 }, speed: 0.9 }), elevenSettings({ speed: 1 }), elevenSettings(styles.nature.voice.eleven)], [{ stability: 0.3, style: 0.4, speed: 0.9 }, null, null]);
+  // a variable font draws every weight: no warning that it does not
+  const warned = [], warn = console.warn;
+  console.warn = m => warned.push(m);
+  text('Sam', { font: 'Jost', weight: '350', size: 48 });
+  console.warn = warn;
+  assert.deepEqual(warned, []);
+  // two lines break by meaning: at the comma when both halves fit, never after a short word; align left lines up their left edges
+  const says = (s, st = {}) => textCanvas(s, { font: 'TikTok Sans', size: 48, maxWidth: 730, ...st }).says;
+  assert.deepEqual(says('Five days later, the filter was back on the canoe.'), ['Five days later,', 'the filter was back on the canoe.']);
+  for (const l of says('Sam carried the heavy canoe all the way down to the lake and back').slice(0, -1)) assert.doesNotMatch(l, /\b(a|the|to|of|in|on|at|with|and|or|but|for|was|is)$/i);
+  assert.ok(says('We said we would be back by six, but the canoe had other plans.')[0].includes(' '), 'no lone first word for a comma');
+  const left = textCanvas('Sam carried the canoe, then the paddles.', { font: 'TikTok Sans', size: 48, maxWidth: 600, align: 'left' }), px = left.getContext('2d').getImageData(0, 0, left.width, left.height).data;
+  const edge = (y0, y1) => { for (let x = 0; x < left.width; x++) for (let y = y0; y < y1; y++) if (px[(y * left.width + x) * 4 + 3] > 128) return x; };
+  assert.ok(left.lines === 2 && Math.abs(edge(0, left.height >> 1) - edge(left.height >> 1, left.height)) <= 3, `${left.lines} lines`);
+}
 
 // a Fish line under 0.22 s a word at speed 1 was cut short (cues are not words): it is asked for again without its cues
 const cold = '[soft tone] Tuesday. [break] The camera was the last thing to see the cat. [worried] Nobody asked why.';
@@ -617,8 +670,8 @@ assert.deepEqual(chatLines(said4), ['no way', 'you will fall']);
 assert.deepEqual(chatLines(said4, 'They wrote that the ladder is too tall.'), ['that ladder is too tall']);
 assert.deepEqual(chatLines(['a'.repeat(50), 'b'.repeat(40)]), ['b'.repeat(40)], '80 characters at most');
 assert.deepEqual(chatLines(['that ladder is too tall', 'you will fall', 'no'], 'No one listened. They climbed it.'), ['you will fall', 'no'], 'a one-word bubble is not quoted by a line that holds the word');
-assert.equal(+chatNeed(['that ladder is too tall']).toFixed(2), +(0.15 + readTime('that ladder is too tall')).toFixed(2));
-assert.equal(+chatNeed(['no way', 'you will fall']).toFixed(3), +(0.15 + 0.25 + 6 / 15 + readTime('you will fall')).toFixed(3));
+assert.equal(+chatNeed(['that ladder is too tall']).toFixed(2), +readTime('that ladder is too tall').toFixed(2), 'the first bubble lands on the cut');
+assert.equal(+chatNeed(['no way', 'you will fall']).toFixed(3), +(0.25 + 6 / 15 + readTime('you will fall')).toFixed(3));
 {
   const P = (id, more = {}) => ({ id, kind: 'photo', dur: 0, file: `${id}.jpg`, desc: desc(more) });
   const pRoll = [P('p1'), P('p2'), P('p3'), P('p4'), P('ch', { kind: 'screenshot', said_in_chat: ['that ladder is too tall'] }), P('ch2', { kind: 'screenshot', said_in_chat: ['you are not climbing that ladder', 'no'] }),
@@ -650,6 +703,16 @@ assert.equal(+chatNeed(['no way', 'you will fall']).toFixed(3), +(0.15 + 0.25 + 
   const cardShot = card.shots.find(s => s.kind === 'card'), r = readTime('Two hours later', { caps: true });
   assert.ok(cardShot.dur >= r - 1e-9 && cardShot.dur <= r + 1 + 1e-9);
   assert.deepEqual(card.shots.filter(s => s.b === 2).map(s => +s.dur.toFixed(2)), [2.2, 2.2], '0.45 + 3.5 + 0.45 s is room for two shots');
+  // a card the line reads out fast still stays up its own reading time from the cut; a chat over two beats in a row is waited for once
+  const quick = timeline(plan([B('They gather.', 'p1'), { say: 'Two hours later.', text: '', shots: [], card: { kind: 'time', text: 'Two hours later' } }, B('It holds.', 'p3')]), pRoll, [V(1.5), V(0.6), V(1)], { ...nat, gap: 0.1 }, null);
+  assert.ok(quick.shots.find(s => s.kind === 'card').dur >= r - 1e-9, `card up ${quick.shots.find(s => s.kind === 'card').dur} of ${r}`);
+  const twice = timeline(plan([B('They gather.', 'p1'), B('One of them brings a ladder.', 'ch'), B('Then another one.', 'ch'), B('It holds.', 'p3')]), pRoll, [V(1.5), V(2), V(1.2), V(1)], nat, null);
+  assert.ok(twice.vos[2].t0 - (twice.vos[1].t0 + twice.vos[1].dur) < 1 && twice.shots.filter(s => s.card?.kind === 'chat').length === 1, 'one chat shot, read once');
+  // the chat's caption, label and bubbles are one block centred both ways in the safe area, landing on the cut
+  const block = chatThread(['you are not climbing that ladder', 'no'], { t0: 5, dur: 4, caption: 'PRE-FIGHT' }), lo = Math.min(...block.map(l => l.y)), hi = Math.max(...block.map(l => l.y + l.image.height));
+  const wide = block.filter(l => l.name === 'chat bubble').sort((p, q) => q.image.width - p.image.width)[0];
+  assert.ok(Math.abs((lo + hi) / 2 - (SAFE.y0 + SAFE.y1) / 2) < 2 && Math.abs(wide.x + wide.image.width / 2 - 540) < 2 && block[0].t0 === 5, JSON.stringify([lo, hi]));
+  assert.ok(chatThread(chatLines(['https://example.com/canoe', '😂']), { t0: 1, dur: 2 }).every(l => Number.isFinite(l.x)), 'a chat with no lines left still has a place');
   // a wordless montage keeps every picture, each up at least 1.2 s
   const mont = timeline(plan([B('They gather.', 'p1'), { say: '', text: '', hold: 1, shots: ['p2', 'p3', 'p4'].map(item => ({ item, start: 0 })) }, B('It holds.', 'p3')]), pRoll, [V(1.5), null, V(1)], nat, null);
   assert.deepEqual(mont.shots.filter(s => s.b === 1).map(s => +s.dur.toFixed(2)), [1.2, 1.2, 1.2]);
@@ -702,10 +765,10 @@ assert.equal(+chatNeed(['no way', 'you will fall']).toFixed(3), +(0.15 + 0.25 + 
 // the genres' dress, laid over a timeline the way rushes.mjs calls it (a made-up roll of photos)
 const gRoll = ['g1', 'g2', 'g3', 'g4'].map(id => ({ id, kind: 'photo', dur: 0, file: `${id}.jpg`, desc: desc() }));
 const gLine = dur => ({ file: 'v.wav', dur, rate: 24000, age: 1 }), gBeat = (say, item, label = '') => ({ say, text: '', label, hold: 2, shots: [{ item, start: 0 }] });
-const dressOf = async (id, tl, { owner = '', look = styles[id].look } = {}) => {
+const dressOf = async (id, tl, { owner = '', look = styles[id].look, faces = [] } = {}) => {
   const byId = new Map(gRoll.map(i => [i.id, i])), plan = { title: '', end_card: '', beats: tl.beats };
   tl.layers = (await styles[id].dress({ W: 1080, H: 1920, total: tl.total, plan, owner, look, facts: facts(gRoll),
-    shots: tl.shots.map(s => ({ t0: s.t0, dur: s.dur, kind: s.kind, b: s.b, beat: tl.beats[s.b], item: byId.get(s.item) ?? null, start: s.start ?? 0, hook: s.hook, payoff: s.payoff, faces: [], effects: s.effects ?? [], card: s.card ?? null })),
+    shots: tl.shots.map(s => ({ t0: s.t0, dur: s.dur, kind: s.kind, b: s.b, beat: tl.beats[s.b], item: byId.get(s.item) ?? null, start: s.start ?? 0, hook: s.hook, payoff: s.payoff, faces, effects: s.effects ?? [], card: s.card ?? null })),
     lines: tl.vos.map(v => ({ t0: v.t0, t1: v.t0 + v.dur, text: v.text, who: v.who, b: v.b })), captions: tl.texts.map(x => ({ ...x })) })).filter(l => l.tint || ((l.image || l.frames?.length) && l.t1 > l.t0));
   return tl.layers;
 };
@@ -718,6 +781,12 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
   assert.ok(!pass.some(l => /\$/.test(saidBy(l) ?? '')), 'no cash');
   const slot = pass.filter(l => l.name === 'objective' || l.name === 'subtitle').sort((a, b) => a.t0 - b.t0);
   assert.ok(slot.filter(l => l.name === 'objective').length === 2 && slot.every((l, i) => !slot[i + 1] || l.t1 <= slot[i + 1].t0 + 1e-9), 'one text at a time');
+  // two beats in a row on the same photo fold into one shot: the second beat's line still dresses, and the end screen comes
+  const fold = timeline({ title: '', end_card: '', beats: [gBeat('Got a job.', 'g1', 'Canoe run'), gBeat('Lift the canoe.', 'g3', 'Lift the canoe.'), gBeat('Carry it down.', 'g3', 'Carry it down.'), gBeat('Fine.', 'g4', 'PASSED')] }, gRoll, [gLine(1.2), gLine(1.2), gLine(1.2), gLine(0.6)], mi.look, null);
+  assert.ok((await dressOf('mission', fold)).some(l => saidBy(l) === 'mission passed!'), 'a folded beat keeps the dressing');
+  // a face from y 900 down pushes the subtitle line up off it; "mission passed!" is on the type scale and inside the safe width
+  const faced = await dressOf('mission', tl, { faces: [{ x: 300, y: 900, w: 480, h: 600 }] }), end = faced.find(l => l.name === 'mission passed');
+  assert.ok(faced.filter(l => l.name === 'subtitle' || l.name === 'objective').every(l => l.y + l.image.height <= 1000) && end.image.size === 84 && end.x >= SAFE.x0 && end.x + end.image.width <= SAFE.x1);
   // the day card marks a new day, but never one his line already names (the same fact twice on screen)
   ['2026-11-29T13:00:00', '2026-11-30T16:00:00', '2026-12-01T10:00:00', '2026-12-01T11:00:00'].forEach((t, i) => { gRoll[i].taken = t; });
   const wk = timeline({ title: '', end_card: '', beats: [gBeat('Checking in.', 'g1'), gBeat('Monday. Now you dance.', 'g2'), gBeat('Now you read a book on the stairs.', 'g3'), gBeat('Fine.', 'g4')] }, gRoll, [gLine(1.2), gLine(1.6), gLine(2.6), gLine(0.6)], mi.look, null);
@@ -739,6 +808,61 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
   const ls = await dressOf('reality', tl, { owner: 'Sam' });
   assert.deepEqual(ls.find(l => /canoe was back/.test(l.name ?? '')).image.says, ['Five days later,', 'the canoe was back on the car.']);
   for (const l of ls.filter(l => l.image && l.image.width < 1080)) assert.ok(l.x + (l.image.margin ?? 0) / 2 >= SAFE.x0 && l.x + l.image.width - (l.image.margin ?? 0) / 2 <= SAFE.x1, `${l.name} leaves the safe width`);
+}
+{
+  // fight: both corner names at one size on the scale, no owner's name on any graphic, and the chat in the labels' face (two faces a reel)
+  const tape = { say: "And in the blue corner... a friend's doubt.", text: '', hold: 2, shots: [], card: { kind: 'tape', text: "A friend's doubt" } };
+  const tl = timeline({ title: '', end_card: '', beats: [gBeat('In the red corner...', 'g1'), tape, gBeat('Red corner wins.', 'g2', 'RED CORNER, by a mile')] }, gRoll, [gLine(1.2), gLine(2), gLine(1)], styles.fight.look, null);
+  const ls = await dressOf('fight', tl, { owner: 'Sam' }), [red, blue] = ['tape red', 'tape blue'].map(n => ls.find(l => l.name === n).image.size);
+  assert.ok(red === blue && [112, 84, 64].includes(red) && !ls.some(l => /SAM/i.test(saidBy(l) ?? '')) && styles.fight.look.chat.font === 'Barlow Condensed', `${red} ${blue}`);
+}
+{
+  // true crime: a long subtitle's plate stays in the safe width; the hook's time super is whole and silent on the first frame (the
+  // thumbnail), and none is drawn when faces fill every band it could take
+  gRoll.forEach((it, i) => { it.taken = `2026-11-2${i + 1}T19:0${i}:00`; });
+  const tl = timeline({ title: '', end_card: '', beats: [gBeat('One Tuesday evening, Sam carried the heavy canoe all the way down to the lake.', 'g1'), gBeat('The night before, a friend said it could not be done.', 'g2'), gBeat('It was.', 'g3')] }, gRoll, [gLine(4), gLine(3), gLine(1)], styles.truecrime.look, null);
+  const ls = await dressOf('truecrime', tl), hook = ls.find(l => l.name === 'time' && l.t0 === 0);
+  assert.ok(ls.filter(l => l.name === 'subtitle').every(l => l.x >= SAFE.x0 && l.x + l.image.width <= SAFE.x1) && hook.enter === 'cut' && !hook.sound);
+  assert.ok(!(await dressOf('truecrime', tl, { faces: [{ x: 300, y: 0, w: 480, h: 1100 }] })).some(l => l.name === 'time'), 'no super over the eyes');
+  gRoll.forEach(it => delete it.taken);
+}
+
+// fallback variants: the day's rotation never picks one, fits() or --sub does; a fallback is one moment (no clip count to fill, no clip
+// in three beats), and the full framing needs a thread (a chat, or a doubt said aloud, before a later clip), never a place that comes back
+{
+  const tc = styles.truecrime, fb = brief(roll, tc, { sub: 'record' });
+  assert.deepEqual([0, 1, 2, 3].map(seed => brief(roll, tc, { seed }).limits.subs[0]), ['case', 'case', 'case', 'case']);
+  assert.deepEqual([fb.limits.fallback, fb.limits.minBeats, fb.limits.spineMax], [true, 2, 2]);
+  assert.match(fb.text, /plain variant[\s\S]*may simply say when and where/);
+  for (const [id, s] of Object.entries(styles)) if (s.fits) assert.ok(s.subs.find(v => v.id === s.fits([]).sub)?.fallback, `${id}: its fallback is marked fallback`);
+  const vs = [1, 2, 3].map(k => ({ id: `v${k}`, kind: 'video', dur: 6, file: `v${k}.mov`, taken: `2026-11-2${k}T10:00`, epoch: k, origin: 'camera', desc: desc({ kind: 'video', moments: [{ t0: 1, t1: 4, what: 'swings' }] }) }));
+  const one = { premise: 'Someone swings at a ball in the garden.', spine: ['v3'], sub: 'record', title: 'The Swing', end_card: '', beats: [beat('hook', '', 'One morning, in the garden.', [['v3', 0]]), beat('setup', '', 'They try once.', [['v3', 1]]), beat('payoff', 'therefore', 'Then they swing.', [['v3', 3]])] };
+  const lf = brief(vs, tc, { sub: 'record' }).limits, lcase = brief(vs, tc).limits, found = lint(repair(one, vs, lf), vs, lf).join('\n');
+  assert.ok(/v3 shows in 3 beats/.test(found) && !/good clips/.test(found), found);
+  assert.match(lint(repair(one, vs, lcase), vs, lcase).join('\n'), /only 1 of the roll's 3 good clips/);
+  const at = (id, kind, h, over = {}) => ({ id, kind, dur: kind === 'video' ? 8 : 0, taken: `2026-11-24T${String(h).padStart(2, '0')}:00`, place: 'place A', desc: desc({ kind, moments: kind === 'video' ? [{ t0: 1, t1: 3, what: 'w' }] : [], ...over }) });
+  const back = [at('a', 'video', 9), at('b', 'photo', 12), at('c', 'video', 20)];
+  assert.deepEqual([tc.fits(back).sub, tc.fits([at('a', 'video', 9, { heard: [{ t0: 1, t1: 2, text: 'You will never land it' }] }), ...back.slice(1)]).sub], ['record', 'case']);
+  // P6: the beat before the payoff on the payoff's clip needs footage of its own before the payoff starts
+  const b6 = (role, say, item, start) => ({ role, say, text: '', label: '', hold: 2, shots: [{ item, start }] });
+  const p6 = s => planPace({ beats: [b6('hook', 'In the red corner...', 'c01', 0), b6('turn', 'Round one.', 'c03', 0.7), b6('payoff', 'Still going.', 'c03', s)] }, usable, {}).join('\n');
+  assert.ok(/beat 2 and the payoff both play c03, but the payoff starts 1\.9 s/.test(p6(1.9)) && !/both play/.test(p6(12)));
+  // P7: a payoff that starts inside the hook's footage of the same clip, or a clip too short for both, replays the hook
+  const p7 = (item, s) => planPace({ beats: [b6('hook', 'In the red corner...', item, 0), b6('payoff', 'Still going.', item, s)] }, usable, {}).join('\n');
+  assert.deepEqual([p7('c03', 0), p7('c02', 1), p7('c03', 12)].map(x => /replays the hook's footage/.test(x)), [true, true, false]);
+  assert.ok(!styles.fight.lint({ sub: 'exhibition', beats: [b6('hook', 'x', 'c01', 0), { ...b6('payoff', 'y', 'c02', 0), label: 'DRAW, no contest' }] }, { usable }).some(x => /beat 1 shows/.test(x)), 'a short bout gives its walkout another item');
+  // lint: a roast's chained "-ass" words are not a list; "hooded" is clothes; the mission contact never talks about the picture
+  const said = say => lint({ title: '', end_card: '', beats: [beat('hook', '', say, [['c03', 0]])] }, usable, { you: true }).join('\n');
+  assert.deepEqual([/list of three/.test(said('Look at you, canoe-dragging-ass, lake-staring-ass dude, paddle up.')), /list of three/.test(said('A canoe, a paddle, and a lake.'))], [false, true]);
+  assert.match(said('Someone in a hooded top waits.'), /names "hooded"/);
+  assert.match(styles.mission.lint({ sub: 'roam', beats: [{ label: '', say: 'A cat walks across the shot.' }] }).join('\n'), /talks about "the shot"/);
+  // pace: a fragment of four words or fewer may run fast (Fish says them at about 4.7 a second); a card's own words drawn as a layer are the card's
+  const base = { total: 12, musicLed: false, talkMax: 1, shots: [{ t0: 0, dur: 12, kind: 'photo', b: 0 }], texts: [], layers: [] };
+  const quick = n => pace({ ...base, vos: [{ t0: 1, dur: n / 5, text: Array(n).fill('go').join(' '), b: 0 }] }, {}).breaks.join('\n');
+  assert.deepEqual([/words a second/.test(quick(4)), /words a second/.test(quick(5))], [false, true]);
+  const carded = { ...base, vos: [], shots: [{ t0: 0, dur: 2, kind: 'photo', b: 0 }, { t0: 2, dur: 3, kind: 'card', b: 1, card: { kind: 'time', text: 'Two hours later' } }, { t0: 5, dur: 7, kind: 'photo', b: 2 }], layers: [{ image: text('TWO HOURS LATER'), t0: 2.1, t1: 5 }] };
+  assert.deepEqual(pace(carded, {}).texts.map(x => x.kind), ['card']);
+  assert.match((await import('./lib/looks.mjs')).CAPTION_VOICE, /A day or an hour in one caption at most/);
 }
 
 // ffmpeg, whisper and the Swift tools read other people's files: no key of any kind reaches them

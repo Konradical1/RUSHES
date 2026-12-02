@@ -181,8 +181,12 @@ warm?.catch(() => {});
 
 // A saved plan skips the writer entirely: free, so the look of a reel can be worked on by rendering the same plan again.
 const planFile = flag('plan');
+// A genre may say whether its framing maps onto this roll: fits(usable) gives { ok, why, sub }. When it does not fit, the variant it names
+// (its plainest fallback) is written instead, unless --sub asks for one. The report carries the answer.
+const fit = style.fits?.(items.filter(i => i.desc && !i.desc.sensitive)) ?? null;
+if (fit && !fit.ok) console.log(`${style.name}: this roll does not fit (${fit.why})${fit.sub ? `, so the "${fit.sub}" variant is used` : ''}`);
 const plan = planFile ? JSON.parse(await readFile(path.resolve(planFile), 'utf8')) : await story(items, style, {
-  sub: subFlag, model, effort: flag('effort', 'medium'),
+  sub: subFlag === 'auto' && fit && !fit.ok && fit.sub ? fit.sub : subFlag, model, effort: flag('effort', 'medium'),
   seed: Math.floor(Date.now() / 864e5), // a style with several variants moves to the next one each day
   used: flag('used', '').split('|').filter(Boolean),
   sfx: Object.entries(sfx).map(([name, e]) => ({ name, when: e.when ?? '' })),
@@ -263,6 +267,7 @@ const WHERE = { ingest: 'phone', describe: 'server, AI', story: 'server, AI', vo
 const total = Object.values(t.ms).reduce((a, b) => a + b, 0);
 const report = {
   out, style: styleId, sub: plan.sub, title: plan.title, premise: plan.premise, spine: plan.spine ?? null, seconds: tl.total, model,
+  fits: fit, // null when the genre has no fits(); else { ok, why, sub }
   items: items.length, items_in_roll: inRoll, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
   ms: { ...t.ms, total }, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
   usd: +(spend.usd + voiceUsd()).toFixed(5), voice_usd: +voiceUsd().toFixed(5), spend: spend.stages, // usd is all the reel paid for, so a daily cap sees the voice too

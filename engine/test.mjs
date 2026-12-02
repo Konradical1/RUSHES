@@ -543,6 +543,12 @@ for (const [k, b] of Object.entries(beds)) {
 // every style's bed is a key there; every committed track is in a list (an unused one only bloats the public repo);
 // no Free Music Archive file URL is in the repo (FMA forbids deep links to its files: we cite track pages)
 for (const [id, s] of Object.entries(styles)) assert.ok(!s.bed || s.bed in beds, `${id}: no bed "${s.bed}" in beds.json`);
+// fits(): a genre that has one answers { ok, why } for any roll, an empty one too, and a fallback it names is one of its variants.
+for (const [id, s] of Object.entries(styles)) if (s.fits) for (const roll of [[], [{ id: 'p01', kind: 'photo', dur: 0, desc: desc() }]]) {
+  const f = s.fits(roll);
+  assert.ok(typeof f.ok === 'boolean' && typeof f.why === 'string', `${id}: fits() gives { ok, why }`);
+  assert.ok(f.ok || !f.sub || s.subs.some(v => v.id === f.sub), `${id}: fits() names a variant that does not exist`);
+}
 const used = new Set(Object.values(beds).flat().map(x => x.file));
 assert.deepEqual(readdirSync(path.join(engine, 'assets', 'music')).filter(f => f.endsWith('.m4a') && !used.has(f)), [], 'tracks no list uses');
 for (const f of ['assets/music/beds.json', 'assets/music/CREDITS.md', 'tools/get-music.sh']) assert.ok(!readFileSync(path.join(engine, f), 'utf8').includes('files.freemusicarchive.org'), f);

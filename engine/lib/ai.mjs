@@ -510,7 +510,7 @@ THIS REEL
 - The roll covers ${span}.
 - ${n} usable items: ${f.clips} clips and ${n - f.clips} stills.
 - ${minBeats} to ${maxBeats} ${cast.length ? 'lines' : 'beats'}. The software holds each one long enough to watch and read.
-- The spine: ${spineMax === 2 ? '1 or 2 items' : `2 to ${spineMax} items`}. ${style.voice ? 'Leave the rest out, or flash two or three of them by in one wordless montage beat.' : 'Captions go only on spine items; other clips may play between them without words.'}${words ? `\n- Narration budget: at most ${words} words across all beats together. Count them.` : ''}${used.length ? `\n- This person's earlier reels already used these titles, planted words and closing lines. Do not use any of them again: ${used.map(u => `"${String(u).slice(0, 60)}"`).join(', ')}.` : ''}
+- The spine: ${spineMax === 2 ? '1 or 2 items' : `2 to ${spineMax} items`}. ${style.voice ? 'Leave the rest out, or flash two or three of them by in one wordless montage beat.' : 'Captions go only on spine items; other clips may play between them without words.'}${words ? `\n- Narration budget: at most ${words} words across all beats together, so most lines are short. Count them.` : ''}${used.length ? `\n- This person's earlier reels already used these titles, planted words and closing lines. Do not use any of them again: ${used.map(u => `"${String(u).slice(0, 60)}"`).join(', ')}.` : ''}
 
 FACTS (true, computed from the files; use them freely)
 - ${n} items. ${timed.length ? `Earliest: ${timed[0].id}, ${dateOf(timed[0].taken)}, ${whenOf(timed[0].taken)}. Latest: ${timed.at(-1).id}, ${dateOf(timed.at(-1).taken)}, ${whenOf(timed.at(-1).taken)}.` : ''}
@@ -927,7 +927,8 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // A genre may add its own rule check (style.lint), run with the engine's every time.
     const check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, { owner: b.limits.me || b.limits.owner }) ?? [])]; // me: a tagged owner
     let issues = check(plan);
-    let drafts = 1;
+    const firstIssues = issues;
+    let drafts = 1, rewrite = null; // what the rewrite broke when it was not kept, for the report
     // A second pass only when the rule check found something. (A draft written without thinking used to get one too: at medium effort
     // that is most drafts, and it doubled the cost, 8 cents against 4 on a real roll. `thought` is still in the report.)
     if (issues.length) {
@@ -939,7 +940,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
         drafts = 2;
         // Kept only if it is at least as clean and did not get there by throwing the reel away. A hard-limit break (looks, "you", he/she) outweighs any number of others.
         const h = hard(left) - hard(issues);
-        if ((h < 0 || (h === 0 && left.length <= issues.length)) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; }
+        if ((h < 0 || (h === 0 && left.length <= issues.length)) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; } else rewrite = left;
       } catch { /* keep the first draft */ }
     }
     // A hard-limit break that survived the rewrite is never rendered: he/she become "they", and a sentence about looks or "you" is cut.
@@ -952,7 +953,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       bleepNames(plan, usable, { tags, owner: b.limits.me || b.limits.owner }); // a stray name becomes [bleep], a misplaced one "someone"
       issues = check(plan);
     }
-    return { ...plan, issues, drafts, thought: first.thought, effort };
+    return { ...plan, issues, firstIssues, rewrite, drafts, thought: first.thought, effort };
   } catch (e) {
     console.error(`story failed (${String(e.message).split('\n')[0]}), using the plain cut`);
     return { ...fallbackPlan(usable, style), issues: [], drafts: 0, fallback: true };

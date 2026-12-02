@@ -244,7 +244,7 @@ An upbeat teen-sitcom "previously on": a bright announcer with a smile in the vo
 - A chat that doubts what the payoff shows is the drama. It goes on a card beat right before the payoff: card {kind: "text", text: the doubting line copied exactly, in quotation marks}, shots [], and say gives when and who wrote it, then the line ("The next morning, a friend writes: <the line>").
 - The payoff is the turn: "Coming up:" and at most four more words, cut off by the show's sting, so it ends on a dash. It names what is coming, never how it ends. Start about two and a half seconds before the moment, so the moment lands after the sting. No effects.
 - A face scored 4 or 5 on a recap beat may get a freeze at -1. One freeze and one punch at most.
-- Often the turn is the only joke. The best one answers the chat or picks up its word.
+- Often the turn is the only joke. After a chat, the turn answers it with a word from the chat.
 
 From other rolls, never reuse: "Saturday, 6 pm. Pizza from scratch." "Coming up: the dog's turn—"`,
   label: `The name strap, on the beat where the main character first appears: the plain role their action gives them ("the baker"), at most three words, no joke. One in the reel at most, never on the hook, the payoff or a card; "" on every other beat. Never a name, a look, clothes, a face or a filter.`,

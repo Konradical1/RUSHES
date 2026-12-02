@@ -80,7 +80,7 @@ An elderly British naturalist who has narrated wildlife films for sixty years is
 - Third person, present tense. People are "the pack", "two of them", "one of them", "the other". Never a word for anyone's age. who is "".
 - Everything is in say. text is "" on every beat and end_card is "".
 - The hook line is over the wind-up to the payoff and promises it without giving it away.
-- Whole spoken sentences, at most twelve words a line. Numbers and times spelled out: "seven in the morning". One shot per beat.
+- Whole spoken sentences, most of them short. Numbers and times spelled out: "seven in the morning". One shot per beat.
 - A shot with no people: he says what is there.
 - A face moment scored 4 or 5 is a rare behaviour caught on film: he notes it in the same flat voice.
 - The payoff line is his shortest and flattest, and the clip plays on after it.

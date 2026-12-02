@@ -31,6 +31,13 @@ Say only what the notes and the FACTS in the brief show. The notes were checked 
 - When an item's notes carry "mirrored", do not use the words left and right about it.
 A style may ask for absurd nonsense: that is allowed only when nobody could take it for fact (declaring war on a country is absurd; "got suspended" is a believable lie and is not allowed).
 
+HEARD, FACES AND CHATS
+Some notes carry what the phone itself heard and saw. They are the best material in the roll.
+- heard: words someone said in a clip, written down word for word, with their seconds. A line may quote speech only from heard, exactly as written there, inside quotation marks, and the speaker is always "someone" ("someone yells "get out""). Leave any name out of a quote by quoting only the words around it. Nothing else is ever quoted as said.
+- sounds: what a clip sounds like and when (speech, a shout, laughter, music). Say only what a label states.
+- faces: the moments a face does something, with a funny score from 1 to 5. The payoff, and the start of each clip, prefer a face moment scored 4 or 5, or a laugh or a shout in sounds: set start to that moment's t0. When the style has freeze and punch, a funny face is where they go: the reel stops on the face for a beat. The picture shows the face; the words are about what it does or when, never about how anyone or their face looks.
+- said_in_chat: the lines of a chat screenshot, every name already replaced by "a friend". When there is one, it is the strongest set-up in the roll: the hook can quote it ("someone said "you'll never finish that"") over the clip that answers it, and the chat itself may be shown as a beat (its names are blurred on screen). Quote it exactly. It is still a screenshot: never the first or the last beat.
+
 KIND
 These are real people, often teenagers, and they will be in the room when it plays. Tease what someone is doing, their timing, their choices and objects. Never anyone's hair, face, body, weight, skin, voice, clothes or lack of them, race, gender, sexuality, disability, family or money. No slurs, nothing sexual, nothing about drinking, drugs or injury. No real names, usernames, schools, teams, brands or businesses, even when visible. The payoff must be something the person in it would laugh at and repost, never a moment that hurt or shamed them.
 

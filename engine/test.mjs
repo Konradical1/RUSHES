@@ -2,7 +2,7 @@
 import './test-senses.mjs';
 import assert from 'node:assert/strict';
 import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip } from './lib/ai.mjs';
-import { timeline, share, frameCount, screenBoxes, EFFECTS } from './lib/render.mjs';
+import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf } from './lib/render.mjs';
 import { pool } from './lib/ff.mjs';
 import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES } from './lib/text.mjs';
 import { bar, counter, typewriter, plainCard, stamp } from './lib/dress.mjs';
@@ -115,7 +115,8 @@ const cap1 = text => ({ title: '', end_card: '', beats: [{ say: '', text, hold: 
 assert.deepEqual(lint(cap1('wednesday at 8 pm they did this'), usable, { silent: true }), []);
 assert.match(lint(cap1('friday they did this'), usable, { silent: true }).join(), /says "friday"/);
 assert.match(lint(cap1('19:40 they did this'), usable, { silent: true }).join(), /never with a colon/);
-assert.deepEqual(lint(cap1('the poster says "take us to your next gathering"'), usable, { silent: true }), [], 'words read off a sign are not about anyone');
+const signed = usable.map(i => (i.id === 'c03' ? { ...i, desc: { ...i.desc, visible_text: '"TAKE US TO YOUR NEXT GATHERING" (poster)' } } : i));
+assert.deepEqual(lint(cap1('the poster says "take us to your next gathering"'), signed, { silent: true }), [], 'words read off a sign are not about anyone');
 // lint: a stated gap must be the real one between this picture and the one before it; a fight needs its swearing
 const gap3 = t => ({ title: '', end_card: '', beats: ['c03', 'c01', 'c02'].map((item, k) => ({ say: '', text: k === 2 ? t : k ? '' : 'the table', hold: 2, shots: [{ item, start: 0 }] })) });
 assert.deepEqual(lint(gap3('three hours later'), usable, { silent: true, captions: 'some' }), []);
@@ -244,7 +245,7 @@ assert.match(lint(cap1('Seb sits at the table'), usable, { silent: true, owner: 
 // a card beat has no footage, and the payoff keeps its effects when the reel's allowance runs out
 const fx = { ...styles.timecards, effects: ['punch', 'freeze', 'slowmo'] };
 assert.ok(planSchema(fx).parse({ premise: '', sub: '', title: '', end_card: '', beats: [{ who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [{ kind: 'punch', at: -1 }], card: { kind: 'time', text: 'later' } }] }));
-assert.equal(planSchema(styles.nature).parse({ premise: '', sub: '', title: '', end_card: '', beats: [{ who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [] }] }).beats[0].effects, undefined, 'styles without effects keep the old plan');
+assert.equal(planSchema(styles.recap).parse({ premise: '', sub: '', title: '', end_card: '', beats: [{ who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [] }] }).beats[0].effects, undefined, 'styles without effects keep the old plan');
 const lim = brief(usable, fx).limits;
 assert.match(brief(usable, fx).text, /SHOT EFFECTS[\s\S]*CARDS/);
 const fxPlan = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [
@@ -286,6 +287,35 @@ assert.equal(clearOf(600, 100, [{ x: 200, y: 280, w: 600, h: 980 }]), 600, 'no c
 for (const seq of [bar({ frames: 10 }), counter({ from: 0, to: 120, frames: 12 }), typewriter('ROUND ONE', { size: 80 })]) assert.ok(seq.frames.length > 5 && seq.frames.every(c => c.width === seq.frames[0].width && c.height === seq.frames[0].height));
 for (const [k, e] of Object.entries(ENTRANCES)) if (e) { const r = { x: 0, y: 0, s: 1, a: 1, ...e.pose(1, stamp('X').image, { x: 100, y: 100 }) }; assert.ok(Math.abs(r.x) < 1e-6 && Math.abs(r.y) < 1e-6 && Math.abs(r.s - 1) < 1e-6 && r.a >= 1, `${k} ends at rest`); }
 assert.deepEqual([plainCard({ text: 'two hours later' }).width, plainCard({ text: '' }).height], [1080, 1920]);
+
+// senses in the reel: a quote must be something heard, chatted or written in the roll; the writer sees heard, faces and the chat
+const heardRoll = usable.map(i => (i.id === 'c03' ? { ...i, desc: { ...i.desc, heard: [{ t0: 2.3, t1: 3.8, text: 'You drum hog.' }], faces: [{ t0: 16.5, t1: 18.5, what: 'tips their head back, mouth open', funny: 4 }], sounds: [{ label: 'laughter', t0: 8, t1: 9, conf: 0.8 }] } } : i.id === 'c01' ? { ...i, desc: { ...i.desc, kind: 'screenshot', said_in_chat: ["You'll never finish that"] } } : i));
+assert.deepEqual(lint(cap1('someone yells "you drum hog"'), heardRoll, { silent: true }), []);
+assert.deepEqual(lint(cap1('someone said “You’ll never finish that.”'), heardRoll, { silent: true }), [], 'curly quotes and apostrophes still match the chat');
+assert.match(lint(cap1('someone yells "get out of my house"'), heardRoll, { silent: true }).join(), /nobody in the roll said or wrote that/);
+for (const want of [/"said_in_chat":\["You'll never finish that"\]/, /"heard":\[\{"t0":2\.3,"t1":3\.8,"text":"You drum hog\."\}\]/, /"sounds":\["8-9 s laughter"\]/, /"faces":\[\{"t0":16\.5/]) assert.match(brief(heardRoll, styles.reality).text, want);
+// a per-beat label only for a style that declares one; repair caps it, lint checks it like any line
+assert.equal(planSchema(styles.recap).shape.beats.element.shape.label, undefined);
+const lab = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [{ say: 'a', text: '', label: 'Homo percussor nocturnus maximus magnificus rex', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { label: true });
+assert.equal(lab.beats[0].label, 'Homo percussor nocturnus maximus magnificus rex'.split(' ').slice(0, 6).join(' '));
+assert.match(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'the bald one' }] }, usable, {}).join(), /\(label\): mentions how someone looks/);
+
+// the reel lands on the funny face: a shot pointed near it shows it; with a freeze in the shot, the face's middle is on the freeze frame
+const faceClip = { ...clip, id: 'v3', hasAudio: true, desc: desc({ kind: 'video', faces: [{ t0: 16.5, t1: 18.5, what: 'tips head back', funny: 4 }, { t0: 3, t1: 4, what: 'small', funny: 1 }], sounds: [{ label: 'laughter', t0: 8, t1: 9, conf: 0.8 }] }) };
+assert.equal(onMoment(faceClip, 16.5, 16.5, 2), 16.5, 'already on screen: unchanged');
+assert.equal(onMoment(faceClip, 15, 15, 1.5), 17.5 - 0.5, 'brought into the shot');
+assert.equal(onMoment(faceClip, 16.5, 16.5, 3, 1.2), 17.5 - 1.2, 'the face middle lands on the freeze');
+assert.equal(onMoment(faceClip, 7, 6.5, 2), 7.7, 'a laugh is a moment too');
+assert.equal(onMoment(faceClip, 3, 3, 0.5), 3, 'a face scored 1 is not worth moving for');
+const frozen = timeline({ title: '', end_card: '', beats: [{ say: 'h', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { say: 'x', text: '', hold: 2, shots: [{ item: 'v3', start: 16.5 }], effects: [{ kind: 'freeze', at: -1 }, { kind: 'punch', at: -1 }] }, { say: 'y', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, [...items, faceClip], [1, 2, 1].map(dur => ({ file: 'v.wav', dur, rate: 24000, age: 1 })), styles.reality.look, null).shots[1];
+assert.ok(Math.abs(frozen.start + frozen.effects.find(e => e.kind === 'freeze').at - 17.5) < 0.01, 'the freeze frame is the middle of the face moment');
+// face boxes from ingest become plain boxes, background faces are dropped, and a box keeps the second it was seen at
+assert.deepEqual(faceBoxes([{ t: 1.5, boxes: [[0.1, 0.2, 0.3, 0.4], [0.8, 0.8, 0.02, 0.03]] }]), [{ x: 0.1, y: 0.2, w: 0.3, h: 0.4, t: 1.5 }]);
+assert.equal(screenBoxes(faceBoxes([{ t: 9, boxes: [[0.1, 0.2, 0.3, 0.4]] }]), 1080, 1920, 0, 2).length, 0, 'a face seen outside the shot is left out');
+// a photo with names to hide carries its blur boxes into the cut, as one filter chain per box
+const chatShot = timeline({ title: '', end_card: '', beats: [{ say: 'x', text: '', hold: 2, shots: [{ item: 'n1', start: 0 }] }] }, [{ id: 'n1', kind: 'photo', dur: 0, file: 'n.png', text: [{ s: 'Avery', w: [['Avery', 0.02, 0.06, 0.1, 0.2]] }], desc: desc({ redact: ['Avery'] }) }], [{ file: 'v.wav', dur: 1, rate: 24000, age: 1 }], styles.reality.look, null).shots[0];
+assert.ok(chatShot.blur.length === 1 && chatShot.blur[0].x < 0.02 && /crop=iw\*0\.\d+.*gblur.*overlay/.test(blurOf(chatShot.blur)));
+assert.deepEqual(timeline({ title: '', end_card: '', beats: [{ say: 'x', text: '', hold: 2, shots: [{ item: 'n1', start: 0 }] }] }, [{ id: 'n1', kind: 'photo', dur: 0, file: 'n.png', desc: desc({ redact: ['Avery'] }) }], [{ file: 'v.wav', dur: 1, rate: 24000, age: 1 }], styles.reality.look, null).shots[0].blur, [{ x: 0, y: 0, w: 1, h: 1 }], 'a name that cannot be found blurs the whole picture');
 
 console.log('ok');
 process.exit(0);

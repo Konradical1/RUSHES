@@ -9,7 +9,7 @@ import { mkdir, rename, unlink, rm, writeFile } from 'node:fs/promises';
 import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
 import { captionSprite, faceSprite, layerSprite, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP } from './text.mjs';
 import { plainCard } from './dress.mjs';
-import { pad } from './ingest.mjs';
+import { pad, blurRects } from './ingest.mjs';
 
 export const W = 1080, H = 1920, FPS = 30;
 const VOICE_DB = -22, REEL_LUFS = -14; // each spoken line's average level, and the finished reel's loudness
@@ -41,6 +41,26 @@ function windowStart(it, start, len) {
   const m = it.desc?.moments?.find(m => Math.abs(m.t0 - start) < 0.6);
   return m && m.t1 - m.t0 > len ? m.t0 + (m.t1 - m.t0 - len) / 2 : start;
 }
+
+// The moments a shot should land on: a face the notes score funny (3 or more), and a laugh, shout or cheer the phone heard.
+const PEAK = /laugh|giggl|chuckle|snicker|shout|yell|scream|cheer|applause|gasp|battle cry/;
+const hits = it => [...(it.desc?.faces ?? []).filter(f => f.funny >= 3 && f.t1 >= f.t0).map(f => ({ t0: f.t0, t1: f.t1, face: true })),
+  ...(it.desc?.sounds ?? []).filter(s => PEAK.test(s.label)).map(s => ({ t0: s.t0, t1: s.t1 }))];
+// Where a clip shot starts so the face or laugh the writer pointed at (a hit within 2 s of the asked second) is on screen. When the beat
+// stops there (a freeze or punch `at` seconds into the shot), the face's middle lands on that frame; otherwise it comes in a little after the cut.
+export function onMoment(it, asked, from, len, at = null) {
+  const m = hits(it).filter(h => asked >= h.t0 - 2 && asked <= h.t1 + 0.5).sort((a, b) => Math.abs(a.t0 - asked) - Math.abs(b.t0 - asked))[0];
+  if (!m) return from;
+  const key = m.face ? (m.t0 + m.t1) / 2 : m.t0 + 0.3;
+  const want = at != null ? key - at : key < from + 0.4 || key > from + len - 0.4 ? key - Math.min(0.6, len / 3) : from;
+  return +Math.max(0, Math.min(want, it.dur - len)).toFixed(3);
+}
+
+// Face boxes as ingest measures them ([{t, boxes: [[x, y, w, h]]}], 0..1 of the upright picture) as plain {x, y, w, h, t} boxes.
+// Faces under 6% of the picture's height are background: captions do not dodge them and punches do not aim at them.
+export const faceBoxes = faces => (faces ?? []).flatMap(f => (f.boxes ? f.boxes.map(([x, y, w, h]) => ({ x, y, w, h, t: f.t })) : [f])).filter(b => b.h >= 0.06);
+// The faces on screen in a shot from a to b seconds after it starts (a photo's are there all along).
+const facesAt = (s, a, b) => (s?.faces ?? []).filter(f => s.kind !== 'video' || f.t == null || (f.t >= s.start + a - 0.3 && f.t <= s.start + b + 0.3));
 
 // vo: one entry per beat (null = no spoken line). bed: { file, bpm } or null.
 // opts.cast: { who: { color, image } } for styles with several speakers. opts.sfx: { name: { file, vol } } the effects this style may use.
@@ -77,7 +97,9 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
     const use = card ? [] : beat.shots.slice(0, Math.max(1, Math.floor(dur / MIN_SHOT)));
     if (v) vos.push({ file: v.file, rate: v.rate, age: v.age, t0: t + lead, dur: v.dur, b, text: beat.say, who: beat.who ?? '' });
     // An effect's "at" counts from the start of the beat; -1 is its usual place: punch and freeze on the line's last word, the rest on the cut.
-    for (const e of beat.effects ?? []) want.push({ ...e, T: t + Math.min(dur - 0.05, e.at >= 0 ? e.at : /punch|freeze/.test(e.kind) ? (v ? lead + Math.max(0, v.dur - 0.35) : dur * 0.5) : 0) });
+    const mine = (beat.effects ?? []).map(e => ({ ...e, T: t + Math.min(dur - 0.05, e.at >= 0 ? e.at : /punch|freeze/.test(e.kind) ? (v ? lead + Math.max(0, v.dur - 0.35) : dur * 0.5) : 0) }));
+    want.push(...mine);
+    const stop = mine.find(e => /freeze|punch/.test(e.kind))?.T; // where this beat stops: a funny face in it lands on that frame
     const color = cast[beat.who]?.color;
     const cues = (beat.sfx ?? []).filter(name => sfx[name]);
     // The hook line is the thumbnail, so it stays whole. A caption nobody reads aloud gets longer per group than a spoken one.
@@ -104,11 +126,13 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
       // Lines in a row over one clip, pointed at the same second, keep rolling: the next carries on from the frame the last stopped on.
       // The payoff never rolls: it starts on the second it was pointed at.
       const rolls = same && it.kind === 'video' && !payoff && Math.abs(before.asked - s.start) < 0.05;
-      const from = rolls ? before.start + before.dur : hook || payoff ? s.start : windowStart(it, s.start, each);
+      let from = rolls ? before.start + before.dur : hook || payoff ? s.start : windowStart(it, s.start, each);
+      // A funny face or a laugh near the asked second is put on screen, on the freeze or punch when the beat stops inside this shot. Never in the hook: it must not give the payoff away.
+      if (it.kind === 'video' && !rolls && !hook) from = onMoment(it, s.start, from, each, stop >= t && stop < t + each ? stop - t : null);
       // A run of lines that would pass the clip's end is pulled back as a whole, so no second of the clip plays twice.
       const over = rolls ? from - Math.max(0, it.dur - each) : 0;
       for (let i = shots.length - 1; over > 0.01 && i >= 0 && shots[i].item === it.id && !shots[i].hook && Math.abs(shots[i].asked - s.start) < 0.05; i--) shots[i].start = Math.max(0, shots[i].start - over);
-      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - each)) : 0, hook, payoff, b, boxes: it.faces ?? [], ...((hook || payoff) && !v ? { vol: 1 } : {}) });
+      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - each)) : 0, hook, payoff, b, boxes: faceBoxes(it.faces), ...(it.kind === 'photo' ? { blur: blurRects(it) ?? [{ x: 0, y: 0, w: 1, h: 1 }] } : {}), ...((hook || payoff) && !v ? { vol: 1 } : {}) });
       t += each;
     });
   });
@@ -182,7 +206,7 @@ export async function cut(tl, dir) {
     }
     if (s.kind === 'photo') {
       s.piece = path.join(dir, `p${pad(i)}.jpg`);
-      await still(s.src, "scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", s.piece, 3);
+      await still(s.src, `scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2${blurOf(s.blur)}`, s.piece, 3);
     }
     const p = await probe(s.piece);
     const v = p.streams.find(x => x.codec_type === 'video');
@@ -194,6 +218,13 @@ export async function cut(tl, dir) {
   });
   return tl.shots.reduce((n, s) => n + s.bytes, 0); // upload size
 }
+
+// Private names in a picture (blurRects in ingest.mjs: 0..1 boxes of the upright photo) are blurred on the piece itself, so nothing
+// after the cut ever has them. A wide gaussian blur: big type turns to smears, and a small box averages out to one flat colour.
+export const blurOf = rects => (rects ?? []).map(({ x, y, w, h }, i) => {
+  const f = v => Math.max(0, Math.min(1, v)).toFixed(4);
+  return `,split[na${i}][nb${i}];[nb${i}]crop=iw*${f(w)}:ih*${f(h)}:iw*${f(x)}:ih*${f(y)},gblur=sigma=40:steps=3[nk${i}];[na${i}][nk${i}]overlay=main_w*${f(x)}:main_h*${f(y)}`;
+}).join('');
 
 // Close enough to 9:16 that cropping loses little: fill the frame.
 // Anything else (landscape, 3:4 photos, tall screenshots) is shown whole over a blurred copy of itself.
@@ -207,7 +238,7 @@ export function screenBoxes(boxes, w, h, from = 0, to = Infinity) {
   if (fills(w, h)) { k = Math.max(W / w, H / h); ox = (w * k - W) / 2; oy = (h * k - H) / 2; }
   else if (w / h >= 1.2) { k = (W * 1.3) / w; ox = (w * k - W) / 2; oy = -(H - h * k) / 2; }
   else { k = Math.min(W / w, H / h); ox = -(W - w * k) / 2; oy = -(H - h * k) / 2; }
-  return boxes.filter(b => b.t == null || (b.t >= from - 0.5 && b.t <= to + 0.5)).map(b => ({ x: b.x * w * k - ox, y: b.y * h * k - oy, w: b.w * w * k, h: b.h * h * k }));
+  return boxes.filter(b => b.t == null || (b.t >= from - 0.5 && b.t <= to + 0.5)).map(b => ({ x: b.x * w * k - ox, y: b.y * h * k - oy, w: b.w * w * k, h: b.h * h * k, ...(b.t != null ? { t: b.t } : {}) }));
 }
 
 // SHOT EFFECTS, as ffmpeg filters on one shot (times in seconds from the shot's start).
@@ -229,7 +260,9 @@ function finish(s, look) {
   if (ps.length || sh.length) {
     const ease = e => (e.hard ? `gte(${t},${at(e)})` : `(1-pow(1-clip((${t}-${at(e)})/${RAMP},0,1),3))`);
     const env = e => `clip(1-(${t}-${at(e)})/${SHAKE},0,1)*gte(${t},${at(e)})`;
-    const face = [...(s.faces ?? [])].sort((a, b) => b.w * b.h - a.w * a.h)[0], aim = ps.find(e => e.x != null);
+    // A punch the writer asked for (not a pace punch-in) aims at the biggest face on screen at its moment.
+    const p0 = ps.find(e => !e.hard) ?? ps[0], seen = p0 ? facesAt(s, p0.at, p0.at + 0.3) : [];
+    const face = [...(seen.length ? seen : s.faces ?? [])].sort((a, b) => b.w * b.h - a.w * a.h)[0], aim = ps.find(e => e.x != null);
     const [px, py] = aim ? [aim.x, aim.y] : face ? [(face.x + face.w / 2) / W, (face.y + face.h / 2) / H] : [0.5, 0.5];
     const z = ['1', ...ps.map(e => `${e.zoom ?? (e.hard ? 0.12 : look.punch?.zoom ?? 0.25)}*${ease(e)}`), ...sh.map(e => `0.06*${env(e)}`)].join('+');
     const pull = ps.length ? `min(1,${ps.map(ease).join('+')})` : '0', shake = sh.length ? `(${sh.map(env).join('+')})` : '0';
@@ -303,7 +336,7 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     // y is the card's centre unless the style anchors it by its top or bottom edge (so a second line cannot push it into the app's own buttons)
     // and it moves off any face in the shot under it
     const under = tl.shots.find(s => x.t0 >= s.t0 - 1e-6 && x.t0 < s.t0 + s.dur);
-    const top = clearOf(st.anchor === 'top' ? H * st.y : st.anchor === 'bottom' ? H * st.y - sp.h : H * st.y - sp.h / 2, sp.h, under?.faces);
+    const top = clearOf(st.anchor === 'top' ? H * st.y : st.anchor === 'bottom' ? H * st.y - sp.h : H * st.y - sp.h / 2, sp.h, facesAt(under, x.t0 - under?.t0, x.t1 - under?.t0));
     // The frames are larger than the card by the room its overshoot needs, so they sit that much up and left of it.
     return { ...x, ...sp, x: Math.round((W - sp.w) / 2) - sp.padX, y: Math.max(0, Math.min(H - sp.h, Math.round(top))) - sp.padY };
   }));

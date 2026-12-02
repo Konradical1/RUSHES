@@ -312,6 +312,7 @@ export const planSchema = (style = {}) => z.object({
     shots: z.array(z.object({ item: z.string(), start: z.number() })),
     ...(style.effects?.length ? { effects: z.array(z.object({ kind: z.enum(style.effects), at: z.number() })) } : {}),
     ...(Object.keys(style.cards ?? {}).length ? { card: z.object({ kind: z.enum(['', ...Object.keys(style.cards)]), text: z.string() }) } : {}),
+    ...(style.label ? { label: z.string() } : {}),
   })),
   end_card: z.string(),
 });
@@ -398,6 +399,11 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
     filming: it.desc.filming, setting: it.desc.setting, setting_sure: !!it.desc.setting_sure, cannot_tell: it.desc.cannot_tell ?? [],
     ...(it.desc.mirrored && it.desc.mirrored !== 'no' ? { mirrored: it.desc.mirrored } : {}),
     ...(it.desc.visible_text ? { visible_text: it.desc.visible_text.slice(0, 200) } : {}),
+    // What the phone heard and saw by itself (notes v6): words said, word for word; sound labels; faces that do something; a chat's lines.
+    ...(it.desc.heard?.length ? { heard: it.desc.heard.map(h => ({ t0: h.t0, t1: h.t1, text: h.text })) } : {}),
+    ...(it.desc.sounds?.length ? { sounds: it.desc.sounds.slice(0, 8).map(x => `${x.t0}-${x.t1} s ${x.label}`) } : {}),
+    ...(it.desc.faces?.length ? { faces: it.desc.faces.map(({ t0, t1, what, funny }) => ({ t0, t1, what, funny })) } : {}),
+    ...(it.desc.said_in_chat?.length ? { said_in_chat: it.desc.said_in_chat } : {}),
     // no comedy note for saved memes and screenshots: the joke in them is someone else's and writers retell it
     ...(it.desc.comedy && !collected(it) ? { comedy: it.desc.comedy } : {}),
   }));
@@ -414,6 +420,8 @@ Each is {kind, at}: at is seconds after the beat starts, or -1 for its usual pla
     cards.length && `CARDS (the only kinds allowed in "card")
 ${cards.map(([k, when]) => `- ${k}: ${when}`).join('\n')}
 A card beat shows no footage: card is {kind, text} with at most eight words of text, and shots is []. Its say may be "" (hold is how long it stays) or a line spoken over it. Never the first beat, at most ${style.cardMax ?? 3} in a reel. Every other beat has card {kind: "", text: ""}.`,
+    style.label && `LABEL (on-screen text drawn by the style, not a caption; at most six words, "" when the beat has none)
+${style.label}`,
   ].filter(Boolean).join('\n\n');
 
   const text = `VARIANTS
@@ -440,19 +448,20 @@ ${lines.join('\n')}`;
       silent: !style.voice, target, tail: style.look?.tail ?? 2,
       captions: style.captions ?? 'all', captionMax: style.captionMax ?? 9, payoffSilent: !!style.payoffSilent, lineMax: style.lineMax ?? 13,
       cast, sfxNames: style.sfx ? sfx.map(x => x.name) : [], sfxPerBeat: style.sfx === 'overload' ? 3 : 1, you: !!style.you, swears: !!style.swears,
-      effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: name,
+      effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: name, label: !!style.label,
     },
   };
 }
 
 const wordsOf = s => s.split(' ').filter(w => /[\p{L}\p{N}]/u.test(w)).length; // a lone dash or colon is not a word
+const plain = s => String(s).toLowerCase().replace(/[’']/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); // for comparing quotes: case, apostrophes and punctuation do not count
 const DAYS_RE = String.raw`(sun|mon|tues?|wed(nes)?|thu(rs?)?|fri|sat(ur)?)day\b`;
 const MONTHS_RE = String.raw`(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)\.?\s+\d{1,2}(st|nd|rd|th)?\b`;
 const captionWords = wordsOf;
 
 // Make any plan safe to render: unknown or sensitive items out, numbers clamped, clip starts on a real moment,
 // lengths capped, and for caption styles enough time to read each caption.
-export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, target = 20, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1, effects = [], effectsMax = 6, cards = [], cardMax = 3 } = {}) {
+export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, target = 20, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1, effects = [], effectsMax = 6, cards = [], cardMax = 3, label = false } = {}) {
   const ok = new Map(usable.map(i => [i.id, i]));
   const tidy = s => String(s ?? '').replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[⃣‍️*_#`]/gu, '').replace(/\s+/g, ' ').trim();
   // Nothing with a link or a handle goes on screen or into the narrator's mouth, and no line is ever longer than n words.
@@ -479,6 +488,7 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
     // Effects the style allows, at most two a beat and one change of speed; "at" is -1 (its usual place) or seconds into the beat.
     ...(effects.length ? { effects: (b.effects ?? []).filter(e => effects.includes(e.kind)).map(e => ({ kind: e.kind, at: Number(e.at) >= 0 ? Math.min(6, Number(e.at)) : -1 }))
       .filter((e, i, all) => !/freeze|slowmo/.test(e.kind) || all.findIndex(x => /freeze|slowmo/.test(x.kind)) === i).slice(0, 2) } : {}),
+    ...(label ? { label: clean(b.label, 6) } : {}),
     // A card replaces the beat's footage.
     ...(cards.includes(b.card?.kind) && clean(b.card.text, 8) ? { card: { kind: b.card.kind, text: clean(b.card.text, 8) }, shots: [] } : {}),
   })).filter(b => b.shots.length || b.card);
@@ -603,6 +613,8 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   const byId = new Map(usable.map(i => [i.id, i]));
   const itemsOf = b => (b ? b.shots.map(s => byId.get(s.item)).filter(Boolean) : []);
   const out = [];
+  // Words in quotation marks are a claim that someone said or wrote them: they must be in the roll's heard, said_in_chat or visible_text.
+  const real = usable.flatMap(i => [...(i.desc?.heard ?? []).map(h => h.text), ...(i.desc?.said_in_chat ?? []), i.desc?.visible_text ?? '']).map(plain).join(' | ');
   const check = (where, line, its) => {
     if (!line) return;
     const dead = DEAD.find(([, re]) => re.test(line));
@@ -616,6 +628,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (yours) out.push(`${where}: says "${yours[0]}". Nobody in a picture, and nobody holding the camera, is "you": write "someone", "they", "the one filming"`);
     const gender = /\b(he|she|he's|she's|him|his|hers?|himself|herself)\b/i.exec(bare);
     if (gender) out.push(`${where}: says "${gender[0]}" about someone. Write "they", "someone", "this one"`);
+    for (const m of line.matchAll(/"([^"]{3,})"|“([^”]{3,})”/g)) if (!real.includes(plain(m[1] ?? m[2]))) out.push(`${where}: quotes "${m[1] ?? m[2]}" but nobody in the roll said or wrote that. Quote only words from heard, said_in_chat or visible_text, exactly`);
     if (ownerSlip(bare, owner)) out.push(`${where}: uses the name "${owner}" about someone. The name is only for the roll itself, as "${owner}'s week", "${owner}'s camera roll", "${owner}'s life"`);
     out.push(...clock(where, line, its));
   };
@@ -626,6 +639,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     const shown = card ? plan.beats.slice(i + 1).find(x => !x.card?.kind) : b;
     check(where, b.say, itemsOf(shown));
     check(where, b.text, itemsOf(shown));
+    check(`${where} (label)`, b.label, itemsOf(shown));
     if (card) check(`${where} (card)`, card.text, itemsOf(shown));
     // The hook is a flash-forward, so the picture "before" is looked for from the second beat on.
     const prev = plan.beats.slice(1, i).reverse().find(p => itemsOf(p).some(x => x.taken && x.id !== itemsOf(shown)[0]?.id));
@@ -725,7 +739,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     if (hard(issues)) {
       const fix = s => NEUTRAL.slice(0, 4).reduce((o, [re, to]) => o.replace(re, m => (m[0] === m[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to)), s)
         .split(/(?<=[.!?])\s+/).filter(x => !LOOKS.test(x) && (b.limits.you || !YOU.test(x)) && !ownerSlip(x, b.limits.owner)).join(' ');
-      plan = { ...plan, end_card: fix(plan.end_card), beats: plan.beats.map(x => ({ ...x, say: fix(x.say), text: fix(x.text), ...(x.card ? { card: { ...x.card, text: fix(x.card.text) } } : {}) })) };
+      plan = { ...plan, end_card: fix(plan.end_card), beats: plan.beats.map(x => ({ ...x, say: fix(x.say), text: fix(x.text), ...(x.label ? { label: fix(x.label) } : {}), ...(x.card ? { card: { ...x.card, text: fix(x.card.text) } } : {}) })) };
       issues = lint(plan, usable, b.limits);
     }
     return { ...plan, issues, drafts, thought: first.thought, effort };

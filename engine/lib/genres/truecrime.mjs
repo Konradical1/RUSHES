@@ -127,7 +127,14 @@ function chatPrint(said) {
 async function picture(it, t = 0) {
   try {
     if (it.desc?.said_in_chat?.length) return chatPrint(it.desc.said_in_chat);
-    if (it.kind === 'video') { const f = it.frames.reduce((a, g) => (Math.abs(g.t - t) < Math.abs(a.t - t) ? g : a)), img = await loadImage(f.file); img.t = f.t; return img; }
+    if (it.kind === 'video') {
+      const f = it.frames.reduce((a, g) => (Math.abs(g.t - t) < Math.abs(a.t - t) ? g : a)), img = await loadImage(f.file);
+      if (!it.mirrored) { img.t = f.t; return img; }
+      // ingest flipped this selfie clip's frames for the describer: flipped back, the print matches the reel and its face boxes
+      const c = createCanvas(img.width, img.height), x = c.getContext('2d');
+      x.translate(img.width, 0); x.scale(-1, 1); x.drawImage(img, 0, 0);
+      c.t = f.t; return c;
+    }
     if (blurRects(it)?.length !== 0) return null;
     const file = path.join(path.dirname(it.frames[0].file), `${it.id}-print.jpg`);
     await still(it.file, "scale='min(1400,iw)':'min(1400,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", file, 3);

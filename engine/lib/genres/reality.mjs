@@ -1,7 +1,7 @@
 // L. Reality show: a dry, sarcastic narrator voices the roll as an episode. It opens on a title card, the show's own logo
 // ("PREVIOUSLY ON SAM'S WEEK") slammed in big over the dimmed first frame with a sting, then stills of what is coming flash by; each scene
 // gets its day and time as a corner tag ("MONDAY, 10 PM", from the line) and each new cast member a slanted name strap with a role tag and
-// a joke (the writer's label, "baker: third attempt tonight"); a chat becomes a drawn "SAM GOT A TEXT" card, a notification with a ding and a
+// a joke (the writer's label, "baker: third attempt tonight"); a chat becomes a drawn "SOMEONE GOT A TEXT" card, a notification with a ding and a
 // reply being typed; white flashes and whooshes between scenes; the last line, "Coming up: ...", is cut off by the logo and a two-note
 // sting, then the payoff plays out clean. All drawn here, nobody's real show.
 import { VOICED, one } from '../looks.mjs';
@@ -133,7 +133,7 @@ function typing() {
   });
 }
 
-// The card a chat becomes: the show's set, a purple glow with light rays. "SAM GOT A TEXT" slams in over it from dress, in the logo's
+// The card a chat becomes: the show's set, a purple glow with light rays. "SOMEONE GOT A TEXT" slams in over it from dress, in the logo's
 // lettering, and the notification drops in with the ding.
 function drawCard() {
   const c = createCanvas(W, H), x = c.getContext('2d');
@@ -159,9 +159,10 @@ async function dress({ total, shots, lines, owner }) {
   const facesAt = (a, b) => shots.filter(s => s.t0 < b && s.t0 + s.dur > a).flatMap(s => (s.faces ?? []).filter(f => f.t == null || (f.t >= s.start + a - s.t0 - 0.3 && f.t <= s.start + b - s.t0 + 0.3)));
 
   // Previously on: stills of two or three shots to come flash by at the end of the cold open, half a second each, each on a white flash
-  // and a whoosh, and the episode starts on the next one (never the payoff, never a chat).
+  // and a whoosh, and the episode starts on the next one (never the payoff, never a chat, never a picture with names in
+  // it: these stills are the describer's frames, not the blurred cut).
   const seen = new Set([hook.item?.id, last.item?.id]);
-  const pool = shots.filter(s => s.b > 0 && s.kind !== 'card' && s.item?.frames?.length && !['screenshot', 'meme'].includes(s.item.desc?.kind) && !s.item.desc?.said_in_chat?.length && !seen.has(s.item.id) && seen.add(s.item.id));
+  const pool = shots.filter(s => s.b > 0 && s.kind !== 'card' && s.item?.frames?.length && !['screenshot', 'meme'].includes(s.item.desc?.kind) && !s.item.desc?.said_in_chat?.length && !s.item.desc?.redact?.length && !seen.has(s.item.id) && seen.add(s.item.id));
   const n = Math.min(3, pool.length, Math.max(0, Math.floor((hookEnd - OPEN) / 0.4))), d = n ? Math.min(0.55, (hookEnd - OPEN) / n) : 0;
   for (let k = 0; k < n; k++) {
     const s = pool[n > 1 ? Math.round((k * (pool.length - 1)) / (n - 1)) : 0], t0 = hookEnd - (n - k) * d;
@@ -176,12 +177,12 @@ async function dress({ total, shots, lines, owner }) {
     { frames: logo.frames, x: (W - logo.w) / 2, y: (SAFE.y0 + SAFE.y1 - logo.height) / 2 - 60 - logo.top, t0: 0, t1: logoEnd, exit: 'fade', sound: 'sting' });
   if (hookEnd - logoEnd > 0.4) out.push({ image: strap('previously'), x: TAG.x, y: TAG.y, t0: logoEnd, t1: hookEnd, enter: 'slide', from: 'left' });
 
-  // Every new scene comes in on a white flash and a whoosh. A text comes in on a ding instead: "SAM GOT A TEXT" slams in, the
+  // Every new scene comes in on a white flash and a whoosh. A text comes in on a ding instead: "SOMEONE GOT A TEXT" slams in, the
   // notification drops from the top, and once the narrator has read it a reply starts being typed under it.
   for (const s of shots.filter(x => x.b > 0 && first(x))) {
     out.push(flash(s.t0, s.kind === 'card' ? null : 'whoosh'));
     if (s.kind !== 'card') continue;
-    const head = lockup(owner ? owner.toUpperCase() : 'SOMEONE', 'GOT A TEXT', '', 1.1), end = s.t0 + s.dur;
+    const head = lockup('SOMEONE', 'GOT A TEXT', '', 1.1), end = s.t0 + s.dur; // never the owner's name: that would cast them as a person on screen
     out.push({ frames: head.frames, x: (W - head.w) / 2, y: 330 - head.top, t0: s.t0, t1: end });
     const msg = s.card?.text?.replace(/^["“]+|["”]+$/g, '').trim(); // the writer quotes the chat line
     if (!msg) continue;

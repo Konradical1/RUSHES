@@ -242,7 +242,7 @@ function dress({ total, shots, lines, plan, owner, look }) {
   shots.filter(isChat).forEach(s => chatBox(s, look));
   const firstOf = b => shots.find(s => s.b === b);
   const finish = n > 2 ? [...plan.beats.keys()].find(b => b > 0 && b < last && /finish/i.test(plan.beats[b].say)) ?? last - 1 : -1;
-  const p1 = owner ? `team ${owner}` : 'player 1';
+  const p1 = owner ? `${owner}'s week` : 'player 1'; // the owner's name only as whose roll it is, never as a fighter
   const foe = (plan.beats.find(b => b.label)?.label || 'CPU').replace(/[.!?]+$/, '');
   const perfect = /perfect/i.test(plan.beats[last]?.say ?? '');
   const pay = shots.find(s => s.payoff) ?? shots.at(-1), freeze = pay.effects?.find(e => e.kind === 'freeze');
@@ -358,7 +358,7 @@ RULES
 - Only shouts: no sentences, no names, no "you", no times, no numbers that are not real counts.
 - Nobody gets hurt: no blood, injury, weapons, "kill", "fatality", "die", "destroy". "fight", "hit", "combo", "counter" and "K.O." are the fighting words.
 - Effects: the slowmo and the payoff's freeze and punch above, and a shake on one or two middle shouts. Nothing else.
-- The owner's name is printed by the software on the team's name plate. Never say it.
+- The software prints whose week it is on player one's name plate. Never say the owner's name.
 - Two different rolls must never get the same middle shouts: build the moves from this roll's own actions and objects.`,
   label: `The opponent this match is against, printed on the VS screen and under the right health bar, on the hook beat only ("" on every other beat). Two or three words, like an arcade boss name: the thing, task or day the people in this roll are up against, "THE DRUMS", "THE SONG", "THE PIANO", "THE BAG", "MONDAY" (a weekday only if the hook's own item was taken that day). What a chat doubts makes the best opponent. Never a person, a face, a body, a filter or anything someone wears ("THE HOODIE", "THE FLEECE" are about how someone looks: never).`,
   subs: one('match', 'VS screen and "Round one... fight!" on the wind-up, one shout per middle beat with two shots each, "Finish them!" on the payoff\'s wind-up, the K.O. frozen on the payoff.'),

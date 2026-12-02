@@ -431,8 +431,8 @@ NEVER: a crime, a victim, police, an arrest, a weapon, blood, an injury, a death
 THE CASE is one question the spine answers: best, a chat that doubts what the payoff shows; otherwise the oddest true fact in the spine.
 1. The hook: the payoff clip from before the thing happens, with one plain sentence of its real day and hour.
 2. The case file card: card {kind: "casefile", text: "Case file:" and the doubted thing in two or three words, in the chat's own word when a chat doubts it, else the oddest true fact}, say "", hold 2.
-3. The evidence: one or two spine items in time order, each line one fact from the notes: what the evidence is, never what it means. After the hook, say only the gap from the beat before, not the clock. A chat is quoted with who wrote it. A face scored 3 or more gets a punch and a freeze at -1, and the film circles it.
-4. The payoff: how long after the beat before this was recorded, said plainly: "<gap> later, this was recorded." Start about two seconds before the thing. Nobody explains the clip.
+3. The evidence: one or two spine items in time order, each line one fact from the notes: what the evidence is, never what it means, and when as a gap ("the night before", "the next morning"), not the clock. A chat is quoted with who wrote it. Leave out anything between the doubt and the payoff. A face scored 3 or more gets a punch and a freeze at -1, and the film circles it.
+4. The payoff: how long after the doubt (with no chat, the beat before) this was recorded, said plainly: "<gap> later, this was recorded." Start about two seconds before the thing. Nobody explains the clip.
 
 From other rolls, never reuse: "The kitchen light was still on at 2 am." "By morning, the box was open."`,
   subs: one('case', 'The real day and hour on the wind-up, the case file card, one or two pieces of evidence from the spine in time order, and the payoff handed over with one plain fact.'),

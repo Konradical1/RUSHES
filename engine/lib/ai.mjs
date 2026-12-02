@@ -856,10 +856,11 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (b.say || b.text || b.label) out.push(`${whereOf(i)}: the montage has words. A montage is wordless: move them to a spine beat or cut them`);
     if (i === 0 || i === plan.beats.length - 1) out.push(`${whereOf(i)} is the montage. A montage never comes first or last`);
   }
-  // The premise is the story a friend retells (the lines hang off it), so it gets every check a line gets, and 16 words at most.
+  // The premise is the story a friend retells (the lines hang off it), so it gets every check a line gets, and 16 words (with the
+  // word budget's slack of two: the writer miscounts, and a rewrite for one word of a field nobody sees is not worth paying for).
   if (plan.spine?.length) {
     check('the premise', plan.premise, usable);
-    if (wordsOf(plan.premise ?? '') > 16) out.push(`the premise is ${wordsOf(plan.premise)} words. Retell the story in 16 at most: what came first, "but" or "so", then the payoff`);
+    if (wordsOf(plan.premise ?? '') > 18) out.push(`the premise is ${wordsOf(plan.premise)} words. Retell the story in 16 at most: what came first, "but" or "so", then the payoff`);
   }
   // The payoff clip is shown in the hook, the beat right before the payoff and the payoff only; the beats between keep time order.
   const payItem = itemsOf(plan.beats.at(-1))[0]?.id;
@@ -902,7 +903,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   const good = usable.filter(i => i.kind === 'video' && (i.desc?.interest ?? 3) >= 3).length;
   const shown = new Set(plan.beats.flatMap(b => itemsOf(b)).filter(i => i.kind === 'video').map(i => i.id)).size;
   const need = Math.min(2, Math.ceil(good / 2)); // two: a story told with a few items is not a slideshow
-  if (good >= 3 && shown < need) out.push(`only ${shown} of the roll's ${good} good clips are in the plan. Use at least ${need}: a reel of stills is a slideshow`);
+  if (good >= 3 && shown < need) out.push(`only ${shown} of the roll's ${good} good clips are in the plan. Tell the story with at least ${need} clips that belong to it: a reel of stills is a slideshow`);
   return out;
 }
 

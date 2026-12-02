@@ -29,7 +29,7 @@ THE BEATS
 THE LINES
 - Write for the ear, the way you would tell a friend: plain sentences that follow from each other, one idea each, short common words. If a line needs the notes to make sense, cut it.
 - The picture shows what happens. A line adds what it cannot: when it was, what someone said or wrote, what came before.
-- Two jokes at most in the reel, never two in one beat (a joking line under a joking label is two). The other lines set them up plainly. Put the surprising word last. A payoff line that picks up a word from the set-up beats a new joke.
+- Two jokes at most in the reel, never two in one beat (a joking line under a joking label is two). The other lines set them up plainly, best with one word or pattern that comes back, so the payoff can pick it up and break it: that beats a new joke. Put the surprising word last.
 - Say nothing when the clip is better: the montage has no words, and the payoff clip plays on after its line.
 - Never a simile, a list of three, two short fragments in a row, "nobody" or "everyone", a line about what is not there, made-up slang, or a thing given a human job (an audit, a ritual). The rule check sends these back.
 

@@ -740,10 +740,9 @@ export function fallbackPlan(usable, style) {
   };
 }
 
-// effort: how long the writer may think. Judged blind, 'high' wrote better full-roll reels than 'medium'. Measured on a full roll:
-// high about 34 s and 6 cents, medium about 14 s and 3 cents. On a thin roll high is about 13 s and 2 cents, and medium is no
-// cheaper because it often answers without thinking and then needs the second pass below.
-export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'high', avoid = [], used = [], sfx = [], seed = 0, owner = '', writer = DEFAULT_WRITER } = {}) {
+// effort: how long the writer may think. Medium is the default: on two real rolls (2026-12-01) it took 16 s and 4 cents against
+// 37 to 70 s and 7 to 14 cents at high, which blind judges once ranked a little better on a full roll. The rewrite below thinks as long.
+export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'medium', avoid = [], used = [], sfx = [], seed = 0, owner = '', writer = DEFAULT_WRITER } = {}) {
   let usable = items.filter(i => i.desc && !i.desc.sensitive);
   if (!usable.length) throw new Error('nothing usable in this roll');
   if (usable.length > MAX_ITEMS) {
@@ -767,14 +766,12 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     let plan = repair(first.data, usable, b.limits);
     let issues = lint(plan, usable, b.limits);
     let drafts = 1;
-    // A second pass happens only when it is needed: the rule check found something, or the model
-    // answered without stopping to think, which is where the weak drafts come from.
-    if (issues.length || !first.thought) {
-      const todo = issues.length
-        ? `IT BROKE THESE RULES. Fix exactly these, keep everything that worked, and return the whole plan again.\n${issues.map(x => `- ${x}`).join('\n')}`
-        : 'Before it ships, run every line through the checks in your rules. Rewrite any line that fails, keep everything that passes, and return the whole plan again.';
+    // A second pass only when the rule check found something. (A draft written without thinking used to get one too: at medium effort
+    // that is most drafts, and it doubled the cost, 8 cents against 4 on a real roll. `thought` is still in the report.)
+    if (issues.length) {
+      const todo = `IT BROKE THESE RULES. Fix exactly these, keep everything that worked, and return the whole plan again.\n${issues.map(x => `- ${x}`).join('\n')}`;
       try {
-        const second = await write(`\n\nYOUR FIRST DRAFT\n${JSON.stringify(plan)}\n\n${todo}`, 'high');
+        const second = await write(`\n\nYOUR FIRST DRAFT\n${JSON.stringify(plan)}\n\n${todo}`, effort);
         const again = repair(second.data, usable, b.limits);
         const left = lint(again, usable, b.limits);
         drafts = 2;

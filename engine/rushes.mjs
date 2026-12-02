@@ -118,7 +118,7 @@ warm?.catch(() => {});
 // A saved plan skips the writer entirely: free, so the look of a reel can be worked on by rendering the same plan again.
 const planFile = flag('plan');
 const plan = planFile ? JSON.parse(await readFile(path.resolve(planFile), 'utf8')) : await story(items, style, {
-  sub: subFlag, model, effort: flag('effort', 'high'),
+  sub: subFlag, model, effort: flag('effort', 'medium'),
   seed: Math.floor(Date.now() / 864e5), // a style with several variants moves to the next one each day
   used: flag('used', '').split('|').filter(Boolean),
   sfx: Object.entries(sfx).map(([name, e]) => ({ name, when: e.when ?? '' })),

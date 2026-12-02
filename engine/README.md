@@ -117,7 +117,7 @@ Every spoken line is brought to the same level before mixing, and every finished
 | `--used "title\|word\|line"` | titles, planted words and closing lines of this person's earlier reels, so they are not repeated |
 | `--owner Name` | the first name of whose roll it is. Only genres with `owner: true` hear it, and only as "Name's week" |
 | `--plan file.plan.json` | render a saved plan: no story call. Every run saves one next to its report. Effects and cards can be added to it by hand |
-| `--model sonnet\|haiku\|opus`, `--effort low\|medium\|high` | the writer. Default is Sonnet at high effort |
+| `--model sonnet\|haiku\|opus`, `--effort low\|medium\|high` | the writer. Default is Sonnet at medium effort (fast and cheap); `--effort high` thinks longer |
 | `--fresh` | ignore cached notes |
 | `--clean` | delete the work folder afterwards (a server should pass this) |
 | `RUSHES_VENC=h264_nvenc` | GPU encoding on the Dell (the Mac uses its own hardware encoder by default) |
@@ -146,14 +146,15 @@ Full demo roll (15 items), notes already cached, Sonnet at high effort:
 - Describing 15 new items took 4 to 6 s and under a cent with the first notes (Haiku, small frames). Since 2026-11-29 it is Sonnet on full-size frames: about 18 s and 53 cents for 15 new items (3.5 cents an item, once).
 - Notes v6 (2026-12-01), measured on two real rolls: 2.2 cents an item on a roll of long clips (11,060 input tokens; v5 took 21,716 and 5.3 cents) and 1.6 cents on a roll of mostly photos (v5: 2.5). The rules are cached by Anthropic, so every item after the first reads them at a tenth of the price. Haiku on the same 21 items cost 0.1 cent an item but made about 12 false claims (a kick that never happens, a cat that never jumps down, words completed on a medal) where Sonnet made none found, so Sonnet stays.
 - With the senses wired in (2026-12-01, two real rolls of 6 and 15 items, notes cached, Sonnet at medium effort): the story took 16 to 17 s and cost 4 cents in one draft, 8 cents when it was rewritten once. Render took 3 s for a plain style and 7 to 10 s for nature (its grain and grade run on every frame). A 15 s nature reel cost 33 ElevenLabs credits.
+- Medium effort became the default on 2026-12-01. One real roll (15 items), fight, same brief: high wrote 2,551 output tokens in 21 s for 5.6 cents; medium 578 in 5 s for 3.6 cents (19,408 input tokens both, 4,622 of them cached). A plan is rewritten only when the rule check finds something: medium usually answers without thinking, and rewriting every such draft had cost 8.4 cents and two calls.
 - Sensing costs time on the phone side: ingest of a 6-item roll with two long clips went from 2 s to 11 s on the Mac (faces 2.6 s and one ffmpeg pass 1.3 s for a 50 s clip, run six at once). The phone would sense each item when it is taken.
 
 Cost per reel in Claude credits (story only; describing is 3.5 cents per new item, once). The three-voice Family Guy script costs more: 11 to 20 cents and up to two minutes of writing.
 
 | Writer | Full roll | Thin roll |
 |---|---|---|
-| Sonnet, high effort (default) | $0.04 to $0.06 | about $0.02 |
-| Sonnet, medium effort | about $0.03 | about $0.02 |
+| Sonnet, high effort | $0.04 to $0.06 | about $0.02 |
+| Sonnet, medium effort (default) | about $0.03 to $0.04 | about $0.02 |
 | Haiku, medium effort | about $0.004 | about $0.003 |
 
 Blind judges ranked high effort above medium on the full roll and saw no difference on thin rolls. One run per case, so treat the gap as a lean, not a proof.

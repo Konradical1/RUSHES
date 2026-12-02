@@ -66,8 +66,8 @@ Anything about how a person looks or what they wear. Ages, names, places, brands
     { id: 'why', name: 'why', fits: 'any roll', shape: 'The typist wants to know why the hook is happening and goes back through the camera roll for a reason. Rewind: a flat question naming what the hook showed ("Ok so why is bro in a shopping cart."). Verdict: "Not it." the first time, "Also not it." the second. Closing words: back to the hook\'s object ("Anyway. Back to the cart.").' },
     { id: 'how', name: 'how', fits: 'any roll', shape: 'The typist explains how the hook came about, and offers every picture as a step that explains nothing. Rewind: "Ok so here is how" and what the hook showed ("Ok so here is how bro got in a cart."). Verdict: "Normal." the first time, "Still normal." the second. Closing words: the explanation is finished ("Anyway. That is how.").' },
   ],
-  target: { thin: 9, short: 14, full: 18 }, beats: { thin: [3, 5], short: [6, 8], full: [10, 13] }, // the finished reel runs about 3 s over target: the pauses between beats and the 2 s the payoff clip plays on
-  wordsPerSecond: 3.0, secondsPerShot: 2.4, lineMax: 12,
+  target: { thin: 9, short: 14, full: 18 }, beats: { thin: [3, 5], short: [6, 8], full: [8, 11] }, // the finished reel runs about 3 s over target: the pauses between beats and the 2 s the payoff clip plays on
+  words: { thin: 24, short: 36, full: 44 }, lineMax: 12,
   voice: { voice: 'af_heart', speed: 1.1, age: 1, fish: { id: 'b3a3709cecf94bcf8a4747cca1c6fb4c', speed: 1.12 } },
   bed: 'oneline', captions: 'none', sfx: 'some',
   look: { ...VOICED, outro: 2, voVol: 2.2, fxVol: 0.8 }, // the payoff clip plays on for two seconds after the last word; the voice stays above the effects

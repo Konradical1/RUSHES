@@ -18,8 +18,8 @@ A fast, fed-up voice roasting whoever is on screen, to their face, for what they
 
 Model lines from other rolls (never reuse): "Boy, if you don't get your noon-waking cereal-pouring ass" / "Look at you out here with that old parking-lot-ass kayak you got, paddle-holding-ass lookin-ass dry-land-ass sailor-ass dude." / "It's a parking lot."`,
   subs: one('chain', 'Hook on the wind-up, one stacked roast per item in order, giving up on the payoff.'),
-  target: { thin: 10, short: 15, full: 21 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 7] },
-  wordsPerSecond: 3.4, secondsPerShot: 3.2, lineMax: 26,
+  target: { thin: 10, short: 15, full: 21 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },
+  words: { thin: 32, short: 46, full: 60 }, lineMax: 26,
   voice: { voice: 'am_eric', speed: 1.3, age: 1, fish: { id: 'ba3f035601774fc1bdfbf768e56330a1', speed: 1.2 } },
   bed: 'roast', captions: 'none', sfx: 'some', you: true, // "you" is the person on screen, spoken to
   look: { ...VOICED, gap: 0.08, bedVol: 0.13 }, // a low beat far under the voice: the original has no music at all

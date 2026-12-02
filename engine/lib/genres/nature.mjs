@@ -87,8 +87,8 @@ An elderly British naturalist who has narrated wildlife films for sixty years is
 - The word budget in the brief is a hard limit. He speaks slowly.`,
   label: `The film names each new species. On the first beat that shows a subject (a person, a group, an animal) give the made-up Latin species name the film would print: two or three words of obviously fake Latin built only from what they are doing in this item ("Homo percussor", "Felis supervisor domesticus", "Homo pianissimus nocturnus"). Never from a face, a nose, hair, a body, a filter or effect on the picture, clothes or age: only from the action. "" on every other beat, and at most three in a reel.`,
   subs: one('plain', 'Hook on the wind-up, then where they are, what they do, and the payoff with one flat line.'),
-  target: { thin: 13, short: 17, full: 22 }, beats: { thin: [2, 3], short: [3, 4], full: [5, 6] },
-  wordsPerSecond: 1.9, secondsPerShot: 3.8, lineMax: 13,
+  target: { thin: 13, short: 17, full: 22 }, beats: { thin: [2, 3], short: [3, 4], full: [4, 6] },
+  words: { thin: 20, short: 26, full: 30 }, lineMax: 11,
   voice: { voice: 'bm_george', speed: 0.95, age: 0.93 }, // ElevenLabs "George" speaks when a key is set
   bed: 'nature', captions: 'none',
   dress,

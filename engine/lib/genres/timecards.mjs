@@ -242,8 +242,8 @@ PACE
   subs: one('chapters', 'Ahh on the wind-up, a card back to the start, the roll in time order cut by read-aloud time cards (one absurdly wrong), the payoff he cannot describe.'),
   // The cartoon narrator at speed 0.9 speaks about 1.75 words a second with his pauses; with the cards' gaps and the payoff's ring-out
   // that is about 1.5 words for each second of reel (measured: 34 words made 24.9 s, 32 made 22.7 s, 23 made 19.0 s).
-  target: { thin: 12, short: 16, full: 19 }, beats: { thin: [3, 5], short: [5, 8], full: [7, 9] },
-  wordsPerSecond: 1.6, secondsPerShot: 3.4, lineMax: 10,
+  target: { thin: 12, short: 16, full: 19 }, beats: { thin: [3, 5], short: [5, 7], full: [6, 8] },
+  words: { thin: 20, short: 26, full: 28 }, lineMax: 9,
   // Fish Audio: the cartoon narrator the owner chose, and a generic French-accented narrator for --safe-voices. Kokoro is the free stand-in.
   voice: { voice: 'bm_george', speed: 1, age: 1, fish: { id: '860d047f3cc5495da86326c86d04fafb', speed: 0.9 }, safeFish: { id: 'f94dea27d470451f964a7fdf722d6f86', speed: 0.95 } },
   bed: 'story', captions: 'none', owner: true,

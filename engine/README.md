@@ -85,7 +85,7 @@ Nothing sits still for long: a shot that is not the payoff and lasts more than `
 
 ## Genre files
 
-A genre is one file, `lib/genres/<id>.mjs`, whose default export is the style object, plus its id in the `GENRES` list in `lib/styles.mjs`. Several people can work on several genres at once without touching the same file. What a genre file may hold, besides the fields the old styles have (`name`, `outline`, `subs`, `target`, `beats`, `wordsPerSecond`, `secondsPerShot`, `lineMax`, `voice`, `cast`, `bed`, `captions`, `sfx`, `you`, `swears`, `look`):
+A genre is one file, `lib/genres/<id>.mjs`, whose default export is the style object, plus its id in the `GENRES` list in `lib/styles.mjs`. Several people can work on several genres at once without touching the same file. What a genre file may hold, besides the fields the old styles have (`name`, `outline`, `subs`, `target`, `beats`, `words` (the most narration words per roll size: `{ thin, short, full }`), `lineMax`, `voice`, `cast`, `bed`, `captions`, `sfx`, `you`, `swears`, `look`):
 
 | Field | What it does |
 |---|---|

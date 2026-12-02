@@ -14,8 +14,8 @@ Someone their own age tells the story of this camera roll out loud, fast and cas
 - The payoff line hands over to the clip and ends on a two-word flat verdict as its own sentence: "Great" and one true word for the dates after "The roll covers" in the brief ("night" or "day" for one or two days, "week" only when the first and last date are seven days apart or less, otherwise the month's name). "And then this. Great night."
 - The word budget in the brief is a hard limit.`,
   subs: one('friend', 'Hook on the wind-up, rewind, the roll in order, the payoff.'),
-  target: { thin: 9, short: 13, full: 18 }, beats: { thin: [2, 3], short: [4, 5], full: [6, 8] },
-  wordsPerSecond: 2.3, secondsPerShot: 2.6, lineMax: 13,
+  target: { thin: 9, short: 13, full: 18 }, beats: { thin: [2, 3], short: [4, 5], full: [5, 7] },
+  words: { thin: 18, short: 26, full: 32 }, lineMax: 11,
   voice: { voice: 'am_michael', speed: 1.1, age: 1, eleven: { voiceId: 'TX3LPaxmHKxFdv7VOQHJ' } }, // ElevenLabs "Liam"
   bed: 'story', captions: 'none',
   look: { ...VOICED, gap: 0.3, voVol: 2.4, bedVol: 0.45, outro: 2 }, // the payoff clip plays on for two seconds after the last word

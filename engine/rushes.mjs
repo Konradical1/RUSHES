@@ -244,7 +244,7 @@ t.mark('render');
 const WHERE = { ingest: 'phone', describe: 'server, AI', story: 'server, AI', voice: 'server', cut: 'phone', render: 'server' };
 const total = Object.values(t.ms).reduce((a, b) => a + b, 0);
 const report = {
-  out, style: styleId, sub: plan.sub, title: plan.title, premise: plan.premise, seconds: tl.total, model,
+  out, style: styleId, sub: plan.sub, title: plan.title, premise: plan.premise, spine: plan.spine ?? null, seconds: tl.total, model,
   items: items.length, items_in_roll: inRoll, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
   ms: { ...t.ms, total }, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
   usd: +(spend.usd + voiceUsd()).toFixed(5), voice_usd: +voiceUsd().toFixed(5), spend: spend.stages, // usd is all the reel paid for, so a daily cap sees the voice too

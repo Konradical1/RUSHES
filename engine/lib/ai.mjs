@@ -362,11 +362,17 @@ export async function describe(items, { cacheDir, fresh = false, model = MODELS[
 // ---------- story ----------
 
 // A style that allows shot effects or cards gets those two fields on every beat; every other style's plan is unchanged.
+// The story comes first in the order the writer fills it: premise and spine, then each beat's role and link before its words.
+// A saved plan from before 2026-12-01 has no spine, role or link: repair, lint and the renderer treat them as optional.
+export const ROLES = ['hook', 'setup', 'turn', 'montage', 'payoff'], LINKS = ['', 'but', 'therefore'];
 export const planSchema = (style = {}) => z.object({
   premise: z.string(),
+  spine: z.array(z.string()),
   sub: z.string(),
   title: z.string(),
   beats: z.array(z.object({
+    role: z.enum(ROLES),
+    link: z.enum(LINKS),
     who: z.string(),
     sfx: z.array(z.string()),
     say: z.string(),
@@ -403,6 +409,7 @@ export const hourOf = taken => {
 };
 const whenOf = taken => `${DAY[new Date(taken).getDay()].slice(0, 3)}, about ${hourOf(taken)}`;
 const MAX_ITEMS = 24; // the writer reads the most interesting items; a bigger roll costs more to write and reads no better
+const SPINE = { thin: 2, short: 3, full: 4 }; // the most items a reel tells its story with, by roll size (brief, lint)
 
 // Simple counts about the roll. Variants in styles.mjs can require them with `needs`, e.g. { clips: 2 }.
 export function facts(usable) {
@@ -432,10 +439,11 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
   const size = n <= 3 ? 'thin' : n <= 6 || !f.clips ? 'short' : 'full';
   const target = style.target[size];
   const [minBeats, maxBeats] = style.beats[size];
-  const words = Math.round(target * style.wordsPerSecond);
+  // The word budget is set per roll size in the genre and does not grow with the reel: a longer reel is more clip time, not more talk.
+  const words = style.words?.[size] ?? 0;
   const cast = Object.keys(style.cast ?? {});
-  // Several voices argue over a few pictures, so their lines outnumber the items; every other style shows about one item a beat.
-  const shots = Math.max(cast.length ? 1 : minBeats, Math.min(n, Math.round(target / style.secondsPerShot)));
+  // One story told with a few items (writing research 2026-12-01): the writer was told "about N shots", N up to every item, and used them all.
+  const spineMax = SPINE[size];
   const dates = [...new Set(usable.filter(i => i.taken).map(i => i.taken.slice(0, 10)))].sort();
   const span = dates.length === 0 ? 'unknown dates'
     : dates.length === 1 ? `one day (${whenOf(dates[0] + 'T12:00').slice(0, 3)} ${dateOf(dates[0] + 'T12:00')})`
@@ -471,8 +479,8 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
     ...(it.desc.sounds?.length ? { sounds: it.desc.sounds.slice(0, 8).map(x => `${x.t0}-${x.t1} s ${x.label}`) } : {}),
     ...(it.desc.faces?.length ? { faces: it.desc.faces.map(({ t0, t1, what, funny }) => ({ t0, t1, what, funny })) } : {}),
     ...(it.desc.said_in_chat?.length ? { said_in_chat: it.desc.said_in_chat } : {}),
-    // no comedy note for saved memes and screenshots: the joke in them is someone else's and writers retell it
-    ...(it.desc.comedy && !collected(it) ? { comedy: it.desc.comedy } : {}),
+    // The describer's own joke (desc.comedy) is not passed on: on two real rolls it held no fact the other fields lack, only similes
+    // and looks, and the writer turned one simile into eleven lines across seven reels.
   }));
 
   // Only a style that opts in is told whose roll it is.
@@ -501,7 +509,8 @@ ${variants}
 THIS REEL
 - The roll covers ${span}.
 - ${n} usable items: ${f.clips} clips and ${n - f.clips} stills.
-- Aim for about ${target} seconds: ${cast.length ? `${minBeats} to ${maxBeats} lines over about ${shots} items.` : `${minBeats} to ${maxBeats} beats, about ${shots} shots in total.`}${words ? `\n- Narration budget: at most ${words} words across all beats together. Count them.` : ''}${used.length ? `\n- This person's earlier reels already used these titles, planted words and closing lines. Do not use any of them again: ${used.map(u => `"${String(u).slice(0, 60)}"`).join(', ')}.` : ''}
+- ${minBeats} to ${maxBeats} ${cast.length ? 'lines' : 'beats'}. The software holds each one long enough to watch and read.
+- The spine: ${spineMax === 2 ? '1 or 2 items' : `2 to ${spineMax} items`}. ${style.voice ? 'Leave the rest out, or flash two or three of them by in one wordless montage beat.' : 'Captions go only on spine items; other clips may play between them without words.'}${words ? `\n- Narration budget: at most ${words} words across all beats together. Count them.` : ''}${used.length ? `\n- This person's earlier reels already used these titles, planted words and closing lines. Do not use any of them again: ${used.map(u => `"${String(u).slice(0, 60)}"`).join(', ')}.` : ''}
 
 FACTS (true, computed from the files; use them freely)
 - ${n} items. ${timed.length ? `Earliest: ${timed[0].id}, ${dateOf(timed[0].taken)}, ${whenOf(timed[0].taken)}. Latest: ${timed.at(-1).id}, ${dateOf(timed.at(-1).taken)}, ${whenOf(timed.at(-1).taken)}.` : ''}
@@ -515,7 +524,7 @@ ${lines.join('\n')}`;
     limits: {
       words, maxWords: words ? Math.round(words * 1.15) : Infinity, minBeats, maxBeats: maxBeats + 2,
       subs: offered.map(s => s.id), names: style.subs.map(s => s.name.toLowerCase()),
-      silent: !style.voice, target, tail: style.look?.tail ?? 2,
+      silent: !style.voice, target, tail: style.look?.tail ?? 2, spineMax,
       captions: style.captions ?? 'all', captionMax: style.captionMax ?? 9, payoffSilent: !!style.payoffSilent, lineMax: style.lineMax ?? 13,
       cast, sfxNames: style.sfx ? sfx.map(x => x.name) : [], sfxPerBeat: style.sfx === 'overload' ? 3 : 1, you: !!style.you, swears: !!style.swears,
       effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: tagged ? '' : name, label: !!style.label,
@@ -534,8 +543,9 @@ const captionWords = wordsOf;
 // The example lines a style's outline (and WRITER) shows the writer: quoted inside brackets, or in a paragraph that says "never reuse"
 // or from other rolls. Said word for word, every roll would get the same line (two rolls both "declared war on Italy"). Times and terms
 // ("one of them", "a week later", "Exhibit A is") are not lines, and neither is a template to fill in ("Seb's week", "<Name>", "on This Week...").
-const TERMS = new Set('a an the one two three four five six seven eight nine ten eleven twelve of them in at on few moments minutes hours days weeks week later next morning evening night afternoon someone friend says yells filming this that other back front left right middle'.split(' '));
-const isLine = (q, words) => (words.length >= 4 || (words.length === 3 && /[.!?,]$/.test(q))) && words.some(w => !TERMS.has(w)) && !/\p{Lu}\p{Ll}+['’]s\b|<|(\.\.\.|…)$/u.test(q);
+// A time stamp ("Monday, 10 pm.") is all terms: a script that says the real time is not copying anything.
+const TERMS = new Set(`a an the one two three four five six seven eight nine ten eleven twelve of them in at on few moments minutes hours days weeks week later next morning evening night afternoon tonight noon midnight am pm ${DAY.join(' ').toLowerCase()} someone friend says yells filming this that other back front left right middle`.split(' '));
+const isLine = (q, words) => (words.length >= 4 || (words.length === 3 && /[.!?,]$/.test(q))) && words.some(w => !TERMS.has(w) && !/^\d+(?:[ap]m)?$/.test(w)) && !/\p{Lu}\p{Ll}+['’]s\b|<|(\.\.\.|…)$/u.test(q);
 const stems = s => plain(s).split(' ').filter(Boolean).map(w => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w)); // "declares" and "declaring" meet
 export function examplesOf(text) {
   const out = new Set();
@@ -566,24 +576,27 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
   // Nothing with a link or a handle goes on screen or into the narrator's mouth, and no line is ever longer than n words.
   // A line shortened by the cap keeps the dash that marks it as cut off.
   const clean = (s, n) => { const t = tidy(s); if (/https?:|www\.|@\w/i.test(t)) return ''; const cut = t.split(' ').slice(0, n).join(' ').slice(0, n * 12); return cut !== t && /[—–-]$/.test(t) ? `${cut}—` : cut; };
-  const startOf = (it, asked) => {
+  // A start that lands outside every moment the notes list is a guess: move it to the nearest real one. Up to 1.5 s before a moment
+  // counts as on it, and 3 s on the payoff, whose line plays over the wind-up so the thing happens after the line.
+  const startOf = (it, asked, lead = 1.5) => {
     if (it.kind !== 'video') return 0;
     let start = Number(asked) || 0;
     const ms = it.desc?.moments ?? [];
-    // A start that lands outside every moment the notes list is a guess: move it to the nearest real one.
-    if (ms.length && !ms.some(m => start >= m.t0 - 1.5 && start <= m.t1)) {
+    if (ms.length && !ms.some(m => start >= m.t0 - lead && start <= m.t1)) {
       const near = ms.reduce((a, m) => (Math.abs(m.t0 - start) < Math.abs(a.t0 - start) ? m : a));
       start = near.t0 - 0.5;
     }
     return Math.max(0, Math.min(start, it.dur - 1));
   };
-  const beats = plan.beats.map(b => ({
+  const spine = [...new Set((plan.spine ?? []).filter(id => ok.has(id)))];
+  const beats = plan.beats.map((b, i) => ({
+    role: ROLES.includes(b.role) ? b.role : '', link: LINKS.includes(b.link) ? b.link : '',
     who: cast.includes(b.who) ? b.who : cast[0] ?? '',
     say: silent ? '' : clean(b.say, lineMax + 4),
     text: captions === 'none' ? '' : silent ? clean(b.text, 10).toLowerCase() : clean(b.text, 10),
     hold: Math.min(6, Math.max(0.4, Number(b.hold) || 2)),
     sfx: [...new Set((b.sfx ?? []).filter(n => sfxNames.includes(n)))].slice(0, sfxPerBeat),
-    shots: b.shots.filter(s => ok.has(s.item)).slice(0, silent ? 1 : 3).map(s => ({ item: s.item, start: startOf(ok.get(s.item), s.start) })),
+    shots: b.shots.filter(s => ok.has(s.item)).slice(0, silent ? 1 : 3).map(s => ({ item: s.item, start: startOf(ok.get(s.item), s.start, b.role === 'payoff' || (i && i === plan.beats.length - 1) ? 3 : 1.5) })),
     // Effects the style allows, at most two a beat and one change of speed; "at" is -1 (its usual place) or seconds into the beat.
     ...(effects.length ? { effects: (b.effects ?? []).filter(e => effects.includes(e.kind)).map(e => ({ kind: e.kind, at: Number(e.at) >= 0 ? Math.min(6, Number(e.at)) : -1 }))
       .filter((e, i, all) => !/freeze|slowmo/.test(e.kind) || all.findIndex(x => /freeze|slowmo/.test(x.kind)) === i).slice(0, 2) } : {}),
@@ -597,12 +610,13 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
   // Too many effects: the payoff keeps its own, the rest go in order until the reel's allowance is used up.
   let allowance = effectsMax;
   if (effects.length) for (const b of [beats.at(-1), ...beats.slice(0, -1)]) { b.effects = b.effects.slice(0, Math.max(0, allowance)); allowance -= b.effects.length; }
-  // Too many beats: drop from the middle, never the hook or the last two (set-up and payoff).
-  // In a conversation, never a line whose removal would leave one speaker talking twice in a row.
+  // Too many beats: drop from the middle, never the hook or the last two (set-up and payoff). The montage goes first, then a beat
+  // off the spine, then the one nearest the middle. In a conversation, never a line whose removal would leave one speaker talking twice in a row.
   const dropMiddle = () => {
     const mid = Math.max(1, Math.floor((beats.length - 1) / 2));
-    const free = i => i >= 1 && i <= beats.length - 3 && !(beats[i - 1].who && beats[i - 1].who === beats[i + 1].who);
-    beats.splice([...beats.keys()].sort((x, y) => Math.abs(x - mid) - Math.abs(y - mid)).find(free) ?? mid, 1);
+    const free = i => i >= 1 && i <= beats.length - (beats[i].role === 'montage' ? 2 : 3) && !(beats[i - 1].who && beats[i - 1].who === beats[i + 1].who);
+    const rank = i => (beats[i].role === 'montage' ? 0 : spine.length && beats[i].shots.some(s => !spine.includes(s.item)) ? 1 : 2);
+    beats.splice([...beats.keys()].sort((x, y) => rank(x) - rank(y) || Math.abs(x - mid) - Math.abs(y - mid)).find(free) ?? mid, 1);
   };
   while (beats.length > Math.max(3, maxBeats)) dropMiddle();
 
@@ -651,7 +665,7 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
     while (beats.length > 3 && count() > maxWords) dropMiddle();
   }
   return {
-    premise: tidy(plan.premise),
+    premise: tidy(plan.premise), spine,
     sub: subs.includes(plan.sub) ? plan.sub : subs[0] ?? plan.sub,
     title: clean(plan.title, 8).slice(0, 48),
     beats,
@@ -661,8 +675,26 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
 
 // ---------- lint: free checks on a finished plan ----------
 
-const DEAD = ['no regrets', 'no notes', 'no further questions', 'has seen things', 'did its best', 'nobody asked', 'would do it again', 'understood the assignment', 'main character', 'plot twist', 'core memory', 'vibes', 'iconic', 'in its natural habitat', 'the cycle continues', 'at last', 'were harmed']
-  .map(d => [d, new RegExp(`(^|[^a-z])${d}([^a-z]|$)`, 'i')]); // whole phrases only: "that last slice" is fine
+// What makes a line read as machine-written, as code (writing research 2026-12-01, counted on this engine's own plans; kept short,
+// because banned words breed substitutes). Each is [what it is, pattern, what to do instead, soft]. Words in quotation marks are
+// someone else's and never checked. A soft one is fine once a reel and sent back from the second.
+const STOCK = /\b(?:no regrets|no notes|no further questions|has seen things|did its best|would do it again|understood the assignment|main character|plot twist|core memory|vibes|iconic|in its natural habitat|the cycle continues|at last|were harmed|bold choice|tensions? rises?|experts? (?:call|say)|little did|in this business|twenty years|caught on camera|remains open|about to happen|what happened next|guest list|audience of one|straight in|fully committed|the plot thickens|the \w+ incident|nobody (?:voted|asked|knew|knows|blinks|objects))\b/i;
+const SLOP = [
+  ['a simile', /\b(?:like an?|as if|as though)\b/i, 'Say the plain fact instead'],
+  ['a lazy extreme', /\b(?:nobody|no one|everyone|everybody)\b/i, 'Say who, or cut it', true],
+  ['a line about what is not there', /(?:^|[.!?]\s+)no \w+(?: \w+)?(?: either)?[.!?]/i, 'Say what is there'],
+  ['a negation', /\b(?:is|are|was|were|did|does) not\b|\b(?:isn't|aren't|wasn't|weren't|doesn't|didn't|never)\b/i, 'Say what did happen', true],
+  ['a list of three', /\b[\w'-]+(?: [\w'-]+){0,3}, [\w'-]+(?: [\w'-]+){0,3},? (?:and|or) [\w'-]+/i, 'Keep the one that matters, or two'],
+  ['a dash in the middle of a line', /[—–](?!\s*$)| - /, 'Use a full stop or a comma. A dash goes only at the very end of a line that is cut off'],
+  ['a thing given a human job', /\b(?:negotiat\w*|audit(?!ion)\w*|summon\w*|hypnoti\w*|ritual\w*|consult\w*|ceremon\w*|interview\w*|wisdom)\b/i, 'Say plainly what the person does'],
+  ['a stock line', STOCK, 'Write something only this picture could carry'],
+];
+// Two or more sentences of three words or fewer in one line ("A new housemate. Nobody voted."), not counting a time stamp
+// ("Monday, 10 pm.", "Ze next morning."), a last sentence cut off by a dash, a sentence with a "..." pause in it ("And zen... no.")
+// or one word said first, the way people talk ("Fine. Lose my number.").
+const STAMP = new Set(`${DAY.join(' ').toLowerCase()} am pm noon midnight morning evening night tonight afternoon next later the at on ze one two three four five six seven eight nine ten eleven twelve hours minutes days`.split(' '));
+const fragments = line => line.split(/(?<=(?<!\.\.)[.!?])\s+/).map(x => x.trim()).filter((x, k) => x && !/[—–-]$|\.\.\.|…/.test(x) && (k || plain(x).includes(' ')))
+  .map(x => plain(x).split(' ').filter(Boolean)).filter(w => w.length && w.length <= 3 && !w.every(x => STAMP.has(x) || /^\d+(?:[ap]m)?$/.test(x))).length >= 2;
 // How someone looks, in any line, label or card, quoted or not: hair and build words, a size or a filter's distortion next to a face,
 // a body part or clothes ("stretched face", "huge hoodie", "eyes get huge"), "wide-eyed" and the like, and the Latin for nose, hair,
 // beard, bald, fat, thin, pale, face, eye, head and filter in the made-up species names some genres print.
@@ -734,7 +766,7 @@ function gap(where, line, its, before) {
 const BAIT = /\b(wait for it|watch (till|until|to) the end|nobody:)|^pov\b/i;
 
 // Returns a list of broken rules in plain words (empty = clean). story() asks for one rewrite when it is not empty.
-export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '', examples = [], tags = null, me = '' } = {}) {
+export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '', examples = [], tags = null, me = '', spineMax = 4 } = {}) {
   const byId = new Map(usable.map(i => [i.id, i]));
   const itemsOf = b => (b ? b.shots.map(s => byId.get(s.item)).filter(Boolean) : []);
   const out = [];
@@ -742,10 +774,15 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   const real = usable.flatMap(i => [...(i.desc?.heard ?? []).map(h => h.text), ...(i.desc?.said_in_chat ?? []), i.desc?.visible_text ?? '']).map(plain).join(' | ');
   const names = spokenNames(usable);
   const noted = ` ${usable.flatMap(i => [i.desc?.main_subject, i.desc?.summary, i.desc?.setting, i.desc?.people, ...(i.desc?.details ?? []), ...(i.desc?.moments ?? []).map(m => m.what), ...(i.desc?.faces ?? []).map(f => f.what), ...(i.desc?.heard ?? []).map(h => h.text), ...(i.desc?.said_in_chat ?? []), i.desc?.visible_text]).filter(Boolean).map(x => stems(x).join(' ')).join(' | ')} `;
+  const soft = {};
   const check = (where, line, its) => {
     if (!line) return;
-    const dead = DEAD.find(([, re]) => re.test(line));
-    if (dead) out.push(`${where}: "${dead[0]}" is a dead line. Write something only this picture could carry`);
+    const own = line.replace(/"[^"]*"|“[^”]*”/g, '""'); // a quote is someone else's words
+    for (const [what, re, instead, once] of SLOP) {
+      const m = re.exec(own);
+      if (m && !(once && (soft[what] = (soft[what] ?? 0) + 1) < 2)) out.push(`${where}: "${m[0].trim()}" is ${what}. ${instead}`);
+    }
+    if (fragments(own)) out.push(`${where}: "${line}" is short fragments in a row. Write one plain sentence`);
     const copy = copies(line, examples, noted);
     if (copy) out.push(`${where}: copies the style's example "${copy}" word for word, so every roll would get this line. Write this roll's own`);
     const looks = LOOKS.exec(line);
@@ -766,8 +803,9 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (ownerSlip(line, owner)) out.push(`${where}: uses the name "${owner}" about someone. The name is only for the roll itself, as "${owner}'s week", "${owner}'s camera roll", "${owner}'s life"`);
     out.push(...clock(where, line, its));
   };
+  const whereOf = i => (i === 0 ? 'the hook' : i === plan.beats.length - 1 ? 'the payoff' : `beat ${i + 1}`);
   plan.beats.forEach((b, i) => {
-    const where = i === 0 ? 'the hook' : i === plan.beats.length - 1 ? 'the payoff' : `beat ${i + 1}`;
+    const where = whereOf(i);
     const card = b.card?.kind ? b.card : null;
     // A card has no picture of its own: its times are checked against the footage that comes after it.
     const shown = card ? plan.beats.slice(i + 1).find(x => !x.card?.kind) : b;
@@ -776,14 +814,47 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     check(`${where} (label)`, b.label, itemsOf(shown));
     if (card) check(`${where} (card)`, card.text, itemsOf(shown));
     // The hook is a flash-forward, so the picture "before" is looked for from the second beat on.
-    const prev = plan.beats.slice(1, i).reverse().find(p => itemsOf(p).some(x => x.taken && x.id !== itemsOf(shown)[0]?.id));
+    const prev = plan.beats.slice(1, i).reverse().find(p => p.role !== 'montage' && itemsOf(p).some(x => x.taken && x.id !== itemsOf(shown)[0]?.id)); // a montage is "meanwhile", not "before"
+
     for (const line of [b.say, b.text, card?.text]) out.push(...gap(where, line, itemsOf(shown), prev ? itemsOf(prev) : []));
     if (b.text.includes('!')) out.push(`${where}: no exclamation marks on screen`);
     if (silent && captions === 'all' && !b.text && !card) out.push(`${where}: has no caption`);
     if (silent && captionWords(b.text) > captionMax) out.push(`${where}: the caption is ${captionWords(b.text)} words. ${captionMax} is the limit`);
-    if (!silent && !b.say && !card) out.push(`${where}: has no spoken line`);
-    if (!silent && wordsOf(b.say) > lineMax + 1) out.push(`${where}: the line is ${wordsOf(b.say)} words. ${lineMax} is the limit`);
+    // Words on screen are read in silence: a card, a chat, and the wordless montage need no line.
+    if (!silent && !b.say && !card && b.role !== 'montage' && !itemsOf(b).some(x => x.desc?.said_in_chat?.length)) out.push(`${where}: has no spoken line. Give it one, or make it the montage`);
+    const own = wordsOf(b.say.replace(/"[^"]*"|“[^”]*”/g, '""')); // a quote is the roll's own words: only the writer's count
+    if (!silent && own > lineMax + 1) out.push(`${where}: the line is ${own} words. ${lineMax} is the limit`);
   });
+  // One story (writing research 2026-12-01): words only over spine items, at most one wordless montage in a voiced style, and each
+  // beat that moves to a new item joined to the one before by "but" or "therefore". A plan saved before the spine existed skips these.
+  const spine = plan.spine ?? [];
+  if (spine.length) {
+    if (spine.length > spineMax) out.push(`the spine has ${spine.length} items. Tell the story with ${spineMax} at most and leave the rest out`);
+    plan.beats.forEach((b, i) => {
+      const told = silent ? b.text || i === 0 || i === plan.beats.length - 1 : b.role !== 'montage';
+      const off = told ? itemsOf(b).filter(x => !spine.includes(x.id)) : [];
+      if (off.length) out.push(`${whereOf(i)}: shows ${off.map(x => x.id).join(' and ')}, which is not on the spine. Cut it, or flash it by in the montage`);
+    });
+  }
+  const montages = plan.beats.map((b, i) => (b.role === 'montage' ? i : -1)).filter(i => i >= 0);
+  if (!silent && montages.length > 1) out.push(`${montages.length} beats are montages. Keep one at most`);
+  for (const i of silent ? [] : montages) {
+    const b = plan.beats[i];
+    if (b.say || b.text || b.label) out.push(`${whereOf(i)}: the montage has words. A montage is wordless: move them to a spine beat or cut them`);
+    if (i === 0 || i === plan.beats.length - 1) out.push(`${whereOf(i)} is the montage. A montage never comes first or last`);
+  }
+  if (plan.beats.some(b => b.role)) {
+    let before = null, first = true;
+    plan.beats.forEach((b, i) => {
+      const it = itemsOf(b)[0]?.id; // cards and the montage carry no link
+      if (!it || b.role === 'montage') return;
+      if (i && it !== before && ['setup', 'turn', 'payoff'].includes(b.role)) {
+        if (!first && !b.link) out.push(`${whereOf(i)}: has no link. Does it follow from the beat before by "but" or "therefore"? If neither, cut it`);
+        first = false;
+      }
+      before = it;
+    });
+  }
   const hookItem = itemsOf(plan.beats[0])[0];
   if (silent && captions !== 'none' && !plan.beats[0].text) out.push('the hook has no text. It needs one line that makes the viewer want the outcome');
   if (hookItem && ['meme', 'screenshot'].includes(hookItem.desc?.kind) && usable.some(i => i.kind === 'video')) out.push('the hook is a saved image or screenshot. Open on a clip with a person in it');
@@ -812,7 +883,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   // A roll with clips worth watching should not come out as a slideshow.
   const good = usable.filter(i => i.kind === 'video' && (i.desc?.interest ?? 3) >= 3).length;
   const shown = new Set(plan.beats.flatMap(b => itemsOf(b)).filter(i => i.kind === 'video').map(i => i.id)).size;
-  const need = Math.min(3, Math.ceil(good / 2));
+  const need = Math.min(2, Math.ceil(good / 2)); // two: a story told with a few items is not a slideshow
   if (good >= 3 && shown < need) out.push(`only ${shown} of the roll's ${good} good clips are in the plan. Use at least ${need}: a reel of stills is a slideshow`);
   return out;
 }

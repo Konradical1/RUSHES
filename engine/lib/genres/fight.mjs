@@ -363,7 +363,7 @@ RULES
   label: `The opponent this match is against, printed on the VS screen and under the right health bar, on the hook beat only ("" on every other beat). Two or three words, like an arcade boss name: the thing, task or day the people in this roll are up against, "THE DRUMS", "THE SONG", "THE PIANO", "THE BAG", "MONDAY" (a weekday only if the hook's own item was taken that day). What a chat doubts makes the best opponent. Never a person, a face, a body, a filter or anything someone wears ("THE HOODIE", "THE FLEECE" are about how someone looks: never).`,
   subs: one('match', 'VS screen and "Round one... fight!" on the wind-up, one shout per middle beat with two shots each, "Finish them!" on the payoff\'s wind-up, the K.O. frozen on the payoff.'),
   target: { thin: 10, short: 13, full: 16 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },
-  wordsPerSecond: 0.85, secondsPerShot: 1.8, lineMax: 4, owner: true,
+  words: { thin: 8, short: 10, full: 10 }, lineMax: 4, owner: true,
   // Fish Audio: an arcade announcer; safeFish is the plain low-risk pick for --safe-voices. The local stand-in is deep and slowed.
   voice: { voice: 'am_onyx', speed: 1.05, age: 0.86, fish: { id: '88872b3d83694d8490b55d75480205a0', speed: 1.0 }, safeFish: { id: '4c6a6762e4ac4bdebdb4fa8525d054a2', speed: 1.0 } },
   bed: 'fight', captions: 'none',

@@ -218,7 +218,7 @@ peter: "Someone yells "go go go", that's a moon launch—" / stewie: "Peter, it'
     { id: 'sides', name: 'sides', fits: 'any roll', shape: 'cleveland and stewie fight over their two theories while peter tries to sell a third; all three are shouting by the payoff; one short order to be quiet, and the payoff plays.' },
   ],
   target: { thin: 14, short: 18, full: 22 }, beats: { thin: [5, 7], short: [7, 8], full: [7, 9] },
-  wordsPerSecond: 3.5, secondsPerShot: 5, lineMax: 13, swears: true, // the rule check wants a swear in a third of the lines
+  words: { thin: 45, short: 55, full: 65 }, lineMax: 12, swears: true, // the rule check wants a swear in a third of the lines
   voice: { voice: 'am_michael', speed: 1.15, age: 1 },
   // Each speaker: the Fish Audio voice and a caption colour (the colour they are drawn in).
   cast: {

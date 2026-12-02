@@ -13,7 +13,6 @@ Clips cut to music with almost no words. No voice: say is always "" and who is "
 - end_card is "".`,
   subs: one('cut', 'A header that undersells it, quick uneven shots, then the one clip with the one caption.'),
   target: { thin: 9, short: 13, full: 20 }, beats: { thin: [2, 3], short: [5, 7], full: [9, 12] },
-  wordsPerSecond: 0, secondsPerShot: 1.7,
   voice: null, bed: 'oneline', captions: 'ends', captionMax: 5,
   look: { ...MUSIC_LED, caption: { ...CAPTION, size: 110 } },
 };

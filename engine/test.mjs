@@ -2,7 +2,7 @@
 import './test-senses.mjs';
 import './test-senses2.mjs';
 import assert from 'node:assert/strict';
-import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip } from './lib/ai.mjs';
+import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip, examplesOf } from './lib/ai.mjs';
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf } from './lib/render.mjs';
 import { pool, childEnv } from './lib/ff.mjs';
 import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES } from './lib/text.mjs';
@@ -75,9 +75,12 @@ assert.equal(Array.from({ length: 10 }, (_, k) => frameCount(k * 1.75, 1.75)).re
 // text: one word wider than the frame is shrunk until it fits, never cut off at the edges
 assert.ok(textCanvas('w'.repeat(40), styles.recap.look.caption).width <= 1080, 'a very long word still fits inside the frame');
 
-// brief: thin rolls get a shorter target; only safe fields are sent; variants the roll cannot support are not offered
-const thin = brief(usable.slice(0, 2), styles.nature);
-assert.match(thin.text, new RegExp(`about ${styles.nature.target.thin} seconds`));
+// brief: a beat count, the spine's size and a word budget by roll size, never a length in seconds or a number of shots;
+// only safe fields are sent (not the describer's own joke); variants the roll cannot support are not offered
+const thin = brief(usable.slice(0, 2).map(i => ({ ...i, desc: { ...i.desc, comedy: 'as if it were a lamp' } })), styles.nature);
+assert.match(thin.text, /- 2 to 3 beats\.[\s\S]*The spine: 1 or 2 items[\s\S]*at most 20 words/);
+assert.doesNotMatch(thin.text, /seconds:|shots in total|lamp/);
+assert.match(brief(usable, styles.recap).text, /The spine: 1 or 2 items\. Captions go only on spine items/);
 assert.doesNotMatch(thin.text, /a\.jpg|"file"|gps/);
 assert.doesNotMatch(thin.text, /"The Pack"|"The Ritual"/, 'no group shots and no three items from one day');
 assert.doesNotMatch(brief(usable, styles.nature, { sub: 'traces' }).text, /"The Specimen"/, 'a forced variant is the only one offered');
@@ -100,7 +103,7 @@ const found = lint({ title: '', end_card: 'no regrets', beats: [
   { say: '', text: 'monday was just coffee and nothing else at all', hold: 2, shots: [{ item: 'c01', start: 0 }] },
   { say: '', text: 'at 8 am curly hair day', hold: 2, shots: [{ item: 'c03', start: 0 }] },
 ] }, usable, { silent: true, captionMax: 6 }).join('\n');
-for (const want of [/the hook: says "monday"/, /caption is 9 words/, /the payoff: says "8 am"/, /how someone looks/, /dead line/]) assert.match(found, want);
+for (const want of [/the hook: says "monday"/, /caption is 9 words/, /the payoff: says "8 am"/, /how someone looks/, /stock line/]) assert.match(found, want);
 assert.match(lint({ title: '', end_card: '', beats: [{ say: 'w '.repeat(30).trim(), text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { words: 20 }).join('\n'), /^the hook: the line is 30 words.*\n.*budget is 20/);
 
 // repair: nothing with a link or a handle is shown or spoken, and no line can be longer than its cap
@@ -261,8 +264,8 @@ assert.match(lint({ ...cap1('they sit'), title: 'He gets you' }, usable, { silen
 // effects and cards: only a style that has them gets the fields; repair keeps allowed kinds, one change of speed a beat, no card first,
 // a card beat has no footage, and the payoff keeps its effects when the reel's allowance runs out
 const fx = { ...styles.timecards, effects: ['punch', 'freeze', 'slowmo'] };
-assert.ok(planSchema(fx).parse({ premise: '', sub: '', title: '', end_card: '', beats: [{ who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [{ kind: 'punch', at: -1 }], card: { kind: 'time', text: 'later' } }] }));
-assert.equal(planSchema(styles.recap).parse({ premise: '', sub: '', title: '', end_card: '', beats: [{ who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [] }] }).beats[0].effects, undefined, 'styles without effects keep the old plan');
+assert.ok(planSchema(fx).parse({ premise: '', spine: [], sub: '', title: '', end_card: '', beats: [{ role: 'setup', link: '', who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [{ kind: 'punch', at: -1 }], card: { kind: 'time', text: 'later' } }] }));
+assert.equal(planSchema(styles.recap).parse({ premise: '', spine: [], sub: '', title: '', end_card: '', beats: [{ role: 'hook', link: '', who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [] }] }).beats[0].effects, undefined, 'styles without effects keep the old plan');
 const lim = brief(usable, fx).limits;
 assert.match(brief(usable, fx).text, /SHOT EFFECTS[\s\S]*CARDS/);
 const fxPlan = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [
@@ -369,6 +372,68 @@ for (const f of [{ x: 100, y: 400, w: 880, h: 1100 }, { x: 100, y: 700, w: 880, 
 // nature's species card says the hour the way the narrator does (hourOf)
 assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(observed), ['observed Monday, 10 PM', 'observed Tuesday, 7 PM', 'observed Tuesday, 7 AM']);
 assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(t => hourOf(t).toUpperCase()), ['10 PM', '7 PM', '7 AM']);
+
+// THE STORY (2026-12-01). A made-up roll: ladder practice on Monday night, a friend's doubt the next morning, a dog and a pizza
+// in between, and the climb on Tuesday evening. Two plans written the way the writer should: both pass every check.
+const roll = [
+  { id: 'a1', kind: 'video', dur: 30, file: 'a.mov', taken: '2026-11-23T21:05', epoch: 1, origin: 'camera', desc: desc({ kind: 'video', moments: [{ t0: 4, t1: 12, what: 'climbs two rungs and stops' }] }) },
+  { id: 'a2', kind: 'photo', dur: 0, file: 'b.png', taken: '2026-11-24T07:40', epoch: 2, origin: 'screenshot', desc: desc({ kind: 'screenshot', said_in_chat: ['That ladder is too tall'] }) },
+  { id: 'a3', kind: 'photo', dur: 0, file: 'c.jpg', taken: '2026-11-24T12:10', epoch: 3, origin: 'camera', desc: desc() },
+  { id: 'a4', kind: 'photo', dur: 0, file: 'd.jpg', taken: '2026-11-24T15:30', epoch: 4, origin: 'camera', desc: desc() },
+  { id: 'a5', kind: 'video', dur: 40, file: 'e.mov', taken: '2026-11-24T18:55', epoch: 5, origin: 'camera', desc: desc({ kind: 'video', moments: [{ t0: 3, t1: 30, what: 'steady climbing' }, { t0: 35, t1: 39, what: 'reaches the top and waves' }] }) },
+];
+const beat = (role, link, say, shots, more = {}) => ({ role, link, who: '', sfx: [], say, text: '', hold: 2, shots: shots.map(([item, start]) => ({ item, start })), label: '', ...more });
+const recapPlan = { premise: 'A friend says the ladder is too tall, and that evening someone climbs it.', spine: ['a1', 'a2', 'a5'], sub: 'previously', title: 'The Ladder', end_card: '', beats: [
+  beat('hook', '', "Previously, on Sam's week...", [['a5', 4]]),
+  beat('setup', '', 'Monday, 9 pm. Ladder practice.', [['a1', 4]], { label: 'the climber' }),
+  beat('turn', 'but', 'Next morning, a friend writes: "That ladder is too tall."', [], { hold: 4.5, card: { kind: 'text', text: '"That ladder is too tall"' } }),
+  beat('montage', '', '', [['a3', 0], ['a4', 0]], { hold: 1.4 }),
+  beat('payoff', 'therefore', 'Coming up: the ladder—', [['a5', 32.5]]),
+] };
+const caseStyle = styles.truecrime, recapStyle = styles.reality;
+const lr = brief(roll, recapStyle, { owner: 'Sam' }).limits;
+const fixedRecap = repair(recapPlan, roll, lr);
+assert.deepEqual([fixedRecap.spine, fixedRecap.beats.map(b => b.role).join(' '), fixedRecap.beats.at(-1).shots[0].start], [['a1', 'a2', 'a5'], 'hook setup turn montage payoff', 32.5], 'the payoff keeps a 2.5 s lead-in before its moment');
+assert.deepEqual(lint(fixedRecap, roll, lr), [], 'a wordless montage, a "Monday, 9 pm." stamp and "next morning" across the montage are all fine');
+const casePlan = { premise: 'A friend says the ladder is too tall, and that evening someone climbs it.', spine: ['a1', 'a2', 'a5'], sub: 'case', title: 'The Ladder', end_card: '', beats: [
+  beat('hook', '', 'This recording begins at 7 pm on a Tuesday.', [['a5', 5]]),
+  beat('setup', '', '', [], { card: { kind: 'casefile', text: 'Case file: the ladder' } }),
+  beat('setup', '', 'At 9 pm the night before, someone was practising.', [['a1', 4]], { effects: [{ kind: 'punch', at: -1 }] }),
+  beat('turn', 'but', 'The next morning, a friend wrote: "That ladder is too tall."', [['a2', 0]], { hold: 5 }),
+  beat('payoff', 'therefore', 'Eleven hours later, this was recorded.', [['a5', 33]]),
+] };
+const lc = brief(roll, caseStyle, { owner: 'Sam' }).limits;
+assert.deepEqual(lint(repair(casePlan, roll, lc), roll, lc), [], 'a silent case file card and a quoted chat are fine');
+// ...and each story rule catches the plan that breaks it
+const broken = (edit, lim = lr) => lint(edit(structuredClone(fixedRecap)), roll, lim).join('\n');
+assert.match(broken(p => { p.beats[1].shots = [{ item: 'a3', start: 0 }]; return p; }), /beat 2: shows a3, which is not on the spine/);
+assert.match(broken(p => { p.spine = ['a1', 'a2', 'a5', 'a3', 'a4']; return p; }), /the spine has 5 items\. Tell the story with 3 at most/);
+assert.match(broken(p => { p.beats[3].say = 'Meanwhile, lunch.'; return p; }), /the montage has words/);
+assert.match(broken(p => { p.beats.splice(1, 0, structuredClone(p.beats[3])); return p; }), /2 beats are montages/);
+assert.match(broken(p => { p.beats[4].link = ''; return p; }), /the payoff: has no link/);
+assert.match(broken(p => { p.beats[1].role = 'setup'; p.beats[3].role = 'setup'; return p; }), /beat 4: has no spoken line/, 'a wordless beat must be the montage, a card or a chat');
+assert.doesNotMatch(broken(p => { p.beats[2] = beat('turn', 'but', '', [['a2', 0]]); return p; }), /no spoken line/, 'a chat may be read in silence');
+// repair: an over-long plan loses its montage first, then a beat off the spine; the payoff's start may lead its moment by 3 s, no more
+const tooLong = repair({ ...recapPlan, beats: [...recapPlan.beats.slice(0, 2), beat('setup', 'but', 'Then lunch.', [['a3', 0]]), ...recapPlan.beats.slice(2)] }, roll, { ...lr, maxBeats: 4 });
+assert.deepEqual(tooLong.beats.map(b => b.role), ['hook', 'setup', 'setup', 'turn', 'payoff'].filter((_, i) => i !== 2), 'the montage and the off-spine beat went, the story stayed');
+assert.equal(repair({ ...recapPlan, beats: [...recapPlan.beats.slice(0, 4), beat('payoff', 'therefore', 'x', [['a5', 31]])] }, roll, lr).beats.at(-1).shots[0].start, 34.5);
+// examples: a time stamp in an outline is not a line anyone can copy
+assert.deepEqual(examplesOf('Say the time first ("Monday, 10 pm.") or ("7pm, Friday."), then a line ("A bold third coffee.").'), ['A bold third coffee.']);
+// the slop patterns, as code: each catches its line and lets the plain line beside it through; quoted words are never checked;
+// "nobody" and a negation are fine once a reel
+const said = (...says) => lint({ title: '', end_card: '', beats: says.map(say => ({ say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] })) }, usable, {}).filter(x => / is a | is short fragments/.test(x)).length;
+for (const [bad, good] of [
+  ['They play it like a machine.', 'They play it for an hour.'],
+  ['They paddle for an hour. No break.', 'They paddle for an hour without a break.'],
+  ['They brought a ladder, a dog and a pizza.', 'They brought a ladder and a dog.'],
+  ['They start — then they stop.', 'Coming up: the ladder—'],
+  ['The cat audits the desk.', 'The cat walks across the desk at the audition.'],
+  ['A bold choice at 9 am.', 'A third coffee at 9 am.'],
+  ['A new dog. Big plans.', 'Wednesday, 9 am. Practice.'],
+  ['Got a job. The ladder. Bring rope.', 'Fine. Lose my number.'],
+]) assert.deepEqual([said(bad), said(good)], [1, 0], `${bad} / ${good}`);
+assert.deepEqual([said('Nobody moved.', 'Everyone stayed.'), said('Nobody moved.', 'They stayed.'), said('The kettle did not boil.', 'The cat never left.'), said('The cat never left.')], [1, 0, 1, 0]);
+assert.equal(said('And zen... no. I cannot.'), 0, 'a pause is not a full stop');
 
 // ffmpeg, whisper and the Swift tools read other people's files: no key of any kind reaches them
 const keys = { SUPABASE_SERVICE_ROLE_KEY: 'x', SUPABASE_URL: 'x', S3_ACCESS_KEY_ID: 'x', S3_SECRET_ACCESS_KEY: 'x', ANTHROPIC_API_KEY: 'x', FISH_API_KEY: 'x', GH_TOKEN: 'x' };

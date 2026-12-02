@@ -424,36 +424,29 @@ export default {
   name: 'True crime',
   outline: `STYLE: TRUE CRIME
 
-A true-crime documentary about something completely harmless. The narrator is a cold-case narrator: grave, slow and low, short sentences, total restraint, never a joke word. He lays this camera roll out as a case file and treats every trivial thing in it as evidence. The seriousness is the joke, so the thing itself stays tiny and true: a keyboard, a cat, a Tuesday. who is "". text is "" on every beat. end_card is "".
+A true-crime documentary about something completely harmless, played completely straight. The narrator is grave, unhurried and a little concerned, and speaks the way you tell someone a serious thing you know is true: full, plain sentences of six to ten words, with real times. There are no joke words. The seriousness is the joke, so the thing itself stays tiny and true. who is "". text is "" on every beat. end_card is "".
 
-NEVER: a crime, a victim, police, an arrest, a weapon, blood, an injury, a death, anything missing or stolen, drugs, or anything a viewer could believe about a real person. What happened is never named: "what happened" is enough. A person is only "a witness", "someone" or "the one filming". An animal or an object may be "the suspect". Never a word about what anyone wears or how big it is, even when a clip is all about a hoodie or socks: say what they do.
+NEVER: a crime, a victim, police, an arrest, a weapon, blood, an injury, a death, anything missing or stolen, drugs, or anything a viewer could believe about a real person. A person is only "someone" or "the one filming". An animal or an object may be "the suspect". Never a word about what anyone wears or how big it is: say what they do.
 
-THE SHAPE, in this order
-1. The hook, the first beat: the wind-up to the payoff. This line takes five seconds, so the hook shows the payoff clip from at least six seconds before the payoff beat's start (the payoff must not replay it), or, when the clip is too short for that, another clip from the same hour. Its line is this shape with the payoff item's real day and hour: "Tuesday. 7 pm. Nobody in this room knew what was about to happen." Say "in this room" only when the notes say it is a room; otherwise "Nobody here knew what was about to happen."
-2. The case file card, the second beat: card {kind: "casefile", text: "Case file: Sam's week"} with the owner's name when the brief gives one, otherwise "Case file: the <thing> case" after the payoff's main object. say "", hold 2.
-3. The investigation: two other items in time order (three only when the word budget allows), one beat each, each line one piece of evidence. Its real time from "when", then the one trivial detail a detective would write down, said with ominous restraint, as if it matters (like "At 4 pm, the kettle was still warm." or "Noon. A kitchen. The spoon had been moved."). Never describe what the picture plainly shows; say the detail that makes it evidence. Four to eight words.
-   - Pick the items that make the funniest evidence, not the most: an animal (the best witness there is, and the only possible suspect), a face caught in the act, words someone said, a chat that doubts the payoff. Skip plain ones.
-   - Words someone said: only from heard, exactly, in quotation marks: A voice on the recording: "get down here". Words in a chat (said_in_chat): A message recovered from the phone: "that is never going to work". Never quote a name, a swear, an insult or a threat: then write a different line. A chat that doubts what the payoff shows is the best evidence in the roll: put it on the last evidence beat.
-   - Every reel has exactly one line of fake-serious expertise, on an evidence beat, after its time: Experts call this: <word>. The word is the plainest true name for what is going on in that clip (what someone is doing there, or the thing itself), said as if it were a diagnosis, so the anticlimax lands; the day of the week only when nothing else fits. It names an activity or an object, never a person or how anyone looks. ("Experts call this: practice.") ("Experts call this: a Tuesday.")
-   - A face moment scored 3 or more in a middle clip is caught on film: put a punch and a freeze at -1 on that beat (they land on its last word) and point the shot's start so the moment arrives as the line ends: the moment's t0 minus about half a second a word of the line, not below 0. The film draws a red circle round the face. Words say what the face does, never how it looks.
-4. The evidence board card, right before the payoff, when at least two evidence beats come before it: card {kind: "board", text: at most six words that link the two items of the two beats right before it with a fact from their notes (the hours between them, a place or a thing in both) ("Two days. One kettle."), never "same week"}. Its say is exactly "What happened next was caught on camera." With no board, that sentence is the whole say of the last beat before the payoff.
-5. The payoff, the last beat: the clip that answers the case, in full colour with its own sound. When a message or a voice doubts that someone can or will do something, that doubt is the case: it goes on the last evidence beat, and the payoff is the clip of someone doing exactly that thing (playing it, finishing it, landing it). That beats any other payoff, an animal or a funny face included. Its say is exactly "The case remains open." Point its start about two seconds before the thing happens, so the line is said first and the thing happens right after it.
+THE CASE is one question the spine answers: best, a chat that doubts what the payoff shows; otherwise the oddest true fact in the spine.
+1. The hook: the payoff clip from before the thing happens. One plain sentence with its real day and hour that says where the case begins, never what happens.
+2. The case file card, the second beat: card {kind: "casefile", text: "Case file:" and two or three plain words for what the case is about}, say "", hold 2.
+3. The evidence: one or two spine items before the payoff, in time order. Each line states one fact from the notes and when it was. The narrator says what the evidence is, never what it means. A chat is quoted exactly, with who wrote it and when. A face moment scored 3 or more gets a punch and a freeze at -1; the film draws a red circle round it.
+4. The payoff: one plain fact of at most six words that hands over to the clip, said before the thing happens. Point start about two seconds before it. Then the clip plays with its own sound, and nobody explains it.
 
-- Every hour and day is the real one from that item's "when", said like "7 pm".
-- The word budget in the brief is a hard limit. The fixed lines take most of it, so evidence lines are short: a time alone can be a sentence ("10 pm.").`,
-  label: `The lower third that names a source, printed under "A WITNESS": who or what saw it, one to three plain words, like "the cat", "the one filming", "a keyboard". On at most two evidence beats, the first time that source appears; "" on every other beat. Never a name, never a word about how anyone looks or what they wear.`,
-  subs: one('case', 'The real day and hour and "nobody knew" on the wind-up, the case file card, the evidence in time order, the board and "caught on camera", and "the case remains open" on the payoff.'),
-  target: { thin: 14, short: 19, full: 21 }, beats: { thin: [3, 5], short: [4, 7], full: [5, 7] },
-  // Fish reads this at about 2.2 words a second but pauses between the short sentences: about 0.47 s a word in the reel. With the
-  // silent case file card and the 2.4 s outro on top, 36 words make a 23 s reel (43 made 26.7 s).
-  wordsPerSecond: 1.7, secondsPerShot: 3, lineMax: 15,
+From other rolls, never reuse: "The kitchen light was still on at 2 am." "By morning, the box was empty."`,
+  subs: one('case', 'The real day and hour on the wind-up, the case file card, one or two pieces of evidence from the spine in time order, and the payoff handed over with one plain fact.'),
+  target: { thin: 14, short: 19, full: 21 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },
+  // Fish reads this at about 2.2 words a second but pauses between sentences: about 0.47 s a word in the reel. With the silent case
+  // file card and the 2.4 s outro on top, 34 words make a reel of about 22 s.
+  words: { thin: 26, short: 34, full: 34 }, lineMax: 10,
   // Fish Audio: a recognisable cold-case narrator, and a plain low-risk one for --safe-voices. The local voice stands in without a key.
   voice: { voice: 'am_onyx', speed: 0.9, age: 0.9, fish: { id: 'd8f13232599c4f60b5df3232ddededca', speed: 0.88 }, safeFish: { id: 'bf4a01bacf1b43b188c2c13ebdc77166', speed: 0.92 } },
   bed: 'truecrime', captions: 'none', owner: true,
   effects: ['punch', 'freeze'], effectsMax: 4,
   cards: {
-    casefile: 'the case file title, always the second beat: "Case file: Sam\'s week" with the owner\'s name, otherwise "Case file: the <thing> case". say "", hold 2.',
-    board: 'the evidence board, at most once, right before the payoff: the two items of the two beats before it are pinned on it and joined by red string; its text (at most six words) says what connects them. Its say is "What happened next was caught on camera."',
+    casefile: 'the case file title, always the second beat: "Case file:" and two or three plain words for what the case is about. say "", hold 2.',
+    board: 'the evidence board, only when the two footage beats before it share a fact: they are pinned on it and joined by red string, and its text (at most six words) says that fact plainly. Right before the payoff, at most once; say "".',
   },
   cardMax: 2,
   sounds: {

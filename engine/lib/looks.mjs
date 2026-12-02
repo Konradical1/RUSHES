@@ -3,7 +3,7 @@
 // The on-screen caption voice of the two music-led styles.
 export const CAPTION_VOICE = `The words on screen are written by the person who owns the phone, captioning their own post for the group chat: calm, small, specific, lowercase.
 - Few captions, only on spine items, and fewer is better. The other clips play between them without words.
-- A caption adds what the picture cannot show: the real time, a number from FACTS, or the one odd detail. Never what the picture already shows.
+- A caption adds what the picture cannot show: the real time, a number from FACTS, or the one odd detail. Never what the picture already shows. A day or an hour in one caption at most.
 - Calmer than the picture: the wilder the shot, the fewer the words. Never comment on it ("somehow", "classic", "chaos").
 - Two to six words. No two captions start with the same word. No puns, hashtags, exclamation marks, made-up names for people or official language.
 - One sincere line is allowed, once, near the end.
@@ -21,3 +21,8 @@ export const MUSIC_LED = { lead: 0, gap: 0, tail: 0, outro: 0.5, titleFor: 2, fa
 // A voiced meme style: the voice sets the pace, its words show a few at a time, music sits far underneath.
 export const VOICED = { lead: 0.05, gap: 0.12, tail: 0, outro: 0.7, titleFor: 2, fade: false, zoom: 0.05, clipVol: 0.18, bedVol: 0.3, voVol: 1.5, textLead: 0, textFade: 0.02, subtitles: 'chunks', musicStop: false, riser: false, title: HOOK, hook: HOOK, caption: { ...CAPTION, size: 78 }, end: END };
 export const one = (id, shape) => [{ id, name: id, fits: 'any roll', shape }];
+// The thread a genre's full framing needs (fits()): a chat, or words said aloud that ask, dare, doubt or claim, with a clip after it that can
+// answer. A place or a face filter that merely comes back is no thread. Items are in time order.
+export const ASK = /\b(never|no way|can'?t|cannot|won'?t|bet|dare|have to|has to|need to|needs to|gotta|got to|must|don'?t forget|remember to|make sure|you should|try to|go get|let'?s)\b/i;
+const says = i => !!i.desc?.said_in_chat?.length || (i.desc?.heard ?? []).some(h => ASK.test(h.text));
+export const threadOf = (usable, sets = says) => usable.find((i, k) => sets(i) && usable.slice(k + 1).some(j => j.kind === 'video'));

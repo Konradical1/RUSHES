@@ -309,8 +309,9 @@ export async function describe(items, { cacheDir, fresh = false, model = MODELS[
   const todo = [];
   const one = call => async it => {
     const file = path.join(cacheDir, `${it.hash}-${DESC_VERSION}${tag}.json`);
-    // Code's own fields: what the phone heard, word for word, and its sound labels. A fresh measurement wins over the cached one.
-    const full = d => enforce(d.sensitive ? d : { ...d, heard: it.heard ?? d.heard ?? [], sounds: it.sounds ?? d.sounds ?? [] });
+    // Code's own fields: what the phone heard, word for word, and its sound labels. A fresh measurement wins over the cached one; when its
+    // words are not the ones the notes were made from, the names said in them are unknown (null: lib/score.mjs finishNotes guesses them).
+    const full = d => enforce(d.sensitive ? d : { ...d, heard: it.heard ?? d.heard ?? [], sounds: it.sounds ?? d.sounds ?? [], ...('heard' in d && it.heard?.length && JSON.stringify(it.heard) !== JSON.stringify(d.heard) ? { heard_names: null } : {}) });
     const done = d => {
       it.desc = full(d);
       // A photo with names that cannot be found to blur is never shown (decided here, not cached: on a Mac they may be found next time).
@@ -396,7 +397,7 @@ const EFFECT_SAYS = {
   flash: 'a white flash, for a sudden reveal or a cut to something new',
   slowmo: 'the clip plays on at half speed with its sound slowed down, for the moment that has to be savoured',
 };
-// The roll's owner may be named only as the owner of the roll itself ("Seb's week"): anything else could pin the name on a person in a picture.
+// The roll's owner may be named only as the owner of the roll itself ("Sam's week"): anything else could pin the name on a person in a picture.
 const OWNED = String.raw`['’]s\s+(?:[\p{L}-]+\s+){0,2}(?:camera\s+roll|roll|days?|nights?|week(?:end)?|month|life|story|photos|pictures|phone)\b`;
 export const ownerSlip = (line, owner) => !!owner && new RegExp(String.raw`(?<![\p{L}])${owner}(?![\p{L}])(?!${OWNED})`, 'iu').test(line ?? '');
 
@@ -439,23 +440,26 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
   // Length follows the footage: three items make a short reel, and a roll of stills should not run as long as one with clips.
   const size = n <= 3 ? 'thin' : n <= 6 || !f.clips ? 'short' : 'full';
   const target = style.target[size];
-  const [minBeats, maxBeats] = style.beats[size];
+  const forced = style.subs.find(s => s.id === sub);
+  // A variant marked fallback (a genre's plainest, for a roll its framing does not fit) is never picked here: only fits() or --sub asks for it.
+  const fits = s => !s.fallback && Object.entries(s.needs ?? {}).every(([k, v]) => f[k] >= v);
+  // The variant is picked here, not by the writer: left to choose, it took the same one every time.
+  // It rotates over the whole list and skips avoided ones, so the day's seed means the same variant whatever is avoided.
+  const order = style.subs.map((_, i) => style.subs[(seed + i) % style.subs.length]);
+  const offered = [forced ?? order.find(s => fits(s) && !avoid.includes(s.id)) ?? order.find(fits) ?? order[0]];
+  // A fallback reel is one moment told well: the payoff, at most one set-up that belongs to it, a montage only if it helps.
+  const fallback = !!offered[0].fallback;
+  const [minBeats, maxBeats] = fallback ? [2, Math.min(4, style.beats[size][1])] : style.beats[size];
   // The word budget is set per roll size in the genre and does not grow with the reel: a longer reel is more clip time, not more talk.
   const words = style.words?.[size] ?? 0;
   const cast = Object.keys(style.cast ?? {});
   // One story told with a few items (writing research 2026-12-01): the writer was told "about N shots", N up to every item, and used them all.
-  const spineMax = SPINE[size];
+  const spineMax = fallback ? 2 : SPINE[size];
   const dates = [...new Set(usable.filter(i => i.taken).map(i => i.taken.slice(0, 10)))].sort();
   const span = dates.length === 0 ? 'unknown dates'
     : dates.length === 1 ? `one day (${whenOf(dates[0] + 'T12:00').slice(0, 3)} ${dateOf(dates[0] + 'T12:00')})`
     : `${dates.length} different days, ${dateOf(dates[0] + 'T12:00')} to ${dateOf(dates.at(-1) + 'T12:00')}`;
 
-  const forced = style.subs.find(s => s.id === sub);
-  const fits = s => Object.entries(s.needs ?? {}).every(([k, v]) => f[k] >= v);
-  // The variant is picked here, not by the writer: left to choose, it took the same one every time.
-  // It rotates over the whole list and skips avoided ones, so the day's seed means the same variant whatever is avoided.
-  const order = style.subs.map((_, i) => style.subs[(seed + i) % style.subs.length]);
-  const offered = [forced ?? order.find(s => fits(s) && !avoid.includes(s.id)) ?? order.find(fits) ?? order[0]];
   const variants = offered.map(s => `- ${s.id} ("${s.name}"). Shape: ${s.shape}`).join('\n');
 
   const collected = it => it.desc.kind === 'meme' || it.desc.kind === 'screenshot';
@@ -505,7 +509,7 @@ ${style.label}`,
 
   const text = `VARIANTS
 Write the "${offered[0].id}" variant.
-${variants}
+${variants}${fallback ? `\nThis is the plain variant: nothing in the roll sets up the full one, so the reel is one moment told well. The payoff is the roll's best clip. Before it comes at most one set-up beat that truly belongs to it (the same place, thing or hour), and a wordless montage only if it helps. The hook line may simply say when and where, plainly: no riddle, nothing held back. No clip shows in more than two beats.` : ''}
 
 THIS REEL
 - The roll covers ${span}.
@@ -523,7 +527,7 @@ ${lines.join('\n')}`;
   return {
     text,
     limits: {
-      words, maxWords: words ? Math.round(words * 1.15) : Infinity, minBeats, maxBeats: maxBeats + 2,
+      words, maxWords: words ? Math.round(words * 1.15) : Infinity, minBeats, maxBeats: maxBeats + 2, fallback,
       subs: offered.map(s => s.id), names: style.subs.map(s => s.name.toLowerCase()),
       silent: !style.voice, target, tail: style.look?.tail ?? 2, spineMax,
       captions: style.captions ?? 'all', captionMax: style.captionMax ?? 9, payoffSilent: !!style.payoffSilent, lineMax: style.lineMax ?? 13,
@@ -543,7 +547,7 @@ const captionWords = wordsOf;
 
 // The example lines a style's outline (and WRITER) shows the writer: quoted inside brackets, or in a paragraph that says "never reuse"
 // or from other rolls. Said word for word, every roll would get the same line (two rolls both "declared war on Italy"). Times and terms
-// ("one of them", "a week later", "Exhibit A is") are not lines, and neither is a template to fill in ("Seb's week", "<Name>", "on This Week...").
+// ("one of them", "a week later", "Exhibit A is") are not lines, and neither is a template to fill in ("Sam's week", "<Name>", "on This Week...").
 // A time stamp ("Monday, 10 pm.") is all terms: a script that says the real time is not copying anything.
 const TERMS = new Set(`a an the one two three four five six seven eight nine ten eleven twelve of them in at on few moments minutes hours days weeks week later next morning evening night afternoon tonight noon midnight am pm ${DAY.join(' ').toLowerCase()} someone friend says yells filming this that other back front left right middle`.split(' '));
 const isLine = (q, words) => (words.length >= 4 || (words.length === 3 && /[.!?,]$/.test(q))) && words.some(w => !TERMS.has(w) && !/^\d+(?:[ap]m)?$/.test(w)) && !/\p{Lu}\p{Ll}+['’]s\b|<|(\.\.\.|…)$/u.test(q);
@@ -684,6 +688,7 @@ const STOCK = /\b(?:no regrets|no notes|no further questions|has seen things|did
 // A list needs two separators ("a ladder, a dog, and a pizza"): "Peter, it's a ladder and a dog" is one. Checked after a time
 // stamp ("Monday, 10 pm,") is made one word and an opening "Peter," or "Yeah," is taken off. ponytail: misses "a, b and c".
 const LIST3 = /\b[\w'-]+(?: [\w'-]+){0,2}, [\w'-]+(?: [\w'-]+){0,2}, (?:and |or )?[\w'-]+/i;
+const CHAINED = /,(?=\s+[\w'-]+-ass\b)|(?<=-ass),/gi; // the commas round a roast's chained "-ass" words are one insult, not a list
 const STAMPED = new RegExp(String.raw`\b(?:${DAYS_RE},? (?:at )?)?\d{1,2}\s*[ap]\.?m\b`, 'gi');
 const OPENERS = ['yeah', 'okay', 'ok', 'so', 'well', 'oh', 'ahh?', 'hey', 'look', 'listen', 'wait', 'fine', 'right', 'no'];
 const SLOP = [
@@ -697,7 +702,7 @@ const SLOP = [
   ['a stock line', STOCK, 'Write something only this picture could carry'],
 ];
 // What anyone wears, in any line, label or card: never teased, whatever the style (moved here from Family Guy's own check).
-const CLOTHES = /\b(hoodies?|hood|fleece|sweaters?|jumpers?|jackets?|coats?|shirts?|t-shirts?|pants|trousers|jeans|shorts|outfits?|clothes|clothing|onesies?|dress|skirts?|hats?|caps?|beanies?|shoes|socks|sleeves?)\b/i;
+const CLOTHES = /\b(hoodies?|hood|hooded|garments?|fleece|sweaters?|jumpers?|jackets?|coats?|shirts?|t-shirts?|pants|trousers|jeans|shorts|outfits?|clothes|clothing|onesies?|dress|skirts?|hats?|caps?|beanies?|shoes|socks|sleeves?)\b/i;
 // A line that says a clock time or a day: two a reel at most, the rest are gaps ("eleven hours later") that tie the beats together.
 const CLOCK = new RegExp(String.raw`(?<![:\d])\b\d{1,2}\s*[ap]\.?m\b|\b(?:noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (?:o'clock|in the (?:morning|afternoon|evening)|at night))\b|\b${DAYS_RE}`, 'i');
 // How someone looks, in any line, label or card, quoted or not: hair and build words, a size or a filter's distortion next to a face,
@@ -771,7 +776,7 @@ function gap(where, line, its, before) {
 const BAIT = /\b(wait for it|watch (till|until|to) the end|nobody:)|^pov\b/i;
 
 // Returns a list of broken rules in plain words (empty = clean). story() asks for one rewrite when it is not empty.
-export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '', examples = [], tags = null, me = '', spineMax = 4 } = {}) {
+export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '', examples = [], tags = null, me = '', spineMax = 4, fallback = false } = {}) {
   const byId = new Map(usable.map(i => [i.id, i]));
   const itemsOf = b => (b ? b.shots.map(s => byId.get(s.item)).filter(Boolean) : []);
   const out = [];
@@ -787,7 +792,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     for (const [what, re, instead, once] of SLOP) {
       // A cartoon's wrong theory is meant to be absurd, an argument interrupts itself, and "nobody asked you" is a retort there.
       if (cast.length && /human job|dash/.test(what)) continue;
-      const m = re.exec(re === LIST3 ? own.replace(STAMPED, 'then').replace(opener, '') : own);
+      const m = re.exec(re === LIST3 ? own.replace(STAMPED, 'then').replace(opener, '').replace(CHAINED, '') : own);
       if (!m || (cast.length && /^nobody asked/i.test(m[0])) || (/human job/.test(what) && noted.includes(` ${stems(m[0])[0]} `))) continue; // a ceremony the notes name is a ceremony
       if (!(once && (soft[what] = (soft[what] ?? 0) + 1) < 2)) out.push(`${where}: "${m[0].trim()}" is ${what}. ${instead}`);
     }
@@ -900,11 +905,14 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   if (plan.beats.length < minBeats) out.push(`the plan has ${plan.beats.length} beats and the brief asks for at least ${minBeats}`);
   const said = plan.beats.reduce((n, b) => n + wordsOf(b.say), 0);
   if (!silent && words && said > words + 2) out.push(`the narration is ${said} words and the budget is ${words}. Cut a beat or tighten lines`);
-  // A roll with clips worth watching should not come out as a slideshow.
+  // A roll with clips worth watching should not come out as a slideshow. A fallback is one moment told well: no clip count forces filler
+  // into it, and no clip shows in more than two beats (a short clip told three times jumps back to its start).
   const good = usable.filter(i => i.kind === 'video' && (i.desc?.interest ?? 3) >= 3).length;
   const shown = new Set(plan.beats.flatMap(b => itemsOf(b)).filter(i => i.kind === 'video').map(i => i.id)).size;
   const need = Math.min(2, Math.ceil(good / 2)); // two: a story told with a few items is not a slideshow
-  if (good >= 3 && shown < need) out.push(`only ${shown} of the roll's ${good} good clips are in the plan. Tell the story with at least ${need} clips that belong to it: a reel of stills is a slideshow`);
+  const beatsOf = id => plan.beats.filter(b => itemsOf(b).some(x => x.id === id)).length, thrice = fallback && usable.find(i => beatsOf(i.id) > 2);
+  if (thrice) out.push(`${thrice.id} shows in ${beatsOf(thrice.id)} beats. A plain reel shows a clip twice at most: the hook and the payoff`);
+  if (!fallback && good >= 3 && shown < need) out.push(`only ${shown} of the roll's ${good} good clips are in the plan. Tell the story with at least ${need} clips that belong to it: a reel of stills is a slideshow`);
   out.push(...planPace(plan, usable, arguments[2])); // pacing: beats, labels and shots the reel has time for (lib/pace.mjs)
   return out;
 }
@@ -944,13 +952,14 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     const first = await write('', effort);
     let plan = repair(first.data, usable, b.limits);
     // A genre may add its own rule check (style.lint), run with the engine's every time.
-    const check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, { owner: b.limits.me || b.limits.owner }) ?? [])]; // me: a tagged owner
+    const check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, { owner: b.limits.me || b.limits.owner, usable }) ?? [])]; // me: a tagged owner
     let issues = check(plan);
     const firstIssues = issues;
     let drafts = 1, rewrite = null; // what the rewrite broke when it was not kept, for the report
     // A second pass only when the rule check found something. (A draft written without thinking used to get one too: at medium effort
     // that is most drafts, and it doubled the cost, 8 cents against 4 on a real roll. `thought` is still in the report.)
-    if (issues.length) {
+    // A premise that is only too long is never shown, so it alone is not worth a second call.
+    if (issues.some(x => !/^the premise is \d+ words/.test(x))) {
       const todo = `IT BROKE THESE RULES. Fix exactly these, keep everything that worked, and return the whole plan again.\n${issues.map(x => `- ${x}`).join('\n')}`;
       try {
         const second = await write(`\n\nYOUR FIRST DRAFT\n${JSON.stringify(plan)}\n\n${todo}`, effort);

@@ -1,5 +1,5 @@
 // PACING (research: pacing.md, which rules every time number). Fast eyes, slow words. Two checks, both in plain sentences:
-//   planPace(plan, usable, limits)  the plan before any voice (P1 to P5). lint() in ai.mjs adds them, so the writer gets one rewrite.
+//   planPace(plan, usable, limits)  the plan before any voice (P1 to P7). lint() in ai.mjs adds them, so the writer gets one rewrite.
 //   pace(tl, look)                  the finished timeline (T1 to T10), and how long every text was up against how long it needed.
 // timeline() in render.mjs builds each beat to these rules and repairs what it can (talk share, length) by laying the reel out again;
 // pace() reports what is left. Nothing is fixed silently.
@@ -27,7 +27,21 @@ export function planPace(plan, usable, { silent = false, maxBeats = 0, spineMax 
     if (b.say && b.role !== 'montage' && (b.shots ?? []).length > fit) out.push(`${where(i)}: ${b.shots.length} shots under a line spoken in about ${est.toFixed(1)} s. Each shot needs 1.6 s: list ${fit}`);
     if (i && i < beats.length - 1 && b.role && !['setup', 'turn', 'montage'].includes(b.role)) out.push(`${where(i)}: is a ${b.role} in the middle of the reel. A middle beat is a setup, a turn or the montage; if it is none, cut it`);
   });
+  // P6 the beat before the payoff plays the payoff's clip, which the timeline rolls into the payoff, but the payoff starts too early in
+  // it for that beat to have footage of its own, so the clip would jump back. ponytail: 1 s of breaths over the line's estimate.
+  const pay = beats.at(-1)?.shots?.[0], prev = beats.length > 2 && beats.at(-2), clip = usable.find(x => x.id === pay?.item);
+  if (clip?.kind === 'video' && prev.shots?.some(s => s.item === pay.item) && pay.start < Math.max(SHOT_MIN, 0.6 + words(prev.say) / WPS) + 1) out.push(`${where(beats.length - 2)} and the payoff both play ${pay.item}, but the payoff starts ${pay.start} s into it, so the beat before has no footage of its own and the clip jumps back to its start. Show ${pay.item} only in the payoff, or give that beat another item`);
+  const hookNeeds = replays(beats, usable);
+  if (hookNeeds) out.push(`the payoff replays the hook's footage of ${pay.item}: the hook needs its first ${hookNeeds.toFixed(1)} s and the payoff starts inside them. Give the hook another item, or start the payoff after them if the clip is long enough`);
   return out;
+}
+// P7 the hook plays the payoff's clip and the payoff starts inside the footage the hook needs, or the clip is too short for both (the
+// timeline pulls a payoff back to fit it): the seconds the hook needs, else 0.
+export function replays(beats, usable) {
+  const hook = beats[0]?.shots?.[0], pay = beats.at(-1)?.shots?.[0], clip = usable.find(x => x.id === pay?.item);
+  if (beats.length < 2 || clip?.kind !== 'video' || hook?.item !== pay.item) return 0;
+  const need = Math.max(SHOT_MIN, 0.6 + words(beats[0].say) / WPS), payDur = PRE_PAYOFF + 0.6 + words(beats.at(-1).say) / WPS + POST_PAYOFF;
+  return Math.min(pay.start, clip.dur - payDur) < need ? need : 0;
 }
 
 // Every text on screen against its reading time, then T1 to T10. Text the voice reads out (75 % of its words in a line over it) needs no
@@ -46,9 +60,11 @@ export function pace(tl, look = {}) {
     if (s.card.kind === 'chat') add('chat', s.card.lines.join(' / '), s.t0, s.t0 + s.dur, chatNeed(s.card.lines), { required: true });
     else if (s.card.text) add('card', s.card.text, s.t0, s.t0 + s.dur, Math.max(1.5, readTime(s.card.text, { caps: true })), { required: true });
   }
+  // a layer that draws a card's own words while the card is up is that card's text, timed above
+  const cards = tl.shots.filter(s => s.kind === 'card' && s.card.text), onCard = (says, t0, t1) => cards.some(s => t0 < s.t0 + s.dur && t1 > s.t0 && s.card.text.trim().toLowerCase() === says.toLowerCase());
   for (const l of (tl.layers ?? []).filter(x => !x.tint && x.read !== 'chrome')) {
     const says = saysOf(l.frames?.at(-1) ?? l.image), t1 = Math.min(l.t1, tl.total);
-    if (says) add('dress', says, l.t0, t1, readTime(says, { typed: (l.enter?.kind ?? l.enter) === 'type' }), { required: l.read === 'required' });
+    if (says && !onCard(says, l.t0, t1)) add('dress', says, l.t0, t1, readTime(says, { typed: (l.enter?.kind ?? l.enter) === 'type' }), { required: l.read === 'required' });
   }
   texts.sort((a, b) => a.t0 - b.t0);
   // T1 text up shorter than its reading time
@@ -88,9 +104,9 @@ export function pace(tl, look = {}) {
   if (busy.k > EVENTS_MAX) out.push(`${busy.k} things arrive within one second at ${busy.at.toFixed(1)} s; ${EVENTS_MAX} at most`);
   // T8 length
   if (tl.total < REEL.min - 0.01 || tl.total > REEL.max + 0.01) out.push(`the reel is ${tl.total.toFixed(1)} s, outside ${REEL.min} to ${REEL.max} s`);
-  // T9 a line spoken faster than the genre allows
+  // T9 a line spoken faster than the genre allows. Fish says a fragment of four words or fewer at about 4.7 words a second at any speed, so those pass.
   const cap = look.wpsMax ?? WPS_MAX;
-  for (const l of lines) { const r = words(l.text) / (l.t1 - l.t0); if (r > cap) out.push(`"${l.text}" is spoken at ${r.toFixed(1)} words a second; ${cap} at most`); }
+  for (const l of lines) { const r = words(l.text) / (l.t1 - l.t0); if (r > cap && words(l.text) > 4) out.push(`"${l.text}" is spoken at ${r.toFixed(1)} words a second; ${cap} at most`); }
   // T10 a card or chat alone on screen far longer than it takes to read (slow text is re-read, and feels slow)
   for (const x of texts.filter(y => (y.kind === 'card' || y.kind === 'chat') && y.need != null)) if (x.t1 - x.t0 > x.need + 1.02 && !lines.some(l => l.t0 < x.t1 && l.t1 > x.t0)) out.push(`"${x.text}" stays ${(x.t1 - x.t0).toFixed(2)} s, ${(x.t1 - x.t0 - x.need).toFixed(1)} s longer than it takes to read`);
   return { breaks: [...new Set(out)], talk: s2(talk), texts: texts.map(x => ({ kind: x.kind, text: x.text, at: s2(x.t0), up: s2(x.t1 - x.t0), need: x.need == null ? 'spoken' : s2(x.need) })) };

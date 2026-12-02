@@ -7,7 +7,7 @@ export const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
 export const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe';
 
 // ffmpeg reads files from other people's phones, so it never sees the API keys and never runs for ever.
-const childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/API_KEY|TOKEN|SECRET/i.test(k)));
+export const childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/API_KEY|TOKEN|SECRET/i.test(k)));
 
 export async function ffmpeg(args, opts = {}) {
   try {

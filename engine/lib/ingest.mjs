@@ -2,14 +2,15 @@
 // Scan a camera-roll folder, read metadata, and grab small frames for the AI to look at.
 // Nothing here talks to the network. GPS coordinates never leave this file: they are
 // turned into vague labels ("place A", "place B, about 12 km from place A") and dropped.
-import { readdir, stat, mkdir, open, rm } from 'node:fs/promises';
+import { readdir, stat, mkdir, open, rm, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
 import path from 'node:path';
 import exifr from 'exifr';
-import { ffmpeg, still, probe, pool } from './ff.mjs';
+import { ffmpeg, still, probe, pool, childEnv } from './ff.mjs';
 
 const VIDEO = new Set(['.mov', '.mp4', '.m4v']);
 const IMAGE = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.gif', '.avif', '.tif', '.tiff', '.bmp']);
@@ -85,18 +86,17 @@ async function readImage(file, item, ext, head) {
   item.lens = /front/i.test(lens) ? 'front' : /back|rear/i.test(lens) ? 'back' : x?.Make && !/apple|samsung|google|huawei|xiaomi|oneplus|motorola|oppo|nothing/i.test(x.Make) ? 'dedicated' : null;
 }
 
-// Frames for the AI: one per photo, about one a second (at most 24) across each video, 1568 pixels on the long side.
+// Frames for the AI: one per photo, and at most 10 per clip, picked where something happens (see pickTimes), 1024 pixels on the long side.
 // Measured on a roll with an answer key: at 640 pixels every model invented the words on a menu board it could not read
-// (a bagel shop became a donut shop); from 1024 up they read it. Frames two seconds apart also hid a one-second jump.
-const LONG = 1568;
+// (a bagel shop became a donut shop); from 1024 up they read it. A photo with text in it is sent at 1568 so small print can be read.
+// The old way (one frame a second, up to 24, all at 1568) cost about 5 cents an item and still missed anything shorter than a second.
+const LONG = 1024, READ = 1568;
 const fit = (n, flip) => `scale='min(${n},iw)':'min(${n},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2${flip ? ',hflip' : ''}`;
-async function shoot(item, base, flip = false) {
+async function shoot(item, base, times, flip = false) {
   if (item.kind === 'photo') {
-    await still(item.file, fit(LONG, flip), `${base}.jpg`, 2);
+    await still(item.file, fit(READ, flip), `${base}.jpg`, 2);
     return [{ file: `${base}.jpg`, t: 0 }];
   }
-  const n = Math.max(3, Math.min(24, Math.ceil(item.dur) + 1));
-  const times = Array.from({ length: n }, (_, i) => +(item.dur * (0.08 + (0.84 * i) / (n - 1))).toFixed(2));
   return pool(times, 8, async (t, i) => {
     const out = `${base}-${i}.jpg`;
     try {
@@ -107,20 +107,159 @@ async function shoot(item, base, flip = false) {
   });
 }
 
+// Which seconds of a clip the describer sees. First the instants where something happens (a face doing something, the start,
+// the first word, a loud moment, a cut or a sudden move, and how it ends), each frame at least 0.4 s from the others, then the widest gaps are filled.
+export function pickTimes(dur, { faces = [], speech = null, loud = [], cuts = [] } = {}, n = Math.min(10, Math.max(3, Math.ceil(dur) + 1))) {
+  const end = Math.max(0, dur - 0.05), t = [];
+  for (const x of [...faces, 0, speech, ...loud, ...cuts, dur * 0.95]) {
+    const c = Math.min(Math.max(0, x ?? -1), end);
+    if (x != null && t.length < n && t.every(u => Math.abs(u - c) >= 0.4)) t.push(c);
+  }
+  while (t.length < n) {
+    const s = [...t].sort((a, b) => a - b);
+    const [a, b] = s.reduce((w, u, i) => { const v = s[i + 1] ?? end; return v - u > w[1] - w[0] ? [u, v] : w; }, [0, 0]);
+    if (b - a < 0.8) break;
+    t.push((a + b) / 2);
+  }
+  return t.sort((a, b) => a - b).map(x => +x.toFixed(2));
+}
+
+// The instants a series ([second, value] pairs) stands out: the highest values at or above `min`, at least `gap` seconds apart, at most n.
+export const peaks = (series, min, n = 3, gap = 1.5) => series.filter(([, v]) => v >= min).sort((a, b) => b[1] - a[1])
+  .reduce((out, p) => (out.length < n && out.every(q => Math.abs(q[0] - p[0]) >= gap) ? [...out, p] : out), []).map(([t]) => t).sort((a, b) => a - b);
+
+// EXPRESSIONS. Each face sample is [x, y, w, h, mouth, eyes, brows, roll, yaw] (tools/sense.swift). A face is followed from sample to sample
+// by where its box is; its own middle value is its resting face, and each number scores by how far it is from that, in units of how much
+// that face usually moves (never less than SCALE, so a face that sits still does not score on noise). Each is capped at 4 so one noisy
+// number (eyes in profile) cannot outweigh several that move together, and they add up as squares. A score of 3 or more is a peak.
+// ponytail: tracks by box position only, so two faces that cross swap tracks. Faces smaller than 6% of the picture are skipped (their landmarks are noise).
+const SCALE = [0.08, 0.06, 0.03, 0.3, 0.5];
+const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : 0; };
+export function expressionPeaks(samples) {
+  const tracks = [];
+  for (const { t, f } of samples) {
+    const taken = new Set();
+    for (const face of f.filter(x => x[3] >= 0.06)) {
+      const [x, y, w, h] = face, cx = x + w / 2, cy = y + h / 2;
+      let tr = tracks.find(k => !taken.has(k) && t - k.at(-1).t <= 1 && Math.hypot(k.at(-1).cx - cx, k.at(-1).cy - cy) < 0.2);
+      if (!tr) tracks.push(tr = []);
+      taken.add(tr);
+      tr.push({ t, cx, cy, v: face.slice(4) });
+    }
+  }
+  const scored = tracks.filter(k => k.length >= 6).flatMap(k => {
+    const mid = SCALE.map((_, j) => median(k.map(s => s.v[j])));
+    const spread = SCALE.map((m, j) => Math.max(m, 1.48 * median(k.map(s => Math.abs(s.v[j] - mid[j])))));
+    return k.map(s => [s.t, Math.hypot(...s.v.map((v, j) => Math.min(4, Math.abs(v - mid[j]) / spread[j])))]);
+  });
+  return peaks(scored, 3);
+}
+
+// Sound labels worth telling the describer about (Apple's built-in sound classifier has about 300; everything else is dropped).
+// People are kept as labelled. Every instrument is just "music": the frames show what is played. Any knock, slam or smash is a
+// "bang or thud" (a punch on a bag came back as a door slam). Animals and bangs are where the classifier guesses wrong (a duck in a
+// drum solo, a cow in a gym), so they need confidence 0.5 over at least two windows in a row.
+const PEOPLE = /^(speech|shout|yell|battle_cry|children_shouting|screaming|whispering|laughter|baby_laughter|giggling|snicker|belly_laugh|chuckle_chortle|crying_sobbing|gasp|cheering|applause|booing|clapping|singing|choir_singing|rapping|humming)$/;
+const MUSIC = /^music$|guitar|piano|drum|organ|synth|cymbal|percussion|violin|cello|double_bass|trumpet|trombone|french_horn|flute|saxophone|clarinet|harp|ukulele|banjo|keyboard_musical|instrument|orchestra|hi_hat|tambourine|marimba/;
+const BANG = /^(thump_thud|glass_breaking|slap_smack|crushing|boom|door_slam)$/;
+const THINGS = /^(dog|dog_\w+|cat|cat_\w+|bird|bird_\w+|horse_\w+|cow_moo|pig_oink|sheep_bleat|rooster_crow|duck_quack|goose_honk|bang_or_thud)$/;
+const VOICE = /^(speech|shout|yell|battle_cry|children_shouting|screaming|whispering)$/;
+const family = l => (PEOPLE.test(l) || THINGS.test(l) ? l : MUSIC.test(l) ? 'music' : BANG.test(l) ? 'bang_or_thud' : null);
+// Windows ({t0, t1, l: [[label, confidence]]}) become spans: the two most likely kept labels of a window, joined while a label runs on.
+export function soundSpans(windows) {
+  const open = new Map(), out = [];
+  for (const w of windows) {
+    const best = new Map();
+    for (const [l, c] of w.l) { const f = family(l); if (f && c >= 0.3 && !(best.get(f) >= c)) best.set(f, c); }
+    for (const [label, conf] of [...best].sort((a, b) => b[1] - a[1]).slice(0, 2)) {
+      const s = open.get(label);
+      if (s && w.t0 <= s.t1 + 0.75) { s.t1 = w.t1; s.conf = Math.max(s.conf, conf); s.n++; } else { const n = { label, t0: w.t0, t1: w.t1, conf, n: 1 }; open.set(label, n); out.push(n); }
+    }
+  }
+  return out.filter(s => !THINGS.test(s.label) || (s.n >= 2 && s.conf >= 0.5)).sort((a, b) => a.t0 - b.t0)
+    .map(({ n, ...s }) => ({ ...s, label: s.label.replace(/_/g, ' '), conf: +s.conf.toFixed(2) }));
+}
+
+// Speech to text (whisper.cpp) for clips where the sound labels hear a voice. No whisper-cli or no model: no transcript.
+const WHISPER = process.env.RUSHES_WHISPER_MODEL || path.join(os.homedir(), 'radiopro-stt-bench', 'models', 'ggml-small.en-q8_0.bin');
+async function transcribe(wav) {
+  try { await stat(WHISPER); } catch { return null; }
+  const vad = path.join(path.dirname(WHISPER), 'ggml-silero-v5.1.2.bin'); // skips the stretches without a voice, where whisper invents words
+  const useVad = await stat(vad).then(() => true, () => false);
+  try {
+    await exec('whisper-cli', ['-m', WHISPER, '-f', wav, '-l', 'en', '-oj', '-of', wav.replace(/\.wav$/, ''), '-np', '-sns', '-t', '4', ...(useVad ? ['--vad', '-vm', vad] : [])], { timeout: 120_000, env: childEnv() });
+    return JSON.parse(await readFile(wav.replace(/\.wav$/, '.json'), 'utf8')).transcription.map(s => ({ t0: s.offsets.from / 1000, t1: s.offsets.to / 1000, text: s.text }));
+  } catch { return null; }
+}
+// What whisper wrote, minus what it makes up: tags like [Music] or (laughs), and any line said where the sound labels hear no voice
+// (on music it writes "Thank you." and the like). Without labels only those stock lines are dropped. A line repeated in a loop is kept once.
+// A line under music that is surer than the voice is a song's words, not someone talking: dropped (lyrics must never reach a reel).
+// ponytail: so is real talk over loud music. Whisper mishears most of that anyway.
+const STOCK = /^(thank you|thanks for watching|please subscribe|subscribe|you|bye)[.!]*$/i;
+const over = (a, b, pad = 0) => a.t0 <= b.t1 + pad && a.t1 >= b.t0 - pad;
+export function cleanHeard(segs, sounds) {
+  const voice = sounds?.filter(s => VOICE.test(s.label.replace(/ /g, '_'))), music = sounds?.filter(s => s.label === 'music') ?? [];
+  const out = [];
+  for (const s of segs) {
+    const text = s.text.replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♪♫]/g, '').replace(/\s+/g, ' ').trim();
+    const near = voice?.filter(v => over(v, s, 1)) ?? [], sure = Math.max(0, ...near.map(v => v.conf));
+    const heard = voice ? near.length > 0 && !music.some(m => over(m, s) && m.conf > sure) : !STOCK.test(text);
+    if (/\p{L}/u.test(text) && heard && text !== out.at(-1)?.text) out.push({ t0: +s.t0.toFixed(1), t1: +s.t1.toFixed(1), text });
+  }
+  return out;
+}
+
+// SENSES of a clip, measured on the phone before any frame is picked: one ffmpeg pass makes a small copy at 6 frames a second
+// (with how much each frame differs from the one before), a 16 kHz mono copy of the sound, and its loudness every 0.1 s.
+// On a Mac tools/sense.swift then finds faces and labels the sound, and whisper writes down speech. Elsewhere only the ffmpeg part runs.
+async function senseClip(item, base) {
+  const dir = `${base}-6fps`, wav = `${base}.wav`, fps = Math.min(6, 400 / item.dur); // a long clip is sampled less often
+  await mkdir(dir, { recursive: true });
+  const args = ['-loglevel', 'info', '-i', item.file, '-map', '0:v:0', '-vf', `fps=${fps.toFixed(3)},${fit(640)},select='gte(scene,0)',metadata=print:key=lavfi.scene_score`, '-q:v', '5', path.join(dir, '%04d.jpg')];
+  if (item.hasAudio) args.push('-map', '0:a:0', '-ac', '1', '-ar', '16000', wav, '-map', '0:a:0', '-af', 'ebur128', '-f', 'null', '-');
+  const { stderr } = await ffmpeg(args);
+  const at = [...stderr.matchAll(/pts_time:([\d.]+)/g)].map(m => Number(m[1]));
+  const motion = [...stderr.matchAll(/scene_score=([\d.]+)/g)].map((m, i) => [at[i] ?? i / fps, Number(m[1])]);
+  const level = [...stderr.matchAll(/t: *([\d.]+) +TARGET.*?M: *(-?[\d.]+)/g)].map(m => [Math.max(0, m[1] - 0.2), Number(m[2])]).filter(([, v]) => v > -70);
+  item.marks = {
+    cuts: peaks(motion.filter(([t]) => t >= 0.5), Math.max(0.15, 4 * median(motion.map(m => m[1])))), // a cut or a sudden move (the start is always shown)
+    loud: peaks(level, median(level.map(l => l[1])) + 8), // 8 LU over the clip's own middle level
+    faces: [], speech: null,
+  };
+  item.faces = item.sounds = item.heard = null;
+  if (!item.hasAudio) item.sounds = item.heard = []; // no sound track: nothing to hear, for certain
+  const tool = await swiftTool('sense');
+  if (!tool) return;
+  try {
+    const files = (await readdir(dir)).sort().map(f => path.join(dir, f));
+    const samples = lines(await exec(tool, ['faces', ...files], { timeout: 180_000, maxBuffer: 1 << 26 })).map((o, i) => ({ t: +(at[i] ?? i / fps).toFixed(2), f: o.faces }));
+    item.faces = samples.map(s => ({ t: s.t, boxes: s.f.map(x => x.slice(0, 4)) }));
+    item.marks.faces = expressionPeaks(samples);
+    if (item.hasAudio) item.sounds = soundSpans(lines(await exec(tool, ['sound', wav], { timeout: 120_000, maxBuffer: 1 << 24 })));
+  } catch { /* no faces or labels this time */ }
+  if (item.sounds?.some(s => VOICE.test(s.label.replace(/ /g, '_')))) {
+    const said = await transcribe(wav);
+    if (said) item.heard = cleanHeard(said, item.sounds);
+    item.marks.speech = item.heard?.[0]?.t0 ?? null;
+  } else if (item.sounds) item.heard = [];
+}
+const lines = r => r.stdout.trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
+
 // MIRROR CHECK. Front cameras and some apps save footage flipped left to right, so every sign in it reads backwards.
 // Text recognition on the device (Apple Vision here, the same call the phone makes) only reads words that face the right way,
 // so each frame is read as recorded and flipped: when the flipped copy is the readable one, the AI is shown the flipped frames.
-// ponytail: tools/ocr.swift is compiled once into cache/ocr. Not on a Mac, or no Swift compiler: no verdict, and the describer checks letter shapes itself.
+// ponytail: tools/*.swift are compiled into cache/ the first time (and again when the source is newer). Not on a Mac, or no Swift compiler:
+// no verdict (the describer checks letter shapes itself), and no faces, sound labels, speech or text boxes.
 const exec = promisify(execFile);
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-let ocr;
-const ocrTool = () => (ocr ??= (async () => {
+const built = {};
+const swiftTool = name => (built[name] ??= (async () => {
   if (process.platform !== 'darwin') return null;
-  const bin = path.join(ROOT, 'cache', 'ocr');
-  try { await stat(bin); return bin; } catch { /* not built yet */ }
+  const bin = path.join(ROOT, 'cache', name), src = path.join(ROOT, 'tools', `${name}.swift`);
+  try { if ((await stat(bin)).mtimeMs >= (await stat(src)).mtimeMs) return bin; } catch { /* not built yet */ }
   try {
     await mkdir(path.dirname(bin), { recursive: true });
-    await exec('swiftc', ['-O', path.join(ROOT, 'tools', 'ocr.swift'), '-o', bin], { timeout: 180_000 });
+    await exec('swiftc', ['-O', src, '-o', bin], { timeout: 180_000 });
     return bin;
   } catch { return null; }
 })());
@@ -128,19 +267,65 @@ const readable = async (tool, frames) => (await exec(tool, frames.map(f => f.fil
 // true = mirrored, false = reads normally, null = no text to judge by. One side has to read at least twice as well as the other.
 export const mirrorVerdict = (recorded, flipped) => (flipped >= 2 * recorded + 8 ? true : recorded >= 2 * flipped + 8 ? false : null);
 
+// A photo's faces and text boxes, read from the upright frame (the same picture the cut shows). No text in it: the AI gets 1024 pixels.
+async function sensePhoto(item, base) {
+  item.faces = item.text = null;
+  const tool = await swiftTool('sense');
+  if (!tool) return;
+  try {
+    const [o] = lines(await exec(tool, ['photo', item.frames[0].file], { timeout: 60_000, maxBuffer: 1 << 24 }));
+    item.faces = [{ t: 0, boxes: o.faces.map(x => x.slice(0, 4)) }];
+    item.text = o.text;
+  } catch { return; }
+  if (!item.text.some(l => /\p{L}{3}/u.test(l.s))) {
+    await still(item.frames[0].file, fit(LONG), `${base}-s.jpg`, 2);
+    item.frames = [{ file: `${base}-s.jpg`, t: 0 }];
+  }
+}
+
+// Where the names in a picture are, so the cut can blur them: [{x, y, w, h}], 0..1 of the photo as still() reads it (upright, before
+// any crop or scale), top-left origin, padded a little. [] when there is nothing to hide; null when a name cannot be found in the text
+// boxes (no text recognition here, or it read the name differently): the item must then be left out, never shown unblurred.
+const words = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+export function blurRects(item) {
+  const names = (item.desc?.redact ?? []).filter(n => words(n).length);
+  if (!names.length) return [];
+  if (!item.text) return null;
+  const out = [];
+  for (const line of item.text) {
+    const toks = line.w.flatMap(([s, ...b]) => words(s).map(t => ({ t, b }))); // "@sam_q" is two tokens in one box
+    for (const name of names) {
+      const want = words(name);
+      for (let i = 0; i + want.length <= toks.length; i++) {
+        if (!want.every((w, k) => toks[i + k].t === w)) continue;
+        const bs = toks.slice(i, i + want.length).map(x => x.b);
+        const x0 = Math.min(...bs.map(b => b[0])), y0 = Math.min(...bs.map(b => b[1])), x1 = Math.max(...bs.map(b => b[0] + b[2])), y1 = Math.max(...bs.map(b => b[1] + b[3]));
+        const p = (y1 - y0) * 0.3, r = { x: Math.max(0, x0 - p), y: Math.max(0, y0 - p) };
+        out.push({ ...r, w: Math.min(1, x1 + p) - r.x, h: Math.min(1, y1 + p) - r.y, name });
+      }
+    }
+  }
+  return names.every(n => out.some(r => r.name === n)) ? out.map(({ name, ...r }) => r) : null;
+}
+
 async function grab(item, dir) {
   const base = path.join(dir, item.id);
-  const got = await shoot(item, base);
+  if (item.kind === 'video') {
+    try { await senseClip(item, base); } catch { item.marks = null; } // no senses: frames are spread evenly, as before
+  }
+  const times = item.kind === 'video' ? pickTimes(item.dur, item.marks ?? {}) : [0];
+  const got = await shoot(item, base, times);
   item.frames = got.filter(Boolean);
   if (!item.frames.length) throw new Error('no picture in this video');
   // A file that was cut off promises more than it holds: keep only the part that plays.
   if (!got.at(-1)) item.dur = item.frames.at(-1).t;
+  if (item.kind === 'photo') await sensePhoto(item, base);
   // A back camera, a dedicated camera and a screen capture never mirror. Everything else is checked.
   item.mirrored = item.origin === 'screenshot' || item.lens === 'back' || item.lens === 'dedicated' ? false : null;
-  const tool = item.mirrored === null && await ocrTool();
+  const tool = item.mirrored === null && await swiftTool('ocr');
   if (tool) {
     try {
-      const flipped = (await shoot(item, `${base}-m`, true)).filter(Boolean);
+      const flipped = (await shoot(item, `${base}-m`, item.frames.map(f => f.t), true)).filter(Boolean);
       item.mirrored = mirrorVerdict(await readable(tool, item.frames), await readable(tool, flipped));
       if (item.mirrored) item.frames = flipped; // the AI (and nobody else) sees it the right way round
     } catch { /* no verdict */ }

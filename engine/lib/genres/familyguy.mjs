@@ -229,7 +229,7 @@ peter: "Someone yells "go go go", that's a moon launch—" / stewie: "Peter, it'
   bed: 'story', captions: 'none', sfx: 'some', you: true, owner: true, // "you" is one cartoon talking to another; with --owner they may say "Sam's week"
   effects: ['punch', 'freeze'], effectsMax: 3,
   label: 'The cutaway tag: the one word "cutaway" on the one beat that is the cutaway (see SHAPE), "" on every other beat.',
-  sounds: { cutaway: { synth: 'anoisesrc=d=0.5:c=pink:r=48000:a=0.8,highpass=f=500,lowpass=f=7000,volume=3,afade=t=in:d=0.22:curve=exp,afade=t=out:st=0.22:d=0.28', secs: 0.5, vol: 0.7, when: 'never put this in sfx: the cutaway plays it by itself' } },
+  sounds: { cutaway: { synth: 'anoisesrc=d=0.5:c=pink:r=48000:a=0.8,highpass=f=500,lowpass=f=7000,volume=3,afade=t=in:d=0.22:curve=exp,afade=t=out:st=0.22:d=0.28', secs: 0.5, vol: 0.7 } }, // the cutaway plays it by itself
   lint,
   dress,
   // The payoff clip plays on alone after the last line (outro). A cut-off line overlaps the next by `overlap` seconds. Captions sit low,

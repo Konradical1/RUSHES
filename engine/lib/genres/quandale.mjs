@@ -317,9 +317,9 @@ Model lines from other rolls, about other things. They show the shape only: neve
   bed: 'quandale', captions: 'none', sfx: 'overload', owner: true,
   effects: ['punch', 'shake'], effectsMax: 6,
   sounds: {
-    stamp: { synth: "aevalsrc='0.55*sin(2*PI*52*t)*exp(-10*t)+0.3*sin(2*PI*104*t)*exp(-16*t)+0.4*(2*random(0)-1)*exp(-55*t)':s=48000", secs: 0.6, vol: 1, when: 'never list this one: the stamp on screen fires it' },
-    shutter: { synth: "aevalsrc='0.8*(2*random(0)-1)*(exp(-140*t)+gte(t,0.09)*exp(-140*(t-0.09)))':s=48000", secs: 0.35, vol: 0.8, when: 'never list this one: the booking photo fires it' },
-    siren: { synth: "aevalsrc='0.4*sin(2*PI*760*t+85*sin(2*PI*1.7*t))*min(1,t*12)*min(1,(1.8-t)*5)':s=48000", secs: 1.8, vol: 0.55, when: 'never list this one: the wanted poster fires it' },
+    stamp: { synth: "aevalsrc='0.55*sin(2*PI*52*t)*exp(-10*t)+0.3*sin(2*PI*104*t)*exp(-16*t)+0.4*(2*random(0)-1)*exp(-55*t)':s=48000", secs: 0.6, vol: 1 }, // fired by the stamp on screen
+    shutter: { synth: "aevalsrc='0.8*(2*random(0)-1)*(exp(-140*t)+gte(t,0.09)*exp(-140*(t-0.09)))':s=48000", secs: 0.35, vol: 0.8 }, // fired by the booking photo
+    siren: { synth: "aevalsrc='0.4*sin(2*PI*760*t+85*sin(2*PI*1.7*t))*min(1,t*12)*min(1,(1.8-t)*5)':s=48000", secs: 1.8, vol: 0.55 }, // fired by the wanted poster
   },
   dress,
   look: { ...VOICED, clipVol: 0.25, voVol: 2.8, fxVol: 0.6, bedVol: 0.2, subtitles: false, punch: { zoom: 0.3 } }, // the voice stays on top of the effects; dress draws the captions

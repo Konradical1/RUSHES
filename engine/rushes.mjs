@@ -12,14 +12,16 @@
 // Stages, and where each one runs in the real app:
 //   ingest (phone) -> describe (server, AI) -> story (server, AI) -> voice (server) -> cut (phone) -> render (server)
 import path from 'node:path';
-import { mkdir, writeFile, readFile, rm, access } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, rm, access, rename } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { timer, ffmpeg } from './lib/ff.mjs';
 import { ingest } from './lib/ingest.mjs';
 import { describe, story, spend, facts, MODELS } from './lib/ai.mjs';
 import { beatOf } from './lib/beat.mjs';
-import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, fishOf, voiceUse } from './lib/voice.mjs';
+import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, fishOf, voiceUse, voiceUsd } from './lib/voice.mjs';
 import { timeline, cut, render } from './lib/render.mjs';
+import { plainCard } from './lib/dress.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(here, '.env')); } catch { /* the key may already be in the environment */ }
@@ -64,15 +66,21 @@ if (style.sfx) {
     }
   } catch { /* no effects folder yet: the style runs without them */ }
 }
-// A genre's own sounds: assets/genres/<id>/<name>.wav, made once with ffmpeg from the recipe in its genre file and kept (see lib/dress.mjs).
+// A genre's own sounds: assets/genres/<id>/<name>-<recipe hash>.wav, made with ffmpeg from the recipe in its genre file the first time
+// (and again whenever the recipe changes), then kept. Written under another name first, so a reel made at the same time never reads half a file.
+// Dress layers fire them by name; one that says `when` it fits is also offered to the writer and to the overload rotation.
+const own = {};
 for (const [n, e] of Object.entries(style.sounds ?? {})) {
-  const file = path.join(here, 'assets', 'genres', styleId, e.file ?? `${n}.wav`);
+  const file = path.join(here, 'assets', 'genres', styleId, e.file ?? `${n}-${createHash('sha1').update(`${e.synth}|${e.secs ?? 2}`).digest('hex').slice(0, 8)}.wav`);
   if (!await exists(file) && e.synth) {
     await mkdir(path.dirname(file), { recursive: true });
-    await ffmpeg(['-f', 'lavfi', '-i', e.synth, '-t', String(e.secs ?? 2), '-ar', '48000', '-ac', '2', file]);
+    const part = file.replace(/\.wav$/, `.${process.pid}.wav`);
+    await ffmpeg(['-f', 'lavfi', '-i', e.synth, '-t', String(e.secs ?? 2), '-ar', '48000', '-ac', '2', part]);
+    await rename(part, file);
   }
-  if (await exists(file)) sfx[n] = { when: '', ...e, file };
-}const cast = {};
+  if (await exists(file)) { own[n] = { ...e, file }; if (e.when) sfx[n] = own[n]; }
+}
+const cast = {};
 for (const [who, c] of Object.entries(style.cast ?? {})) {
   const image = path.join(here, 'assets', 'characters-local', `${who}.png`);
   cast[who] = { ...c, image: await exists(image) ? image : null };
@@ -80,7 +88,8 @@ for (const [who, c] of Object.entries(style.cast ?? {})) {
 const modelFlag = flag('model', 'sonnet');
 const model = MODELS[modelFlag] ?? modelFlag;
 const name = flag('name', path.basename(folder)).replace(/[^\w-]/g, '_').slice(0, 64); // used in file names
-const owner = (flag('owner') ?? '').replace(/[^\p{L}'-]/gu, '').slice(0, 20); // a first name, letters only: it goes into the writer's brief
+// A first name, letters only: it goes into the writer's brief and onto the screen, so both get the same one (or, when it is no name, neither).
+const owner = [(flag('owner') ?? '').replace(/[^\p{L}'-]/gu, '').slice(0, 20)].find(o => /^[\p{L}][\p{L}'-]{0,19}$/u.test(o)) ?? '';
 const work = path.join(here, 'work', `${name}-${styleId}`);
 await mkdir(work, { recursive: true });
 
@@ -127,9 +136,12 @@ const plan = planFile ? JSON.parse(await readFile(path.resolve(planFile), 'utf8'
   ...(pack.WRITER ? { writer: pack.WRITER } : {}),
 });
 if (planFile) { // a saved plan may come from another roll or be edited by hand: only usable items of this roll are shown
-  const ok = new Set(items.filter(i => i.desc && !i.desc.sensitive).map(i => i.id));
-  plan.beats = plan.beats.filter(b => (b.shots = (b.shots ?? []).filter(s => ok.has(s.item))).length || b.card?.kind);
-  if (!plan.beats.length) throw new Error(`${planFile} shows nothing from ${folder}`);
+  // Ids are positions in the roll (c01, c02...), so a plan saved with its items' file hashes is matched by hash: another roll's plan, or this
+  // roll's from before a picture was added, never puts a line written about one picture over another.
+  const usable = items.filter(i => i.desc && !i.desc.sensitive), byHash = new Map(usable.map(i => [i.hash, i.id])), ok = new Set(usable.map(i => i.id));
+  const idOf = id => (plan.items ? byHash.get(plan.items[id]) : ok.has(id) ? id : undefined);
+  plan.beats = plan.beats.filter(b => (b.shots = (b.shots ?? []).flatMap(s => (idOf(s.item) ? [{ ...s, item: idOf(s.item) }] : []))).length || b.card?.kind);
+  if (!plan.beats.some(b => b.shots.length)) throw new Error(`${planFile} shows nothing from ${folder}`);
 }
 t.mark('story');
 await writeFile(path.join(work, 'plan.json'), JSON.stringify(plan, null, 2));
@@ -173,18 +185,24 @@ t.mark('cut');
 // The genre's dressing: layers over the footage, drawn from the finished timeline (README, "Genre files").
 if (style.dress) {
   const byId = new Map(items.map(i => [i.id, i]));
-  tl.layers = (await style.dress({
-    W: 1080, H: 1920, total: tl.total, plan, owner, look: style.look, facts: facts(items.filter(i => i.desc && !i.desc.sensitive)),
-    shots: tl.shots.map(s => ({ t0: s.t0, dur: s.dur, kind: s.kind, b: s.b, beat: plan.beats[s.b], item: byId.get(s.item) ?? null, start: s.start ?? 0, hook: s.hook, payoff: s.payoff, faces: s.faces ?? [], effects: s.effects ?? [], card: s.card ?? null })),
-    lines: tl.vos.map(v => ({ t0: v.t0, t1: v.t0 + v.dur, text: v.text, who: v.who, b: v.b })),
-    captions: tl.texts.map(x => ({ ...x })),
-  })) ?? [];
-  for (const l of tl.layers) if (l.sound && sfx[l.sound]) tl.fx.push({ ...sfx[l.sound], name: l.sound, t: l.t0 });
+  try {
+    tl.layers = (await style.dress({
+      W: 1080, H: 1920, total: tl.total, plan, owner, look: style.look, facts: facts(items.filter(i => i.desc && !i.desc.sensitive)),
+      shots: tl.shots.map(s => ({ t0: s.t0, dur: s.dur, kind: s.kind, b: s.b, beat: plan.beats[s.b], item: byId.get(s.item) ?? null, start: s.start ?? 0, hook: s.hook, payoff: s.payoff, faces: s.faces ?? [], effects: s.effects ?? [], card: s.card ?? null })),
+      lines: tl.vos.map(v => ({ t0: v.t0, t1: v.t0 + v.dur, text: v.text, who: v.who, b: v.b })),
+      captions: tl.texts.map(x => ({ ...x })),
+    })) ?? [];
+  } catch (e) { // the story and the voice are paid for: a bug in a genre's dressing costs its dressing, not the reel
+    console.error(`the ${styleId} dressing failed (${String(e?.message ?? e).split('\n')[0]}): the reel is made without it`);
+    tl.layers = [];
+  }
+  tl.layers = tl.layers.filter(l => (l.image || l.frames?.length) && l.t1 > l.t0); // a layer with nothing to show, or no time on screen, is dropped
+  for (const l of tl.layers) { const e = own[l.sound] ?? sfx[l.sound]; if (e) tl.fx.push({ ...e, name: l.sound, t: l.t0 }); }
 }
 
 await mkdir(path.join(here, 'out'), { recursive: true });
 const out = path.join(here, 'out', `${name}-${styleId}-${plan.sub}.mp4`);
-await render(tl, { dir: path.join(work, 'render'), out, look: style.look, bed, ...(style.drawCard ? { drawCard: (card, c) => style.drawCard(card, { ...c, owner, plan }) } : {}) });
+await render(tl, { dir: path.join(work, 'render'), out, look: style.look, bed, ...(style.drawCard ? { drawCard: async (card, c) => { try { return await style.drawCard(card, { ...c, owner, plan }); } catch (e) { console.error(`the ${styleId} card failed (${String(e?.message ?? e).split('\n')[0]}): a plain card instead`); return plainCard(card); } } } : {}) });
 t.mark('render');
 
 const WHERE = { ingest: 'phone', describe: 'server, AI', story: 'server, AI', voice: 'server', cut: 'phone', render: 'server' };
@@ -193,7 +211,8 @@ const report = {
   out, style: styleId, sub: plan.sub, title: plan.title, premise: plan.premise, seconds: tl.total, model,
   items: items.length, items_in_roll: inRoll, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
   ms: { ...t.ms, total }, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
-  usd: +spend.usd.toFixed(5), spend: spend.stages, music: bed ? path.basename(bed.file) : null, music_credit: bed?.credit ?? null, music_bpm: bed?.bpm ?? null, fallback: !!plan.fallback,
+  usd: +(spend.usd + voiceUsd()).toFixed(5), voice_usd: +voiceUsd().toFixed(5), spend: spend.stages, // usd is all the reel paid for, so a daily cap sees the voice too
+  music: bed ? path.basename(bed.file) : null, music_credit: bed?.credit ?? null, music_bpm: bed?.bpm ?? null, fallback: !!plan.fallback,
   narrator: voiceUse.by || null, narrator_credits: voiceUse.credits,
   story_drafts: plan.drafts, story_effort: plan.effort ?? null, story_thought: plan.thought ?? null, rule_breaks_left: plan.issues ?? [],
   script: plan.beats.map(b => `${b.who ? b.who + ': ' : ''}${b.say || b.text}`).filter(Boolean), end_card: plan.end_card,
@@ -202,7 +221,7 @@ const report = {
   cards: tl.shots.filter(s => s.kind === 'card').map(s => `${s.t0.toFixed(1)}s ${s.card.kind}: ${s.card.text}`), dress_layers: (tl.layers ?? []).length, owner: owner || null,
 };
 await writeFile(out.replace(/\.mp4$/, '.json'), JSON.stringify(report, null, 2));
-await writeFile(out.replace(/\.mp4$/, '.plan.json'), JSON.stringify(plan, null, 2)); // render it again with --plan
+await writeFile(out.replace(/\.mp4$/, '.plan.json'), JSON.stringify({ ...plan, items: Object.fromEntries(items.map(i => [i.id, i.hash])) }, null, 2)); // render it again with --plan
 
 console.log(`\nRUSHES  ${style.name} / ${plan.sub}  "${plan.title}"  ${tl.total.toFixed(1)} s`);
 console.log(`premise: ${plan.premise}`);
@@ -213,7 +232,7 @@ for (const [k, v] of Object.entries(t.ms)) console.log(`${k.padEnd(9)}${String(v
 console.log(`${'total'.padEnd(9)}${String(total).padStart(6)}`);
 if (voiceLoadMs) console.log(`(narrator model load, once per server start: ${voiceLoadMs} ms)`);
 console.log(`upload from phone: ${(uploadBytes / 1e6).toFixed(1)} MB   music: ${bed ? bed.credit : 'none'}`);
-console.log(cost());
+console.log(`${cost()}${voiceUsd() ? `; voice $${voiceUsd().toFixed(4)}` : ''}`);
 if (plan.drafts > 1 || plan.issues?.length) console.log(`story drafts: ${plan.drafts}${plan.issues?.length ? `, still breaks: ${plan.issues.join(' | ')}` : ', rule check clean'}`);
 if (voiceUse.by) console.log(`narrator: ${voiceUse.by}${voiceUse.credits ? `, ${voiceUse.credits} ${voiceUse.by.startsWith('fish') ? 'Fish Audio bytes' : 'ElevenLabs credits'}` : ''}`);
 if (skipped.length) console.log('skipped files:', skipped.map(s => `${s.name} (${s.why})`).join(', '));

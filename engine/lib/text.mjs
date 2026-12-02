@@ -2,7 +2,9 @@
 // This avoids depending on ffmpeg's own text filters, which many builds (including Homebrew's) lack.
 //   words:   shown(), groupWords(), shareTime()   a line becomes groups of one to three words, each with its time on screen
 //   drawing: textCanvas(), captionSprite(), faceSprite()   a pop-in or slide-in with the motion blur drawn into the frames
-//            layerSprite()   a genre's dress layer (lib/dress.mjs) with its entrance: cut, pop, slide, fade, slam, or its own frames
+//   motion:  OUT, HIT, IN, MOVE, backOut(), spring(), inFrames()   the curves and lengths every move uses (research: motion.md)
+//            ENTRANCES, exitOf(), contactOf()   how a dress layer comes in, leaves, and the frame it lands on (where its sound goes)
+//            layerSprite()   a genre's dress layer (lib/dress.mjs) with its entrance and exit, or its own frames
 //   placing: clearOf()   moves a caption off the faces in its shot
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 import { writeFile } from 'node:fs/promises';
@@ -17,6 +19,8 @@ if (!GlobalFonts.registerFromPath(FONT, 'TikTok Sans') || !GlobalFonts.has('TikT
 // The poster face of the app (League Gothic, SIL OFL 1.1, assets/fonts/LeagueGothic-OFL.md), for genre dressing. Optional: without it text falls back to TikTok Sans.
 const POSTER = path.join(path.dirname(FONT), 'LeagueGothic-Regular.ttf');
 if (existsSync(POSTER)) GlobalFonts.registerFromPath(POSTER, 'League Gothic');
+// Every other face in assets/fonts (each with its licence) goes by its own family name, so a genre can ask for it by name.
+GlobalFonts.loadFontsFromDir(path.dirname(FONT));
 
 // ---------------------------------------------------------------- words: which are on screen, and when
 
@@ -91,8 +95,8 @@ export function shareTime(groups, t0, dur, min = 0.3) {
 
 // One caption, title or end card drawn on a transparent canvas: wrapped, balanced, and shrunk until it fits.
 export function textCanvas(text, st, tries = 2) {
-  // color may be a list of colours: a gradient from the top of each line to its bottom
-  const { font = 'Georgia', size = 64, weight = '400', italic = false, color = '#ffffff', stroke = 0, strokeColor = '#000000', shadow = 0, shadowColor = 'rgba(0,0,0,0.6)', maxWidth = 920, lineHeight = 1.2, upper = false, spacing = 0, maxLines = 3, plate = null, pad = 0 } = st;
+  // color may be a list of colours: a gradient from the top of each line to its bottom. drop is one offset shadow { x, y, blur, color }.
+  const { font = 'Georgia', size = 64, weight = '400', italic = false, color = '#ffffff', stroke = 0, strokeColor = '#000000', shadow = 0, shadowColor = 'rgba(0,0,0,0.6)', drop = null, maxWidth = 920, lineHeight = 1.2, upper = false, spacing = 0, maxLines = 3, plate = null, pad = 0 } = st;
   const str = upper ? text.toUpperCase() : text;
   const css = `${italic ? 'italic ' : ''}${weight} ${size}px "${font}", "Helvetica Neue", Arial, sans-serif`;
   const setup = ctx => { ctx.font = css; if (spacing) ctx.letterSpacing = `${spacing}px`; };
@@ -116,7 +120,7 @@ export function textCanvas(text, st, tries = 2) {
   const widest = Math.max(...lines.map(l => measure.measureText(l).width));
   if (tries > 0 && (lines.length > maxLines || widest > maxWidth)) return textCanvas(text, { ...st, size: Math.round(size * 0.82) }, tries - 1);
   if (widest > maxWidth && size > 16) return textCanvas(text, { ...st, size: Math.max(16, Math.floor(size * maxWidth / widest)) }, 0);
-  const margin = Math.ceil(stroke + shadow * 2 + 6 + pad * 2);
+  const margin = Math.ceil(stroke + shadow * 2 + 6 + pad * 2 + (drop ? Math.max(Math.abs(drop.x ?? 0), Math.abs(drop.y ?? 0)) + (drop.blur ?? 0) : 0));
   const lh = Math.round(size * lineHeight);
   const w = Math.ceil(widest) + margin * 2;
   const h = lh * lines.length + margin * 2;
@@ -135,7 +139,8 @@ export function textCanvas(text, st, tries = 2) {
   lines.forEach((line, i) => {
     const x = canvas.width / 2 + spacing / 2;
     const y = margin + lh * i + lh / 2;
-    if (shadow) { ctx.shadowColor = shadowColor; ctx.shadowBlur = shadow; ctx.shadowOffsetY = Math.round(shadow / 4); }
+    if (drop) { ctx.shadowColor = drop.color ?? 'rgba(0,0,0,0.45)'; ctx.shadowBlur = drop.blur ?? 0; ctx.shadowOffsetX = drop.x ?? 0; ctx.shadowOffsetY = drop.y ?? 6; }
+    else if (shadow) { ctx.shadowColor = shadowColor; ctx.shadowBlur = shadow; ctx.shadowOffsetY = Math.round(shadow / 4); }
     if (stroke) { ctx.lineWidth = stroke * 2; ctx.strokeStyle = strokeColor; ctx.strokeText(line, x, y); ctx.shadowColor = 'transparent'; }
     if (Array.isArray(color)) {
       const g = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
@@ -145,7 +150,7 @@ export function textCanvas(text, st, tries = 2) {
     ctx.fillText(line, x, y);
     bleepBars(ctx, line, x, y, size, stroke);
   });
-  return canvas;
+  return Object.assign(canvas, { size, margin, lines: lines.length }); // what it was drawn at, after any shrinking (dress.mjs redraws from it)
 }
 
 // Every "[bleep]" in a drawn line (centred on x) is covered by a black bar the width of the word, the way a name is blacked out.
@@ -164,48 +169,129 @@ function bleepBars(ctx, line, x, y, size, stroke) {
 // Ease out past the target by a little and come back: arrives at exactly 1 with no speed left, so the last moving frame meets the held one.
 const back = (p, s) => 1 + (s + 1) * (p - 1) ** 3 + s * (p - 1) ** 2;
 const even = x => Math.ceil(x / 2) * 2;
-const pad2 = n => String(n).padStart(2, '0');
+const lerp = (a, b, e) => a + (b - a) * e;
 
-// The motion, in numbers. Frames are 1/30 s. SHUTTER is the part of each frame the "camera" is open: more is more blur.
-export const SHUTTER = 0.75;
-export const POP = { frames: 6, from: 0.55, over: 2.2, rise: 0.3, fade: 0.18 }; // scale 0.55 -> 1.08 -> 1 in 0.2 s, rising 0.3 of the font size, solid after the first 0.04 s
-export const SLIDE = { frames: 7, over: 1.4, from: 0.8, pop: 2.4, exit: 3, height: 440 }; // from off its own edge, 7 % past its place and back, growing 0.8 -> 1.04 -> 1; leaves in 0.1 s
+// ---------------------------------------------------------------- motion: curves and lengths (research: motion.md, the binding spec)
 
-// Draws `img` (a canvas) as a numbered PNG sequence: `intro.frames` moving frames, one frame at rest, then `exit.frames` moving frames.
-// pose(p) says where the picture's anchor (ax, ay) is on the sprite canvas, its scale and its opacity, for p from 0 to 1.
-// Motion blur is real: each moving frame is the average of the picture at up to 64 moments inside that frame's exposure.
-async function sequence(base, img, { cw, ch, ax, ay, rest, intro, exit }) {
-  const draw = (ctx, { x, y, s = 1, a = 1 }, share) => {
-    ctx.globalAlpha = Math.max(0, Math.min(1, a)) * share;
-    ctx.setTransform(s, 0, 0, s, x, y);
-    ctx.drawImage(img, -ax, -ay);
+export const FPS = 30;
+// CSS cubic-bezier(x1, y1, x2, y2) as an easing from 0 to 1: solve x(u) = p by Newton (bisection where the curve is flat), return y(u).
+export function bez(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const X = u => ((ax * u + bx) * u + cx) * u, Y = u => ((ay * u + by) * u + cy) * u, dX = u => (3 * ax * u + 2 * bx) * u + cx;
+  return p => {
+    if (!(p > 0)) return 0;
+    if (p >= 1) return 1;
+    let u = p;
+    for (let i = 0; i < 8; i++) { const e = X(u) - p, d = dX(u); if (Math.abs(e) < 1e-7 || Math.abs(d) < 1e-6) break; u -= e / d; }
+    if (!(Math.abs(X(u) - p) < 1e-5)) { let lo = 0, hi = 1; for (let i = 0; i < 40; i++) { u = (lo + hi) / 2; if (X(u) < p) lo = u; else hi = u; } }
+    return Y(u);
   };
-  const moving = ({ frames, pose }, k) => {
-    const c = createCanvas(cw, ch), ctx = c.getContext('2d');
-    ctx.globalCompositeOperation = 'lighter'; // adds up: N copies at 1/N each is the average
-    const a = pose(k / frames), b = pose((k + SHUTTER) / frames);
-    const travel = Math.hypot(b.x - a.x, b.y - a.y) + Math.abs((b.s ?? 1) - (a.s ?? 1)) * Math.max(img.width, img.height) / 2;
-    const N = 2 ** Math.ceil(Math.log2(Math.max(4, Math.min(64, travel / 2.4)))); // a copy every 2 px or so (at 4 px the blur shows as stripes); each copy costs 0.15 ms; a power of two keeps solid white solid after rounding
-    // More than 16 copies are added up in two steps (16 at a time, then the sums), or rounding each faint copy to 8 bits would eat the dark colours.
-    const inner = Math.min(N, 16), outer = N / inner;
-    const sum = outer > 1 ? createCanvas(cw, ch).getContext('2d') : ctx;
-    sum.globalCompositeOperation = 'lighter';
-    for (let o = 0; o < outer; o++) {
-      if (sum !== ctx) { sum.setTransform(1, 0, 0, 1, 0, 0); sum.clearRect(0, 0, cw, ch); }
-      for (let j = 0; j < inner; j++) draw(sum, pose((k + ((o * inner + j + 0.5) / N) * SHUTTER) / frames), 1 / inner);
-      if (sum !== ctx) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1 / outer; ctx.drawImage(sum.canvas, 0, 0); }
+}
+export const OUT = bez(0.25, 1, 0.5, 1); // every entrance that slides, rises, fades or grows: fast start, long soft landing (ease-out quart)
+export const HIT = bez(0.16, 1, 0.3, 1); // slams, drops, impacts, bands opening (ease-out expo)
+export const IN = bez(0.4, 0, 1, 1); // every exit: gathers speed and leaves at full speed
+export const MOVE = bez(0.4, 0, 0.2, 1); // something already on screen moving to a new place
+// Linear (p itself) is only for motion that never starts or stops in view: a map's scroll, a slow push on a held card, typing.
+
+// Back-out that peaks at exactly 1 + o (0.04 is 4 % past the target) and comes back. Overshoot goes on scale only, never on a long move.
+const backPeak = s => { const q = (-2 * s) / (3 * (s + 1)); return 1 + (s + 1) * q ** 3 + s * q ** 2; };
+export function backOut(o) {
+  let lo = 0, hi = 10;
+  for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (backPeak(m) - 1 < o) lo = m; else hi = m; }
+  const s = (lo + hi) / 2;
+  return p => (!(p > 0) ? 0 : p >= 1 ? 1 : back(p, s));
+}
+// A spring from 0 to 1 (Apple's numbers: d the perceptual duration in seconds, bounce 0 for none; never above 0.3) as an easing over its
+// own length: e.frames is the frames it takes to stay within 0.2 % of 1, where it snaps to exactly 1.
+export function spring(d = 0.4, bounce = 0) {
+  const w = (2 * Math.PI) / d, z = 1 - bounce, wd = w * Math.sqrt(Math.max(0, 1 - z * z));
+  const f = z >= 1 ? t => 1 - Math.exp(-w * t) * (1 + w * t) : t => 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t));
+  let frames = 0;
+  for (let k = 0; k < 120; k++) if (Math.abs(1 - f(k / FPS)) > 0.002) frames = k + 1;
+  return Object.assign(p => (!(p > 0) ? 0 : p >= 1 ? 1 : f((p * frames) / FPS)), { frames });
+}
+export const SETTLE = spring(0.4, 0.1); // a value or a position that moves after it is on screen: 12 frames, no visible overshoot
+export const SPRING = spring(0.35, 0.3); // the one playful move a genre may have: 16 frames, 4.5 % over. Never for a slam (it starts slow)
+// Frames for an entrance that travels px (a scale change counts as max(w, h) * change / 2): 5 for a nudge, 10 across the frame, 12 at most.
+// An exit takes about 70 % of that.
+export const inFrames = px => Math.max(4, Math.min(12, Math.round(5 + 2.2 * Math.log(1 + px / 100))));
+export const outFrames = px => Math.max(3, Math.round(0.7 * inFrames(px)));
+
+// The motion, in numbers. Frames are 1/30 s. SHUTTER is the part of each frame the "camera" is open: 0.5 is film's 180 degree shutter.
+export const SHUTTER = 0.5;
+export const POP = { frames: 6, from: 0.55, over: 2.2, rise: 0.3, fade: 0.18 }; // captions: scale 0.55 -> 1.08 -> 1 in 0.2 s, rising 0.3 of the font size, solid after the first 0.04 s
+export const SLIDE = { frames: 7, over: 1.4, from: 0.8, pop: 2.4, exit: 3, height: 440 }; // speakers: from off their own edge, 7 % past their place and back, growing 0.8 -> 1.04 -> 1; leave in 0.1 s
+
+// A picture as a pose draws it: text() pictures redraw their words wider (spacing, px added) or typed in part (chars, 0 to 1). Cached.
+const REDRAWN = new WeakMap();
+function drawn(img, { spacing, chars }) {
+  if ((spacing == null && chars == null) || !img.redraw) return img; // not from text(): the move still fades and scales, the letters stay
+  const n = chars != null ? Math.min(img.chars, Math.floor(chars * img.chars) + 1) : null, key = n != null ? `c${n}` : `s${Math.round(spacing * 2) / 2}`;
+  let m = REDRAWN.get(img);
+  if (!m) REDRAWN.set(img, (m = new Map()));
+  if (!m.has(key)) m.set(key, img.redraw(n != null ? { chars: n } : { spacing: Math.round(spacing * 2) / 2 }));
+  return m.get(key);
+}
+// Draws `img` at a pose: its anchor (ax, ay) at (x, y), scaled by s (and sx, sy on top), at opacity a, uncovered up to reveal (0 to 1)
+// from the `from` side. A typed part sits on the full line's left edge; a wider redraw stays centred.
+function put(ctx, img, ax, ay, p, share) {
+  const { x, y, s = 1, sx = 1, sy = 1, a = 1, reveal = 1, from = 'left' } = p, im = drawn(img, p);
+  const dx = -ax - (p.chars != null ? 0 : (im.width - img.width) / 2), dy = -ay - (im.height - img.height) / 2, w = im.width, h = im.height;
+  ctx.globalAlpha = Math.max(0, Math.min(1, a)) * share;
+  ctx.setTransform(s * sx, 0, 0, s * sy, x, y);
+  if (reveal >= 1) return ctx.drawImage(im, dx, dy);
+  if (!(reveal > 0)) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(...{ left: [dx, dy, w * reveal, h], right: [dx + w * (1 - reveal), dy, w * reveal, h], top: [dx, dy, w, h * reveal], bottom: [dx, dy + h * (1 - reveal), w, h * reveal] }[from]);
+  ctx.clip();
+  ctx.drawImage(im, dx, dy);
+  ctx.restore();
+}
+// The frames of a moving picture: intro.frames moving frames, the frame at rest (unless rest is null), then exit.frames moving frames.
+// pose(p) gives the picture's pose (see put) for p from 0 to 1. Exit frames are taken one step in, so the first is already on its way
+// and the last still shows a little; an exit's src(k) gives frame k its own picture (a genre's frames, still playing as they leave).
+// Motion blur is real: each moving frame is the average of the picture at up to 64 moments inside that frame's exposure (blur: false, one).
+function framesOf(img, { cw, ch, ax, ay, rest, intro, exit, blur = true }) {
+  const moving = ({ frames: n, pose, src }, k, after) => {
+    const im = src ? src(k) : img, c = createCanvas(cw, ch), ctx = c.getContext('2d');
+    const at = j => (k + after + j * SHUTTER) / (n + after), a = pose(at(0)), b = pose(at(1)), dim = Math.max(im.width, im.height);
+    const travel = Math.hypot(b.x - a.x, b.y - a.y) + (Math.abs((b.s ?? 1) - (a.s ?? 1)) + Math.abs((b.sx ?? 1) - (a.sx ?? 1)) + Math.abs((b.sy ?? 1) - (a.sy ?? 1))) * dim / 2
+      + Math.abs((b.reveal ?? 1) - (a.reveal ?? 1)) * dim + Math.abs((b.spacing ?? 0) - (a.spacing ?? 0)) * (img.chars ?? 1) / 2;
+    const N = !blur ? 1 : 2 ** Math.ceil(Math.log2(Math.max(4, Math.min(64, travel / 2.4)))); // a copy every 2 px or so (at 4 px the blur shows as stripes)
+    if (N === 1) { put(ctx, im, ax, ay, pose(at(0.5)), 1); return c; }
+    // The copies are averaged in floats: adding up N faint 8-bit copies rounded each one, which turned a moving gold band a different
+    // gold (246,200,74 came out 240,208,80) and flicked back on the frame it landed.
+    const sum = new Float32Array(cw * ch * 4), t = createCanvas(cw, ch).getContext('2d');
+    for (let j = 0; j < N; j++) {
+      t.setTransform(1, 0, 0, 1, 0, 0); t.clearRect(0, 0, cw, ch);
+      put(t, im, ax, ay, pose(at((j + 0.5) / N)), 1);
+      const d = t.getImageData(0, 0, cw, ch).data;
+      for (let i = 3; i < d.length; i += 4) { const w = d[i]; if (w) { sum[i - 3] += d[i - 3] * w; sum[i - 2] += d[i - 2] * w; sum[i - 1] += d[i - 1] * w; sum[i] += w; } }
     }
+    const out = ctx.createImageData(cw, ch), o = out.data;
+    for (let i = 3; i < o.length; i += 4) { const w = sum[i]; if (w) { o[i - 3] = sum[i - 3] / w; o[i - 2] = sum[i - 2] / w; o[i - 1] = sum[i - 1] / w; o[i] = w / N; } }
+    ctx.putImageData(out, 0, 0);
     return c;
   };
-  const still = createCanvas(cw, ch);
-  draw(still.getContext('2d'), rest, 1);
-  const all = [
-    ...Array.from({ length: intro?.frames ?? 0 }, (_, k) => moving(intro, k)),
-    still,
-    ...Array.from({ length: exit?.frames ?? 0 }, (_, k) => moving(exit, k)),
+  const still = rest && createCanvas(cw, ch);
+  if (still) put(still.getContext('2d'), img, ax, ay, rest, 1);
+  return [
+    ...Array.from({ length: intro?.frames ?? 0 }, (_, k) => moving(intro, k, 0)),
+    ...(still ? [still] : []),
+    ...Array.from({ length: exit?.frames ?? 0 }, (_, k) => moving(exit, k, 1)),
   ];
-  await Promise.all(all.map(async (c, i) => writeFile(`${base}_${pad2(i)}.png`, await c.encode('png'))));
-  return { pattern: `${base}_%02d.png`, w: cw, h: ch, intro: intro?.frames ?? 0, exit: exit?.frames ?? 0 };
+}
+// Writes frames as a numbered PNG sequence; each distinct canvas is encoded once however often it is used (a HUD's cached frames, a held pose).
+const PNG = new WeakMap();
+async function writeFrames(base, list) {
+  const digits = Math.max(2, String(list.length - 1).length);
+  for (const c of list) if (!PNG.has(c)) PNG.set(c, c.encode('png'));
+  await Promise.all(list.map(async (c, i) => writeFile(`${base}_${String(i).padStart(digits, '0')}.png`, await PNG.get(c))));
+  return `${base}_%0${digits}d.png`;
+}
+async function sequence(base, img, o) {
+  return { pattern: await writeFrames(base, framesOf(img, o)), w: o.cw, h: o.ch, intro: o.intro?.frames ?? 0, exit: o.exit?.frames ?? 0 };
 }
 
 // A caption that pops in about its centre. The returned w and h are the card itself (what the layout places);
@@ -244,37 +330,109 @@ export async function faceSprite(base, file, side, opts = {}) {
 
 // ---------------------------------------------------------------- genre dressing
 
-// A dress layer as a sprite (see lib/dress.mjs for the layer shape). Its own `frames` play once from t0 (or over and over with
-// loop) and the last one holds; an `image` gets one of the entrances below. The returned w, h are the image at rest; the
-// sprite is padX, padY larger on its top and left, so the overlay goes at (layer x - padX, layer y - padY).
+// How a dress layer comes in and leaves (see lib/dress.mjs for the layer shape). Each move has its frames in and out (a number, or worked
+// out from the picture and the layer), its contact frame (where it lands: the layer's sound fires there) and state(e), the picture at
+// progress e (0 away, 1 at rest). The entrance runs state with its curve (ease, OUT unless said) or its own pose(p); an exit runs state
+// backwards with IN, or the move named in `leave`. A layer's from, dist and scale tune a move; so do the same keys in an object
+// enter / exit, { kind: 'rise', frames: 9, dist: 24 }, which tune only that end.
+const SIDE = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+const slideFrom = (l, img) => (l.dist != null ? SIDE[l.from ?? 'left'].map(v => v * l.dist) : { left: [-(l.x + img.width), 0], right: [1080 - l.x, 0], top: [0, -(l.y + img.height)], bottom: [0, 1920 - l.y] }[l.from ?? 'left']);
+const nudge = (e, l, side) => { const [dx, dy] = SIDE[l.from ?? side].map(v => v * (l.dist ?? 16) * (1 - e)); return { x: dx, y: dy }; };
+const POPS = backOut(0.15); // pop's scale: 0.8 -> 1.03 -> 1
+const move = m => ({ ease: OUT, ...m, pose: m.pose ?? ((p, img, l) => m.state((m.ease ?? OUT)(p), img, l)) });
 export const ENTRANCES = {
   cut: null,
-  fade: { frames: 6, pose: p => ({ a: p }) },
-  pop: { frames: POP.frames, pose: (p, img) => { const e = back(p, POP.over); return { y: Math.min(img.height, 120) * POP.rise * (1 - e), s: POP.from + (1 - POP.from) * e, a: p / POP.fade }; } },
-  slam: { frames: 6, pose: p => ({ s: 2.2 - 1.2 * back(p, 1.8), a: Math.min(1, p * 4) }) }, // from twice its size, lands a little under it and settles: a stamp
-  slide: { frames: SLIDE.frames, pose: (p, img, l) => { const k = 1 - back(p, SLIDE.over), d = slideFrom(l, img); return { x: d[0] * k, y: d[1] * k }; } },
+  fade: move({ frames: 5, out: 4, contact: 0, state: e => ({ a: e }) }),
+  // a small thing that appears (a tag, a bubble): scale 0.8 -> 1.03 -> 1 while it rises 12 px, solid by frame 2
+  pop: move({ frames: 6, out: 4, contact: 2, state: e => ({ y: 12 * (1 - e), s: lerp(0.8, 1, e), a: e }),
+    pose: p => ({ y: 12 * (1 - OUT(p)), s: lerp(0.8, 1, POPS(p)), a: OUT(Math.min(1, p * 3)) }) }),
+  // a stamp or a call: from 1.4 times its size to rest in 4 frames (HIT), solid by frame 2, then a 1.5 % settle (1, 0.985, 0.995, 1).
+  // It leaves by shrinking to 0.92 as it fades.
+  slam: move({ frames: 7, out: 5, contact: 2, state: e => ({ s: lerp(0.92, 1, e), a: e }),
+    pose: p => { const u = p * 7; if (u < 4) return { s: lerp(1.4, 1, HIT(u / 4)), a: OUT(Math.min(1, u / 2)) }; const v = (u - 4) / 3; return { s: 1 - 0.032 * Math.sin(Math.PI * v) * (1 - v) ** 1.5 }; } }),
+  // from off its own edge of the frame (from: left, right, top, bottom), or `dist` px with a fade; never past its place. It lands
+  // softly, with no frame of impact, so its sound (a whoosh) goes with its start.
+  slide: move({ frames: (img, l) => inFrames(Math.hypot(...slideFrom(l, img))), out: (img, l) => outFrames(Math.hypot(...slideFrom(l, img))), contact: 0,
+    state: (e, img, l) => { const [dx, dy] = slideFrom(l, img); return { x: dx * (1 - e), y: dy * (1 - e), ...(l.dist != null ? { a: e } : {}) }; } }),
+  // fade plus 16 px (dist) up from below (from); leaves the way it came
+  rise: move({ frames: 7, out: 5, contact: 3, state: (e, img, l) => ({ ...nudge(e, l, 'bottom'), a: e }) }),
+  // the documentary's calm version of rise: 12 frames, solid two thirds of the way in
+  drift: move({ frames: 12, out: 8, contact: 4, state: (e, img, l) => ({ ...nudge(e, l, 'bottom'), a: e }), pose: (p, img, l) => ({ ...nudge(OUT(p), l, 'bottom'), a: OUT(Math.min(1, p * 1.5)) }) }),
+  // uncovered through a mask from the `from` side (a strap, a plate, a band): nothing moves, so nothing smears
+  wipe: move({ frames: 8, out: 6, contact: 3, state: (e, img, l) => ({ reveal: e, from: l.from ?? 'left' }) }),
+  // a full-width band that opens from its centre line and closes back to it: no travel, so no edge ever shows a gap
+  band: move({ frames: 8, out: 6, contact: 3, ease: HIT, state: e => ({ sy: e }) }),
+  // grows from `scale` (0.92) as it fades in; as an exit it shrinks away (a stamp's exit)
+  zoom: move({ frames: 9, out: 5, contact: 3, state: (e, img, l) => ({ s: lerp(l.scale ?? 0.92, 1, e), a: e }) }),
+  // a title word whose letters close up: spacing from +24 px (dist) to its own, scale 1.04 -> 1, solid by frame 6 (needs text())
+  track: move({ frames: 14, out: 6, contact: 6, state: (e, img, l) => ({ spacing: (l.dist ?? 24) * (1 - e), s: lerp(1.04, 1, e), a: e }),
+    pose: (p, img, l, n = 14) => { const e = OUT(p); return { spacing: (l.dist ?? 24) * (1 - e), s: lerp(1.04, 1, e), a: OUT(Math.min(1, (p * n) / 6)) }; } }),
+  // one line typed at cps letters a second (30), from its first letter on frame 0 (needs text()); it leaves with a fade
+  type: move({ frames: (img, l) => Math.max(1, Math.ceil(((img.chars ?? 1) * FPS) / (l.cps ?? 30))), out: 6, contact: 0, leave: 'fade',
+    state: e => ({ chars: e }), pose: (p, img, l, n = 1) => ({ chars: Math.floor(p * n + 1e-6) / n }) }),
 };
-const slideFrom = (l, img) => ({ left: [-(l.x + img.width), 0], right: [1080 - l.x, 0], top: [0, -(l.y + img.height)], bottom: [0, 1920 - l.y] })[l.from ?? 'left'];
 
-export async function layerSprite(base, l) {
-  if (l.frames?.length) {
-    await Promise.all(l.frames.map(async (c, i) => writeFile(`${base}_${String(i).padStart(3, '0')}.png`, await c.encode('png'))));
-    return { pattern: `${base}_%03d.png`, w: l.frames[0].width, h: l.frames[0].height, intro: l.frames.length - 1, exit: 0, padX: 0, padY: 0, cycle: l.loop ? l.frames.length : 0 };
-  }
-  const img = l.image, { width: w, height: h } = img, move = ENTRANCES[l.enter ?? 'cut'];
-  if (move === undefined) throw new Error(`no entrance "${l.enter}": use ${Object.keys(ENTRANCES).join(', ')}`);
-  const rel = p => ({ x: 0, y: 0, s: 1, a: 1, ...(move ? move.pose(p, img, l) : {}) });
-  // The sprite is as big as everywhere the picture goes on its way in (sampled), so no frame is cut off.
+// A layer's entrance or exit: { kind, m (the move), o (the layer with that end's own keys on top), n (its frames) }, or null for a cut.
+export function moveOf(l, end, img = l.image) {
+  const v = end === 'enter' ? l.enter ?? 'cut' : l.exit;
+  if (!v || v === 'cut') return null;
+  const kind = typeof v === 'string' ? v : v.kind;
+  let m = ENTRANCES[kind];
+  if (m === undefined) throw new Error(`no ${end === 'enter' ? 'entrance' : 'exit'} "${kind}": use ${Object.keys(ENTRANCES).join(', ')}`);
+  if (end === 'exit' && m?.leave) m = ENTRANCES[m.leave];
+  if (!m) return null;
+  const o = typeof v === 'string' ? l : { ...l, ...v }, def = end === 'enter' ? m.frames : m.out;
+  const n = typeof v === 'object' && v.frames != null ? v.frames : typeof def === 'function' ? def(img, o) : def;
+  return { kind, m, o, n: Math.max(1, Math.round(n)), contact: typeof def === 'number' ? Math.round((m.contact * n) / def) : m.contact };
+}
+// How a layer leaves: its own exit (null or 'cut': gone on the frame); with none, a 4-frame fade (design.md: nothing blinks off mid-shot),
+// except when it ends on a picture cut or the reel's end (it goes with the cut), it fills the frame (a card drawn as a layer: its end is
+// a cut, and fading it would show the clip under it), or its own frames are still playing (a flash, a spark).
+export function exitOf(l, { cuts = [], total = Infinity } = {}) {
+  if (l.exit !== undefined) return l.exit === 'cut' ? null : l.exit;
+  const t1 = Math.min(l.t1, total), near = t => Math.abs(t - t1) <= 2 / FPS, im = l.image ?? l.frames?.[0];
+  if (near(total) || cuts.some(near) || (im?.width >= 1080 && im?.height >= 1920)) return null;
+  if (l.frames?.length && !l.loop && Math.round(t1 * FPS) - Math.round(l.t0 * FPS) < l.frames.length + 4) return null;
+  return 'fade';
+}
+// The frame a layer lands on, from its first: its entrance's contact frame (slam 2, pop 2, rise 3, band 3, a cut or a tint 0), or
+// soundAt for frames a genre drew itself. soundTime is when its sound fires on the reel.
+export const contactOf = l => l.soundAt ?? (l.frames?.length ? 0 : moveOf(l, 'enter')?.contact ?? 0);
+export const soundTime = l => l.t0 + contactOf(l) / FPS;
+
+// A dress layer as a sprite. win is how many frames it is on screen, exit how it leaves (exitOf). Its own `frames` play once from t0
+// (or over and over with loop) and the last one holds; an `image` gets its entrance. The exit takes the last frames of the window,
+// drawn from whatever was showing then. The returned w, h are the picture at rest; the sprite is padX, padY larger on its top and left,
+// so the overlay goes at (layer x - padX, layer y - padY), and it plays `exit` frames after the frame at rest.
+export async function layerSprite(base, l, { win = Infinity, exit = exitOf(l) } = {}) {
+  const own = l.frames?.length ? l.frames : null, img = own ? own.at(-1) : l.image, { width: w, height: h } = img;
+  const enter = own ? null : moveOf(l, 'enter', img), out = exit ? moveOf({ ...l, exit }, 'exit', img) : null;
+  // the exit needs the entrance and one frame at rest before it (a genre's frames may still be playing), and a few frames to be seen
+  let E = out ? Math.min(out.n, win - (own ? 1 : (enter?.n ?? 0) + 1)) : 0;
+  if (E < 2 || (own && l.loop && !Number.isFinite(win))) E = 0;
+  const full = r => ({ x: 0, y: 0, s: 1, sx: 1, sy: 1, a: 1, ...r });
+  const inPose = enter && (p => full(enter.m.pose(p, img, enter.o, enter.n))), outPose = E && (q => full(out.m.state(1 - IN(q), img, out.o)));
+  // The sprite is as big as everywhere the picture goes on its way in and out (sampled), so no frame is cut off.
   let x0 = 0, y0 = 0, x1 = w, y1 = h;
-  for (let i = 0; move && i <= 64; i++) {
-    const r = rel(i / 64);
-    x0 = Math.min(x0, w / 2 + r.x - (w * r.s) / 2); x1 = Math.max(x1, w / 2 + r.x + (w * r.s) / 2);
-    y0 = Math.min(y0, h / 2 + r.y - (h * r.s) / 2); y1 = Math.max(y1, h / 2 + r.y + (h * r.s) / 2);
+  for (const f of [inPose, outPose]) for (let i = 0; f && i <= 64; i++) {
+    const r = f(i / 64), im = drawn(img, r), hw = (im.width * r.s * r.sx) / 2, hh = (im.height * r.s * r.sy) / 2;
+    x0 = Math.min(x0, w / 2 + r.x - hw); x1 = Math.max(x1, w / 2 + r.x + hw); y0 = Math.min(y0, h / 2 + r.y - hh); y1 = Math.max(y1, h / 2 + r.y + hh);
   }
-  const padX = even(-x0 + (move ? 2 : 0)), padY = even(-y0 + (move ? 2 : 0)), cx = padX + w / 2, cy = padY + h / 2;
-  const pose = p => { const r = rel(p); return { x: cx + r.x, y: cy + r.y, s: r.s, a: r.a }; };
-  const seq = await sequence(base, img, { cw: even(x1 + padX + (move ? 2 : 0)), ch: even(y1 + padY + (move ? 2 : 0)), ax: w / 2, ay: h / 2, rest: { x: cx, y: cy }, intro: move ? { frames: move.frames, pose } : null });
-  return { ...seq, w, h, padX, padY, cycle: 0 };
+  const m = inPose || outPose ? 2 : 0, padX = even(-x0 + m), padY = even(-y0 + m), cw = even(x1 + padX + m), ch = even(y1 + padY + m);
+  const at = f => p => { const r = f(p); return { ...r, x: padX + w / 2 + r.x, y: padY + h / 2 + r.y }; };
+  const base0 = { cw, ch, ax: w / 2, ay: h / 2, blur: l.blur !== false };
+  if (!own) {
+    const list = framesOf(img, { ...base0, rest: { x: padX + w / 2, y: padY + h / 2 }, intro: inPose ? { frames: enter.n, pose: at(inPose) } : null, exit: E ? { frames: E, pose: at(outPose) } : null });
+    return { pattern: await writeFrames(base, list), w, h, padX, padY, intro: inPose ? enter.n : 0, exit: E, cycle: 0 };
+  }
+  const n = own.length;
+  if (!E) return { pattern: await writeFrames(base, own), w, h, intro: n - 1, exit: 0, padX: 0, padY: 0, cycle: l.loop ? n : 0 };
+  // With an exit, a loop is laid out over its whole window; frames that do not move are placed on the bigger canvas once each.
+  const pick = k => own[l.loop ? k % n : Math.min(k, n - 1)], placed = new Map();
+  const place = c => { if (cw === w && ch === h) return c; if (!placed.has(c)) { const o = createCanvas(cw, ch); o.getContext('2d').drawImage(c, padX, padY); placed.set(c, o); } return placed.get(c); };
+  const pre = Array.from({ length: Math.min(l.loop ? Infinity : n, win - E) }, (_, k) => place(pick(k)));
+  const gone = framesOf(img, { ...base0, rest: null, exit: { frames: E, pose: at(outPose), src: k => pick(win - E + k) } });
+  return { pattern: await writeFrames(base, [...pre, ...gone]), w, h, padX, padY, intro: pre.length - 1, exit: E, cycle: 0 };
 }
 
 // Where a caption goes in a shot with faces: a caption whose band (top to top + h) would cover a face moves to the clear band

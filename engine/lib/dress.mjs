@@ -2,23 +2,46 @@
 //   dress(ctx)            -> layers drawn over the footage (see README "Genre files" for ctx)
 //   drawCard(card, ctx)   -> a W x H canvas for a beat that is a card instead of footage
 // and draws them with these helpers, on @napi-rs/canvas. A layer is
-//   { t0, t1, x, y, image | frames, enter, from, loop, over, exit, sound }
-//   image: a canvas, shown with an entrance: 'cut' (default), 'pop', 'slide' (from 'left' | 'right' | 'top' | 'bottom'), 'fade', 'slam'
+//   { t0, t1, x, y, image | frames, enter, exit, from, dist, scale, loop, over, blur, sound, soundAt, group, name }
+//   image: a canvas, shown with an entrance (ENTRANCES in text.mjs): 'cut' (default), 'fade', 'pop', 'slam', 'slide', 'rise', 'drift',
+//          'wipe', 'band', 'zoom', 'track', 'type'. from ('left' | 'right' | 'top' | 'bottom'), dist (px) and scale tune it, or
+//          enter: { kind, frames, from, dist, scale } tunes the entrance alone.
 //   frames: a list of canvases of one size that play once from t0 (loop: true repeats them); the last one holds to t1
-//   x, y: the top left corner on the 1080 x 1920 frame. over: true draws it above the captions (default: under them).
-//   exit: 'fade' fades it out at t1 (default: gone on the frame). sound: the name of an effect to fire at t0.
-import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { textCanvas, shown, SAFE } from './text.mjs';
+//   x, y: the top left corner on the 1080 x 1920 frame (whole pixels: motion lives inside the sprite). over: true draws it above the captions.
+//   exit: how it leaves, a move's name or { kind, frames, ... }, played backwards with IN and over by t1. Without one it fades over
+//          4 frames, unless t1 is on a picture cut or the reel's end (then it goes with the cut), it fills the whole frame (a card:
+//          its end is a cut), or its own frames still play. 'cut': gone on the frame.
+//   blur: false draws its moves without motion blur. sound: an effect fired on the entrance's contact frame (soundAt: frames after t0).
+//   group: parts of one graphic share it (stagger), so crowded() does not count them twice. name: what crowded() calls it.
+// A tint(...) goes in the same list: a full-screen flash, dim, grey or vignette done by ffmpeg under every layer.
+import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
+import { textCanvas, shown, SAFE, contactOf, FPS, OUT } from './text.mjs';
 
-export { createCanvas, loadImage, SAFE };
-export const W = 1080, H = 1920, FPS = 30;
-const ease = p => 1 - (1 - p) ** 3;
+export { createCanvas, loadImage, SAFE, FPS };
+export { OUT, HIT, IN, MOVE, bez, backOut, spring, SETTLE, SPRING, inFrames, outFrames, ENTRANCES, contactOf } from './text.mjs';
+export const W = 1080, H = 1920;
 
-// Styled text: textCanvas options (font 'TikTok Sans' or 'League Gothic', size, weight, color or a list of colours for a gradient,
-// stroke, strokeColor, shadow, shadowColor, upper, spacing, maxWidth, plate, pad) plus shear (0.2 leans it right like italics).
+// Styled text: textCanvas options (font: any family in assets/fonts, 'TikTok Sans' unless said; weight; size; color, or a list of colours
+// for a gradient; stroke, strokeColor, shadow, shadowColor, upper, spacing, maxWidth, maxLines, plate, pad) plus the house's edges:
+//   tracking: letter-spacing as a share of the size (caps want 0.05 to 0.12; League Gothic +0.08 at 64 px and under, +0.02 at 150 and over)
+//   outline: the one outline, a share of the size (0.07) or px (over 1), in outlineColor (the genre's ink, not black). Letters get at
+//            least that much spacing so outlines never touch.
+//   drop: the one shadow, offset not glowing: true for the house's (down 4 to 8 px, no blur, black at 45 %) or { x, y, blur, color }
+//   shear: 0.2 leans it right like italics (display calls only)
+// No glow and no gradient unless asked. The canvas can redraw itself wider (enter 'track') or typed in part (enter 'type'): one line.
+const MISSING = new Set();
 export function text(str, st = {}) {
-  const c = textCanvas(shown(str), { font: 'TikTok Sans', weight: '700', size: 96, ...st });
-  return st.shear ? shear(c, st.shear) : c;
+  const line = shown(str), size = st.size ?? 96, font = st.font ?? 'TikTok Sans', weight = String(st.weight ?? '700');
+  if (!MISSING.has(`${font}/${weight}`) && !GlobalFonts.families.some(f => f.family === font && f.styles.some(s => String(s.weight) === weight))) {
+    MISSING.add(`${font}/${weight}`);
+    console.warn(`text: no ${font} at weight ${weight} in assets/fonts, so the nearest face draws it`);
+  }
+  const ol = !st.outline ? 0 : st.outline < 1 ? st.outline * size : st.outline, track = st.spacing ?? (st.tracking ?? 0) * size;
+  const drop = st.drop === true ? { x: 0, y: Math.round(Math.max(4, Math.min(8, size * 0.05))), blur: 0, color: 'rgba(0,0,0,0.45)' } : st.drop || null;
+  const s0 = { ...st, font, weight, size, spacing: ol ? Math.max(track, ol) : track, drop, ...(ol ? { stroke: ol, strokeColor: st.outlineColor ?? st.strokeColor ?? '#15110d' } : {}) };
+  const make = (s, part = line, tries) => { const c = textCanvas(part, s, tries); return st.shear ? Object.assign(shear(c, st.shear), { size: c.size, margin: c.margin, lines: c.lines }) : c; };
+  const c = make(s0);
+  return Object.assign(c, { chars: line.length, redraw: ({ spacing = 0, chars = line.length }) => make({ ...s0, size: c.size, spacing: s0.spacing + spacing, maxWidth: 1e5, maxLines: 1 }, line.slice(0, chars), 0) });
 }
 export function shear(c, k) {
   const out = createCanvas(Math.ceil(c.width + Math.abs(k) * c.height), c.height), ctx = out.getContext('2d');
@@ -41,7 +64,7 @@ export function panel({ w, h, color = 'rgba(0,0,0,0.7)', radius = 0, border = 0,
 export function bar({ w = 700, h = 44, from = 1, to = 0.15, frames = 20, color = '#f5d327', low = '#e8322b', back = 'rgba(0,0,0,0.65)', border = 4, borderColor = '#ffffff', skew = 0 } = {}) {
   const lean = Math.abs(skew) * h, out = [];
   for (let k = 0; k <= frames; k++) {
-    const p = k / frames, v = from + (to - from) * ease(Math.min(1, p * 1.6)), trail = from + (to - from) * ease(p);
+    const p = k / frames, v = from + (to - from) * OUT(Math.min(1, p * 1.6)), trail = from + (to - from) * OUT(p);
     const c = createCanvas(Math.ceil(w + lean + border * 2), Math.ceil(h + border * 2)), ctx = c.getContext('2d');
     ctx.setTransform(1, 0, -skew, 1, border + (skew > 0 ? lean : 0), border);
     const box = (x0, x1, fill) => { ctx.fillStyle = fill; ctx.fillRect(x0 * w, 0, (x1 - x0) * w, h); };
@@ -60,9 +83,9 @@ function sameSize(cs) {
   return cs.map(c => { const o = createCanvas(w, h); o.getContext('2d').drawImage(c, Math.round((w - c.width) / 2), Math.round((h - c.height) / 2)); return o; });
 }
 
-// A number counting from `from` to `to` over `frames` frames, slowing down as it arrives. format turns the number into the text.
-export function counter({ from = 0, to, frames = 24, st = {}, format = n => String(Math.round(n)) }) {
-  return { frames: sameSize(Array.from({ length: frames + 1 }, (_, k) => text(format(from + (to - from) * ease(k / frames)), st))) };
+// A number counting from `from` to `to` over `frames` frames (15 to 18 reads best), slowing down as it arrives (OUT). format turns the number into the text.
+export function counter({ from = 0, to, frames = 18, st = {}, format = n => String(Math.round(n)) }) {
+  return { frames: sameSize(Array.from({ length: frames + 1 }, (_, k) => text(format(from + (to - from) * OUT(k / frames)), st))) };
 }
 
 // One line typed out a letter at a time (cps letters a second). Each frame is the line so far, left-aligned on the full line's canvas.
@@ -79,7 +102,7 @@ export function typewriter(str, st = {}, { cps = 18 } = {}) {
   return { frames: out };
 }
 
-// A lower third: a coloured tab, a name in poster type and a line under it, sliding in from the left.
+// A lower third: a coloured tab, a name in poster type and a line under it, sliding 160 px in from the left as it fades in.
 export function lowerThird({ title, sub = '', color = '#e8322b', w = 760 }) {
   const t = text(title, { font: 'League Gothic', weight: '400', size: 92, upper: true, maxWidth: w - 60 }), s = sub ? text(sub, { size: 40, maxWidth: w - 60 }) : null;
   const h = t.height + (s ? s.height - 10 : 0) + 24, c = createCanvas(w, h), ctx = c.getContext('2d');
@@ -87,18 +110,47 @@ export function lowerThird({ title, sub = '', color = '#e8322b', w = 760 }) {
   ctx.fillStyle = color; ctx.fillRect(0, 0, 18, h);
   ctx.drawImage(t, 30, 8);
   if (s) ctx.drawImage(s, 30, t.height - 4);
-  return { image: c, enter: 'slide', from: 'left' };
+  return { image: c, enter: { kind: 'slide', dist: 160 }, from: 'left' };
 }
 
-// A rubber stamp that slams in: words in poster type in a double box, turned a little.
-export function stamp(str, { color = '#e8322b', size = 150, angle = -0.12 } = {}) {
+// A flat plate behind words (a strap, a tag, a lower third), padded by the house rule: a third of the size above and below the line,
+// half the size at the sides. One solid fill, square corners unless asked (12 to 16 for phone UI), and an optional tab of colour on its
+// left edge (tabW px, a tenth of the size unless said).
+export function plate(str, st = {}, { fill = 'rgba(14,15,18,0.9)', radius = 0, tab = null, tabW } = {}) {
+  const t = text(str, st), m = t.margin ?? 0, px = Math.round(t.size * 0.5), py = Math.round(t.size * 0.33), tw = tab ? tabW ?? Math.max(6, Math.round(t.size * 0.1)) : 0;
+  const c = panel({ w: tw + px * 2 + t.width - m * 2, h: py * 2 + t.height - m * 2, color: fill, radius }), ctx = c.getContext('2d');
+  if (tab) { ctx.fillStyle = tab; ctx.fillRect(0, 0, tw, c.height); }
+  ctx.drawImage(t, tw + px - m, py - m);
+  return c;
+}
+
+// A number from 0 to 1 that is the same for the same seed every time (re-renders match).
+export function seeded(seed) {
+  let a = [...String(seed)].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261);
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+// Ink printed by hand: a second copy offset by [x, y] px at 25 % (misregistration), then specks of dropout over `dropout` of it (8 to 15 %).
+export function inked(c, { seed = 'ink', offset = [2.5, 2], dropout = 0.12 } = {}) {
+  const [ox, oy] = offset, out = createCanvas(c.width + Math.ceil(Math.abs(ox)), c.height + Math.ceil(Math.abs(oy))), ctx = out.getContext('2d'), rnd = seeded(seed);
+  ctx.globalAlpha = 0.25; ctx.drawImage(c, Math.max(0, ox), Math.max(0, oy));
+  ctx.globalAlpha = 1; ctx.drawImage(c, Math.max(0, -ox), Math.max(0, -oy));
+  ctx.globalCompositeOperation = 'destination-out';
+  for (let k = 0, n = Math.round((dropout * out.width * out.height) / 9.6); k < n; k++) { // a speck is 0.8 to 2.6 px across: about 9.6 px² on average
+    ctx.beginPath(); ctx.arc(rnd() * out.width, rnd() * out.height, 0.8 + rnd() * 1.8, 0, 2 * Math.PI); ctx.fill();
+  }
+  return out;
+}
+
+// A rubber stamp that slams in: words in poster type in a double box, turned a little. rough: true prints it by hand (inked).
+export function stamp(str, { color = '#e8322b', size = 150, angle = -0.12, rough = false } = {}) {
   const t = text(str, { font: 'League Gothic', weight: '400', size, upper: true, color, spacing: 4, shadow: 0, stroke: 0 });
-  const bw = t.width + 40, bh = t.height + 20, box = createCanvas(bw, bh), b = box.getContext('2d');
+  const bw = t.width + 40, bh = t.height + 20, flat = createCanvas(bw, bh), b = flat.getContext('2d');
   b.strokeStyle = color; b.lineWidth = 10; b.strokeRect(5, 5, bw - 10, bh - 10); b.lineWidth = 4; b.strokeRect(20, 20, bw - 40, bh - 40);
   b.drawImage(t, 20, 10);
-  const r = Math.abs(angle), cw = Math.ceil(bw * Math.cos(r) + bh * Math.sin(r)), ch = Math.ceil(bw * Math.sin(r) + bh * Math.cos(r));
+  const box = rough ? inked(flat, { seed: str }) : flat, { width: w, height: h } = box;
+  const r = Math.abs(angle), cw = Math.ceil(w * Math.cos(r) + h * Math.sin(r)), ch = Math.ceil(w * Math.sin(r) + h * Math.cos(r));
   const c = createCanvas(cw + (cw % 2), ch + (ch % 2)), ctx = c.getContext('2d');
-  ctx.translate(c.width / 2, c.height / 2); ctx.rotate(angle); ctx.drawImage(box, -bw / 2, -bh / 2);
+  ctx.translate(c.width / 2, c.height / 2); ctx.rotate(angle); ctx.drawImage(box, -w / 2, -h / 2);
   return { image: c, enter: 'slam' };
 }
 
@@ -139,10 +191,59 @@ export function chatThread(said, { t0 = 0, dur = 2, ...st } = {}) {
   }
   const step = Math.max(0.25, Math.min(0.7, (dur - 0.9) / Math.max(1, bubbles.length)));
   let y = top + Math.max(0, (room - height) / 2);
-  const out = [{ image: label, x: SAFE.x0 + 6, y, t0: t0 + 0.15, t1: t0 + dur, enter: 'fade' }];
+  const group = `chat${++groups}`, out = [{ image: label, x: SAFE.x0 + 6, y, t0: t0 + 0.15, t1: t0 + dur, enter: 'fade', group }];
   y += label.height - 6;
-  bubbles.forEach((image, k) => { out.push({ image, x: SAFE.x0 + 10, y, t0: t0 + 0.15 + k * step, t1: t0 + dur, enter: 'pop' }); y += image.height + 18; });
+  bubbles.forEach((image, k) => { out.push({ image, x: SAFE.x0 + 10, y, t0: t0 + 0.15 + k * step, t1: t0 + dur, enter: 'rise', group }); y += image.height + 18; });
   return out;
+}
+
+// ---------------------------------------------------------------- staging: one thing at a time (motion.md 6.3 and 6.5)
+
+// The parts of one graphic (a plate, then its words, then a label) in the order given, each entering `gap` frames after the one before
+// (2; at most 4 parts), as one entrance: they share a group, so crowded() does not count them against each other.
+let groups = 0;
+export function stagger(parts, gap = 2) {
+  const group = `g${++groups}`;
+  return parts.map((p, k) => ({ ...p, t0: p.t0 + (k * gap) / FPS, group }));
+}
+const nameOf = l => l.name ?? (l.tint ? `${l.tint} tint` : `${(typeof l.enter === 'object' ? l.enter?.kind : l.enter) ?? (l.frames ? 'frames' : 'cut')} at ${Math.round(l.x ?? 0)},${Math.round(l.y ?? 0)}`);
+// Unrelated entrances that start within `gap` frames of each other (6): [{ a, b, frames, says }]. Parts of one group do not count, nor a
+// tint that starts on another layer's contact frame (its accent), nor what is already up on the first frame. It reports and moves nothing:
+// the lower one should wait until 4 frames after the other's contact frame (words > title > HUD value > decoration).
+export function crowded(layers, gap = 6) {
+  const at = l => Math.round(l.t0 * FPS), starts = layers.filter(l => at(l) > 0).sort((p, q) => at(p) - at(q)), out = [];
+  const accent = (t, o) => t.tint && Math.abs(at(t) - (at(o) + contactOf(o))) <= 1;
+  for (let i = 0; i < starts.length; i++) for (let j = i + 1; j < starts.length && at(starts[j]) - at(starts[i]) < gap; j++) {
+    const a = starts[i], b = starts[j];
+    if ((a.group != null && a.group === b.group) || accent(a, b) || accent(b, a)) continue;
+    out.push({ a, b, frames: at(b) - at(a), says: `${nameOf(a)} and ${nameOf(b)} ${at(b) - at(a)} frames apart at ${a.t0.toFixed(2)} s` });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- tints: the whole picture, done by ffmpeg (render.mjs tintFilters)
+
+// A full-screen tint, under every layer (a HUD over a dimmed picture stays bright), from t0 to t1 (the reel's end unless said):
+//   flash      3 frames of `color` (white) at amount, then 0.2 / 0.45 and 0.08 / 0.45 of it (amount 0.45 at most)
+//   dim        towards black by amount (0.42), in over 15 frames, out over 9
+//   grey       the colour drains by amount (1 = none left), in over 18 frames, out over 9
+//   vignette   the corners darken (amount 0.4 is ffmpeg's usual, 1 is black corners), in over 18, out over 9
+// `in` frames ease with OUT and `out` frames with IN. It goes in the list dress() returns, like a layer, and may carry a sound.
+export const TINTS = { flash: { amount: 0.45, color: 'white' }, dim: { amount: 0.42, in: 15, out: 9 }, grey: { amount: 1, in: 18, out: 9 }, vignette: { amount: 0.4, in: 18, out: 9 } };
+const NOTHING = createCanvas(2, 2); // a tint carries an empty picture, so a list filter that keeps only layers with a picture keeps it
+export function tint(kind, { t0, t1 = Infinity, ...o } = {}) {
+  if (!TINTS[kind]) throw new Error(`no tint "${kind}": use ${Object.keys(TINTS).join(', ')}`);
+  return { ...TINTS[kind], ...o, tint: kind, t0, t1: kind === 'flash' ? t0 + 3 / FPS : t1, image: NOTHING };
+}
+// At most 3 full-screen flashes a reel, never two within 1 s, never above 0.45 (WCAG 2.3.1; motion.md): the rest are left out, loudly.
+export function capFlashes(tints) {
+  let n = 0, last = -Infinity;
+  return [...tints].sort((p, q) => p.t0 - q.t0).flatMap(tn => {
+    if (tn.tint !== 'flash') return [tn];
+    if (n >= 3 || tn.t0 - last < 1) { console.warn(`motion: the flash at ${tn.t0.toFixed(2)} s is left out (at most 3 a reel, 1 s apart)`); return []; }
+    n++; last = tn.t0;
+    return [{ ...tn, amount: Math.min(0.45, tn.amount ?? 0.45) }];
+  });
 }
 
 // The card a style gets when it draws none of its own: its words in white poster type on black.

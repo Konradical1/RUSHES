@@ -8,6 +8,8 @@
 //   node rushes.mjs plan <folder> ...   same, but stops after the story and prints the plan (no video)
 //   --plan file: render a saved plan (every run saves one next to its report) with no story call. Spoken lines come from cache/tts.
 //   --owner Name: whose roll it is. A genre that opts in (owner: true) may say "Name's week"; never for a person in a picture.
+//   node rushes.mjs cast <folder>      finds who is who (on this Mac only) and writes one face crop per person and a cast.json to fill in
+//   --cast cast.json: the filled cast list. A tagged person may be called by that first name in lines about the items they are in.
 //
 // Stages, and where each one runs in the real app:
 //   ingest (phone) -> describe (server, AI) -> story (server, AI) -> voice (server) -> cut (phone) -> render (server)
@@ -20,6 +22,9 @@ import { describe, story, spend, facts, MODELS } from './lib/ai.mjs';
 import { beatOf } from './lib/beat.mjs';
 import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, fishOf, voiceUse } from './lib/voice.mjs';
 import { timeline, cut, render } from './lib/render.mjs';
+import { castRoll, writeCast, readTags, bleepNames } from './lib/cast.mjs';
+import { finishNotes } from './lib/score.mjs';
+import { findHands, censorPieces, bleeps, speakWithBleeps } from './lib/censor.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(here, '.env')); } catch { /* the key may already be in the environment */ }
@@ -36,8 +41,8 @@ process.setUncaughtExceptionCaptureCallback(async e => {
 const [cmd, folderArg, ...rest] = process.argv.slice(2);
 const flag = (name, dflt) => { const i = rest.indexOf(`--${name}`); return i < 0 ? dflt : rest[i + 1]; };
 const has = name => rest.includes(`--${name}`);
-if (!['make', 'plan'].includes(cmd) || !folderArg) {
-  console.error('usage: node rushes.mjs make|plan <folder> --style <id> [--owner Name] [--plan saved.plan.json] [--music song.mp3] [--caps pill] [--no-riser] [--fresh]');
+if (!['make', 'plan', 'cast'].includes(cmd) || !folderArg) {
+  console.error('usage: node rushes.mjs make|plan|cast <folder> --style <id> [--owner Name] [--cast cast.json] [--plan saved.plan.json] [--music song.mp3] [--caps pill] [--no-riser] [--fresh]');
   process.exit(1);
 }
 
@@ -81,12 +86,25 @@ const modelFlag = flag('model', 'sonnet');
 const model = MODELS[modelFlag] ?? modelFlag;
 const name = flag('name', path.basename(folder)).replace(/[^\w-]/g, '_').slice(0, 64); // used in file names
 const owner = (flag('owner') ?? '').replace(/[^\p{L}'-]/gu, '').slice(0, 20); // a first name, letters only: it goes into the writer's brief
-const work = path.join(here, 'work', `${name}-${styleId}`);
+const work = path.join(here, 'work', `${name}-${cmd === 'cast' ? 'cast' : styleId}`);
 await mkdir(work, { recursive: true });
+// The cast list (lib/cast.mjs): first names a person typed for p1, p2 ..., and anchors.json beside it, which says which face each id is.
+const castFile = flag('cast') && path.resolve(flag('cast'));
+const tags = castFile ? readTags(JSON.parse(await readFile(castFile, 'utf8'))) : null;
+const anchors = castFile ? await readFile(path.join(path.dirname(castFile), 'anchors.json'), 'utf8').then(JSON.parse, () => null) : null;
 
 const t = timer();
 let { items, skipped } = await ingest(folder, work);
+// Who is who: only when asked for (opt-in), on the phone. The face numbers never leave castRoll; items get `people` (['p1']).
+const roster = cmd === 'cast' || tags ? await castRoll(items, work, { anchors }) : null;
 t.mark('ingest');
+if (cmd === 'cast') {
+  if (!roster) { console.error('rushes: the cast list needs Apple Vision (a Mac with tools/sense.swift)'); process.exit(1); }
+  const file = await writeCast(roster, work);
+  for (const p of roster.people) console.log(`${p.id}  in ${p.items.join(', ')}  ${path.join(path.dirname(file), `${p.id}.jpg`)}`);
+  console.log(`\n${roster.people.length} people. Write first names into ${file} ({"p1": "Sam"}; leave a blank for anyone not to be named), then make a reel with --cast ${file}`);
+  process.exit(0);
+}
 if (!items.length) {
   const why = skipped.slice(0, 5).map(s => `${s.name}: ${s.why}`).join('; ') + (skipped.length > 5 ? `; and ${skipped.length - 5} more` : '');
   console.error(`no usable photos or videos in ${folder}${why ? ` (${why})` : ''}`);
@@ -99,6 +117,10 @@ const inRoll = items.length;
 if (inRoll > 60) items = Array.from({ length: 60 }, (_, k) => items[Math.round((k * (inRoll - 1)) / 59)]);
 
 const { cached } = await describe(items, { cacheDir: path.join(here, 'cache', 'desc'), fresh: has('fresh') });
+// A rude gesture is censored, not dropped, when the phone can find the hand (lib/censor.mjs); then the roll's notes are finished in code:
+// names bleeped out of what was heard, songs laid over saved clips found, and one funny score per item (lib/score.mjs).
+await findHands(items, work);
+const muted = finishNotes(items);
 t.mark('describe');
 const undescribed = items.filter(i => !i.desc);
 const sensitive = items.filter(i => i.desc?.sensitive);
@@ -123,7 +145,7 @@ const plan = planFile ? JSON.parse(await readFile(path.resolve(planFile), 'utf8'
   used: flag('used', '').split('|').filter(Boolean),
   sfx: Object.entries(sfx).map(([name, e]) => ({ name, when: e.when ?? '' })),
   avoid: flag('avoid', '').split(',').filter(Boolean),
-  owner,
+  owner, tags,
   ...(pack.WRITER ? { writer: pack.WRITER } : {}),
 });
 if (planFile) { // a saved plan may come from another roll or be edited by hand: only usable items of this roll are shown
@@ -131,6 +153,8 @@ if (planFile) { // a saved plan may come from another roll or be edited by hand:
   plan.beats = plan.beats.filter(b => (b.shots = (b.shots ?? []).filter(s => ok.has(s.item))).length || b.card?.kind);
   if (!plan.beats.length) throw new Error(`${planFile} shows nothing from ${folder}`);
 }
+// The last safety net for names: one the roll knows of (said in a clip, written in a picture) that nobody tagged becomes [bleep].
+const bleeped = bleepNames(plan, items.filter(i => i.desc && !i.desc.sensitive), [...Object.values(tags ?? {}), owner].filter(Boolean));
 t.mark('story');
 await writeFile(path.join(work, 'plan.json'), JSON.stringify(plan, null, 2));
 await writeFile(path.join(work, 'items.json'), JSON.stringify(items.map(({ frames, file, ...keep }) => keep), null, 2));
@@ -146,7 +170,7 @@ let vo = [], voiceLoadMs = 0;
 if (style.voice) {
   voiceLoadMs = (await warm) ?? 0;
   t.skip();
-  vo = await speak(plan.beats.map(b => b.say), { ...style.voice, dir: path.join(work, 'vo') }, plan.beats.map(b => b.who), cast);
+  vo = await speakWithBleeps(speak, plan.beats.map(b => b.say), { ...style.voice, dir: path.join(work, 'vo') }, plan.beats.map(b => b.who), cast); // [bleep] is spoken as a bleep
   t.mark('voice');
 }
 
@@ -166,8 +190,14 @@ if (flag('music') === 'none') { /* no music */ } else if (flag('music')) {
   } catch { /* no music file: the reel is made without a bed */ }
 }
 
+// A song laid over a saved clip is muted: the timeline treats the clip as silent (no ducking, no music stop for it), the mix leaves it out.
+for (const m of muted) m.item.hasAudio = false;
 const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: !has('no-riser') });
+for (const s of tl.shots) if (muted.some(m => m.item.id === s.item)) s.vol = 0;
 const uploadBytes = await cut(tl, path.join(work, 'pieces'));
+// A rude gesture: its hand turns to a mosaic on the piece itself (still the phone), and a bleep plays on the cut to it.
+const censored = await censorPieces(tl, items);
+tl.fx.push(...await bleeps(censored, plan));
 t.mark('cut');
 
 // The genre's dressing: layers over the footage, drawn from the finished timeline (README, "Genre files").
@@ -200,6 +230,12 @@ const report = {
   sound_effects: tl.fx.map(e => `${e.t.toFixed(1)}s ${e.name}`), riser: !!tl.riser, music_stop: tl.music.some(m => m.gain === 0),
   shot_effects: tl.shots.flatMap(s => (s.effects ?? []).map(e => `${(s.t0 + e.at).toFixed(1)}s ${e.kind}${e.hard ? ' (pace)' : ''}`)),
   cards: tl.shots.filter(s => s.kind === 'card').map(s => `${s.t0.toFixed(1)}s ${s.card.kind}: ${s.card.text}`), dress_layers: (tl.layers ?? []).length, owner: owner || null,
+  // notes v7: what code did with them (no face numbers, no names but the ones typed into the cast list)
+  funny: items.filter(i => i.desc?.funny_score).sort((a, b) => b.desc.funny_score - a.desc.funny_score).map(i => `${i.id} ${i.desc.funny_score} (${i.desc.funny_raw}) ${i.desc.funny_why ?? ''}`.trim()),
+  filters: items.filter(i => i.desc?.filter).map(i => i.id),
+  muted_music: muted.map(m => `${m.item.name}: ${m.why}`),
+  censored: [...new Set(censored.map(c => c.item.name))], names_bleeped_after_story: bleeped,
+  cast: roster ? { people: roster.people.length, tagged: Object.keys(tags ?? {}).length, per_item: Object.fromEntries(items.filter(i => i.people?.length).map(i => [i.id, i.people])) } : null,
 };
 await writeFile(out.replace(/\.mp4$/, '.json'), JSON.stringify(report, null, 2));
 await writeFile(out.replace(/\.mp4$/, '.plan.json'), JSON.stringify(plan, null, 2)); // render it again with --plan
@@ -218,6 +254,8 @@ if (plan.drafts > 1 || plan.issues?.length) console.log(`story drafts: ${plan.dr
 if (voiceUse.by) console.log(`narrator: ${voiceUse.by}${voiceUse.credits ? `, ${voiceUse.credits} ${voiceUse.by.startsWith('fish') ? 'Fish Audio bytes' : 'ElevenLabs credits'}` : ''}`);
 if (skipped.length) console.log('skipped files:', skipped.map(s => `${s.name} (${s.why})`).join(', '));
 if (sensitive.length) console.log('left out as sensitive:', sensitive.map(i => `${i.name} (${i.desc.sensitive_why})`).join(', '));
+if (muted.length) console.log('music muted (a song laid over the clip):', muted.map(m => `${m.item.name} (${m.why})`).join(', '));
+if (censored.length) console.log('censored (hand pixelated, bleep):', [...new Set(censored.map(c => c.item.name))].join(', '));
 console.log(`\n${out}`);
 if (has('clean')) await rm(work, { recursive: true, force: true }); // a server passes --clean so nothing of the roll stays behind
 await unloadVoice(); // then Node exits by itself. Calling process.exit() here crashes the voice library's threads.

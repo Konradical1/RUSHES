@@ -1,5 +1,6 @@
 // node test.mjs  — fails loudly if the edit maths or the plan safety net breaks. No network, no ffmpeg.
 import './test-senses.mjs';
+import './test-senses2.mjs';
 import assert from 'node:assert/strict';
 import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip } from './lib/ai.mjs';
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf } from './lib/render.mjs';

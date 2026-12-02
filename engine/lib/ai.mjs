@@ -10,6 +10,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pool, still } from './ff.mjs';
 import { blurRects } from './ingest.mjs';
+import { nameIssues, castBrief, namedIn } from './cast.mjs';
 import { WRITER as DEFAULT_WRITER } from './styles.mjs';
 
 export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
@@ -66,7 +67,10 @@ async function ask(stage, { model, system, content, schema, effort, think = true
 // Sixth version (2026-12-01): the describer also gets what the phone heard and saw by itself (sound labels, a transcript, the seconds a
 // face changes), sees at most 10 frames a clip picked where something happens, at 1024 pixels, and keeps harmless chats with the names
 // taken out. Code attaches `heard` (the transcript, word for word) and `sounds` (the labels); the model never rewrites them.
-const DESC_VERSION = 'v6';
+// Seventh version (2026-12-01): a funny rubric (face, action, staged, text, sound, 0 to 3 against anchors) instead of interest, which
+// code now derives from a funny score ranked within the roll (lib/score.mjs); face filters; rude gestures to censor; names heard in a
+// clip (bleeped); and whether a clip's music is made in the scene or laid over it.
+const DESC_VERSION = 'v7';
 // The order is the order the model writes in: evidence before the conclusion it supports.
 export const Desc = z.object({
   kind: z.enum(['photo', 'video', 'screenshot', 'meme', 'document', 'other']),
@@ -75,6 +79,7 @@ export const Desc = z.object({
   unreadable_text: z.string(),
   said_in_chat: z.array(z.string()),
   redact: z.array(z.string()),
+  heard_names: z.array(z.string()),
   people: z.string(),
   people_count: z.number(),
   filming: z.enum(['selfie', 'off_screen', 'screen_capture', 'cannot_tell']),
@@ -84,13 +89,18 @@ export const Desc = z.object({
   setting_sure: z.boolean(),
   moments: z.array(z.object({ t0: z.number(), t1: z.number(), what: z.string() })),
   faces: z.array(z.object({ t0: z.number(), t1: z.number(), what: z.string(), funny: z.number() })),
+  filter: z.boolean(),
+  censor: z.array(z.object({ t0: z.number(), t1: z.number(), what: z.enum(['hand gesture']) })),
+  clip_music: z.enum(['none', 'live', 'soundtrack']),
+  clip_music_why: z.string(),
   main_subject: z.string(),
   summary: z.string(),
   details: z.array(z.string()),
   incidental: z.array(z.string()),
   cannot_tell: z.array(z.string()),
   comedy: z.string(),
-  interest: z.number(),
+  funny: z.object({ face: z.number(), action: z.number(), staged: z.number(), text: z.number(), sound: z.number() }),
+  funny_why: z.string(),
   best_start: z.number(),
   sensitive: z.boolean(),
   sensitive_why: z.string(),
@@ -119,6 +129,29 @@ TEXT IN THE PICTURE
 CHATS AND NAMES
 - A screenshot of a chat or a message thread is material like any other when what is said in it is harmless. Copy each message into said_in_chat, word for word and in order, one entry per line, with every person's name, nickname, username or contact name in it replaced by "a friend". Leave said_in_chat empty for anything that is not a chat or a message thread.
 - redact: every private person's name, nickname, username or contact name WRITTEN anywhere in the picture (above a message, in a chat header, on a name badge, next to a post), exactly as written there, letter for letter, one entry per name. The editor blurs them. Names only heard in the transcript are not written in the picture and are not listed. Names of famous people, brands, shows and songs are not private and are not listed.
+- heard_names: every person's name, nickname or username that the speech transcript has someone say, exactly as the transcript spells it, one entry per name. The editor bleeps them out of every quote. Empty when no transcript is given or it holds no name.
+
+FACE FILTERS
+- filter is true when a face filter or lens effect is on a face: features stretched, swollen or added (cartoon eyes, a long nose, animal ears), stickers or graphics stuck on a face, a face warped or swapped. A colour tint, a frame round the picture or a caption is not a face filter.
+- With a filter on, the face you see is not the person's face: never describe it. Say once, in summary, that a face filter is on, and describe only what the person does with it ("pulls faces at the camera with a face filter on", "turns slowly toward the lens with a filter on"). The same goes for faces, moments and comedy: what they do, never what the filter does to them.
+
+RUDE GESTURES
+- censor lists every stretch where someone in the picture makes a rude hand gesture (the middle finger, or a gesture like it): [{t0, t1, what: "hand gesture"}], with the seconds it is visible judged from the frame labels (0 and 0 for a still). The editor pixelates the hand and plays a bleep, which is the joke, so a rude gesture alone does not make an item sensitive.
+- Only a rude gesture. A wave, a peace sign, a thumbs up, pointing or a fist is not listed. Empty when there is none.
+
+MUSIC IN A CLIP
+- clip_music says where the music in a video comes from. The editor must not export a song that an app laid over a clip, and must never mute music that is the point of the clip.
+- "live": the music is made or played in the scene. Someone is at an instrument or singing, a band or a concert, a speaker, a TV or a radio visible in the room. Someone playing along to a song is live: the playing is the point.
+- "soundtrack": a song was laid over the clip afterwards. Signs: a song title, a music label or an app's music sticker in the picture, or music from the first frame to the last at one level while nothing in the picture makes it.
+- "none": no music in the sound labels and none being made in the frames; always "none" for a still.
+- When you cannot tell "live" from "soundtrack", write "live".
+
+FUNNY (score each line 0 to 3 against these anchors. Most items are 0 or 1 on most lines; keep 2 and 3 for what clearly earns them, so that the items of one roll come out different)
+- face, a person's expression is the event: 0 no face, or one that only looks, talks or smiles as usual. 1 a small grin, a raised brow, a face pulled half-heartedly. 2 a clear pulled face, a tongue out, a face screwed up with effort, a wide-eyed stare into the lens. 3 the face alone would make a viewer laugh (a frozen grimace mid-effort, a wild face right in the lens, a perfectly timed reaction).
+- action, something happens: 0 nothing happens (a still of a room, a person sitting or standing). 1 something ordinary done the ordinary way (walking, eating, playing an instrument steadily). 2 something lively, skilful or slightly off (a fast drum fill, a jump, a pet climbing on someone, a shove, a wild dance). 3 a fail, a stunt, a crash, a miss or bad timing caught on camera.
+- staged, someone performing for the camera: 0 nobody is. 1 an ordinary posed photo or a smile for the lens. 2 hamming it up (a pose held on purpose, a rude or silly gesture at the lens, playing to a filter). 3 a whole act for the camera: a skit, a speech, a dramatic bit.
+- text, words in the picture are funny: 0 no words, or plain ones (a shop sign, a label). 1 words that set something up. 2 words that are funny next to the picture, or a chat line that is a joke. 3 the words are the whole joke (an absurd sign, a chat punchline, a list of ridiculous search suggestions).
+- sound, from the sound labels and transcript above only (0 when none are given): 0 nothing, or only plain talk or music. 1 a raised voice, a cheer, a gasp. 2 laughter or a shout. 3 a big laugh or a scream that lands with what the frames show.
 
 WHO IS FILMING
 - selfie: a person in the picture is holding the camera. Signs: an arm or shoulder running out to the edge of the frame toward the lens, a face very close from a low or high angle, the view swinging with that person's body, a front camera, mirrored text.
@@ -151,6 +184,7 @@ FIELDS (fill them in this order)
 - unreadable_text: where there is text you cannot read. Empty if none.
 - said_in_chat: the messages of a chat, as explained above. Empty if none.
 - redact: the private names to blur, as explained above. Empty if none.
+- heard_names: the names said in the transcript, as explained above. Empty if none.
 - people: "none", or how many, and what each is wearing and doing.
 - people_count: how many different people appear across all frames. 0 if none.
 - filming: "selfie", "off_screen", "screen_capture" or "cannot_tell".
@@ -160,15 +194,20 @@ FIELDS (fill them in this order)
 - setting_sure: true or false.
 - moments: for a video, the one to five distinct things that happen, in time order. Each has t0 and t1 (the seconds it starts and ends, judged from the frame labels; something seen in a single frame spans about one second either side of it) and what is visible during it, in a few words. An empty list for a still.
 - faces: every moment a person's FACE visibly does something: they pull a face at the camera, scrunch their face or screw their eyes shut while playing hard, stick out their tongue, gasp, grin wide, pout, roll their eyes, stare blankly into the lens. Small ones count too, with a low funny score: the editor picks by the score. Look closely at the frames at the seconds the face analysis gives, and at every other frame. Each has t0 and t1 (from the frame labels; 0 and 0 for a still), what: the expression said as something they do ("scrunches their face while drumming", "pulls a face at the camera"), never how anyone or their face looks, and funny: 1 to 5 (1 = a small change anyone would miss, 5 = the face alone would make a viewer laugh). A face that only talks, looks around or turns its head does not count. An empty list when no face is visible or none does anything.
+- filter: true or false, as explained under FACE FILTERS.
+- censor: the rude gestures, as explained under RUDE GESTURES. Empty if none.
+- clip_music: "none", "live" or "soundtrack", as explained under MUSIC IN A CLIP.
+- clip_music_why: what in the frames or the sound labels shows it, in a few words. Empty for "none".
 - main_subject: one sentence.
 - summary: one or two sentences about the main subject: who or what, where, doing what.
 - details: 2 to 5 short, specific, checkable details of the main subject. Each must be something you would bet on.
 - incidental: 0 to 6 background details.
 - cannot_tell: 1 to 6 things the frames do not settle.
 - comedy: what is funny, awkward, endearing or absurd in what the main subject visibly is or does, in one sentence. Empty if nothing is.
-- interest: 1 to 5. How striking this would be as a shot in a highlight reel. 1 = blurry, dull or unreadable. 5 = a clear highlight.
+- funny: {face, action, staged, text, sound}, each 0 to 3, as explained under FUNNY.
+- funny_why: at most five words on what makes it funny ("drum fill, face screwed up"), or "nothing much".
 - best_start: for a video, the t0 of its best moment. 0 for a still.
-- sensitive: true if this must never appear in a reel friends could see: nudity or sexual content, IDs, bank or medical details, passwords or codes, phone numbers or home addresses, a message thread about something private (sex, money, health, a fight, gossip or insults about someone), injuries, anything humiliating or illegal. A harmless chat (plans, jokes, teasing, a song) is not sensitive because names are on it: they go in redact and are blurred. Shirtless people at a gym, a pool or at home are not sensitive by themselves.
+- sensitive: true if this must never appear in a reel friends could see: nudity or sexual content, IDs, bank or medical details, passwords or codes, phone numbers or home addresses, a message thread about something private (sex, money, health, a fight, gossip or insults about someone), injuries, anything humiliating or illegal. A harmless chat (plans, jokes, teasing, a song) is not sensitive because names are on it: they go in redact and are blurred. Shirtless people at a gym, a pool or at home are not sensitive by themselves. A rude hand gesture is not sensitive by itself: it goes in censor.
 - sensitive_why: the reason in a few words, or empty.`;
 
 // What the file itself says about how it was made, as one sentence for the describer.
@@ -363,7 +402,7 @@ export function facts(usable) {
 // Everything the writer is told about this particular roll. Pure, so it can be tested and inspected.
 // `avoid`: variant ids this person had recently. `used`: titles, planted words and closing lines of their earlier reels.
 // `seed`: which of the fitting variants this reel gets (the caller moves it on each day, so two nights running differ).
-export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx = [], seed = 0, owner = '' } = {}) {
+export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null } = {}) {
   const f = facts(usable), n = f.items;
   // Length follows the footage: three items make a short reel, and a roll of stills should not run as long as one with clips.
   const size = n <= 3 ? 'thin' : n <= 6 || !f.clips ? 'short' : 'full';
@@ -393,7 +432,11 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
     when: it.taken ? `${dateOf(it.taken)}, ${whenOf(it.taken)}` : 'time unknown',
     ...(it.place ? { place: it.place } : {}),
     ...(it.kind === 'video' ? { seconds: +it.dur.toFixed(1), moments: it.desc.moments ?? [] } : {}),
-    interest: it.desc.interest,
+    // The funny score (1 to 10, ranked within this roll, lib/score.mjs) with the describer's few words on why; filter, censor and cast from notes v7.
+    funny: it.desc.funny_score ?? it.desc.interest, ...(it.desc.funny_why ? { funny_why: it.desc.funny_why } : {}),
+    ...(it.desc.filter ? { filter: true } : {}),
+    ...(it.desc.censor?.length ? { censored: 'a rude hand gesture, shown pixelated with a bleep' } : {}),
+    ...(namedIn(it, tags).length ? { named: namedIn(it, tags) } : {}),
     // Background details (desc.incidental) are deliberately not passed on: a writer who reads "a phone on the mat" writes a line about the phone.
     main_subject: it.desc.main_subject, summary: it.desc.summary, details: it.desc.details, people: it.desc.people,
     filming: it.desc.filming, setting: it.desc.setting, setting_sure: !!it.desc.setting_sure, cannot_tell: it.desc.cannot_tell ?? [],
@@ -410,10 +453,13 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
 
   // Only a style that opts in is told whose roll it is.
   const name = style.owner && /^[\p{L}][\p{L}'-]{0,19}$/u.test(owner) ? owner : '';
+  // A cast list (lib/cast.mjs) that tags the owner says at last which person is the owner.
+  const tagged = !!name && usable.some(i => namedIn(i, tags).some(n => n.toLowerCase() === name.toLowerCase()));
   const effects = style.effects ?? [], cards = Object.entries(style.cards ?? {});
   const extra = [
     name && `THE OWNER
-This camera roll is ${name}'s. You may say the name for the roll, the day, the week or the life, always as "${name}'s" ("previously on ${name}'s week", "${name}'s camera roll"). Never for a person in a picture, and never say or hint which person in a picture is ${name}: nobody knows who is who. No other name, ever.`,
+This camera roll is ${name}'s. You may say the name for the roll, the day, the week or the life, always as "${name}'s" ("previously on ${name}'s week", "${name}'s camera roll"). ${tagged ? `${name} is also tagged under NAMES: in a line about an item whose "named" lists ${name}, that person is ${name}.` : `Never for a person in a picture, and never say or hint which person in a picture is ${name}: nobody knows who is who. No other name, ever.`}`,
+    castBrief(usable, tags, name),
     effects.length && `SHOT EFFECTS (the only kinds allowed in "effects")
 ${effects.map(k => `- ${k}: ${EFFECT_SAYS[k]}`).join('\n')}
 Each is {kind, at}: at is seconds after the beat starts, or -1 for its usual place (punch and freeze on the last word of the line, the others on the cut). At most one freeze or slowmo a beat and ${style.effectsMax ?? 6} effects in the whole reel. Most beats have none: an effect on every beat is no effect. A long line may list two or three shots, so the picture changes while the line goes on.`,
@@ -448,7 +494,8 @@ ${lines.join('\n')}`;
       silent: !style.voice, target, tail: style.look?.tail ?? 2,
       captions: style.captions ?? 'all', captionMax: style.captionMax ?? 9, payoffSilent: !!style.payoffSilent, lineMax: style.lineMax ?? 13,
       cast, sfxNames: style.sfx ? sfx.map(x => x.name) : [], sfxPerBeat: style.sfx === 'overload' ? 3 : 1, you: !!style.you, swears: !!style.swears,
-      effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: name, label: !!style.label,
+      effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: tagged ? '' : name, label: !!style.label,
+      tags, me: tagged ? name : '', // a tagged owner is checked like any tagged name (lib/cast.mjs nameIssues), not by ownerSlip
     },
   };
 }
@@ -610,7 +657,7 @@ function gap(where, line, its, before) {
 const BAIT = /\b(wait for it|watch (till|until|to) the end|nobody:)|^pov\b/i;
 
 // Returns a list of broken rules in plain words (empty = clean). story() asks for one rewrite when it is not empty.
-export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '' } = {}) {
+export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '', tags = null, me = '' } = {}) {
   const byId = new Map(usable.map(i => [i.id, i]));
   const itemsOf = b => (b ? b.shots.map(s => byId.get(s.item)).filter(Boolean) : []);
   const out = [];
@@ -671,6 +718,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (n < need) out.push(`only ${n} of ${plan.beats.length} lines have a swear in them and this fight needs at least ${need}, climbing as THE ANGER says. Put each one inside an order or a question thrown at another speaker ("let me finish one damn stop", "what the hell is wrong with you"), never as a loose word after a name, and never on what someone in a picture is doing`);
   }
   check('end card', plan.end_card, itemsOf(plan.beats.at(-1)));
+  out.push(...nameIssues(plan, usable, { tags, owner: me || owner })); // names: only tagged ones, only about their own items
   if (plan.beats.length < minBeats) out.push(`the plan has ${plan.beats.length} beats and the brief asks for at least ${minBeats}`);
   const said = plan.beats.reduce((n, b) => n + wordsOf(b.say), 0);
   if (!silent && words && said > words + 2) out.push(`the narration is ${said} words and the budget is ${words}. Cut a beat or tighten lines`);
@@ -695,14 +743,14 @@ export function fallbackPlan(usable, style) {
 // effort: how long the writer may think. Judged blind, 'high' wrote better full-roll reels than 'medium'. Measured on a full roll:
 // high about 34 s and 6 cents, medium about 14 s and 3 cents. On a thin roll high is about 13 s and 2 cents, and medium is no
 // cheaper because it often answers without thinking and then needs the second pass below.
-export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'high', avoid = [], used = [], sfx = [], seed = 0, owner = '', writer = DEFAULT_WRITER } = {}) {
+export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'high', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null, writer = DEFAULT_WRITER } = {}) {
   let usable = items.filter(i => i.desc && !i.desc.sensitive);
   if (!usable.length) throw new Error('nothing usable in this roll');
   if (usable.length > MAX_ITEMS) {
     usable = [...usable].sort((a, b) => b.desc.interest - a.desc.interest).slice(0, MAX_ITEMS).sort((a, b) => a.epoch - b.epoch);
   }
   try {
-    const b = brief(usable, style, { sub, avoid, used, sfx, seed, owner });
+    const b = brief(usable, style, { sub, avoid, used, sfx, seed, owner, tags });
     // The limit includes the model's thinking. One-voice drafts used up to 4,700; a three-speaker argument has used 15,900, so the writer gets 32,000.
     // The writer looks at one frame of each item (a clip's best moment), so it writes about what is there and not about a description of it.
     // It gets a small copy (the describer's frames are full size to read signs; the writer only needs to see what the shot is): about 300 input tokens each.

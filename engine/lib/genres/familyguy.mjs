@@ -158,15 +158,14 @@ function dress({ total, shots, lines, plan, captions = [] }) {
 // ponytail: word patterns, not understanding; it catches the plain "they're at the piano" kind and lets one blurted truth through.
 const DESCRIBES = /\b(it starts|starts (in|at|with)|not there yet|go back|skip (to|ahead)|next stop|first stop)\b|^(look|see|watch)\b|\blook(,| at (them|that|this|it)\b)|\b(now|then|and) (they|someone|this one|these two)\b|\b(they|someone|this one|these two|the one|there)\b[^,.!?—"]{0,22}?\s(are|is|has|have|keeps?)\b|\b(they|there|it)'(re|s)\b|\bsomeone's\b/i;
 const THEORY = /\b(because|cause|so (that|they)|which means|means|clearly|obviously|actually|really|secret\w*|train\w*|practi[cs]\w*|ritual\w*|summon\w*|plot\w*|scheme\w*|prepar\w*|audition\w*|hypnoti\w*|spell|attack|war|séance|record|getting ready|trying to|in order|pretend\w*|disguis\w*|code|signal\w*|that'?s (not|why|how|a|an|the)|it'?s (not|a|an|the|obviously|clearly)|not \w+ing|instead|theory|proof|proves?|evidence|wrong|idiot|moron|shut)\b/i;
-const CLOTHES = /\b(hoodies?|hood|fleece|sweaters?|jumpers?|jackets?|coats?|shirts?|t-shirts?|pants|trousers|jeans|shorts|outfits?|clothes|clothing|onesies?|dress|skirts?|hats?|caps?|beanies?|shoes|socks|sleeves?)\b/i;
+// What anyone wears is checked for every style by the engine's lint (lib/ai.mjs CLOTHES).
 export function lint(plan, { owner = '' } = {}) {
   const out = [], says = plan.beats.map(b => String(b.say ?? '').replace(/^((peter|cleveland|stewie), )+/i, '').replace(/"[^"]*"|“[^”]*”/g, '""'));
   const flat = says.map((s, i) => [s, i]).filter(([s]) => DESCRIBES.test(s) && !THEORY.test(s));
   if (flat.length > 1) for (const [, i] of flat) out.push(`beat ${i + 1}: "${plan.beats[i].say}" only says what is on screen. Make it a theory of what they are really up to, built on a detail from the notes, or an attack on the last theory`);
-  says.forEach((s, i) => { const m = CLOTHES.exec(s); if (m) out.push(`beat ${i + 1}: names "${m[0]}". Never what anyone wears: make the theory about what they do in it`); });
   if (owner) {
     const n = plan.beats.filter(b => new RegExp(`\\b${owner}\\b`, 'i').test(b.say)).length;
-    if (n === 0) out.push(`nobody says whose roll it is. Once, as a weapon in the fight: "Peter, this is ${owner}'s camera roll, not a hostage video"`);
+    if (n === 0) out.push(`nobody says whose roll it is. Say it once, as a weapon in the fight`);
     if (n > 2) out.push(`"${owner}" comes up ${n} times. Once or twice`);
   }
   const cuts = plan.beats.map((b, i) => (b.label ? i : -1)).filter(i => i >= 0);
@@ -182,28 +181,28 @@ export default {
 Three cartoon idiots watch this camera roll and argue about what its people are REALLY up to. Nobody describes the pictures: every line is a wrong theory or an attack on one, built on a true detail of a spine item, so the real story still comes through.
 
 THE THREE ("who" is "peter", "cleveland" or "stewie")
-- peter leaps to a loud, idiotic theory of the secret purpose behind what people do and makes it bigger when corrected. Drops his g's.
-- cleveland corrects him calmly with his own theory, just as wrong, and loses it once.
-- stewie, a baby with a cold British vocabulary, despises both and late on blurts the plain truth, which the next line ignores.
+- peter leaps to one loud, idiotic theory in the hook and keeps it: every spine item is new evidence for it, and corrected, he makes it bigger. Drops his g's.
+- cleveland argues calmly, just as wrong, and loses it once.
+- stewie, a baby with a cold British vocabulary, despises both and late on blurts the real story, the premise, never what is on screen. The next line ignores him.
 
 SHAPE (never the same speaker twice in a row)
 1. The hook: peter's theory over the payoff's wind-up, cut off with a dash.
 2. With an owner named, the next line throws it at him: Peter, this is <Name>'s camera roll, not a <his theory>.
-3. The spine in time order, one fight per item; peter's theory grows until it links them.
-4. At most one cutaway: "This is worse than the time" over another spine clip, label "cutaway".
+3. The spine in time order. A chat that doubts something is peter's best evidence, and the fight turns on its words.
+4. At most one cutaway: "This is worse than the time" over the next spine clip, label "cutaway".
 5. The payoff, unless the variant says otherwise: one to four words, a stunned swear or peter's hook called back.
 
 HOW THEY TALK
 - One sentence a line, at most 12 words, naming who it hits ("Peter, ..."); two end cut off on a dash.
 - A swear in one line in three, climbing to one "fuck" late, at each other, never at anyone in the pictures.
-- "you" is only cartoon to cartoon. Never a believable lie about a real person, looks or clothes.
+- "you" is only cartoon to cartoon. Never a believable lie about a real person.
 
 From other rolls, never reuse: "Cleveland, that one's shakin' the vending machine to free a hostage!" "Peter, it's a sack race, you absolute walnut."`,
-  // Three fights, so two nights in a row do not get the same reel: pass the last one's id in --avoid.
+  // Two fights over one theory, so two nights in a row do not get the same reel: pass the last one's id in --avoid. (A third, "sides",
+  // argued three unrelated theories and lost the story; it is gone.)
   subs: [
-    { id: 'rush', name: 'rush', fits: 'any roll', shape: 'peter keeps leaping to bigger theories before anyone can finish; the payoff itself cuts somebody off mid-theory, so the last line ends on a dash.' },
-    { id: 'wrong', name: 'wrong', fits: 'any roll', shape: 'one grand theory of peter\'s swallows every item and grows; stewie keeps saying the truth and is ignored; the payoff proves stewie right and the last line is peter refusing to admit it.' },
-    { id: 'sides', name: 'sides', fits: 'any roll', shape: 'cleveland and stewie fight over their two theories while peter tries to sell a third; all three are shouting by the payoff; one short order to be quiet, and the payoff plays.' },
+    { id: 'wrong', name: 'wrong', fits: 'any roll', shape: 'peter\'s one theory swallows every spine item and grows; stewie says the real story and is ignored; the payoff proves stewie right and the last line is peter refusing to admit it.' },
+    { id: 'rush', name: 'rush', fits: 'any roll', shape: 'peter\'s one theory grows faster than anyone can answer it; the payoff itself cuts somebody off mid-theory, so the last line ends on a dash.' },
   ],
   target: { thin: 14, short: 18, full: 22 }, beats: { thin: [5, 7], short: [7, 8], full: [7, 9] },
   words: { thin: 45, short: 55, full: 65 }, lineMax: 12, swears: true, // the rule check wants a swear in a third of the lines
@@ -231,6 +230,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const plan = says => ({ beats: says.map(say => ({ say, label: '' })) });
   deepEqual(lint(plan(['Peter, it starts in a kitchen.', 'Stewie, someone at the pool has a towel and—', 'Cleveland, look, they are up the ladder!'])).length, 3);
   deepEqual(lint(plan(['Cleveland, they\'re trainin\' to fight a lawnmower!', 'Peter, that is clearly a hostage negotiation.', 'They are mowing the lawn, you cretins.', 'Sam\'s camera roll, Peter, not yours!']), { owner: 'Sam' }), []);
-  deepEqual(lint(plan(['Peter, it is a big coat, you ass.', 'Peter, they open a fridge to summon rain.'])).length, 1);
+  deepEqual(lint(plan(['Peter, it is a big coat, you ass.', 'Peter, they open a fridge to summon rain.'])).length, 0, 'clothes are the engine\'s check now');
   console.log('familyguy lint ok');
 }

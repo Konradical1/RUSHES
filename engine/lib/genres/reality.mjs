@@ -240,16 +240,16 @@ export default {
   name: 'Reality show',
   outline: `STYLE: REALITY SHOW
 
-An upbeat teen-sitcom "previously on": a bright announcer with a smile in the voice catches the viewer up on this week so the last scene makes sense. The hype is in the voice and the music, not the words. Everything is in say: who is "", text is "" and end_card is "".
+An upbeat teen-sitcom "previously on": a bright announcer with a smile in the voice catches the viewer up on this week so the last scene makes sense. The hype is in the voice and the music, not the words.
 
 - The hook: say exactly "Previously, on <Name>'s week..." with the name THE OWNER gives, or "Previously, on This Week..." when none is named, and nothing else, over the payoff's wind-up.
-- Then two or three recap beats from the spine, in time order, each one plain sentence of four to nine words: who did what, and when. A day and time said first ("Monday, 10 pm.") becomes the scene's time tag.
-- A chat that doubts what the payoff shows is the drama. It goes on a card beat right before the payoff: card {kind: "text", text: the doubting line copied exactly, in quotation marks}, shots [], and say gives when and who wrote it, then the line ("The next morning, a friend writes: <the line>").
-- The payoff is the turn: "Coming up:" and at most four more words, cut off by the show's sting, so it ends on a dash. It names what is coming, never how it ends. Start about two and a half seconds before the moment, so the moment lands after the sting. No effects.
-- A face scored 4 or 5 on a recap beat may get a freeze at -1. One freeze and one punch at most.
-- Often the turn is the only joke. After a chat, the turn answers it with a word from the chat.
+- Then two or three recap beats from the spine, in time order, each one plain sentence of four to nine words that carries the one word the payoff will pick up. The first may open on its day and time ("Monday, 10 pm."), which becomes the scene's time tag; after that, the gap from the beat before.
+- A chat that doubts what the payoff shows is the drama. It goes on a card beat right before the payoff: card {kind: "text", text: the doubting line copied exactly, in quotation marks}, shots [], and say reads it aloud: who wrote it and when, then the line itself in quotation marks ("The next morning, a friend writes: <the line>").
+- The payoff: "Coming up:" and at most four more words, cut off by the show's sting, so it ends on a dash. It names what is coming, never how it ends. Start about two and a half seconds before the moment. No effects.
+- The set-up's funniest face (scored 3 or more) may get a freeze at -1. One freeze and one punch at most.
+- Often the payoff is the only joke. After a chat, the payoff answers it with a word from the chat.
 
-From other rolls, never reuse: "Saturday, 6 pm. Pizza from scratch." "Coming up: the dog's turn—"`,
+From other rolls, never reuse: "The dog gets one bath a week." "Coming up: bath number two—"`,
   label: `The name strap, on the beat where the main character first appears: the plain role their action gives them ("the baker"), at most three words, no joke. One in the reel at most, never on the hook, the payoff or a card; "" on every other beat. Never a name, a look, clothes, a face or a filter.`,
   subs: one('previously', 'Previously on over the wind-up, two or three plain recap beats from the spine, the chat as a text card, and a turn cut off by the sting on the payoff.'),
   target: { thin: 13, short: 18, full: 21 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },

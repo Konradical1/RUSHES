@@ -62,7 +62,7 @@ const PREVIEWS = {
   },
   recap: {
     sheet: 'exec-66f9', // skatepark
-    bed: 'scheming-weasel',
+    bed: 'punk',
     hook: { y: 0.72 }, // on the ramp, not on the skater
     beats: [
       { on: 1, text: 'four hours for one kickflip', hold: 2.1 },

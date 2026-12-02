@@ -36,6 +36,7 @@ bed https://www.scottbuckley.com.au/library/wp-content/uploads/2019/01/sb_interv
 bed https://www.scottbuckley.com.au/library/wp-content/uploads/2026/09/Anabasis_I.mp3 local/anabasis-i.m4a 10
 bed https://www.scottbuckley.com.au/wp-content/audio/sb_thewaster.mp3 local/the-waster.m4a 0.57
 bed https://www.scottbuckley.com.au/library/wp-content/uploads/2022/07/Juggernaut.mp3 local/juggernaut.m4a 164.5
+bed https://www.scottbuckley.com.au/library/wp-content/uploads/2026/07/HomeWasYou.mp3 local/home-was-you.m4a 41.42
 # Silverman Sound (silvermansound.com, CC BY 4.0): "You can't redistribute the music as standalone audio"
 bed https://www.silvermansound.com/wp-content/uploads/big-boi-pants.mp3 local/big-boi-pants.m4a 12.4
 bed https://www.silvermansound.com/wp-content/uploads/beat-symphony.mp3 local/beat-symphony.m4a 0
@@ -44,3 +45,4 @@ bed https://www.silvermansound.com/wp-content/uploads/seismic.mp3 local/seismic.
 bed https://audionautix.com/Music/GreenDaze.mp3 local/green-daze.m4a 8.8
 bed https://audionautix.com/Music/YeahYeah.mp3 local/yeah-yeah-yeah.m4a 0
 bed https://audionautix.com/Music/RockEnergy2.mp3 local/rock-energy-v2.m4a 4.14
+bed https://audionautix.com/Music/BigSwingBand.mp3 local/big-swing-band.m4a 0.49

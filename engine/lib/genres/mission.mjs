@@ -356,19 +356,19 @@ export default {
   name: 'Mission',
   outline: `STYLE: MISSION
 
-The camera roll is a mission in an open-world crime game. A gruff contact rings with a job like a crime boss, except the job is tiny and real, from this roll, and mutters down the phone, bored and dry. Every beat: who is "", text is "", end_card is "". say is the contact; label is what the game prints.
+The camera roll is a mission in an open-world game. A contact rings the player with a job, like a game's phone contact, except the job is tiny and real, from this roll; he is dry and a little tired of it. say is the contact; label is what the game prints.
 
-- The hook, over the payoff's wind-up, is the call: two or three quick whole sentences giving the job from the payoff's real facts, the thing and its time. A chat that doubts the payoff is why the job exists. Never how it ends. label: the mission's name, one to three words.
-- One or two objectives, one spine item each, in time order. label: a flat order of two to five words about what really happens there, ending on its key noun. say: one short sentence only the phone line knows (the real hour, words someone said, what he thinks of the job), never the objective's words. A doubting chat may be one, an order to read it, with his reply.
+- The job is the premise. The hook, over the payoff's wind-up, is the call: one or two whole sentences giving the job from the payoff's real facts, the thing and its time. A chat that doubts the payoff is why the job exists. Never how it ends.
+- One or two objectives, in time order, each a step toward the job that its own spine clip shows. When the spine is one action done again, the job is that action and each objective is one more go at it. say: one sentence only the phone line knows (the hour, what someone said, what he thinks of the job), never the objective's words. A doubting chat may be one, an order to read it, with his reply.
 - The payoff: label exactly "PASSED" when the job gets done or the doubt is answered, "WASTED" only when the clip plainly shows it going harmlessly wrong, "BUSTED" only when someone is plainly caught in the act. say: his last word, two to five words, never passed or failed.
 - At most three effects: a punch on a face scored 4 or 5, a shake on a shout, and on WASTED or BUSTED a slowmo at the second it goes wrong.
-- He gives orders and never says "you". No names, no swears, nothing about what anyone wears.
+- He talks to the player as "you", and never calls a person in a picture "you". No swears.
 
-From other rolls, never reuse: "Yeah, it's me. Got a job at the laundry, midnight." "Fine. Lose my number."`,
+From other rolls, never reuse: "Okay. The canoe goes in the water before seven." "That's the whole job. Don't make it weird."`,
   label: `The game's on-screen text. The hook: the mission's name, one to three words. Each objective beat: the objective, a flat order of two to five words ending on its key noun ("Carry the canoe."). The payoff: exactly PASSED, WASTED or BUSTED. Only the action or the object, never a person, a face, hair, a body, clothes or a filter.`,
   subs: one('job', 'The call over the wind-up gives the job, one or two objectives from the spine with the contact muttering, then passed or wasted on the payoff.'),
   target: { thin: 12, short: 16, full: 18 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },
-  words: { thin: 20, short: 26, full: 28 }, lineMax: 10,
+  words: { thin: 20, short: 26, full: 28 }, lineMax: 10, you: true, // the contact talks to the player, never to a person in a picture
   voice: { voice: 'am_fenrir', speed: 0.95, age: 0.92, fish: { id: '190b68fcfc3d4ea6b34cf23051159b44', speed: 1.05 }, safeFish: { id: 'f8dfe9c83081432386f143e2fe9767ef', speed: 1.1 } },
   bed: 'mission', captions: 'none', owner: true,
   effects: ['punch', 'shake', 'slowmo'], effectsMax: 3,

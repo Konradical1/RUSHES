@@ -277,7 +277,7 @@ The meme: a deep, calm announcer reads out his own criminal record as an officia
 1. The hook over the payoff's wind-up, exactly: "What's up guys, it's Quandale Dingle here."
 2. "I have been arrested for multiple crimes, including" and the first charge, ending on a comma.
 3. One or two more charges, one spine item and shot each, in time order; the last starts with "and" and ends on a full stop.
-4. One statement over a spine item, a flat fact of seven to nine words: the evidence ("Exhibit A is"), his associates (the people in a picture), or a doubting chat ("A friend says" and the exact words).
+4. One statement over a spine item in its place in time order, a flat fact of seven to nine words: the evidence ("Exhibit A is"), his associates (the people in a picture), or a doubting chat ("A friend says" and the exact words).
 5. The payoff: where and when he will be escaping (the payoff clip's thing and real time), then one plan built from another spine item.
 
 A charge is two to four words that sound read out in court, about the act or object in its own shot, each with a different crime word (theft, loitering, forgery, failure to, unlicensed, reckless, in the first degree, without a permit). Never about a person. The funniest face gets a charge built from what it does.
@@ -285,7 +285,7 @@ A charge is two to four words that sound read out in court, about the act or obj
 - effects: a shake on each charge, a punch on the funniest face. sfx: two on each charge, one on the payoff.
 - Never "you", questions, relatives, weapons, drugs, alcohol, death, violence, anything sexual, or anything a viewer could believe about a real person.
 
-From other rolls, never reuse: "reckless ladder use," "After that, I will befriend the goose."`,
+From other rolls, never reuse: "pancake forgery," "After that, I will befriend the goose."`,
   label: `The words the red stamp prints over the shot. On each charge beat: the charge exactly as the line says it, without "and" (two to four words). On the payoff: what he escapes, exactly as the line says it ("the trampoline"). "" on every other beat, the hook included.`,
   subs: one('arrest', 'The greeting over his booking photo, two or three charges stamped over spine items, one flat statement, the escape plan on the payoff.'),
   target: { thin: 11, short: 17, full: 20 }, beats: { thin: [3, 4], short: [5, 6], full: [6, 7] },

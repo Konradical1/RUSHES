@@ -1,0 +1,21 @@
+// A. Music, the clips' own sound, a few captions.
+import { CAPTION_VOICE, MUSIC_LED, one } from '../looks.mjs';
+
+export default {
+  name: 'Recap',
+  outline: `STYLE: RECAP
+
+Music, the clips' own sound and a few captions. No voice: say is always "" and who is "".
+
+${CAPTION_VOICE}
+
+- The hook beat always has text: three to seven words built from real facts (a time, a count, a place, the thing itself) that make the viewer want the outcome. hold 1.5.
+- The payoff beat has NO text. The music stops for it and the clip plays with its own sound. hold 4.
+- The beat before the payoff may carry a short set-up line, often just the time: "anyway. 1 am".
+- end_card is "".`,
+  subs: one('cut', 'Hook on the wind-up, time order with uneven holds and a fast run of stills, payoff last with no words.'),
+  target: { thin: 9, short: 13, full: 20 }, beats: { thin: [2, 3], short: [5, 7], full: [8, 11] },
+  wordsPerSecond: 0, secondsPerShot: 1.9,
+  voice: null, bed: 'recap', captions: 'some', payoffSilent: true, captionMax: 7,
+  look: { ...MUSIC_LED },
+};

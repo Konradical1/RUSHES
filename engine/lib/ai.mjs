@@ -779,6 +779,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (!line) return;
     const own = line.replace(/"[^"]*"|“[^”]*”/g, '""'); // a quote is someone else's words
     for (const [what, re, instead, once] of SLOP) {
+      if (cast.length && what === 'a thing given a human job') continue; // a cartoon's wrong theory is meant to be absurd
       const m = re.exec(own);
       if (m && !(once && (soft[what] = (soft[what] ?? 0) + 1) < 2)) out.push(`${where}: "${m[0].trim()}" is ${what}. ${instead}`);
     }

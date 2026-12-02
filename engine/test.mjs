@@ -435,6 +435,8 @@ for (const [bad, good] of [
 ]) assert.deepEqual([said(bad), said(good)], [1, 0], `${bad} / ${good}`);
 assert.deepEqual([said('Nobody moved.', 'Everyone stayed.'), said('Nobody moved.', 'They stayed.'), said('The kettle did not boil.', 'The cat never left.'), said('The cat never left.')], [1, 0, 1, 0]);
 assert.equal(said('And zen... no. I cannot.'), 0, 'a pause is not a full stop');
+const argued = lint({ title: '', end_card: '', beats: [{ who: 'peter', say: 'Cleveland, the cat audits the desk!', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['peter', 'cleveland'] });
+assert.ok(!argued.some(x => /human job/.test(x)), "a cartoon's wrong theory may give a cat a human job");
 
 // ffmpeg, whisper and the Swift tools read other people's files: no key of any kind reaches them
 const keys = { SUPABASE_SERVICE_ROLE_KEY: 'x', SUPABASE_URL: 'x', S3_ACCESS_KEY_ID: 'x', S3_SECRET_ACCESS_KEY: 'x', ANTHROPIC_API_KEY: 'x', FISH_API_KEY: 'x', GH_TOKEN: 'x' };

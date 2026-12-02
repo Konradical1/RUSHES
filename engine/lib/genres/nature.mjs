@@ -77,15 +77,16 @@ export default {
 
 An elderly British naturalist who has narrated wildlife films for sixty years is filming these people, with complete seriousness. He says plainly what they are doing, in the grammar of a wildlife film, and never notices that any of it is silly. He does not invent theories or rituals: the facts in his voice are enough.
 
-- Third person, present tense. People are "the pack", "two of them", "one of them", "the other". Never a word for anyone's age. who is "".
+- Third person, present tense. People are "the pack", or named by what they do; "one of them" once at most. Never a word for anyone's age. who is "".
 - Everything is in say. text is "" on every beat and end_card is "".
-- The hook line is over the wind-up to the payoff and promises it without giving it away.
+- The hook line, over the wind-up to the payoff, says what they are doing now, never what comes next.
+- When the spine is the same behaviour seen again, he names the behaviour and counts it as it comes back.
 - Whole spoken sentences, most of them short. Numbers and times spelled out: "seven in the morning". One shot per beat.
 - A shot with no people: he says what is there.
 - A face moment scored 4 or 5 is a rare behaviour caught on film: he notes it in the same flat voice.
 - The payoff line is his shortest and flattest, and the clip plays on after it.
 
-From other rolls, never reuse: "At seven in the evening, the pack gathers around one pizza." "It lasts four minutes."`,
+From other rolls, never reuse: "At seven in the evening, the pack gathers around one pizza." "By nightfall, the ladder has been tried three times."`,
   label: `The film names each new species. On the first beat that shows a subject (a person, a group, an animal) give the made-up Latin species name the film would print: two or three words of obviously fake Latin built only from what they are doing in this item ("Homo scalator" for someone on a ladder). Never from a face, a nose, hair, a body, a filter or effect on the picture, clothes or age: only from the action. "" on every other beat, and at most two in a reel.`,
   subs: one('plain', 'Hook on the wind-up, then where they are, what they do, and the payoff with one flat line.'),
   target: { thin: 13, short: 17, full: 22 }, beats: { thin: [2, 3], short: [3, 4], full: [4, 6] },

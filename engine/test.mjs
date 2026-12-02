@@ -10,6 +10,10 @@ import { ttsKey, fishOf } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
 import { observed, placeCard } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
+import { pickBed, soundFile } from './lib/sounds.mjs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
 const desc = (over = {}) => ({ kind: 'photo', summary: 's', details: ['d'], people: 'none', setting: 'x', action: 'still', mood: 'm', visible_text: '', comedy: '', interest: 3, best_start: 0, sensitive: false, sensitive_why: '', ...over });
 const items = [
@@ -368,6 +372,27 @@ for (const f of [{ x: 100, y: 400, w: 880, h: 1100 }, { x: 100, y: 700, w: 880, 
 // nature's species card says the hour the way the narrator does (hourOf)
 assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(observed), ['observed Monday, 10 PM', 'observed Tuesday, 7 PM', 'observed Tuesday, 7 AM']);
 assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(t => hourOf(t).toUpperCase()), ['10 PM', '7 PM', '7 AM']);
+
+// music: a list gives each roll one track (the same every time) spread evenly over it, a rare one about one roll in ten; a missing file is skipped
+const list = ['a', 'b', 'c', 'd'].map(f => ({ file: `${f}.m4a` })).concat({ file: 'r.m4a', rare: true });
+const tally = has => Array.from({ length: 1000 }, (_, i) => pickBed(list, `roll-${i}`, has)?.file).reduce((n, f) => ({ ...n, [f]: (n[f] ?? 0) + 1 }), {});
+const all = tally(), noB = tally(f => f !== 'b.m4a');
+assert.ok(['a', 'b', 'c', 'd'].every(f => all[`${f}.m4a`] > 180 && all[`${f}.m4a`] < 270) && all['r.m4a'] > 60 && all['r.m4a'] < 140, JSON.stringify(all));
+assert.ok(!noB['b.m4a'] && !noB.undefined && ['a', 'c', 'd'].every(f => noB[`${f}.m4a`] > 240), JSON.stringify(noB));
+assert.equal(pickBed(list, 'roll-7').file, pickBed(list, 'roll-7').file);
+assert.equal(pickBed([{ file: 'x.m4a', rare: true }], 'any').file, 'x.m4a', 'a list of rare tracks only still plays');
+assert.equal(pickBed({ file: 'one.m4a' }, 'any').file, 'one.m4a', 'one track is a list of one');
+assert.equal(pickBed([{ file: 'gone.m4a' }], 'any', () => false), undefined);
+// every bed is committed or fetched by tools/get-music.sh into local/, and a fresh clone (no local/) still has a track for every style
+const engine = fileURLToPath(new URL('.', import.meta.url)), beds = JSON.parse(readFileSync(path.join(engine, 'assets', 'music', 'beds.json'), 'utf8'));
+for (const [k, b] of Object.entries(beds)) {
+  for (const x of [b].flat()) assert.ok(x.file.startsWith('local/') ? readFileSync(path.join(engine, 'tools', 'get-music.sh'), 'utf8').includes(` ${x.file} `) : existsSync(path.join(engine, 'assets', 'music', x.file)), `${k}: ${x.file}`);
+  assert.ok(pickBed(b, 'fresh', f => !f.startsWith('local/')), `${k} has a committed track`);
+}
+// a genre's sound is a recording in assets/sfx/<genre>/ or a recipe made into assets/genres/<genre>/
+assert.ok(existsSync(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' })));
+assert.equal(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' }), path.join(engine, 'assets', 'sfx', 'fight', 'crowd-roar.m4a'));
+assert.match(soundFile(engine, 'fight', 'bell', { synth: 'sine=f=900', secs: 1 }), /assets\/genres\/fight\/bell-[0-9a-f]{8}\.wav$/);
 
 // every genre face is registered under its own name (text.mjs): a word in it measures other than the fallback, and Jost's weight axis works
 const fw = font => { const c = createCanvas(8, 8).getContext('2d'); c.font = font; return c.measureText('Mission objective').width; };

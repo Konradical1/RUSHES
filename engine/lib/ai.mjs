@@ -207,15 +207,23 @@ const NEUTRAL = [
   [/\b(he|she)\b/gi, 'they'], [/\bhim\b/gi, 'them'], [/\b(his|her|hers)\b/gi, 'their'], [/\b(himself|herself)\b/gi, 'themself'],
   [/\b(men|women|guys|girls|boys|ladies|dudes)\b/gi, 'people'], [/\b(man|woman|guy|girl|boy|lady|dude|male|female)\b/gi, 'person'],
 ];
+// A face filter stays a fact ("wearing a face filter"); what it does to the face, and the size of someone's clothes, are taken out first,
+// so the sentence around them survives the looks filter below.
+const UNLOOK = [
+  [/\b(filter(?: effect)?),? (?:that|which) \w+ (?:[\w-]+ ){0,8}?(?:nose|eyes?|face|head|cheeks|mouth|skin)\b(?:(?:,| and| with) (?:[\w-]+ ){0,5}?(?:nose|eyes?|face|head|cheeks|mouth|skin)\b)*/gi, '$1'],
+  [/\b(?:stretch\w*|warp\w*|distort\w*|squish\w*|bald|bug|big|giant|huge|large|long|tiny|small|cartoon\w*|alien)[- ](?:(?:face|nose|eyes?|head)[- ])?filter\b/gi, 'face filter'],
+  [/\b(?:an? )?(?:oversized|huge|giant|massive|enormous|baggy) (?=(?:[\w-]+ ){0,2}(?:hood\w*|top|shirt|t-shirt|jacket|coat|jumper|sweater|sweatshirt|fleece|trousers|jeans|pants|shoes|clothes)\b)/gi, m => (/^an? /i.test(m) ? `${m[0]} ` : '')],
+];
 export function enforce(desc) {
   const own = s => s.replace(QUOTED, '""');
   const neutral = s => {
     const kept = [];
     let out = String(s ?? '').replace(QUOTED, q => `\u0000${kept.push(q) - 1}\u0000`);
     for (const [re, to] of NEUTRAL) out = out.replace(re, m => (m[0] === m[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to));
+    for (const [re, to] of UNLOOK) out = out.replace(re, to);
     return out.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
   };
-  const bad = s => APPEARANCE.test(own(s)) || OWNER.test(own(s));
+  const bad = s => APPEARANCE.test(own(s)) || LOOKS.test(own(s)) || OWNER.test(own(s));
   const sentences = s => neutral(s).split(/(?<=[.;!?])\s+/).filter(x => !bad(x)).join(' ');
   const out = { ...desc };
   for (const f of ['people', 'filming_evidence', 'setting_evidence', 'setting', 'main_subject', 'summary', 'comedy', 'unreadable_text']) if (f in out) out[f] = sentences(out[f]);
@@ -223,6 +231,8 @@ export function enforce(desc) {
   const act = m => ({ ...m, what: bad(neutral(m.what)) ? neutral(m.what).split(/,\s*/).filter(x => !bad(x)).join(', ') : neutral(m.what) });
   if (out.moments) out.moments = out.moments.map(act).map(m => ({ ...m, what: m.what || 'something happens' }));
   if (out.faces) out.faces = out.faces.map(act).filter(m => m.what);
+  // A main subject lost to the filter (notes cached before the face filter was kept) falls back to the summary, keeping a filter that is on.
+  if ('main_subject' in out && !out.main_subject) out.main_subject = [/\bfilter\b/i.test([desc.people, desc.filming_evidence, desc.summary, ...(desc.details ?? [])].join(' ')) && 'Someone wearing a face filter.', out.summary].filter(Boolean).join(' ');
   const names = (out.redact ?? []).flatMap(n => [n, ...n.split(/\s+/).filter(w => w.length >= 3)]).map(n => n.trim()).filter(n => n.length >= 2);
   if (names.length) {
     const re = new RegExp(`(?<![\\p{L}\\p{N}])(${names.sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'giu');
@@ -565,8 +575,14 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
 
 const DEAD = ['no regrets', 'no notes', 'no further questions', 'has seen things', 'did its best', 'nobody asked', 'would do it again', 'understood the assignment', 'main character', 'plot twist', 'core memory', 'vibes', 'iconic', 'in its natural habitat', 'the cycle continues', 'at last', 'were harmed']
   .map(d => [d, new RegExp(`(^|[^a-z])${d}([^a-z]|$)`, 'i')]); // whole phrases only: "that last slice" is fine
-// Latin too, for the made-up species names some genres print: nose, hair, beard, bald, fat, thin, pale.
-const LOOKS = /\b(hair(ed|y|cut|s)?|curly|blonde?|bald|beard(ed)?|shirtless|topless|naked|skinny|chubby|muscl\w*|nas(us|alis|utus|o)|capill\w*|crinit\w*|barbat\w*|calv(us|a|ities)|pingu(is|e)|obes\w*|gracil(is|e)|pallid\w*)\b/i;
+// How someone looks, in any line, label or card, quoted or not: hair and build words, a size or a filter's distortion next to a face,
+// a body part or clothes ("stretched face", "huge hoodie", "eyes get huge"), "wide-eyed" and the like, and the Latin for nose, hair,
+// beard, bald, fat, thin, pale, face, eye, head and filter in the made-up species names some genres print.
+// ponytail: word lists, so "a small head nod" is caught too; a plain "pulls a face" or "spreads their arms wide" is not.
+const BODY = String.raw`(?:faces?|eyes?|eyebrows?|nose|nostrils?|cheeks?|chin|forehead|head|lips?|mouth|teeth|ears?|body|belly|tummy|legs?|arms?|hands?|feet|skin|hoodies?|hoods?|sweatshirts?|shirts?|jackets?|jumpers?|sweaters?|coats?|trousers|jeans|shoes|hats?|clothes|outfits?)`;
+const SIZE = String.raw`(?:stretched|stretchy|warped|distorted|squished|squashed|bulging|swollen|bloated|melted|melting|enlarged|shrunken|giant|huge|tiny|massive|enormous|gigantic|oversized|baggy|big(?:ger|gest)?|small(?:er|est)?|little|long|fat|round|narrow|crooked|pointy|lopsided)`;
+const NOT_LOOKS = String.raw`(?!(?:their|his|her|its|the|a|an|them|out|up|down|over|into|on|in|at|to|and|with)\b)`; // "stretched their arms" is something done
+const LOOKS = new RegExp(String.raw`\b(?:hair(?:ed|y|cut|s)?|curly|blonde?|bald|beard(?:ed)?|shirtless|topless|naked|skinny|chubby|muscl\w*|freckl\w*|\w+-(?:eyed|faced|headed|nosed|legged|haired|lipped|cheeked|bellied)|${SIZE}(?:[\s-]+${NOT_LOOKS}[\w']+){0,2}?[\s-]+${BODY}|${BODY}\s+(?:is|are|was|were|gets?|got|goes|go|went|looks?|looked|turns?|turned|becomes?|became)\s+(?:so\s+|very\s+|all\s+|really\s+)?${SIZE}|nas(?:us|alis|utus|o)|capill\w*|crinit\w*|barbat\w*|calv(?:us|a|ities)|pingu(?:is|e)|obes\w*|gracil(?:is|e)|pallid\w*|filtrat\w*|faci(?:es|alis)|ocul(?:us|i|aris|atus|osus)|\w*cephal\w*|\w*ophthalm\w*)\b`, 'i');
 
 // Times are written the way people say them ("1 am"), and any hour, day or date must be the real one of a picture it plays over.
 function clock(where, line, its) {

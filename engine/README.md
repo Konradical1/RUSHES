@@ -185,7 +185,7 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 - Caption groups are timed by letter count, not by when each word is spoken, so a group can lead or lag the voice by a few frames.
 - Sound levels were set by measurement only. Timings and costs in the tables above were measured on the first version; the writer now also reads pictures (about 2 cents more per full reel, measured 5 to 6 cents).
 - Captions, the punch and nature's species card move off the faces Apple Vision finds. A face it misses (side-on, small, dark) is not dodged, and a face that fills the frame leaves nowhere to go.
-- Quotes are checked word for word against heard, the chat and visible text, but only inside quotation marks: a line that names a filter's look without quoting it gets through.
+- Quotes are checked word for word against heard, the chat and visible text. Looks are checked by word lists over every line, label and card (a size or a filter's distortion next to a face, a body part or clothes, "wide-eyed" and the like), so an unusual way of saying how someone looks can still get through, and "a small head nod" is caught for nothing. In the notes, a face filter stays a fact ("wearing a face filter") and what it does to the face is taken out.
 - ffmpeg 9's `loop` filter repeats the frame before the one it is asked for, which held every caption and speaker picture on a blurred moving frame. Sprites are now held with `tpad` and `fps` instead.
 - Shot effects were checked by eye on one demo reel and two written reels, on this Mac's ffmpeg 9 only. The time-stretch of slowmo plays the clip's sound an octave down and is not interpolated (frames are doubled).
 - Saved memes can carry another creator's watermark.

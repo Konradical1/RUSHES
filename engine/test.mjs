@@ -221,6 +221,10 @@ const scrub = enforce({ summary: 'A curly-haired guy films himself. He grins at 
 assert.deepEqual([scrub.summary, scrub.people, scrub.details, scrub.cannot_tell, scrub.moments[0].what], ['They grins at the poster reading "TAKE US TO YOUR NEXT GATHERING".', '', ['Their shirt says "ANDERSON"'], [], 'person waves']);
 assert.deepEqual([enforce({ people: "The left person's blond hair hangs over the right person's shoulder." }).people, enforce({ people: "The person's cap says 'YOUR COACH' in white." }).people], ['', "The person's cap says 'YOUR COACH' in white."]);
 assert.deepEqual([mirrorVerdict(11, 38), mirrorVerdict(23, 6), mirrorVerdict(5, 0)], [true, false, null]);
+// notes: a face filter stays a fact, what it does to the face goes; a main subject lost to the filter falls back to the summary
+const filt = enforce({ main_subject: 'A person wearing a face filter that gives them a long stretched nose and big cartoon eyes waves.', summary: 'Someone in an oversized grey hoodie sits.', details: ['The eyes look huge, likely from the filter', 'A stretched-face filter covers their face'] });
+assert.deepEqual([filt.main_subject, filt.summary, filt.details], ['A person wearing a face filter waves.', 'Someone in a grey hoodie sits.', ['A face filter covers their face']]);
+assert.equal(enforce({ main_subject: '', summary: 'A person stares at the lens.', people: 'One person, a face filter applied' }).main_subject, 'Someone wearing a face filter. A person stares at the lens.');
 
 // brief: one variant is offered, and the seed moves it on; background details never reach the writer
 assert.deepEqual([0, 1, 2].map(seed => brief(usable, styles.familyguy, { seed }).limits.subs[0]), ['rush', 'wrong', 'sides']);
@@ -308,7 +312,11 @@ assert.equal(planSchema(styles.recap).shape.beats.element.shape.label, undefined
 const lab = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [{ say: 'a', text: '', label: 'Homo percussor nocturnus maximus magnificus rex', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { label: true });
 assert.equal(lab.beats[0].label, 'Homo percussor nocturnus maximus magnificus rex'.split(' ').slice(0, 6).join(' '));
 assert.match(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'the bald one' }] }, usable, {}).join(), /\(label\): mentions how someone looks/);
-assert.match(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'Homo filtratus nasalis' }] }, usable, {}).join(), /mentions how someone looks \("nasalis"\)/, 'a Latin name built from a nose');
+assert.match(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'Homo nasalis' }] }, usable, {}).join(), /mentions how someone looks \("nasalis"\)/, 'a Latin name built from a nose');
+// looks outside quotes too: a size or a filter's distortion on a face, a body or clothes; what someone does with their face or arms is fine
+const looksIn = say => lint({ title: '', end_card: '', beats: [{ say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, {}).some(x => /how someone looks/.test(x));
+assert.deepEqual(['Round one. Stretched face.', 'Wide-eyed filter stare!', 'Someone in a huge hoodie.', 'The filter gives them giant eyes.', 'Their face looks stretched.', 'Homo filtratus.'].filter(s => !looksIn(s)), []);
+assert.deepEqual(['They spread their arms wide.', 'They stretched their arms.', 'One of them pulls a face at the camera.', 'Someone wearing a face filter.', 'A huge cake arrives.', 'They hold a small book in their hands.'].filter(looksIn), []);
 assert.deepEqual(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'Homo percussor nocturnus' }] }, usable, {}), []);
 
 // the reel lands on the funny face: a shot pointed near it shows it; with a freeze in the shot, the face's middle is on the freeze frame

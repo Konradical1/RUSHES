@@ -460,6 +460,7 @@ ${lines.join('\n')}`;
       captions: style.captions ?? 'all', captionMax: style.captionMax ?? 9, payoffSilent: !!style.payoffSilent, lineMax: style.lineMax ?? 13,
       cast, sfxNames: style.sfx ? sfx.map(x => x.name) : [], sfxPerBeat: style.sfx === 'overload' ? 3 : 1, you: !!style.you, swears: !!style.swears,
       effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: name, label: !!style.label,
+      examples: examplesOf([DEFAULT_WRITER, style.outline, style.label ?? '', ...style.subs.map(s => s.shape)].join('\n\n')),
     },
   };
 }
@@ -469,6 +470,33 @@ const plain = s => String(s).toLowerCase().replace(/[’']/g, '').replace(/[^\p{
 const DAYS_RE = String.raw`(sun|mon|tues?|wed(nes)?|thu(rs?)?|fri|sat(ur)?)day\b`;
 const MONTHS_RE = String.raw`(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)\.?\s+\d{1,2}(st|nd|rd|th)?\b`;
 const captionWords = wordsOf;
+
+// The example lines a style's outline (and WRITER) shows the writer: quoted inside brackets, or in a paragraph that says "never reuse"
+// or from other rolls. Said word for word, every roll would get the same line (two rolls both "declared war on Italy"). Times and terms
+// ("one of them", "a week later", "Exhibit A is") are not lines, and neither is a template to fill in ("Seb's week", "<Name>", "on This Week...").
+const TERMS = new Set('a an the one two three four five six seven eight nine ten eleven twelve of them in at on few moments minutes hours days weeks week later next morning evening night afternoon someone friend says yells filming this that other back front left right middle'.split(' '));
+const isLine = (q, words) => (words.length >= 4 || (words.length === 3 && /[.!?,]$/.test(q))) && words.some(w => !TERMS.has(w)) && !/\p{Lu}\p{Ll}+['’]s\b|<|(\.\.\.|…)$/u.test(q);
+const stems = s => plain(s).split(' ').filter(Boolean).map(w => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w)); // "declares" and "declaring" meet
+export function examplesOf(text) {
+  const out = new Set();
+  for (const para of String(text).split(/\n\s*\n/)) {
+    const all = /never reuse|from other rolls|from another roll|from other people/i.test(para);
+    for (const m of para.matchAll(/"([^"\n]*)"|“([^”\n]*)”/g)) {
+      const q = (m[1] ?? m[2]).trim(), before = para.slice(0, m.index), words = plain(q).split(' ').filter(Boolean);
+      const bracketed = (before.match(/\(/g)?.length ?? 0) > (before.match(/\)/g)?.length ?? 0);
+      if ((all || bracketed) && isLine(q, words)) out.add(q);
+    }
+  }
+  return [...out];
+}
+// The example a line copies: all of a short one, or seven words in a row of a long one. Examples the roll's own notes say are not copies.
+function copies(line, examples, noted) {
+  const said = ` ${stems(line).join(' ')} `;
+  return examples.find(e => {
+    const w = stems(e), runs = w.length <= 7 ? [w] : w.slice(0, -6).map((_, i) => w.slice(i, i + 7));
+    return !noted.includes(` ${w.join(' ')} `) && runs.some(r => said.includes(` ${r.join(' ')} `));
+  });
+}
 
 // Make any plan safe to render: unknown or sensitive items out, numbers clamped, clip starts on a real moment,
 // lengths capped, and for caption styles enough time to read each caption.
@@ -627,16 +655,19 @@ function gap(where, line, its, before) {
 const BAIT = /\b(wait for it|watch (till|until|to) the end|nobody:)|^pov\b/i;
 
 // Returns a list of broken rules in plain words (empty = clean). story() asks for one rewrite when it is not empty.
-export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '' } = {}) {
+export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '', examples = [] } = {}) {
   const byId = new Map(usable.map(i => [i.id, i]));
   const itemsOf = b => (b ? b.shots.map(s => byId.get(s.item)).filter(Boolean) : []);
   const out = [];
   // Words in quotation marks are a claim that someone said or wrote them: they must be in the roll's heard, said_in_chat or visible_text.
   const real = usable.flatMap(i => [...(i.desc?.heard ?? []).map(h => h.text), ...(i.desc?.said_in_chat ?? []), i.desc?.visible_text ?? '']).map(plain).join(' | ');
+  const noted = ` ${usable.flatMap(i => [i.desc?.main_subject, i.desc?.summary, i.desc?.setting, i.desc?.people, ...(i.desc?.details ?? []), ...(i.desc?.moments ?? []).map(m => m.what), ...(i.desc?.faces ?? []).map(f => f.what), ...(i.desc?.heard ?? []).map(h => h.text), ...(i.desc?.said_in_chat ?? []), i.desc?.visible_text]).filter(Boolean).map(x => stems(x).join(' ')).join(' | ')} `;
   const check = (where, line, its) => {
     if (!line) return;
     const dead = DEAD.find(([, re]) => re.test(line));
     if (dead) out.push(`${where}: "${dead[0]}" is a dead line. Write something only this picture could carry`);
+    const copy = copies(line, examples, noted);
+    if (copy) out.push(`${where}: copies the style's example "${copy}" word for word, so every roll would get this line. Write this roll's own`);
     const looks = LOOKS.exec(line);
     if (looks) out.push(`${where}: mentions how someone looks ("${looks[0]}"). Point at what they are doing instead`);
     if (BAIT.test(line)) out.push(`${where}: "${BAIT.exec(line)[0]}" is stock bait. Raise the question with a real fact instead`);

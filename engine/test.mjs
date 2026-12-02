@@ -319,6 +319,15 @@ assert.deepEqual(['Round one. Stretched face.', 'Wide-eyed filter stare!', 'Some
 assert.deepEqual(['They spread their arms wide.', 'They stretched their arms.', 'One of them pulls a face at the camera.', 'Someone wearing a face filter.', 'A huge cake arrives.', 'They hold a small book in their hands.'].filter(looksIn), []);
 assert.deepEqual(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'Homo percussor nocturnus' }] }, usable, {}), []);
 
+// a line that copies one of the style's own example lines is caught; templates, terms and what the roll's own notes say are not examples
+const exOutline = `- The hook: say exactly "Previously, on <Name>'s week..." and nothing else (or "Exhibit A is" an object).\n- Middle beats, flat ("The kettle was not consulted. The kettle stayed.", "one of them", "Two hours later").\n\nModel lines from other rolls (never reuse): "A raccoon declares war on the bins at seven in the evening."`;
+const exStyle = { ...styles.reality, outline: exOutline, subs: [{ id: 'x', name: 'x', shape: '' }] };
+const ex = brief(usable, exStyle).limits;
+assert.ok(['The kettle was not consulted. The kettle stayed.', 'A raccoon declares war on the bins at seven in the evening.'].every(e => ex.examples.includes(e)) && !ex.examples.some(e => /Previously|Exhibit A is$|one of them|Two hours/.test(e)), ex.examples.join(' / '));
+const copied = say => lint({ title: '', end_card: '', beats: [{ say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, ex).some(x => /copies the style's example/.test(x));
+assert.deepEqual(['The kettle was not consulted. The kettle stayed.', 'Then a raccoon declaring war on the bins at seven in the evening.'].map(copied), [true, true], 'word for word, loosely');
+assert.deepEqual(['The kettle was not asked.', 'Previously, on Sam\'s week.', 'Exhibit A is a sock.', 'Two hours later, one of them sits.'].map(copied), [false, false, false, false]);
+
 // the reel lands on the funny face: a shot pointed near it shows it; with a freeze in the shot, the face's middle is on the freeze frame
 const faceClip = { ...clip, id: 'v3', hasAudio: true, desc: desc({ kind: 'video', faces: [{ t0: 16.5, t1: 18.5, what: 'tips head back', funny: 4 }, { t0: 3, t1: 4, what: 'small', funny: 1 }], sounds: [{ label: 'laughter', t0: 8, t1: 9, conf: 0.8 }] }) };
 assert.equal(onMoment(faceClip, 16.5, 16.5, 2), 16.5, 'already on screen: unchanged');

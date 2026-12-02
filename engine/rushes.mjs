@@ -197,7 +197,7 @@ if (style.dress) {
     tl.layers = [];
   }
   tl.layers = tl.layers.filter(l => (l.image || l.frames?.length) && l.t1 > l.t0); // a layer with nothing to show, or no time on screen, is dropped
-  for (const l of tl.layers) { const e = own[l.sound] ?? sfx[l.sound]; if (e) tl.fx.push({ ...e, name: l.sound, t: l.t0 }); }
+  { const { soundTime } = await import('./lib/text.mjs'); for (const l of tl.layers) { const e = own[l.sound] ?? sfx[l.sound]; if (e) tl.fx.push({ ...e, name: l.sound, t: soundTime(l) }); } } // a layer's sound fires on the frame it lands (its entrance's contact frame)
 }
 
 await mkdir(path.join(here, 'out'), { recursive: true });

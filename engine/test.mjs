@@ -8,12 +8,15 @@ import { pool, childEnv } from './lib/ff.mjs';
 import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
 import { bar, counter, typewriter, plainCard, stamp, chatThread, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded } from './lib/dress.mjs';
 import os from 'node:os';
-import path from 'node:path';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
-import { ttsKey, fishOf } from './lib/voice.mjs';
+import { ttsKey, fishOf, truncated, noCues } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
 import { observed, placeCard } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
+import { pickBed, soundFile } from './lib/sounds.mjs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
 const desc = (over = {}) => ({ kind: 'photo', summary: 's', details: ['d'], people: 'none', setting: 'x', action: 'still', mood: 'm', visible_text: '', comedy: '', interest: 3, best_start: 0, sensitive: false, sensitive_why: '', ...over });
 const items = [
@@ -500,6 +503,41 @@ assert.deepEqual([said('Nobody moved.', 'Everyone stayed.'), said('Nobody moved.
 assert.equal(said('And zen... no. I cannot.'), 0, 'a pause is not a full stop');
 const argued = lint({ title: '', end_card: '', beats: [{ who: 'peter', say: 'Cleveland, the cat audits the desk!', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['peter', 'cleveland'] });
 assert.ok(!argued.some(x => /human job/.test(x)), "a cartoon's wrong theory may give a cat a human job");
+
+// music: a list gives each roll one track (the same every time) spread evenly over it, a rare one about one roll in ten; a missing file is skipped
+const list = ['a', 'b', 'c', 'd'].map(f => ({ file: `${f}.m4a` })).concat({ file: 'r.m4a', rare: true });
+const tally = has => Array.from({ length: 1000 }, (_, i) => pickBed(list, `roll-${i}`, has)?.file).reduce((n, f) => ({ ...n, [f]: (n[f] ?? 0) + 1 }), {});
+const all = tally(), noB = tally(f => f !== 'b.m4a');
+assert.ok(['a', 'b', 'c', 'd'].every(f => all[`${f}.m4a`] > 180 && all[`${f}.m4a`] < 270) && all['r.m4a'] > 60 && all['r.m4a'] < 140, JSON.stringify(all));
+assert.ok(!noB['b.m4a'] && !noB.undefined && ['a', 'c', 'd'].every(f => noB[`${f}.m4a`] > 240), JSON.stringify(noB));
+assert.equal(pickBed(list, 'roll-7').file, pickBed(list, 'roll-7').file);
+assert.equal(pickBed([{ file: 'x.m4a', rare: true }], 'any').file, 'x.m4a', 'a list of rare tracks only still plays');
+assert.equal(pickBed({ file: 'one.m4a' }, 'any').file, 'one.m4a', 'one track is a list of one');
+assert.equal(pickBed([{ file: 'gone.m4a' }], 'any', () => false), undefined);
+// every bed is committed or fetched by tools/get-music.sh into local/, and a fresh clone (no local/) still has a track for every style
+const engine = fileURLToPath(new URL('.', import.meta.url)), beds = JSON.parse(readFileSync(path.join(engine, 'assets', 'music', 'beds.json'), 'utf8'));
+for (const [k, b] of Object.entries(beds)) {
+  for (const x of [b].flat()) assert.ok(x.file.startsWith('local/') ? readFileSync(path.join(engine, 'tools', 'get-music.sh'), 'utf8').includes(` ${x.file} `) : existsSync(path.join(engine, 'assets', 'music', x.file)), `${k}: ${x.file}`);
+  assert.ok(pickBed(b, 'fresh', f => !f.startsWith('local/')), `${k} has a committed track`);
+}
+// a genre's sound is a recording in assets/sfx/<genre>/ or a recipe made into assets/genres/<genre>/
+assert.ok(existsSync(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' })));
+assert.equal(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' }), path.join(engine, 'assets', 'sfx', 'fight', 'crowd-roar.m4a'));
+assert.match(soundFile(engine, 'fight', 'bell', { synth: 'sine=f=900', secs: 1 }), /assets\/genres\/fight\/bell-[0-9a-f]{8}\.wav$/);
+
+// a Fish line under 0.22 s a word at speed 1 was cut short (cues are not words): it is asked for again without its cues
+const cold = '[soft tone] Tuesday. [break] The camera was the last thing to see the cat. [worried] Nobody asked why.';
+assert.equal(noCues(cold), 'Tuesday. The camera was the last thing to see the cat. Nobody asked why.');
+assert.ok(truncated(0.57, cold), 'the whole line came back as "Tuesday."');
+assert.ok(!truncated(3.6, cold), '13 words in 3.6 s is whole');
+assert.ok(!truncated(1.18, "It's a bit with a booklet.", 1.15) && truncated(1.18, "It's a bit with a booklet."), 'a sped-up voice is allowed its speed');
+assert.ok(!truncated(0.3, '[laughs] Yes!'));
+
+// every genre face is registered under its own name (text.mjs): a word in it measures other than the fallback, and Jost's weight axis works
+const fw = font => { const c = createCanvas(8, 8).getContext('2d'); c.font = font; return c.measureText('Mission objective').width; };
+for (const fam of ['Courier Prime', 'IBM Plex Sans Condensed', 'Passion One', 'Jost', 'Kaushan Script', 'Lilita One', 'Barlow Condensed', 'Londrina Solid'])
+  assert.notEqual(fw(`100px "${fam}", "Helvetica Neue", Arial, sans-serif`), fw('100px "Helvetica Neue", Arial, sans-serif'), fam);
+assert.ok(fw('300 100px "Jost"') < fw('800 100px "Jost"'), 'Jost is one variable file: a heavier weight is wider');
 
 // ffmpeg, whisper and the Swift tools read other people's files: no key of any kind reaches them
 const keys = { SUPABASE_SERVICE_ROLE_KEY: 'x', SUPABASE_URL: 'x', S3_ACCESS_KEY_ID: 'x', S3_SECRET_ACCESS_KEY: 'x', ANTHROPIC_API_KEY: 'x', FISH_API_KEY: 'x', GH_TOKEN: 'x' };

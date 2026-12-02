@@ -8,7 +8,7 @@
 //   placing: clearOf()   moves a caption off the faces in its shot
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 import { writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,8 +19,10 @@ if (!GlobalFonts.registerFromPath(FONT, 'TikTok Sans') || !GlobalFonts.has('TikT
 // The poster face of the app (League Gothic, SIL OFL 1.1, assets/fonts/LeagueGothic-OFL.md), for genre dressing. Optional: without it text falls back to TikTok Sans.
 const POSTER = path.join(path.dirname(FONT), 'LeagueGothic-Regular.ttf');
 if (existsSync(POSTER)) GlobalFonts.registerFromPath(POSTER, 'League Gothic');
-// Every other face in assets/fonts (each with its licence) goes by its own family name, so a genre can ask for it by name.
-GlobalFonts.loadFontsFromDir(path.dirname(FONT));
+// The genre faces (SIL OFL 1.1, each with its <Family>-OFL.txt), under their own names and weights: 'Courier Prime' 400 700,
+// 'IBM Plex Sans Condensed' 500 600, 'Passion One' 700 900, 'Jost' any weight (one variable file), 'Kaushan Script', 'Lilita One',
+// 'Barlow Condensed' 600 700, 'Londrina Solid' 900. A weight a family lacks gets its nearest.
+for (const f of readdirSync(path.dirname(FONT))) if (f.endsWith('.ttf') && ![FONT, POSTER].includes(path.join(path.dirname(FONT), f))) GlobalFonts.registerFromPath(path.join(path.dirname(FONT), f));
 
 // ---------------------------------------------------------------- words: which are on screen, and when
 

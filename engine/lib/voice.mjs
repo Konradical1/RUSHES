@@ -64,6 +64,13 @@ async function eleven(lines, cfg, dir) {
   return out;
 }
 
+// Fish sometimes stops a line early, as if a [bracket cue] had ended it (a whole line came back as "Tuesday.", 0.57 s). A line shorter than
+// 0.22 s a word at speed 1 (cues not counted) is asked for once more without its cues; still short, it fails like any other line and the
+// reel is spoken by the local voice. The speed is taken out first: of the 114 Fish lines cached from saved plans (all whole, checked with
+// whisper) the fastest ran 0.196 s a word at speed 1.15, which is 0.226 at speed 1.
+export const noCues = line => line.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+export const truncated = (dur, line, speed = 1) => dur * speed < 0.22 * noCues(line).split(' ').filter(w => /[\p{L}\p{N}]/u.test(w)).length;
+
 // Fish Audio: one call per line, each line with its own voice model (a style can have several speakers).
 export const fishVoice = () => !!process.env.FISH_API_KEY && process.env.RUSHES_TTS !== 'kokoro';
 async function fish(lines, cfgs, dir) {
@@ -72,20 +79,26 @@ async function fish(lines, cfgs, dir) {
     const { id, speed = 1 } = cfgs[i].fish;
     // The model goes in a header. A missing or misspelled one silently becomes the paid default, so it is always sent.
     // s2.1-pro costs $15 per million bytes of text (about half a cent a reel); s2.1-pro-free is the same model at $0 with no speed promise.
-    const call = model => fetch('https://api.fish.audio/v1/tts', {
+    const call = (model, text) => fetch('https://api.fish.audio/v1/tts', {
       method: 'POST',
       headers: { authorization: `Bearer ${process.env.FISH_API_KEY}`, 'content-type': 'application/json', model },
-      body: JSON.stringify({ text: line, reference_id: id, format: 'mp3', normalize: true, latency: 'normal', prosody: { speed, volume: 0 } }),
+      body: JSON.stringify({ text, reference_id: id, format: 'mp3', normalize: true, latency: 'normal', prosody: { speed, volume: 0 } }),
       signal: AbortSignal.timeout(60000),
     });
     const model = process.env.RUSHES_FISH_MODEL || 's2.1-pro';
     const file = await remember(['fish', model, id, speed, line], 'mp3', async to => {
-      let res = await call(model);
-      if (res.status === 402) res = await call('s2.1-pro-free'); // no API credit on the account yet
-      if (!res.ok) throw new Error(`Fish Audio said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
-      await writeFile(to, Buffer.from(await res.arrayBuffer()));
-      if (!(Number((await probe(to)).format.duration) > 0.2)) throw new Error('Fish Audio returned an empty clip');
-      voiceUse.credits += Buffer.byteLength(line); // Fish bills by UTF-8 byte
+      const say = async text => { // the clip's length in seconds
+        let res = await call(model, text);
+        if (res.status === 402) res = await call('s2.1-pro-free', text); // no API credit on the account yet
+        if (!res.ok) throw new Error(`Fish Audio said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
+        voiceUse.credits += Buffer.byteLength(text); // Fish bills by UTF-8 byte, every call
+        await writeFile(to, Buffer.from(await res.arrayBuffer()));
+        return Number((await probe(to)).format.duration);
+      };
+      let dur = await say(line);
+      if (truncated(dur, line, speed)) dur = await say(noCues(line));
+      if (!(dur > 0.2)) throw new Error('Fish Audio returned an empty clip');
+      if (truncated(dur, line, speed)) throw new Error(`Fish Audio cut a line short twice (${dur.toFixed(2)} s for "${noCues(line).slice(0, 60)}")`);
     });
     return heard(file, 1);
   });
@@ -114,7 +127,7 @@ export async function unloadVoice() {
 // `age` below 1 lowers and slows the voice (the renderer applies it); dur already accounts for that.
 export async function speak(lines, opts, whos = [], cast = {}) {
   const out = await raw(lines, opts, whos, cast);
-  return Promise.all(out.map((v, i) => tidy(v, lines[i], i, opts.dir)));
+  return Promise.all(out.map((v, i) => tidy(v, lines[i], i, opts.dir, opts.filter)));
 }
 
 // A line the writer ended on a dash is an interruption: the next speaker cuts in on that frame.
@@ -122,13 +135,15 @@ export const cutOff = line => /[—–-]\s*$/.test(line ?? '');
 
 // Every engine pads its lines with silence, and a pause before each reply is what makes an argument drag,
 // so each line is trimmed to the speech itself. An interrupted line also loses its last syllable: it stops mid-word.
-async function tidy(v, line, i, dir) {
+// voice.filter 'phone' puts every line through a phone's band (300 to 3400 Hz) with a little compression; the mix levels it afterwards.
+const FILTERS = { phone: ',highpass=f=300,lowpass=f=3400,acompressor=threshold=-20dB:ratio=6' };
+async function tidy(v, line, i, dir, filter) {
   if (!v) return v;
   const edge = 'silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.02';
   const chop = cutOff(line) ? `,atrim=start=${Math.min(0.12, v.dur * v.age * 0.12).toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=0.015` : '';
   const file = path.join(dir, `line-${pad(i)}.wav`);
   try {
-    await ffmpeg(['-i', v.file, '-af', `${edge},areverse,${edge}${chop},areverse`, file]);
+    await ffmpeg(['-i', v.file, '-af', `${edge},areverse,${edge}${chop},areverse${FILTERS[filter] ?? ''}`, file]);
     const dur = Number((await probe(file)).format.duration) / v.age;
     return dur > 0.15 ? { ...v, file, dur } : v; // trimmed to nothing: the line was nearly silent, keep it as it came
   } catch { return v; }

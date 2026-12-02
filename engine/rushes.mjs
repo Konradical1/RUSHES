@@ -5,7 +5,9 @@
 //                                 [--music song.mp3|none [--bpm 120]] [--sub id] [--caps pill] [--no-riser] [--model sonnet|haiku|opus]
 //                                 [--effort low|medium|high] [--avoid id,id] [--used "title|word|line"] [--owner Name]
 //                                 [--fresh] [--clean] [--name x] [--pack file.mjs] [--plan saved.plan.json]
+//                                 [--bed track.m4a] [--voice <Fish Audio id>]
 //   node rushes.mjs plan <folder> ...   same, but stops after the story and prints the plan (no video)
+//   --bed / --voice: render with another track from assets/music/beds.json or another Fish voice (out/audition.html lists them).
 //   --plan file: render a saved plan (every run saves one next to its report) with no story call. Spoken lines come from cache/tts.
 //   --owner Name: whose roll it is. A genre that opts in (owner: true) may say "Name's week"; never for a person in a picture.
 //   node rushes.mjs cast <folder>      finds who is who (on this Mac only) and writes one face crop per person and a cast.json to fill in
@@ -15,7 +17,7 @@
 //   ingest (phone) -> describe (server, AI) -> story (server, AI) -> voice (server) -> cut (phone) -> render (server)
 import path from 'node:path';
 import { mkdir, writeFile, readFile, rm, access, rename } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { timer, ffmpeg } from './lib/ff.mjs';
 import { ingest } from './lib/ingest.mjs';
@@ -27,6 +29,7 @@ import { plainCard } from './lib/dress.mjs';
 import { castRoll, writeCast, readTags, bleepNames } from './lib/cast.mjs';
 import { finishNotes } from './lib/score.mjs';
 import { findHands, censorPieces, bleeps, muteNames, speakWithBleeps } from './lib/censor.mjs';
+import { pickBed, soundFile } from './lib/sounds.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(here, '.env')); } catch { /* the key may already be in the environment */ }
@@ -71,12 +74,13 @@ if (style.sfx) {
     }
   } catch { /* no effects folder yet: the style runs without them */ }
 }
-// A genre's own sounds: assets/genres/<id>/<name>-<recipe hash>.wav, made with ffmpeg from the recipe in its genre file the first time
-// (and again whenever the recipe changes), then kept. Written under another name first, so a reel made at the same time never reads half a file.
+// A genre's own sounds: a recording in assets/sfx/<id>/, or assets/genres/<id>/<name>-<recipe hash>.wav, made with ffmpeg from the recipe
+// in its genre file the first time (and again whenever the recipe changes), then kept. Written under another name first, so a reel made at
+// the same time never reads half a file.
 // Dress layers fire them by name; one that says `when` it fits is also offered to the writer and to the overload rotation.
 const own = {};
 for (const [n, e] of Object.entries(style.sounds ?? {})) {
-  const file = path.join(here, 'assets', 'genres', styleId, e.file ?? `${n}-${createHash('sha1').update(`${e.synth}|${e.secs ?? 2}`).digest('hex').slice(0, 8)}.wav`);
+  const file = soundFile(here, styleId, n, e); // a recording ({ file } in assets/sfx/<id>/) or a recipe ({ synth }): lib/sounds.mjs
   if (!await exists(file) && e.synth) {
     await mkdir(path.dirname(file), { recursive: true });
     const part = file.replace(/\.wav$/, `.${process.pid}.wav`);
@@ -104,6 +108,30 @@ const anchorFile = path.join(castFile ? path.dirname(castFile) : path.join(work,
 const anchors = castFile || cmd === 'cast' ? await readFile(anchorFile, 'utf8').then(JSON.parse, () => null) : null;
 if (castFile && !anchors) { console.error(`rushes: no anchors.json beside ${castFile}, so nothing says which face p1 is. Run node rushes.mjs cast <folder> and fill in the cast.json it writes`); process.exit(1); }
 const tags = castFile ? Object.fromEntries(Object.entries(readTags(JSON.parse(await readFile(castFile, 'utf8')))).filter(([p]) => p in anchors)) : null;
+
+// Music: your own song with --music (tempo found by listening, or given with --bpm), none with --music none, any track in beds.json
+// with --bed <file> (to try one in a reel), otherwise the style's track: one of its list per roll (pickBed in lib/sounds.mjs).
+// Chosen before anything is paid for, so a wrong --bed costs nothing.
+let bed = null;
+if (flag('music') === 'none') { /* no music */ } else if (flag('music')) {
+  const file = path.resolve(flag('music'));
+  const beat = flag('bpm') ? { bpm: Number(flag('bpm')), first: 0 } : await beatOf(file);
+  bed = { file, bpm: beat.bpm, start: Number(flag('music-start', beat.first)), credit: path.basename(file) };
+} else {
+  const beds = JSON.parse(await readFile(path.join(here, 'assets', 'music', 'beds.json'), 'utf8'));
+  const music = f => path.join(here, 'assets', 'music', f);
+  const b = flag('bed') ? Object.values(beds).flat().find(x => [x.file, path.basename(x.file)].includes(flag('bed'))) : pickBed(beds[style.bed], name, f => existsSync(music(f)));
+  if (flag('bed') && !(b && existsSync(music(b.file)))) throw new Error(b ? `${b.file} is not on this machine: sh tools/get-music.sh fetches the local tracks` : `no track "${flag('bed')}" in assets/music/beds.json`);
+  if (b) bed = { ...b, file: music(b.file) };
+}
+
+// --voice <Fish Audio id>: the narrator speaks with that Fish voice at speed 1 instead (a cast keeps its own voices), even with --safe-voices.
+// For trying a voice from out/audition.html on a saved plan: only the lines are paid for, about half a cent.
+if (flag('voice')) {
+  if (!/^[0-9a-f]{32}$/.test(flag('voice'))) throw new Error(`--voice takes a Fish Audio voice id (32 letters and digits), not "${flag('voice')}"`);
+  if (!style.voice) throw new Error(`the ${styleId} style has no narrator`);
+  style.voice = { ...style.voice, fish: { id: flag('voice'), speed: 1 }, safeFish: { id: flag('voice'), speed: 1 } };
+}
 
 const t = timer();
 let { items, skipped } = await ingest(folder, work);
@@ -189,22 +217,6 @@ if (style.voice) {
   t.skip();
   vo = await speakWithBleeps(speak, plan.beats.map(b => b.say), { ...style.voice, dir: path.join(work, 'vo') }, plan.beats.map(b => b.who), cast); // [bleep] is spoken as a bleep
   t.mark('voice');
-}
-
-// Music: your own song with --music (tempo found by listening, or given with --bpm), none with --music none, otherwise the style's track.
-let bed = null;
-if (flag('music') === 'none') { /* no music */ } else if (flag('music')) {
-  const file = path.resolve(flag('music'));
-  const beat = flag('bpm') ? { bpm: Number(flag('bpm')), first: 0 } : await beatOf(file);
-  bed = { file, bpm: beat.bpm, start: Number(flag('music-start', beat.first)), credit: path.basename(file) };
-} else {
-  try {
-    // A bed is one track or a list. From a list each roll gets one track (the same roll keeps it), and a track marked rare comes up for about one roll in ten.
-    const all = [JSON.parse(await readFile(path.join(here, 'assets', 'music', 'beds.json'), 'utf8'))[style.bed] ?? []].flat();
-    const h = [...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7), usual = all.filter(x => !x.rare), rare = all.filter(x => x.rare);
-    const b = rare.length && (h % 10 === 0 || !usual.length) ? rare[h % rare.length] : usual[h % usual.length];
-    if (b) bed = { ...b, file: path.join(here, 'assets', 'music', b.file) };
-  } catch { /* no music file: the reel is made without a bed */ }
 }
 
 // A song laid over a saved clip is muted: the timeline treats the clip as silent (no ducking, no music stop for it), the mix leaves it out.

@@ -3,8 +3,10 @@
 //   ElevenLabs (paid, cloud): used when ELEVENLABS_API_KEY is set, unless RUSHES_TTS=kokoro.
 //   Kokoro (free, local): used when there is no key, and as the automatic fallback if ElevenLabs fails.
 // A reel never mixes the two: if any ElevenLabs line fails, the whole reel is re-spoken locally.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, stat, rename } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pad } from './ingest.mjs';
 import { ffmpeg, probe, pool } from './ff.mjs';
 
@@ -19,24 +21,41 @@ export const cloudVoice = () => !!process.env.ELEVENLABS_API_KEY && process.env.
 // What spoke the last reel, for the report: { by, credits } (credits = ElevenLabs characters billed).
 export const voiceUse = { by: '', credits: 0 };
 
+// Every spoken line is kept in cache/tts under a hash of everything that shapes it (engine, voice, settings, text),
+// so a reel rendered again from a saved plan never pays for the same line twice. make(file) writes a new one.
+export const TTS_CACHE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cache', 'tts');
+export const ttsKey = parts => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32);
+async function remember(parts, ext, make) {
+  const file = path.join(TTS_CACHE, `${ttsKey(parts)}.${ext}`);
+  if (await stat(file).then(s => s.size > 0, () => false)) return file;
+  await mkdir(TTS_CACHE, { recursive: true });
+  const tmp = `${file.slice(0, -ext.length - 1)}.${process.pid}.tmp.${ext}`; // renamed into place only when whole, so a failed call leaves nothing behind
+  await make(tmp);
+  await rename(tmp, file);
+  return file;
+}
+const heard = async (file, age) => {
+  const p = await probe(file);
+  return { file, rate: Number(p.streams[0].sample_rate) || 44100, age, dur: Number(p.format.duration) / age };
+};
+
 async function eleven(lines, cfg, dir) {
   const { voiceId, model, age } = { ...ELEVEN, ...cfg };
   const out = await pool(lines, 3, async (line, i) => {
     if (!line) return null;
-    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
-      method: 'POST',
-      headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'content-type': 'application/json' },
-      body: JSON.stringify({ text: line, model_id: model }),
-      signal: AbortSignal.timeout(20000),
+    const file = await remember(['eleven', voiceId, model, line], 'mp3', async to => {
+      const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
+        method: 'POST',
+        headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'content-type': 'application/json' },
+        body: JSON.stringify({ text: line, model_id: model }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) throw new Error(`ElevenLabs said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
+      voiceUse.credits += Number(res.headers.get('character-cost')) || 0; // counted as it is spent, so a failed reel still shows what it cost
+      await writeFile(to, Buffer.from(await res.arrayBuffer()));
+      if (!(Number((await probe(to)).format.duration) > 0.2)) throw new Error('ElevenLabs returned an empty clip');
     });
-    if (!res.ok) throw new Error(`ElevenLabs said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
-    voiceUse.credits += Number(res.headers.get('character-cost')) || 0; // counted as it is spent, so a failed reel still shows what it cost
-    const file = path.join(dir, `vo-${pad(i)}.mp3`);
-    await writeFile(file, Buffer.from(await res.arrayBuffer()));
-    const p = await probe(file);
-    const dur = Number(p.format.duration);
-    if (!(dur > 0.2)) throw new Error('ElevenLabs returned an empty clip');
-    return { file, rate: Number(p.streams[0].sample_rate) || 44100, age, dur: dur / age };
+    return heard(file, age);
   });
   voiceUse.by = `elevenlabs ${voiceId} (${model})`;
   return out;
@@ -56,16 +75,16 @@ async function fish(lines, cfgs, dir) {
       body: JSON.stringify({ text: line, reference_id: id, format: 'mp3', normalize: true, latency: 'normal', prosody: { speed, volume: 0 } }),
       signal: AbortSignal.timeout(60000),
     });
-    let res = await call(process.env.RUSHES_FISH_MODEL || 's2.1-pro');
-    if (res.status === 402) res = await call('s2.1-pro-free'); // no API credit on the account yet
-    if (!res.ok) throw new Error(`Fish Audio said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
-    const file = path.join(dir, `vo-${pad(i)}.mp3`);
-    await writeFile(file, Buffer.from(await res.arrayBuffer()));
-    const p = await probe(file);
-    const dur = Number(p.format.duration);
-    if (!(dur > 0.2)) throw new Error('Fish Audio returned an empty clip');
-    voiceUse.credits += Buffer.byteLength(line); // Fish bills by UTF-8 byte
-    return { file, rate: Number(p.streams[0].sample_rate) || 44100, age: 1, dur };
+    const model = process.env.RUSHES_FISH_MODEL || 's2.1-pro';
+    const file = await remember(['fish', model, id, speed, line], 'mp3', async to => {
+      let res = await call(model);
+      if (res.status === 402) res = await call('s2.1-pro-free'); // no API credit on the account yet
+      if (!res.ok) throw new Error(`Fish Audio said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
+      await writeFile(to, Buffer.from(await res.arrayBuffer()));
+      if (!(Number((await probe(to)).format.duration) > 0.2)) throw new Error('Fish Audio returned an empty clip');
+      voiceUse.credits += Buffer.byteLength(line); // Fish bills by UTF-8 byte
+    });
+    return heard(file, 1);
   });
   voiceUse.by = `fish audio (${[...new Set(cfgs.filter(Boolean).map(c => c.fish.id.slice(0, 8)))].join(', ')})`;
   return out;
@@ -133,14 +152,11 @@ async function raw(lines, { voice, speed = 1, age = 1, eleven: cloud, fish: fish
       console.error(`${String(e.message).split('\n')[0]}. Using the local voice for this reel.`);
     }
   }
-  const tts = await loadVoice();
   const out = [];
   for (const [i, line] of lines.entries()) { // one at a time: the model already uses every core
     if (!line) { out.push(null); continue; }
-    const audio = await tts.generate(line, { voice: cfgs[i].voice, speed });
-    const file = path.join(dir, `vo-${pad(i)}.wav`);
-    await audio.save(file);
-    out.push({ file, rate: audio.sampling_rate, age, dur: audio.audio.length / audio.sampling_rate / age });
+    const file = await remember(['kokoro', process.env.RUSHES_TTS_DTYPE || 'fp32', cfgs[i].voice, speed, line], 'wav', async to => (await (await loadVoice()).generate(line, { voice: cfgs[i].voice, speed })).save(to));
+    out.push(await heard(file, age));
   }
   voiceUse.by = `kokoro ${[...new Set(cfgs.map(c => c.voice))].join(', ')}`;
   return out;

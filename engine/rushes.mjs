@@ -4,8 +4,9 @@
 //   node rushes.mjs make <folder> --style recap|oneline|nature|story|quandale|familyguy|tiktokvoice|roast
 //                                 [--music song.mp3|none [--bpm 120]] [--sub id] [--caps pill] [--no-riser] [--model sonnet|haiku|opus]
 //                                 [--effort low|medium|high] [--avoid id,id] [--used "title|word|line"]
-//                                 [--fresh] [--clean] [--name x] [--pack file.mjs]
+//                                 [--fresh] [--clean] [--name x] [--pack file.mjs] [--plan saved.plan.json]
 //   node rushes.mjs plan <folder> ...   same, but stops after the story and prints the plan (no video)
+//   --plan file: render a saved plan (every run saves one next to its report) with no story call. Spoken lines come from cache/tts.
 //
 // Stages, and where each one runs in the real app:
 //   ingest (phone) -> describe (server, AI) -> story (server, AI) -> voice (server) -> cut (phone) -> render (server)
@@ -103,7 +104,9 @@ const usesFish = fishVoice() && (style.voice?.fish || style.cast);
 const warm = style.voice && cmd === 'make' && !usesFish && (!cloudVoice() || style.voice.fish || style.cast) ? loadVoice().then(() => Math.round(performance.now() - loadStart)) : null;
 warm?.catch(() => {});
 
-const plan = await story(items, style, {
+// A saved plan skips the writer entirely: free, so the look of a reel can be worked on by rendering the same plan again.
+const planFile = flag('plan');
+const plan = planFile ? JSON.parse(await readFile(path.resolve(planFile), 'utf8')) : await story(items, style, {
   sub: subFlag, model, effort: flag('effort', 'high'),
   seed: Math.floor(Date.now() / 864e5), // a style with several variants moves to the next one each day
   used: flag('used', '').split('|').filter(Boolean),
@@ -111,6 +114,11 @@ const plan = await story(items, style, {
   avoid: flag('avoid', '').split(',').filter(Boolean),
   ...(pack.WRITER ? { writer: pack.WRITER } : {}),
 });
+if (planFile) { // a saved plan may come from another roll or be edited by hand: only usable items of this roll are shown
+  const ok = new Set(items.filter(i => i.desc && !i.desc.sensitive).map(i => i.id));
+  plan.beats = plan.beats.filter(b => (b.shots = (b.shots ?? []).filter(s => ok.has(s.item))).length || b.card?.kind);
+  if (!plan.beats.length) throw new Error(`${planFile} shows nothing from ${folder}`);
+}
 t.mark('story');
 await writeFile(path.join(work, 'plan.json'), JSON.stringify(plan, null, 2));
 await writeFile(path.join(work, 'items.json'), JSON.stringify(items.map(({ frames, file, ...keep }) => keep), null, 2));
@@ -168,6 +176,7 @@ const report = {
   sound_effects: tl.fx.map(e => `${e.t.toFixed(1)}s ${e.name}`), riser: !!tl.riser, music_stop: tl.music.some(m => m.gain === 0),
 };
 await writeFile(out.replace(/\.mp4$/, '.json'), JSON.stringify(report, null, 2));
+await writeFile(out.replace(/\.mp4$/, '.plan.json'), JSON.stringify(plan, null, 2)); // render it again with --plan
 
 console.log(`\nRUSHES  ${style.name} / ${plan.sub}  "${plan.title}"  ${tl.total.toFixed(1)} s`);
 console.log(`premise: ${plan.premise}`);

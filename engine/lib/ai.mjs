@@ -532,7 +532,7 @@ ${lines.join('\n')}`;
       silent: !style.voice, target, tail: style.look?.tail ?? 2, spineMax,
       captions: style.captions ?? 'all', captionMax: style.captionMax ?? 9, payoffSilent: !!style.payoffSilent, lineMax: style.lineMax ?? 13,
       cast, sfxNames: style.sfx ? sfx.map(x => x.name) : [], sfxPerBeat: style.sfx === 'overload' ? 3 : 1, you: !!style.you, swears: !!style.swears,
-      effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: tagged ? '' : name, label: !!style.label,
+      effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: tagged ? '' : name, label: !!style.label, labelRead: style.look?.labelRead ?? '',
       examples: examplesOf([DEFAULT_WRITER, style.outline, style.label ?? '', ...style.subs.map(s => s.shape)].join('\n\n')),
       tags, me: tagged ? name : '', // a tagged owner is checked like any tagged name (lib/cast.mjs nameIssues), not by ownerSlip
     },

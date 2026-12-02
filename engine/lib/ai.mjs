@@ -908,11 +908,13 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   // A roll with clips worth watching should not come out as a slideshow. A fallback is one moment told well: no clip count forces filler
   // into it, and no clip shows in more than two beats (a short clip told three times jumps back to its start).
   const good = usable.filter(i => i.kind === 'video' && (i.desc?.interest ?? 3) >= 3).length;
-  const shown = new Set(plan.beats.flatMap(b => itemsOf(b)).filter(i => i.kind === 'video').map(i => i.id)).size;
-  const need = Math.min(2, Math.ceil(good / 2)); // two: a story told with a few items is not a slideshow
+  // Counted in beats, not in different clips: one clip that is the whole story (its start as the hook, its moment as the payoff) is no
+  // slideshow, and asking for a second clip put one in that did not belong to the story.
+  const shown = plan.beats.filter(b => itemsOf(b).some(i => i.kind === 'video')).length;
+  const need = Math.min(2, Math.ceil(good / 2));
   const beatsOf = id => plan.beats.filter(b => itemsOf(b).some(x => x.id === id)).length, thrice = fallback && usable.find(i => beatsOf(i.id) > 2);
   if (thrice) out.push(`${thrice.id} shows in ${beatsOf(thrice.id)} beats. A plain reel shows a clip twice at most: the hook and the payoff`);
-  if (!fallback && good >= 3 && shown < need) out.push(`only ${shown} of the roll's ${good} good clips are in the plan. Tell the story with at least ${need} clips that belong to it: a reel of stills is a slideshow`);
+  if (!fallback && good >= 3 && shown < need) out.push(`only ${shown} of the plan's beats show a clip, and the roll has ${good} good ones. Show a clip that belongs to the story in at least ${need} beats: a reel of stills is a slideshow`);
   out.push(...planPace(plan, usable, arguments[2])); // pacing: beats, labels and shots the reel has time for (lib/pace.mjs)
   return out;
 }

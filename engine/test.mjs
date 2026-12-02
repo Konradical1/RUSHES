@@ -838,8 +838,10 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
   const vs = [1, 2, 3].map(k => ({ id: `v${k}`, kind: 'video', dur: 6, file: `v${k}.mov`, taken: `2026-11-2${k}T10:00`, epoch: k, origin: 'camera', desc: desc({ kind: 'video', moments: [{ t0: 1, t1: 4, what: 'swings' }] }) }));
   const one = { premise: 'Someone swings at a ball in the garden.', spine: ['v3'], sub: 'record', title: 'The Swing', end_card: '', beats: [beat('hook', '', 'One morning, in the garden.', [['v3', 0]]), beat('setup', '', 'They try once.', [['v3', 1]]), beat('payoff', 'therefore', 'Then they swing.', [['v3', 3]])] };
   const lf = brief(vs, tc, { sub: 'record' }).limits, lcase = brief(vs, tc).limits, found = lint(repair(one, vs, lf), vs, lf).join('\n');
-  assert.ok(/v3 shows in 3 beats/.test(found) && !/good clips/.test(found), found);
-  assert.match(lint(repair(one, vs, lcase), vs, lcase).join('\n'), /only 1 of the roll's 3 good clips/);
+  assert.ok(/v3 shows in 3 beats/.test(found) && !/slideshow/.test(found), found);
+  // the full variant: one clip told in several beats is no slideshow (no second clip is forced in); a single clip beat is
+  assert.doesNotMatch(lint(repair(one, vs, lcase), vs, lcase).join('\n'), /slideshow/);
+  assert.match(lint(repair({ ...one, beats: one.beats.slice(0, 1) }, vs, lcase), vs, lcase).join('\n'), /only 1 of the plan's beats show a clip/);
   const at = (id, kind, h, over = {}) => ({ id, kind, dur: kind === 'video' ? 8 : 0, taken: `2026-11-24T${String(h).padStart(2, '0')}:00`, place: 'place A', desc: desc({ kind, moments: kind === 'video' ? [{ t0: 1, t1: 3, what: 'w' }] : [], ...over }) });
   const back = [at('a', 'video', 9), at('b', 'photo', 12), at('c', 'video', 20)];
   assert.deepEqual([tc.fits(back).sub, tc.fits([at('a', 'video', 9, { heard: [{ t0: 1, t1: 2, text: 'You will never land it' }] }), ...back.slice(1)]).sub], ['record', 'case']);

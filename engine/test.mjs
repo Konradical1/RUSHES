@@ -369,6 +369,12 @@ for (const f of [{ x: 100, y: 400, w: 880, h: 1100 }, { x: 100, y: 700, w: 880, 
 assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(observed), ['observed Monday, 10 PM', 'observed Tuesday, 7 PM', 'observed Tuesday, 7 AM']);
 assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(t => hourOf(t).toUpperCase()), ['10 PM', '7 PM', '7 AM']);
 
+// every genre face is registered under its own name (text.mjs): a word in it measures other than the fallback, and Jost's weight axis works
+const fw = font => { const c = createCanvas(8, 8).getContext('2d'); c.font = font; return c.measureText('Mission objective').width; };
+for (const fam of ['Courier Prime', 'IBM Plex Sans Condensed', 'Passion One', 'Jost', 'Kaushan Script', 'Lilita One', 'Barlow Condensed', 'Londrina Solid'])
+  assert.notEqual(fw(`100px "${fam}", "Helvetica Neue", Arial, sans-serif`), fw('100px "Helvetica Neue", Arial, sans-serif'), fam);
+assert.ok(fw('300 100px "Jost"') < fw('800 100px "Jost"'), 'Jost is one variable file: a heavier weight is wider');
+
 // ffmpeg, whisper and the Swift tools read other people's files: no key of any kind reaches them
 const keys = { SUPABASE_SERVICE_ROLE_KEY: 'x', SUPABASE_URL: 'x', S3_ACCESS_KEY_ID: 'x', S3_SECRET_ACCESS_KEY: 'x', ANTHROPIC_API_KEY: 'x', FISH_API_KEY: 'x', GH_TOKEN: 'x' };
 const before = { ...process.env };

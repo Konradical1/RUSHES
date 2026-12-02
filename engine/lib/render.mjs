@@ -387,7 +387,9 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
       }
     }
   });
-  graph.push(`${tl.shots.map((_, i) => `[v${i}]`).join('')}concat=n=${tl.shots.length}:v=1:a=0[cat]`);
+  // concat hands out microsecond timestamps rounded per shot, so a frame after a cut can sit 1 µs before a layer's first frame: that layer
+  // then came a frame late (a one-frame layer never). Back on whole frames, every layer starts on its own frame.
+  graph.push(`${tl.shots.map((_, i) => `[v${i}]`).join('')}concat=n=${tl.shots.length}:v=1:a=0,settb=1/${FPS}[cat]`);
   let last = 'cat';
   if (look.fade) {
     graph.push(`[cat]fade=t=out:st=${sec(Math.max(0, tl.total - 0.6))}:d=0.6[faded]`); // no fade in: a black first frame is a black thumbnail

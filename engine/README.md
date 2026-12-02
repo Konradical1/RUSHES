@@ -83,14 +83,24 @@ Example lines in an outline go in quotes inside brackets (`("Tensions rise.")`) 
 
 ```js
 { t0, t1, x, y,              // seconds on the reel, top-left corner on the 1080 x 1920 frame
-  image,                     // a canvas, with enter: 'cut' | 'pop' | 'slide' (from: 'left' | 'right' | 'top' | 'bottom') | 'fade' | 'slam'
+  image,                     // a canvas, with enter: any of ENTRANCES (below), 'cut' by default; from, dist, scale tune it
   frames,                    // or a list of same-size canvases that play once from t0 (loop: true repeats them); the last holds
   over: false,               // true: above the captions
-  exit: 'fade',              // optional; otherwise gone on the frame
-  sound: 'name' }            // optional effect fired at t0
+  exit: 'rise',              // optional: any of ENTRANCES played out with IN, or 'cut'; by default a 4-frame fade (none on a cut)
+  sound: 'name',             // optional effect, fired on the entrance's contact frame (soundAt: n for your own frames)
+  group, name, blur }        // optional: parts of one graphic (stagger), a name for the motion report, blur: false
 ```
+A layer may instead be `tint('dim', { t0, t1 })`: a full-screen flash, dim, grey or vignette done by ffmpeg under every layer.
 
-`lib/dress.mjs` has the pieces, on `@napi-rs/canvas` (fonts: `TikTok Sans` and `League Gothic`): `text(str, st)` (textCanvas options plus `color: [top, bottom]` for a gradient and `shear` for a lean), `shear(canvas, k)`, `panel({ w, h, color, radius, border, borderColor })`, `bar({ w, h, from, to, frames, color, low, back, border, skew })` (a draining health bar, `{ frames }`), `counter({ from, to, frames, st, format })`, `typewriter(str, st, { cps })` (one line), `lowerThird({ title, sub, color, w })`, `stamp(str, { color, size, angle })` (slams in), `plainCard(card)`, and `createCanvas`, `loadImage`, `W`, `H`, `SAFE` (the area the apps leave clear: x 160-920, y 290-1250). The helpers that animate return `{ frames }` or `{ image, enter }`, so a layer is `{ ...stamp('CASE CLOSED'), x, y, t0, t1 }`.
+`lib/dress.mjs` has the pieces, on `@napi-rs/canvas` (fonts: `TikTok Sans` and `League Gothic`): `text(str, st)` (textCanvas options plus `color: [top, bottom]` for a gradient and `shear` for a lean), `shear(canvas, k)`, `panel({ w, h, color, radius, border, borderColor })`, `bar({ w, h, from, to, frames, color, low, back, border, skew })` (a draining health bar, `{ frames }`), `counter({ from, to, frames, st, format })`, `typewriter(str, st, { cps })` (one line), `lowerThird({ title, sub, color, w })`, `stamp(str, { color, size, angle, rough })` (slams in), `plate(str, st, { fill, radius, tab, tabW })`, `inked(canvas, { seed, offset, dropout })`, `tint(kind, { t0, t1, amount })`, `stagger(parts, gap)`, `crowded(layers)`, `plainCard(card)`, and `createCanvas`, `loadImage`, `W`, `H`, `SAFE` (the area the apps leave clear: x 160-920, y 290-1250). The helpers that animate return `{ frames }` or `{ image, enter }`, so a layer is `{ ...stamp('CASE CLOSED'), x, y, t0, t1 }`.
+
+### Motion and the kit
+
+Every move uses four curves from `lib/text.mjs` (re-exported by `lib/dress.mjs`): `OUT` for anything arriving, `HIT` for slams and bands, `IN` for anything leaving, `MOVE` for something already on screen; `backOut(o)` and `spring()` for the rare overshoot (`SETTLE`, `SPRING`). Nothing is linear. `ENTRANCES` are `cut`, `fade`, `pop` (4 % over at most), `slam` (from 1.4 times its size), `slide` (from its edge or `dist` px, never past its place), `rise`, `drift`, `wipe`, `band`, `zoom`, `track` and `type`; each has its frames in and out (`inFrames(px)` for a slide) and a contact frame where its sound fires (slam 2, pop 2, rise 3, band 3). An exit is the same move run backwards with `IN` and ends on the layer's `t1`; a layer with none fades in 4 frames, except on a picture cut, at the reel's end, for a full-frame card, or while its own frames still play. Motion blur is drawn at a 180 degree shutter and averaged in floats; every distinct canvas is encoded once.
+
+One thing moves at a time: `stagger(parts)` starts the parts of one graphic 2 frames apart as one entrance, and every render prints `motion: N entrances within 6 frames of an unrelated one` (it only reports). `tint(kind, { t0, t1 })` adds a flash (0.45, 0.2, 0.08 over three frames; at most 3 a reel, 1 s apart), `dim`, `grey` or `vignette`, eased in and out. `look.gradeOf(shot, tl)` grades one shot and may add `effects` (a `freeze` with `hold: Infinity` and a `grey` under an end screen); `look.cardGrain` (4) is the grain on drawn cards. `text()` takes `tracking`, `outline`, `outlineColor` and `drop: true`; `plate(str, st, { fill, tab })` pads words by the house rule; `stamp(str, { rough: true })` prints it by hand.
+
+`node tools/motion-demo.mjs` renders every entrance and exit with its name, a staggered graphic, then the tints, to `out/motion-demo.mp4` (free, about 8 s).
 
 The first version (`packs/`) won a blind contest between four joke formulas and still came out quirky and hard to follow on real viewing. It is kept for reference only.
 

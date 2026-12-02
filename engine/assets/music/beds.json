@@ -1,16 +1,60 @@
 {
   "recap": [
-    {"file": "scheming-weasel-faster.m4a", "bpm": 168, "start": 0.023, "credit": "\"Scheming Weasel (faster version)\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
-    {"file": "run-amok.m4a", "bpm": 148, "start": 1.66, "credit": "\"Run Amok\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
-    {"file": "cipher.m4a", "bpm": 150, "start": 13.62, "credit": "\"Cipher\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
-    {"file": "investigations.m4a", "bpm": 95, "start": 0.035, "credit": "\"Investigations\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
-    {"file": "monkeys-spinning-monkeys.m4a", "bpm": 144, "start": 0.046, "rare": true, "credit": "\"Monkeys Spinning Monkeys\" by Kevin MacLeod (incompetech.com), CC BY 4.0"}
+    {"file": "punk.m4a", "bpm": 80, "start": 0.012, "credit": "\"Punk\" by HoliznaCC0 (freemusicarchive.org), CC0"},
+    {"file": "caught-in-the-beat.m4a", "bpm": 80, "start": 0.383, "credit": "\"Caught In The Beat\" by Broke For Free (Free Music Archive), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), cut and levelled"},
+    {"file": "after-party.m4a", "bpm": 120, "start": 0.012, "credit": "\"After Party\" by Loyalty Freak Music (freemusicarchive.org), CC0"},
+    {"file": "50-over-the-speed-limit.m4a", "bpm": 140, "start": 0, "credit": "\"50 Over The Speed Limit\" by HoliznaCC0 (freemusicarchive.org), CC0"},
+    {"file": "cant-stop-my-feet.m4a", "bpm": 130, "start": 0, "credit": "\"Can't Stop My Feet !\" by Loyalty Freak Music (freemusicarchive.org), CC0"}
   ],
-  "oneline": {"file": "sneaky-snitch.m4a", "bpm": 87, "start": 0.023, "credit": "\"Sneaky Snitch\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
-  "story": {"file": "fluffing-a-duck.m4a", "bpm": 122, "start": 0.023, "credit": "\"Fluffing a Duck\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
-  "nature": {"file": "morning-mood.m4a", "bpm": 0, "start": 0, "credit": "Grieg, Peer Gynt Suite No. 1, \"Morning Mood\", Musopen Symphony recording, public domain"},
-  "quandale": {"file": "spazzmatica-polka.m4a", "bpm": 140, "start": 0.023, "credit": "\"Spazzmatica Polka\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
-  "roast": {"file": "vicious.m4a", "bpm": 80, "start": 0.023, "credit": "\"Vicious\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
+  "oneline": [
+    {"file": "make-funk.m4a", "bpm": 99, "start": 0, "credit": "\"Make Funk\" by HoliznaCC0 (freemusicarchive.org), CC0"},
+    {"file": "monarch-of-the-street.m4a", "bpm": 99, "start": 0.012, "credit": "\"Monarch of the street\" by Loyalty Freak Music (freemusicarchive.org), CC0"},
+    {"file": "no-cadillac.m4a", "bpm": 140, "start": 0, "credit": "\"No Cadillac\" by Loyalty Freak Music (freemusicarchive.org), CC0"},
+    {"file": "unwind.m4a", "bpm": 95, "start": 0.012, "credit": "\"Unwind\" by HoliznaCC0 (freemusicarchive.org), CC0"},
+    {"file": "simple-hop.m4a", "bpm": 133, "start": 0.012, "credit": "\"Simple Hop\" by Broke For Free (Free Music Archive), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), cut and levelled"}
+  ],
+  "tiktokvoice": [
+    {"file": "windows-down.m4a", "bpm": 110, "start": 0, "credit": "\"Windows Down\" by HoliznaCC0 (freemusicarchive.org), CC0"},
+    {"file": "summer-pride.m4a", "bpm": 85, "start": 0.012, "credit": "\"Summer Pride\" by Loyalty Freak Music (freemusicarchive.org), CC0"},
+    {"file": "bubbles.m4a", "bpm": 130, "start": 0.012, "credit": "\"Bubbles ( Lofi , Bright , Relaxed )\" by HoliznaCC0 (freemusicarchive.org), CC0"},
+    {"file": "beach.m4a", "bpm": 80, "start": 0, "credit": "\"Beach\" by Loyalty Freak Music (freemusicarchive.org), CC0"},
+    {"file": "hooptie.m4a", "bpm": 80, "start": 0, "credit": "\"Hooptie With The Windows Down\" by HoliznaCC0 (freemusicarchive.org), CC0"}
+  ],
+  "story": [
+    {"file": "afterglow.m4a", "bpm": 98, "start": 0.012, "credit": "Music - \"Afterglow\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
+    {"file": "local/home-was-you.m4a", "bpm": 100, "start": 0.012, "credit": "'Home Was You' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)"},
+    {"file": "little-tomcat.m4a", "bpm": 94, "start": 0.012, "credit": "Music - \"Little Tomcat\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ (CC BY 4.0 on his site) · Edited"},
+    {"file": "life-on-cassette.m4a", "bpm": 81, "start": 0.221, "credit": "\"Life On Cassette\" by HoliznaCC0 (freemusicarchive.org), CC0"},
+    {"file": "handymans-lament.m4a", "bpm": 92, "start": 0, "rare": true, "credit": "Music - \"The Handyman's Lament\" (no vocals) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ (CC BY 4.0 on his site) · Edited"}
+  ],
+  "familyguy": [
+    {"file": "urban-gentry.m4a", "bpm": 100, "start": 0.023, "credit": "\"The Urban Gentry\" by JMHBM (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
+    {"file": "local/big-swing-band.m4a", "bpm": 118, "start": 0, "credit": "Music - \"Big Swing Band\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
+    {"file": "swing-party.m4a", "bpm": 120, "start": 0, "credit": "\"Swing Party\" by JMHBM (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
+    {"file": "swing-out.m4a", "bpm": 115, "start": 0.012, "credit": "\"Swing Out\" by Mr Smith (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"}
+  ],
+  "nature": [
+    {"file": "morning-mood.m4a", "bpm": 0, "start": 0, "credit": "Grieg, Peer Gynt Suite No. 1, \"Morning Mood\", Musopen Symphony recording, public domain"},
+    {"file": "in-the-steppes.m4a", "bpm": 0, "start": 0, "credit": "Borodin, \"In the Steppes of Central Asia\", Musopen Symphony recording (2012), public domain"},
+    {"file": "vltava.m4a", "bpm": 0, "start": 0, "credit": "Smetana, Má vlast, \"Vltava\" (The Moldau), Musopen Symphony recording (2012), public domain"},
+    {"file": "hebrides.m4a", "bpm": 0, "start": 0, "credit": "Mendelssohn, \"The Hebrides\" (Fingal's Cave) Overture, Op. 26, Musopen Symphony recording (2012), public domain"},
+    {"file": "italian-andante.m4a", "bpm": 0, "start": 0, "credit": "Mendelssohn, Symphony No. 4 \"Italian\", II. Andante con moto, Musopen Symphony recording (2012), public domain"},
+    {"file": "brahms-allegretto.m4a", "bpm": 0, "start": 0, "credit": "Brahms, Symphony No. 2, III. Allegretto grazioso, Musopen Symphony recording (2012), public domain"}
+  ],
+  "quandale": [
+    {"file": "pantheon.m4a", "bpm": 106, "start": 0, "credit": "\"Pantheon\" by HoliznaCC0 (freemusicarchive.org), CC0"},
+    {"file": "semper-fidelis.m4a", "bpm": 117, "start": 0.36, "credit": "Sousa, \"Semper Fidelis\", performed by the United States Marine Band (2016), public domain (work of the US government)"},
+    {"file": "wolf.m4a", "bpm": 150, "start": 0, "credit": "\"WOLF\" by HoliznaCC0 (freemusicarchive.org), CC0"},
+    {"file": "trap-monopoly.m4a", "bpm": 136, "start": 0.012, "credit": "\"Trap Monopoly (Instrumental)\" by Robbero (ccmixter.org), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), cut and levelled"},
+    {"file": "phonk-ish.m4a", "bpm": 85.8, "start": 0, "credit": "\"Phonk ish\" by HoliznaCC0 (freemusicarchive.org), CC0"}
+  ],
+  "roast": [
+    {"file": "make-funk.m4a", "bpm": 99, "start": 0, "credit": "\"Make Funk\" by HoliznaCC0 (freemusicarchive.org), CC0"},
+    {"file": "crunchy-funk.m4a", "bpm": 110, "start": 0.012, "credit": "\"Crunchy Funk\" by Mr Smith (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
+    {"file": "touch-of-funk.m4a", "bpm": 130, "start": 0.012, "credit": "\"Touch of Funk\" by JMHBM (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
+    {"file": "struttin-while-cussin.m4a", "bpm": 87, "start": 0.012, "credit": "\"Struttin' While Cussin'\" by legacyAlli (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
+    {"file": "chi-town-funk.m4a", "bpm": 106, "start": 0, "credit": "\"Chi Town Funk\" by Mr Smith (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"}
+  ],
   "truecrime": [
     {"file": "local/intervention-no-melody.m4a", "bpm": 100, "start": 0.012, "credit": "\"Intervention (No Piano Melody)\" by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)"},
     {"file": "under-suspicion.m4a", "bpm": 131, "start": 0.255, "credit": "\"Under Suspicion\" by Lee Rosevere, from Music For Podcasts - Serious, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), freemusicarchive.org (edited)"},

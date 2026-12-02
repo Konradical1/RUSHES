@@ -30,6 +30,7 @@ import { castRoll, writeCast, readTags, bleepNames } from './lib/cast.mjs';
 import { finishNotes } from './lib/score.mjs';
 import { findHands, censorPieces, bleeps, muteNames, speakWithBleeps } from './lib/censor.mjs';
 import { pickBed, soundFile } from './lib/sounds.mjs';
+import { pace } from './lib/pace.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(here, '.env')); } catch { /* the key may already be in the environment */ }
@@ -222,12 +223,14 @@ if (style.voice) {
 // A song laid over a saved clip is muted: the timeline treats the clip as silent (no ducking, no music stop for it), the mix leaves it out.
 for (const m of muted) m.item.hasAudio = false;
 const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: !has('no-riser') });
+const planCut = { ...plan, beats: tl.beats }; // the beats as the timeline cut them (a chat that shared a beat is a beat of its own): tl's b indexes these
 for (const s of tl.shots) if (muted.some(m => m.item.id === s.item)) s.vol = 0;
+style.mix?.(tl, planCut); // a genre's own say on the sound (README, "Pacing")
 const uploadBytes = await cut(tl, path.join(work, 'pieces'));
 // A rude gesture: its hand turns to a mosaic on the piece itself (still the phone), and a bleep plays as it comes up.
 // A name said in a clip: the clip's sound goes quiet over that line, with a bleep.
 const censored = await censorPieces(tl, items);
-tl.fx.push(...await bleeps(censored, plan), ...await muteNames(tl, items, plan, style.look.clipVol));
+tl.fx.push(...await bleeps(censored, planCut), ...await muteNames(tl, items, planCut, style.look.clipVol));
 t.mark('cut');
 
 // The genre's dressing: layers over the footage, drawn from the finished timeline (README, "Genre files").
@@ -235,8 +238,8 @@ if (style.dress) {
   const byId = new Map(items.map(i => [i.id, i]));
   try {
     tl.layers = (await style.dress({
-      W: 1080, H: 1920, total: tl.total, plan, owner, look: style.look, facts: facts(items.filter(i => i.desc && !i.desc.sensitive)),
-      shots: tl.shots.map(s => ({ t0: s.t0, dur: s.dur, kind: s.kind, b: s.b, beat: plan.beats[s.b], item: byId.get(s.item) ?? null, start: s.start ?? 0, hook: s.hook, payoff: s.payoff, faces: s.faces ?? [], effects: s.effects ?? [], card: s.card ?? null })),
+      W: 1080, H: 1920, total: tl.total, plan: planCut, owner, look: style.look, facts: facts(items.filter(i => i.desc && !i.desc.sensitive)),
+      shots: tl.shots.map(s => ({ t0: s.t0, dur: s.dur, kind: s.kind, b: s.b, beat: planCut.beats[s.b], item: byId.get(s.item) ?? null, start: s.start ?? 0, hook: s.hook, payoff: s.payoff, faces: s.faces ?? [], effects: s.effects ?? [], card: s.card ?? null })),
       lines: tl.vos.map(v => ({ t0: v.t0, t1: v.t0 + v.dur, text: v.text, who: v.who, b: v.b })),
       captions: tl.texts.map(x => ({ ...x })),
     })) ?? [];
@@ -244,13 +247,16 @@ if (style.dress) {
     console.error(`the ${styleId} dressing failed (${String(e?.message ?? e).split('\n')[0]}): the reel is made without it`);
     tl.layers = [];
   }
-  tl.layers = tl.layers.filter(l => (l.image || l.frames?.length) && l.t1 > l.t0); // a layer with nothing to show, or no time on screen, is dropped
+  tl.layers = tl.layers.filter(l => l.tint || ((l.image || l.frames?.length) && l.t1 > l.t0)); // a layer with nothing to show, or no time on screen, is dropped (a tint shows the footage itself)
   { const { soundTime } = await import('./lib/text.mjs'); for (const l of tl.layers) { const e = own[l.sound] ?? sfx[l.sound]; if (e) tl.fx.push({ ...e, name: l.sound, t: soundTime(l) }); } } // a layer's sound fires on the frame it lands (its entrance's contact frame)
 }
 
+// Every text against its reading time, and the pacing rules the reel still breaks (lib/pace.mjs).
+const paced = pace(tl, style.look);
+
 await mkdir(path.join(here, 'out'), { recursive: true });
 const out = path.join(here, 'out', `${name}-${styleId}-${plan.sub}.mp4`);
-await render(tl, { dir: path.join(work, 'render'), out, look: style.look, bed, ...(style.drawCard ? { drawCard: async (card, c) => { try { return await style.drawCard(card, { ...c, owner, plan }); } catch (e) { console.error(`the ${styleId} card failed (${String(e?.message ?? e).split('\n')[0]}): a plain card instead`); return plainCard(card); } } } : {}) });
+await render(tl, { dir: path.join(work, 'render'), out, look: style.look, bed, ...(style.drawCard ? { drawCard: async (card, c) => { try { return await style.drawCard(card, { ...c, owner, plan: planCut }); } catch (e) { console.error(`the ${styleId} card failed (${String(e?.message ?? e).split('\n')[0]}): a plain card instead`); return plainCard(card); } } } : {}) });
 t.mark('render');
 
 const WHERE = { ingest: 'phone', describe: 'server, AI', story: 'server, AI', voice: 'server', cut: 'phone', render: 'server' };
@@ -267,6 +273,7 @@ const report = {
   sound_effects: tl.fx.map(e => `${e.t.toFixed(1)}s ${e.name}`), riser: !!tl.riser, music_stop: tl.music.some(m => m.gain === 0),
   shot_effects: tl.shots.flatMap(s => (s.effects ?? []).map(e => `${(s.t0 + e.at).toFixed(1)}s ${e.kind}${e.hard ? ' (pace)' : ''}`)),
   cards: tl.shots.filter(s => s.kind === 'card').map(s => `${s.t0.toFixed(1)}s ${s.card.kind}: ${s.card.text}`), dress_layers: (tl.layers ?? []).length, owner: owner || null,
+  pace_breaks: paced.breaks, talk_share: paced.talk, texts: paced.texts, // texts: when each was up (at, up) and how long it needed to be read (need, or 'spoken')
   // notes v7: what code did with them (no face numbers, no names but the ones typed into the cast list)
   funny: items.filter(i => i.desc?.funny_score).sort((a, b) => b.desc.funny_score - a.desc.funny_score).map(i => `${i.id} ${i.desc.funny_score} (${i.desc.funny_raw}) ${i.desc.funny_why ?? ''}`.trim()),
   filters: items.filter(i => i.desc?.filter).map(i => i.id),
@@ -287,6 +294,7 @@ console.log(`${'total'.padEnd(9)}${String(total).padStart(6)}`);
 if (voiceLoadMs) console.log(`(narrator model load, once per server start: ${voiceLoadMs} ms)`);
 console.log(`upload from phone: ${(uploadBytes / 1e6).toFixed(1)} MB   music: ${bed ? bed.credit : 'none'}`);
 console.log(`${cost()}${voiceUsd() ? `; voice $${voiceUsd().toFixed(4)}` : ''}`);
+console.log(paced.breaks.length ? `pacing breaks:\n${paced.breaks.map(x => `  ${x}`).join('\n')}` : 'pacing: clean');
 if (plan.drafts > 1 || plan.issues?.length) console.log(`story drafts: ${plan.drafts}${plan.issues?.length ? `, still breaks: ${plan.issues.join(' | ')}` : ', rule check clean'}`);
 if (voiceUse.by) console.log(`narrator: ${voiceUse.by}${voiceUse.credits ? `, ${voiceUse.credits} ${voiceUse.by.startsWith('fish') ? 'Fish Audio bytes' : 'ElevenLabs credits'}` : ''}`);
 if (skipped.length) console.log('skipped files:', skipped.map(s => `${s.name} (${s.why})`).join(', '));

@@ -1,0 +1,94 @@
+// PACING (research: pacing.md, which rules every time number). Fast eyes, slow words. Two checks, both in plain sentences:
+//   planPace(plan, usable, limits)  the plan before any voice (P1 to P5). lint() in ai.mjs adds them, so the writer gets one rewrite.
+//   pace(tl, look)                  the finished timeline (T1 to T10), and how long every text was up against how long it needed.
+// timeline() in render.mjs builds each beat to these rules and repairs what it can (talk share, length) by laying the reel out again;
+// pace() reports what is left. Nothing is fixed silently.
+import { readTime, glanceable, reads, shown, saysOf, SHOT_MIN, STILL_MIN, PRE_PAYOFF, POST_PAYOFF } from './text.mjs';
+import { chatNeed } from './dress.mjs';
+
+export const REEL = { min: 12, max: 40 }; // seconds a finished reel may run; narrated genres usually land between 18 and 30
+export const GAP_MAX = 0.9; // the most air between lines the talk-share repair adds
+const WPS = 2.5; // ponytail: one narrator rate (documentary voice-over) for estimates before any voice; the timeline uses the real lines
+const EVENTS_MAX = 4, WPS_MAX = 4.5; // things arriving in any one second; words a second of any line (a genre sets look.wpsMax lower)
+const words = s => (shown(String(s ?? '')).match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length;
+const s2 = x => +x.toFixed(2);
+
+// P1 more middle beats than the roll can carry (3 short, 4 full; never fewer than the brief's own beat count allows), P2 a label under a
+// line that says something else and is too long to glance at, P3 more shots than the line has time for (1.6 s each), P5 a middle beat that
+// is neither set-up, turn nor montage. P4 (the word budget) is lint()'s own check. A caption style is music-led: none of these apply.
+export function planPace(plan, usable, { silent = false, maxBeats = 0, spineMax = 4 } = {}) {
+  if (silent) return [];
+  const out = [], beats = plan.beats, where = i => (i === 0 ? 'the hook' : i === beats.length - 1 ? 'the payoff' : `beat ${i + 1}`);
+  const middle = beats.slice(1, -1).filter(b => !b.card?.kind && b.role !== 'montage').length, most = Math.max(spineMax >= 4 ? 4 : 3, maxBeats - 4);
+  if (middle > most) out.push(`${middle} beats between the hook and the payoff. Keep ${most}: the set-up, the turn and what leads to the payoff`);
+  beats.forEach((b, i) => {
+    if (b.label && b.say && !reads(b.say, b.label) && !glanceable(b.label)) out.push(`${where(i)}: the label "${b.label}" is ${shown(b.label).length} characters under a line that says something else. Keep it to 3 words and 16 characters, or have the line say it`);
+    const est = 0.6 + words(b.say) / WPS, fit = Math.max(1, Math.floor(est / SHOT_MIN));
+    if (b.say && b.role !== 'montage' && (b.shots ?? []).length > fit) out.push(`${where(i)}: ${b.shots.length} shots under a line spoken in about ${est.toFixed(1)} s. Each shot needs 1.6 s: list ${fit}`);
+    if (i && i < beats.length - 1 && b.role && !['setup', 'turn', 'montage'].includes(b.role)) out.push(`${where(i)}: is a ${b.role} in the middle of the reel. A middle beat is a setup, a turn or the montage; if it is none, cut it`);
+  });
+  return out;
+}
+
+// Every text on screen against its reading time, then T1 to T10. Text the voice reads out (75 % of its words in a line over it) needs no
+// time of its own; a layer marked read: 'chrome' (HUD furniture that sits still or only counts) needs none either.
+export function pace(tl, look = {}) {
+  const out = [], lines = tl.vos.map(v => ({ t0: v.t0, t1: v.t0 + v.dur, text: v.text, b: v.b }));
+  const spoken = (str, t0, t1) => lines.some(l => l.t0 < t1 && l.t1 > t0 && reads(l.text, str));
+  const texts = [];
+  const add = (kind, text, t0, t1, need, more = {}) => texts.push({ kind, text, t0, t1, need: spoken(text, t0, t1) ? null : need, ...more });
+  // captions: one entry per line, its groups one after the other
+  const byLine = new Map();
+  for (const x of tl.texts) { const k = x.line ?? x; byLine.set(k, [...(byLine.get(k) ?? []), x]); }
+  for (const gs of byLine.values()) add(gs[0].role, gs.map(g => g.text).join(' '), gs[0].t0, gs.at(-1).t1, gs[0].spoken ? null : readTime(gs.map(g => g.text).join(' ')));
+  for (const s of tl.shots.filter(x => x.kind === 'card')) {
+    if (s.card.kind === 'chat') add('chat', s.card.lines.join(' / '), s.t0, s.t0 + s.dur, chatNeed(s.card.lines), { required: true });
+    else if (s.card.text) add('card', s.card.text, s.t0, s.t0 + s.dur, Math.max(1.5, readTime(s.card.text, { caps: true })), { required: true });
+  }
+  for (const l of (tl.layers ?? []).filter(x => !x.tint && x.read !== 'chrome')) {
+    const says = saysOf(l.frames?.at(-1) ?? l.image), t1 = Math.min(l.t1, tl.total);
+    if (says) add('dress', says, l.t0, t1, readTime(says, { typed: (l.enter?.kind ?? l.enter) === 'type' }), { required: l.read === 'required' });
+  }
+  texts.sort((a, b) => a.t0 - b.t0);
+  // T1 text up shorter than its reading time
+  for (const x of texts) if (x.need != null && x.t1 - x.t0 < x.need - 0.02) out.push(`"${x.text}" is up ${(x.t1 - x.t0).toFixed(2)} s at ${x.t0.toFixed(1)} s and needs ${x.need.toFixed(2)} s to be read`);
+  // T2 a chat or a card read while a line says something else
+  for (const x of texts.filter(y => y.required && y.need != null && !glanceable(y.text))) {
+    const l = lines.find(y => y.t0 < x.t0 + x.need - 0.05 && y.t1 > x.t0 && !reads(y.text, x.text));
+    if (l) out.push(`"${l.text}" is spoken over "${x.text}" while it is being read (${x.t0.toFixed(1)} to ${(x.t0 + x.need).toFixed(1)} s)`);
+  }
+  // T3 a shot too short to take in: 1.6 s under a line or text, 1.2 s for anything (a music-led reel's plain photos may flash by)
+  for (const s of tl.shots) {
+    const talked = lines.some(l => l.t0 < s.t0 + s.dur - 0.1 && l.t1 > s.t0 + 0.1), min = talked ? SHOT_MIN : tl.musicLed && s.kind === 'photo' ? 0.4 : STILL_MIN;
+    if (s.dur < min - 0.02 && !s.short) out.push(`the shot at ${s.t0.toFixed(1)} s is ${s.dur.toFixed(2)} s; it needs ${min} s to be taken in`);
+  }
+  // T4 more than one text being read at once that is not glanceable, or more than three at all
+  for (const x of texts.filter(y => y.need != null)) {
+    const up = texts.filter(y => y.need != null && y.t0 <= x.t0 + 1e-3 && y.t1 > x.t0 + 0.05);
+    if (up.filter(y => !glanceable(y.text)).length > 1 || up.length > 3) { out.push(`${up.length} texts to read at once at ${x.t0.toFixed(1)} s: ${up.map(y => `"${y.text}"`).join(', ')}`); break; }
+  }
+  // T5 the narrator talks for too much of the reel (the timeline has already raised the gaps up to 0.9 s)
+  const talk = lines.reduce((s, l) => s + l.t1 - l.t0, 0) / tl.total, most = tl.talkMax ?? 1;
+  if (talk > most + 0.005) out.push(`the narrator talks for ${Math.round(talk * 100)} % of the reel, more than ${Math.round(most * 100)} %. Fewer words`);
+  // T6 the payoff's breath before its line and its hold after the last word
+  const payB = tl.shots.at(-1)?.b, pay = lines.findLast(l => l.b === payB), before = lines[lines.indexOf(pay) - 1];
+  if (pay && before && pay.t0 - before.t1 < PRE_PAYOFF - 0.02 && !/[—–-]\s*$/.test(before.text)) out.push(`only ${(pay.t0 - before.t1).toFixed(2)} s of quiet before the payoff's line; it needs ${PRE_PAYOFF} s`);
+  if (pay && tl.total - pay.t1 < POST_PAYOFF - 0.02) out.push(`the reel ends ${(tl.total - pay.t1).toFixed(2)} s after the payoff's last word; it needs ${POST_PAYOFF} s`);
+  // T7 more than four things arriving in one second: cuts, captions and layers (the parts of one graphic count once)
+  const events = [...tl.shots.slice(1).map(s => s.t0), ...tl.texts.map(x => x.t0)], groups = new Set();
+  for (const l of tl.layers ?? []) {
+    if (l.tint || l.read === 'chrome' || l.t0 <= 0 || Math.min(l.t1, tl.total) - l.t0 < 0.1 || groups.has(l.group)) continue;
+    if (l.group != null) groups.add(l.group);
+    events.push(l.t0);
+  }
+  const busy = events.map(e => ({ at: e, k: events.filter(x => x >= e && x < e + 1).length })).reduce((m, x) => (x.k > m.k ? x : m), { k: 0 });
+  if (busy.k > EVENTS_MAX) out.push(`${busy.k} things arrive within one second at ${busy.at.toFixed(1)} s; ${EVENTS_MAX} at most`);
+  // T8 length
+  if (tl.total < REEL.min - 0.01 || tl.total > REEL.max + 0.01) out.push(`the reel is ${tl.total.toFixed(1)} s, outside ${REEL.min} to ${REEL.max} s`);
+  // T9 a line spoken faster than the genre allows
+  const cap = look.wpsMax ?? WPS_MAX;
+  for (const l of lines) { const r = words(l.text) / (l.t1 - l.t0); if (r > cap) out.push(`"${l.text}" is spoken at ${r.toFixed(1)} words a second; ${cap} at most`); }
+  // T10 a card or chat alone on screen far longer than it takes to read (slow text is re-read, and feels slow)
+  for (const x of texts.filter(y => (y.kind === 'card' || y.kind === 'chat') && y.need != null)) if (x.t1 - x.t0 > x.need + 1.02 && !lines.some(l => l.t0 < x.t1 && l.t1 > x.t0)) out.push(`"${x.text}" stays ${(x.t1 - x.t0).toFixed(2)} s, ${(x.t1 - x.t0 - x.need).toFixed(1)} s longer than it takes to read`);
+  return { breaks: [...new Set(out)], talk: s2(talk), texts: texts.map(x => ({ kind: x.kind, text: x.text, at: s2(x.t0), up: s2(x.t1 - x.t0), need: x.need == null ? 'spoken' : s2(x.need) })) };
+}

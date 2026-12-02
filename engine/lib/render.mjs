@@ -7,13 +7,14 @@
 import path from 'node:path';
 import { mkdir, rename, unlink, rm, writeFile } from 'node:fs/promises';
 import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
-import { captionSprite, faceSprite, layerSprite, exitOf, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP } from './text.mjs';
-import { plainCard, chatCard, chatThread, capFlashes, crowded } from './dress.mjs';
+import { captionSprite, faceSprite, layerSprite, exitOf, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP, readTime, reads, glanceable, SHOT_MIN, STILL_MIN, DWELL, PRE_PAYOFF, POST_PAYOFF, TALK_MAX } from './text.mjs';
+import { plainCard, chatCard, chatThread, chatLines, chatNeed, capFlashes, crowded } from './dress.mjs';
 import { pad, blurRects } from './ingest.mjs';
+import { REEL, GAP_MAX } from './pace.mjs';
 
 export const W = 1080, H = 1920, FPS = 30;
 const VOICE_DB = -22, REEL_LUFS = -14; // each spoken line's average level, and the finished reel's loudness
-const MIN_SHOT = 1.2; // seconds; anything shorter reads as a glitch
+const LABEL_AT = 0.5, LABEL_OFF = 0.3; // genres put a beat's label up about half a second in and take it down just before the cut
 const CUT_OFF = /[—–-]\s*$/; // how the writer marks an interrupted line (the same test as cutOff in voice.mjs)
 // Whole frames a shot gets, counted from the start of the reel so rounding never adds up and cuts stay on their planned times.
 export const frameCount = (t0, dur) => Math.round((t0 + dur) * FPS) - Math.round(t0 * FPS);
@@ -67,16 +68,75 @@ const facesAt = (s, a, b) => (s?.faces ?? []).filter(f => s.kind !== 'video' || 
 
 // vo: one entry per beat (null = no spoken line). bed: { file, bpm } or null.
 // opts.cast: { who: { color, image } } for styles with several speakers. opts.sfx: { name: { file, vol } } the effects this style may use.
-// The first beat is the hook and the last is the payoff. Spoken beats last as long as the voice takes;
-// silent beats snap to the music's beat, so cuts land on it.
-export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, overload = false, riser = true } = {}) {
+// The first beat is the hook and the last is the payoff. A beat lasts the longest of: its line with a breath on each side, the reading
+// time of what it shows (readTime in text.mjs, research: pacing.md), and its picture's minimum. Silent beats snap to the music's beat.
+// Then the reel as a whole: its talk share, then its length (REEL.min to REEL.max), each repaired by laying the beats out again.
+// Returns the times and the beats as cut (a chat is a beat of its own), which tl's b indexes.
+export function timeline(plan, items, vo, look, bed, opts = {}) {
   const byId = new Map(items.map(i => [i.id, i]));
+  ({ plan, vo } = ownBeats(plan, vo, byId));
+  // The meme voices talk all the way through (karaoke captions or the overload): no share for them unless the genre sets one.
+  const talkMax = look.talkMax ?? (opts.overload || look.subtitles === 'chunks' ? 1 : TALK_MAX), most = Math.max(look.gap ?? 0, GAP_MAX);
+  let gap = look.gap ?? 0;
+  const lay = (more = 0) => ({ ...timeBeats(plan, byId, vo, { ...look, gap }, bed, { ...opts, more }), beats: plan.beats, talkMax });
+  const talk = tl => tl.vos.reduce((a, v) => a + v.dur, 0) / tl.total;
+  let tl = lay();
+  // The narrator fills more than talkMax of the reel: the gaps between lines open, up to GAP_MAX, rather than any word going. The seconds
+  // missing are spread over the gaps between lines (the hook's lead and the payoff's quiet do not grow with them).
+  for (let k = 0; k < 6 && talk(tl) > talkMax + 0.005 && gap < most - 1e-3; k++) {
+    gap = Math.min(most, gap + (tl.vos.reduce((a, v) => a + v.dur, 0) / talkMax - tl.total) / Math.max(1, tl.vos.length - 1));
+    tl = lay();
+  }
+  // Too long: the montage goes first, then silent beats come down to their minimum, then the least funny middle beat goes (never the hook,
+  // the set-up, a chat, or the payoff and the beat that leads into it). Reading time and the payoff's pauses are never cut.
+  for (let squeezed = false; tl.total > REEL.max + 0.01;) {
+    const bs = plan.beats, n = bs.length;
+    let k = bs.findIndex((x, i) => i > 0 && i < n - 1 && montageOf(x, vo[i]));
+    if (k < 0 && !squeezed) { squeezed = true; plan = { ...plan, beats: bs.map((x, i) => (vo[i] || i === 0 || i === n - 1 ? x : { ...x, hold: 0 })) }; tl = lay(); continue; }
+    const funny = i => byId.get(bs[i].shots[0]?.item)?.desc?.funny_score ?? 5;
+    if (k < 0) k = [...bs.keys()].filter(i => i > 0 && i < n - 2 && bs[i].role !== 'setup' && !bs[i].card?.kind && !chatOf(bs[i], byId)).sort((a, b) => funny(a) - funny(b))[0] ?? -1;
+    if (k < 0) break;
+    plan = { ...plan, beats: bs.filter((_, i) => i !== k) };
+    vo = vo.filter((_, i) => i !== k);
+    tl = lay();
+  }
+  return tl.total < REEL.min - 0.01 ? lay(REEL.min - tl.total) : tl; // too short: the payoff plays on
+}
+
+const chatOf = (beat, byId) => !beat.card?.kind && beat.shots.length === 1 && byId.get(beat.shots[0].item)?.desc?.said_in_chat?.length > 0;
+// A montage: the writer's, or a silent beat of several pictures with no words. Every picture in it is kept.
+const montageOf = (beat, v) => beat.role === 'montage' || (!v && !beat.text && !beat.card?.kind && beat.shots.length > 1);
+
+// A chat is a beat of its own (pacing.md 4.4): never one of several shots under a line. An old plan that put one in a beat with other
+// shots is split here. The line goes with the chat it reads out, else with the footage; the parts that lose it are silent and keep the
+// beat's hold. In the hook the footage comes first, in the payoff last; elsewhere the writer's order stands.
+function ownBeats(plan, vo, byId) {
+  const beats = [], voices = [], n = plan.beats.length;
+  plan.beats.forEach((beat, b) => {
+    const isChat = s => byId.get(s.item)?.desc?.said_in_chat?.length > 0;
+    if (beat.card?.kind || beat.shots.length < 2 || !beat.shots.some(isChat)) { beats.push(beat); voices.push(vo[b] ?? null); return; }
+    const parts = [];
+    for (const s of beat.shots) { const foot = parts.find(p => !p.chat); if (isChat(s) || !foot) parts.push({ chat: isChat(s), shots: [s] }); else foot.shots.push(s); }
+    const foot = parts.find(p => !p.chat);
+    if (foot && (b === 0 || b === n - 1)) parts.splice(parts.indexOf(foot), 1), b === 0 ? parts.unshift(foot) : parts.push(foot);
+    const reader = parts.find(p => p.chat && beat.say && reads(beat.say, chatLines(byId.get(p.shots[0].item).desc.said_in_chat, beat.say).join(' '))) ?? foot ?? parts[0];
+    for (const p of parts) {
+      beats.push(p === reader ? { ...beat, shots: p.shots, label: p === foot ? beat.label : '' } : { ...beat, shots: p.shots, say: '', text: '', sfx: [], effects: [], label: p === foot ? beat.label : '' });
+      voices.push(p === reader ? vo[b] ?? null : null);
+    }
+  });
+  return { plan: { ...plan, beats }, vo: voices };
+}
+
+// One pass over the beats at one gap between lines: every time on the reel.
+function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = false, riser = true, more = 0 } = {}) {
   const want = []; // the plan's shot effects, at their time on the reel
   const unit = bed?.bpm ? 60 / bed.bpm : 0;
-  const snap = (s, min = MIN_SHOT) => (unit ? Math.max(Math.ceil(min / unit - 1e-6) * unit, Math.round(s / unit) * unit) : Math.max(min, s));
+  const snap = (s, min) => (unit ? Math.max(Math.ceil(min / unit - 1e-6) * unit, Math.round(s / unit) * unit) : Math.max(min, s));
   const shots = [], texts = [], vos = [], fx = [], faces = [];
   const n = plan.beats.length;
   const fits = fitter(look.caption);
+  const musicLed = !vo.some(Boolean); // no narrator: plain photos may flash by on the music
   // Captions are on screen one to three words at a time (never more than one line), each group up for its share of the line.
   const say = (line, t0, dur, min, more, alone = false) => {
     const gs = groupWords(line, fits), words = (gs.at(-1) ?? '').split(' ');
@@ -91,13 +151,37 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
     const prev = plan.beats[b - 1], next = plan.beats[b + 1];
     // A line that ends on a dash is cut off: the next voice starts on the frame it stops, with no breath on either side.
     const cutsIn = v && prev && vo[b - 1] && CUT_OFF.test(prev.say), cutOff = v && next && vo[b + 1] && CUT_OFF.test(beat.say);
-    const lead = v ? (b === 0 ? look.lead : cutsIn ? 0 : look.gap / 2) : 0; // a breath before the voice
     const card = beat.card?.kind ? beat.card : null; // a drawn card instead of footage
-    const quick = !v && !beat.text && !card && byId.get(beat.shots[0].item).kind !== 'video'; // a plain photo with no words may flash by
+    const first = card ? null : byId.get(beat.shots[0].item);
+    const chat = first?.desc?.said_in_chat?.length ? chatLines(first.desc.said_in_chat, beat.say) : null; // alone in its beat (ownBeats)
+    const quick = musicLed && !beat.text && !card && first.kind !== 'video'; // a plain photo with no words may flash by
+    const montage = montageOf(beat, v);
     // Lines argued over one picture share its shot, so a one-word reply can be as short as it is spoken.
     const shared = !card && [prev, next].some(o => o && o.shots[0]?.item === beat.shots[0].item);
-    const dur = v ? Math.max(shared || cutOff ? 0.3 : 0.6, lead + v.dur + (cutOff ? -(look.overlap ?? 0) : look.gap / 2)) : snap(beat.hold, quick ? 0.4 : MIN_SHOT);
-    const use = card ? [] : beat.shots.slice(0, Math.max(1, Math.floor(dur / MIN_SHOT)));
+    // The least a picture needs: 1.6 s under a line or text, 1.2 s for a silent photo (pacing.md 4.4).
+    const each = card ? 0 : quick ? 0.4 : !montage && (v || beat.text || first.kind === 'video') ? SHOT_MIN : STILL_MIN;
+    // What this beat shows to be read, and whether the voice waits for it: it does for a chat, and for a card or a required label that
+    // is too long to glance at, when the line says something else. Text the line reads out needs only the line (and DWELL after it).
+    const reading = [
+      chat && { text: chat.join(' '), need: chatNeed(chat), waits: true },
+      card?.text && { text: card.text, need: Math.max(1.5, readTime(card.text, { caps: true })), waits: !glanceable(card.text) },
+      beat.label && { text: beat.label, need: LABEL_AT + readTime(beat.label, { caps: true }) + LABEL_OFF, waits: look.labelRead === 'required' && !glanceable(beat.label) },
+      beat.text && { text: beat.text, need: (hook ? 0 : look.textLead ?? 0.12) + readTime(beat.text) + 0.08 },
+    ].filter(Boolean).map(x => ({ ...x, said: v && reads(beat.say, x.text) }));
+    let lead = v ? (b === 0 ? look.lead : cutsIn ? 0 : look.gap / 2) : 0; // a breath before the voice
+    const heardLast = vos.at(-1) ? vos.at(-1).t0 + vos.at(-1).dur : -Infinity;
+    if (v && payoff && !cutsIn) lead = Math.max(lead, heardLast + PRE_PAYOFF - t); // quiet before the payoff's line
+    if (v) lead = Math.max(lead, ...reading.filter(x => x.waits && !x.said).map(x => x.need));
+    const read = Math.max(0, ...reading.map(x => (x.said ? lead + v.dur + DWELL : x.need)));
+    const pics = montage ? beat.shots.length * each : each;
+    let dur;
+    if (v) dur = Math.max(shared || cutOff ? 0.3 : pics, lead + v.dur + (cutOff ? -(look.overlap ?? 0) : look.gap / 2), read);
+    else {
+      const min = Math.max(pics, read);
+      dur = snap(Math.max(beat.hold ?? 0, min), min);
+      if ((card || chat) && !beat.text) dur = Math.max(min, Math.min(dur, read + 1)); // text alone on screen much longer than it takes to read gets re-read
+    }
+    const use = card ? [] : montage ? beat.shots : beat.shots.slice(0, Math.max(1, Math.floor(dur / each)));
     if (v) vos.push({ file: v.file, rate: v.rate, age: v.age, t0: t + lead, dur: v.dur, b, text: beat.say, who: beat.who ?? '' });
     // An effect's "at" counts from the start of the beat; -1 is its usual place: punch and freeze on the line's last word, the rest on the cut.
     const mine = (beat.effects ?? []).map(e => ({ ...e, T: t + Math.min(dur - 0.05, e.at >= 0 ? e.at : /punch|freeze/.test(e.kind) ? (v ? lead + Math.max(0, v.dur - 0.35) : dur * 0.5) : 0) }));
@@ -108,9 +192,9 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
     const cues = (beat.sfx ?? []).filter(name => sfx[name]);
     // The hook line is the thumbnail, so it stays whole. A caption nobody reads aloud gets longer per group than a spoken one.
     if (beat.text && hook) texts.push({ role: 'hook', text: beat.text, t0: t, t1: t + dur - 0.08 });
-    else if (beat.text) { const t0 = t + (look.textLead ?? 0.12); say(beat.text, t0, t + dur - 0.08 - t0, SILENT_MIN); }
+    else if (beat.text) { const t0 = t + (look.textLead ?? 0.12); say(beat.text, t0, t + dur - 0.08 - t0, SILENT_MIN, { line: b }); }
     // A cut-off line's words leave on the frame the next speaker's arrive (the voices overlap by a few frames; two captions must not).
-    else if (look.subtitles && v && beat.say) say(beat.say, t + lead, v.dur - (cutOff ? look.overlap ?? 0 : 0), 0.3, color ? { color } : {}, cues.length === 1 && !overload);
+    else if (look.subtitles && v && beat.say) say(beat.say, t + lead, v.dur - (cutOff ? look.overlap ?? 0 : 0), 0.3, { line: b, ...(color ? { color } : {}) }, cues.length === 1 && !overload);
     if (v && cast[beat.who]?.image) {
       // A speaker who carries on (or comes straight back) stays on screen instead of sliding out and in again.
       const was = faces.at(-1), f = { who: beat.who, file: cast[beat.who].image, side: Object.keys(cast).indexOf(beat.who) % 2, t0: t + lead, t1: t + lead + v.dur };
@@ -120,7 +204,7 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
     cues.forEach((name, k) => fx.push({ ...sfx[name], name, t: Math.max(0, !v ? t : cues.length === 1 ? t + lead + v.dur - 0.12 : t + (dur * (k + 0.6)) / cues.length) }));
     if (card) { shots.push({ kind: 'card', card, item: null, t0: t, dur, b, hook, payoff }); t += dur; return; }
     const its = use.map(s => byId.get(s.item));
-    const lens = share(dur, its.map(it => (it.kind === 'video' ? Math.max(MIN_SHOT, it.dur) : Infinity)));
+    const lens = share(dur, its.map(it => (it.kind === 'video' ? Math.max(each, it.dur) : Infinity)));
     use.forEach((s, k) => {
       const it = its[k], each = lens[k];
       // The hook and the payoff play from the second they were pointed at; other shots show the middle of their moment.
@@ -128,7 +212,7 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
       // Several lines over one photo are one shot, so its slow zoom carries on instead of jumping back at every sentence.
       if (same && it.kind !== 'video' && !payoff) { before.dur += each; t += each; return; }
       // A chat is drawn as our own message thread (chatCard and chatThread in dress.mjs): no pixel of the screenshot, so no name, is shown or uploaded.
-      if (it.desc?.said_in_chat?.length) { shots.push({ kind: 'card', card: { kind: 'chat', text: '', lines: it.desc.said_in_chat }, item: it.id, t0: t, dur: each, b, hook, payoff }); t += each; return; }
+      if (chat) { shots.push({ kind: 'card', card: { kind: 'chat', text: '', lines: chat }, item: it.id, t0: t, dur: each, b, hook, payoff }); t += each; return; }
       // Lines in a row over one clip, pointed at the same second, keep rolling: the next carries on from the frame the last stopped on.
       // The payoff never rolls: it starts on the second it was pointed at.
       const rolls = same && it.kind === 'video' && !payoff && Math.abs(before.asked - s.start) < 0.05;
@@ -139,18 +223,24 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
       // A run of lines that would pass the clip's end is pulled back as a whole, so no second of the clip plays twice.
       const over = rolls ? from - Math.max(0, it.dur - each) : 0;
       for (let i = shots.length - 1; over > 0.01 && i >= 0 && shots[i].item === it.id && !shots[i].hook && Math.abs(shots[i].asked - s.start) < 0.05; i--) shots[i].start = Math.max(0, shots[i].start - over);
-      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - need)) : 0, hook, payoff, b, ...(stops && held ? { held } : {}), boxes: faceBoxes(it.faces), ...(it.kind === 'photo' ? { blur: blurRects(it) ?? [{ x: 0, y: 0, w: 1, h: 1 }] } : {}), ...((hook || payoff) && !v ? { vol: 1 } : {}) });
+      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - need)) : 0, hook, payoff, b, ...(stops && held ? { held } : {}), ...(shared || cutOff ? { short: true } : {}), boxes: faceBoxes(it.faces), ...(it.kind === 'photo' ? { blur: blurRects(it) ?? [{ x: 0, y: 0, w: 1, h: 1 }] } : {}), ...((hook || payoff) && !v ? { vol: 1 } : {}) });
       t += each;
     });
   });
   // Whatever is left of an effect steps down as the next spoken line starts, so its tail never sits on top of that line. (The overload style is left as it is.)
   if (!overload) for (const e of fx) { const nxt = vos.find(x => x.t0 > e.t + 0.05); if (nxt) e.duckAt = nxt.t0 - e.t; }
-  const tail = plan.end_card ? look.tail || 1.6 : look.outro; // the last shot holds while the end card or the sound rings out
+  const last = shots.at(-1), payoffAt = last.t0;
+  // The last shot holds while the end card is read or the sound rings out, and at least POST_PAYOFF after the payoff's last word.
+  const spoken = vos.at(-1)?.b === n - 1 ? vos.at(-1) : null, ends = spoken ? t - spoken.t0 - spoken.dur : Infinity;
+  let tail = Math.max(plan.end_card ? Math.max(look.tail || 1.6, 0.1 + readTime(plan.end_card)) : look.outro, POST_PAYOFF - ends);
+  // A reel under REEL.min: the payoff plays on, as long as its clip lasts past where it was pointed (it is never pulled back for this).
+  tail += Math.min(more, last.kind === 'video' ? Math.max(0, byId.get(last.item).dur - last.start - last.dur - tail) : last.kind === 'photo' ? more : 0);
   if (plan.end_card) texts.push({ role: 'end', text: plan.end_card, t0: t + 0.1, t1: t + tail });
-  const last = shots.at(-1);
-  const payoffAt = last.t0;
   last.dur += tail;
   if (last.kind === 'video') last.start = Math.max(0, Math.min(last.start, byId.get(last.item).dur - last.dur + (last.held ?? 0))); // the hold needs footage too (a freeze's hold does not)
+  const heard = s => s.kind === 'video' && byId.get(s.item).hasAudio;
+  // Music in the clip itself (decision 15): someone playing, a song in the room. Never two pieces of music at full level together.
+  const tune = s => heard(s) && (byId.get(s.item).desc?.clip_music === 'live' || [...(byId.get(s.item).sounds ?? []), ...(byId.get(s.item).desc?.sounds ?? [])].some(x => x.label === 'music'));
   if (last.kind === 'video' && n > 1) {
     // The wind-up lines right before the payoff are timed backwards from it, so the clip rolls into the payoff on the frame the last line starts.
     let run = shots.length - 1;
@@ -162,16 +252,21 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
     if (best && shots[run].start > best.t1 && !hitNear(it, shots[run].asked)) for (let i = run; i < shots.length; i++) shots[i].start = Math.max(0, shots[i].start - late);
     // A hook that teases the payoff clip stops before any of that starts.
     if (shots[0].item === last.item) shots[0].start = Math.max(0, Math.min(shots[0].start, shots[run].start - shots[0].dur));
-    // A voiced payoff that plays on after the last word: the clip's own sound comes up as the voice stops, and the music steps back for it.
-    const spoken = vos.at(-1), quiet = spoken && vo[n - 1] ? spoken.t0 + spoken.dur : null;
-    if (quiet !== null && tail >= 2 && byId.get(last.item).hasAudio) { last.loudAt = Math.max(0, quiet - last.t0); }
+    // A voiced payoff that plays on after the last word: the clip's own sound comes up as the voice stops, and the music steps back for it
+    // (a clip with its own music always comes up).
+    if (spoken && (tail >= 2 || tune(last)) && it.hasAudio) last.loudAt = Math.max(0, spoken.t0 + spoken.dur - last.t0);
   }
   t += tail;
-  // Sound staging. Music ducks under the hook clip's own sound, and stops dead for about a second when the payoff starts.
-  const music = [], heard = s => s.kind === 'video' && byId.get(s.item).hasAudio;
-  if (n > 1 && !vo[0] && heard(shots[0])) music.push({ t0: 0, t1: shots[0].dur, gain: 0.3 });
-  if (look.musicStop && n > 1 && heard(last)) music.push({ t0: payoffAt, t1: payoffAt + snap(1, 0.8), gain: 0 });
-  if (last.loudAt != null) music.push({ t0: last.t0 + last.loudAt, t1: t, gain: 0.4 });
+  // Sound staging. Music ducks under the hook clip's own sound, and stops dead for about a second when the payoff starts. A payoff with its
+  // own music has the bed fade out under it instead; a clip with music anywhere else plays at 0.1 under the bed.
+  const music = [];
+  if (n > 1 && !vo[0] && heard(shots[0]) && !tune(shots[0])) music.push({ t0: 0, t1: shots[0].dur, gain: 0.3 });
+  if (n > 1 && tune(last)) music.push({ t0: payoffAt, t1: t, gain: 0, fade: 1 });
+  else {
+    if (look.musicStop && n > 1 && heard(last)) music.push({ t0: payoffAt, t1: payoffAt + snap(1, 0.8), gain: 0 });
+    if (last.loudAt != null) music.push({ t0: last.t0 + last.loudAt, t1: t, gain: 0.4 });
+  }
+  for (const s of shots) if (tune(s) && !(s === last && n > 1)) s.vol = Math.min(s.vol ?? look.clipVol, 0.1);
   // A riser: one bar of rising noise that ends exactly on the cut into the payoff.
   const rise = look.riser && riser && n > 2 && payoffAt - shots[0].dur >= 1 ? { t1: payoffAt, dur: Math.min(Math.max(unit * 4 || 1.6, 1), 2, payoffAt - shots[0].dur) } : null;
   // Overload: on top of the written cues, an effect roughly every second, cycling through everything the style owns.
@@ -183,7 +278,7 @@ export function timeline(plan, items, vo, look, bed, { cast = {}, sfx = {}, over
   // so the picture moves on even when the sentence does not.
   const still = look.still ?? 3.2;
   for (const s of shots) if (s !== last && s.kind !== 'card' && s.dur > still) for (let k = 1, n = Math.ceil(s.dur / still) - 1; k <= n; k++) (s.effects ??= []).push({ kind: 'punch', at: +((s.dur * k) / (n + 1)).toFixed(3), hard: true });
-  return { total: +t.toFixed(3), shots, texts, vos, fx, faces, music, riser: rise };
+  return { total: +t.toFixed(3), shots, texts, vos, fx, faces, music, riser: rise, musicLed };
 }
 
 // What the phone would do before uploading: cut just the seconds that are used, at most 1080 wide.
@@ -490,7 +585,9 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   if (bed) {
     const k = add('-stream_loop', '-1', '-i', bed.file);
     // The music's level over time: ducked under the hook, silent for the music stop, full otherwise.
-    const duck = (tl.music ?? []).length ? `,volume=eval=frame:volume='${tl.music.reduce((rest, m) => `if(between(t,${sec(m.t0)},${sec(m.t1)}),${m.gain},${rest})`, '1')}'` : '';
+    // A window with a fade goes down to its gain over `fade` seconds from its start (the bed leaving under a payoff with its own music).
+    const gain = m => (m.fade ? `${m.gain}+${1 - m.gain}*clip(1-(t-${sec(m.t0)})/${m.fade},0,1)` : m.gain);
+    const duck = (tl.music ?? []).length ? `,volume=eval=frame:volume='${tl.music.reduce((rest, m) => `if(between(t,${sec(m.t0)},${sec(m.t1)}),${gain(m)},${rest})`, '1')}'` : '';
     // Real songs are mastered at very different levels (an orchestra opens far quieter than a pop track), so each is brought to one loudness first.
     graph.push(`[${k}:a]atrim=start=${sec(bed.start ?? 0)}:end=${sec((bed.start ?? 0) + tl.total)},asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}${duck}[bed]`);
     if (voices.length) {

@@ -12,6 +12,7 @@ import { pool, still } from './ff.mjs';
 import { blurRects, nameParts } from './ingest.mjs';
 import { nameIssues, castBrief, namedIn, bleepNames } from './cast.mjs';
 import { WRITER as DEFAULT_WRITER } from './styles.mjs';
+import { planPace, REEL } from './pace.mjs';
 
 export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
 // $ per million tokens [input, output]. Source: Anthropic price list as cached 2026-11-03.
@@ -570,7 +571,7 @@ function copies(line, examples, noted) {
 
 // Make any plan safe to render: unknown or sensitive items out, numbers clamped, clip starts on a real moment,
 // lengths capped, and for caption styles enough time to read each caption.
-export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, target = 20, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1, effects = [], effectsMax = 6, cards = [], cardMax = 3, label = false } = {}) {
+export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1, effects = [], effectsMax = 6, cards = [], cardMax = 3, label = false } = {}) {
   const ok = new Map(usable.map(i => [i.id, i]));
   const tidy = s => String(s ?? '').replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[⃣‍️*_#`]/gu, '').replace(/\s+/g, ' ').trim();
   // Nothing with a link or a handle goes on screen or into the narrator's mouth, and no line is ever longer than n words.
@@ -643,14 +644,14 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
       b.hold = Math.max(b.hold, f);
     });
     const length = () => beats.reduce((s, b) => s + b.hold, tail);
-    // Too long: first take time back from the holds with the most to spare, then drop the least interesting beat.
-    for (let over = length() - target * 1.15; over > 1e-9;) {
+    // Over REEL.max (40 s): first take time back from the holds with the most to spare, then drop the least interesting beat.
+    for (let over = length() - REEL.max; over > 1e-9;) {
       const b = beats.reduce((a, x) => (x.hold - floor.get(x) > a.hold - floor.get(a) ? x : a));
       const take = Math.min(b.hold - floor.get(b), over);
       if (take <= 1e-9) break;
       b.hold -= take; over -= take;
     }
-    while (beats.length > 4 && length() > target * 1.15) {
+    while (beats.length > 4 && length() > REEL.max) {
       const mid = beats.slice(1, -2);
       beats.splice(beats.indexOf(mid.reduce((a, b) => ((itemOf(b)?.desc?.interest ?? 3) < (itemOf(a)?.desc?.interest ?? 3) ? b : a))), 1);
     }
@@ -658,7 +659,7 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
     for (let i = 2; i < beats.length - 1; i++) {
       const [a, b, c] = [beats[i - 2], beats[i - 1], beats[i]].map(x => x.hold);
       const down = Math.max(floor.get(beats[i - 1]), b * 0.6); // shorter if it can still be read, otherwise longer if the reel has the room
-      if (b >= 1 && Math.abs(a - b) < 0.1 && Math.abs(b - c) < 0.1) beats[i - 1].hold = +(b - down >= 0.3 ? down : length() + b * 0.4 <= target * 1.15 ? b * 1.4 : b).toFixed(2);
+      if (b >= 1 && Math.abs(a - b) < 0.1 && Math.abs(b - c) < 0.1) beats[i - 1].hold = +(b - down >= 0.3 ? down : length() + b * 0.4 <= REEL.max ? b * 1.4 : b).toFixed(2);
     }
   } else {
     const count = () => beats.reduce((n, b) => n + wordsOf(b.say), 0);
@@ -887,6 +888,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   const shown = new Set(plan.beats.flatMap(b => itemsOf(b)).filter(i => i.kind === 'video').map(i => i.id)).size;
   const need = Math.min(2, Math.ceil(good / 2)); // two: a story told with a few items is not a slideshow
   if (good >= 3 && shown < need) out.push(`only ${shown} of the roll's ${good} good clips are in the plan. Use at least ${need}: a reel of stills is a slideshow`);
+  out.push(...planPace(plan, usable, arguments[2])); // pacing: beats, labels and shots the reel has time for (lib/pace.mjs)
   return out;
 }
 

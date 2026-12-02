@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip, examplesOf } from './lib/ai.mjs';
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf, tintFilters } from './lib/render.mjs';
 import { pool, childEnv } from './lib/ff.mjs';
-import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
-import { bar, counter, typewriter, plainCard, stamp, chatThread, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded } from './lib/dress.mjs';
+import { textCanvas, groupWords, shareTime, fitter, clearOf, readTime, glanceable, reads, PRE_PAYOFF, POST_PAYOFF, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
+import { bar, counter, typewriter, plainCard, stamp, chatThread, chatLines, chatNeed, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded } from './lib/dress.mjs';
 import os from 'node:os';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { ttsKey, fishOf, truncated, noCues } from './lib/voice.mjs';
@@ -14,6 +14,7 @@ import { styles } from './lib/styles.mjs';
 import { observed, placeCard } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
 import { pickBed, soundFile } from './lib/sounds.mjs';
+import { planPace, pace, REEL } from './lib/pace.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -61,10 +62,12 @@ assert.ok(tn.vos[0].t0 >= look.lead && tn.vos[0].t0 + tn.vos[0].dur <= tn.shots[
 assert.ok(tn.shots[1].start >= 0, 'a 2 s clip asked for more than 2 s still starts at or after 0');
 assert.ok(tn.texts.some(x => x.role === 'hook'), 'the first beat is the hook and its text is drawn as one');
 
-// timeline, music-driven: every cut lands on a beat (0.5 s at 120 bpm) and no shot is shorter than 1.2 s
+// timeline, music-driven: every cut lands on a beat (0.5 s at 120 bpm), no clip with a caption is shorter than SHOT_MIN (1.6 s, so 2 beats),
+// and a reel under 12 s lets its payoff play on (2 + 2.5 + 2 + the 1.6 s end card is 8.1 s: 3.9 s more)
 const planF = { title: 't', end_card: 'done', beats: [1.4, 2.6, 0.2].map(hold => ({ say: '', text: 'c', hold, shots: [{ item: 'c03', start: 0 }] })) };
 const tf = timeline(planF, items, [], styles.recap.look, { bpm: 120 });
-assert.deepEqual(tf.shots.map(s => +s.dur.toFixed(2)), [1.5, 2.5, 1.5 + 1.6]);
+assert.deepEqual(tf.shots.map(s => +s.dur.toFixed(2)), [2, 2.5, 2 + 1.6 + 3.9]);
+assert.equal(tf.total, 12);
 assert.ok(tf.texts.find(x => x.role === 'end').t1 <= tf.total + 1e-6);
 
 // timeline: a clip too short for an equal share of its beat gives the rest to the other shot, instead of being stretched
@@ -116,10 +119,10 @@ assert.match(lint({ title: '', end_card: '', beats: [{ say: 'w '.repeat(30).trim
 const wild = repair({ premise: '', sub: 'x', title: 'follow @someone', end_card: 'see https://x.y', beats: [{ say: 'w '.repeat(500), text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable);
 assert.deepEqual([wild.title, wild.end_card, wild.beats[0].say.split(' ').length], ['', '', 17]);
 
-// repair, caption styles: a reel a little too long gives time back from generous holds before it loses a beat
-const five = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [2.5, 2, 2, 3, 4].map((hold, i) => ({ say: '', text: 'ok', hold, shots: [{ item: i === 4 ? 'v1' : 'c01', start: 0 }] })) }, [...usable, clip], { silent: true, target: 13, tail: 2 });
-assert.equal(five.beats.length, 5);
-assert.ok(five.beats.reduce((s, b) => s + b.hold, 2) <= 13 * 1.15 + 1e-9);
+// repair, caption styles: a reel over 40 s (8 holds of 6 s and a 2 s tail) gives time back from generous holds before it loses a beat
+const five = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: Array.from({ length: 8 }, (_, i) => ({ say: '', text: 'ok', hold: 6, shots: [{ item: i === 7 ? 'v1' : 'c01', start: 0 }] })) }, [...usable, clip], { silent: true, tail: 2 });
+assert.equal(five.beats.length, 8);
+assert.ok(five.beats.reduce((s, b) => s + b.hold, 2) <= 40 + 1e-9);
 
 // lint: short day names with a time are stamps, a wrong one is caught, dead lines match whole phrases only, casting rules are checked
 const cap1 = text => ({ title: '', end_card: '', beats: [{ say: '', text, hold: 2, shots: [{ item: 'c03', start: 0 }] }] });
@@ -222,8 +225,9 @@ assert.deepEqual(row.faces.map(f => f.who), ['p', 'c', 'p', 'c', 'p'], 'one pict
 assert.ok(pay.loudAt > 0 && row.music.at(-1).gain < 1, 'the payoff clip comes up and the music steps back once the last line is said');
 
 // timeline: a payoff pointed at the aftermath is pulled back so the best moment's end is in the shot, and the hook stops before it
+// (the photo holds 7 s so the reel is over 12 s and the payoff is not stretched)
 const dive = { ...clip, id: 'v2', hasAudio: true, desc: desc({ kind: 'video', best_start: 12, moments: [{ t0: 2, t1: 5, what: 'a' }, { t0: 12, t1: 14, what: 'the jump' }, { t0: 16, t1: 18, what: 'lying there' }] }) };
-const after = timeline({ title: '', end_card: '', beats: [{ say: '', text: 'h', hold: 2, shots: [{ item: 'v2', start: 12 }] }, { say: '', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { say: '', text: '', hold: 3, shots: [{ item: 'v2', start: 16 }] }] }, [...items, dive], [], styles.recap.look, null).shots;
+const after = timeline({ title: '', end_card: '', beats: [{ say: '', text: 'h', hold: 2, shots: [{ item: 'v2', start: 12 }] }, { say: '', text: '', hold: 7, shots: [{ item: 'c01', start: 0 }] }, { say: '', text: '', hold: 3, shots: [{ item: 'v2', start: 16 }] }] }, [...items, dive], [], styles.recap.look, null).shots;
 assert.deepEqual([after[2].start, after[0].start], [13, 11]);
 
 // notes: gendered words become neutral, and anything about looks, age or "you" is cut; mirror check needs one side to read twice as well
@@ -391,7 +395,7 @@ assert.match(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'Homo nasalis' }] 
 const looksIn = say => lint({ title: '', end_card: '', beats: [{ say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, {}).some(x => /how someone looks/.test(x));
 assert.deepEqual(['Round one. Stretched face.', 'Wide-eyed filter stare!', 'Someone in a huge hoodie.', 'The filter gives them giant eyes.', 'Their face looks stretched.', 'Homo filtratus.'].filter(s => !looksIn(s)), []);
 assert.deepEqual(['They spread their arms wide.', 'They stretched their arms.', 'One of them pulls a face at the camera.', 'Someone wearing a face filter.', 'A huge cake arrives.', 'They hold a small book in their hands.'].filter(looksIn), []);
-assert.deepEqual(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'Homo percussor nocturnus' }] }, usable, {}), []);
+assert.deepEqual(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'Homo percussor' }] }, usable, {}), []);
 
 // a line that copies one of the style's own example lines is caught; templates, terms and what the roll's own notes say are not examples
 const exOutline = `- The hook: say exactly "Previously, on <Name>'s week..." and nothing else (or "Exhibit A is" an object).\n- Middle beats, flat ("The kettle was not consulted. The kettle stayed.", "one of them", "Two hours later").\n\nModel lines from other rolls (never reuse): "A raccoon declares war on the bins at seven in the evening."`;
@@ -538,6 +542,89 @@ const fw = font => { const c = createCanvas(8, 8).getContext('2d'); c.font = fon
 for (const fam of ['Courier Prime', 'IBM Plex Sans Condensed', 'Passion One', 'Jost', 'Kaushan Script', 'Lilita One', 'Barlow Condensed', 'Londrina Solid'])
   assert.notEqual(fw(`100px "${fam}", "Helvetica Neue", Arial, sans-serif`), fw('100px "Helvetica Neue", Arial, sans-serif'), fam);
 assert.ok(fw('300 100px "Jost"') < fw('800 100px "Jost"'), 'Jost is one variable file: a heavier weight is wider');
+
+// PACING (research: pacing.md). Reading time is law: 0.2 s to land, 0.5 to find it, its characters at 15 a second (13 in capitals),
+// 0.3 before it goes, never under 1.2 s. Text the line reads out (75 % of its words) needs no time of its own.
+assert.equal(+readTime("You'll never learn that").toFixed(2), 2.53);
+assert.equal(+readTime('MISSION PASSED').toFixed(3), +(0.2 + 0.5 + 14 / 13 + 0.3).toFixed(3));
+assert.equal(readTime('ok'), 1.2);
+assert.ok(readTime('THE DRUMS', { typed: true }) > readTime('THE DRUMS'), 'typed text counts from its last letter');
+assert.deepEqual([glanceable('MISSION PASSED'), glanceable('Stare down the camera.')], [true, false]);
+assert.deepEqual([reads('Someone wrote: that ladder is too tall.', 'That ladder is too tall'), reads('They climb.', 'That ladder is too tall')], [true, false]);
+assert.equal('image' in tint('dim', { t0: 1, t1: 2 }), false, 'a tint is a filter, not a picture');
+// a chat shows the line the narrator quotes alone, else at most 2 bubbles and 80 characters ending on the last; each bubble lands once
+// the one before is read
+const said4 = ['first one here', 'that ladder is too tall', 'no way', 'you will fall'];
+assert.deepEqual(chatLines(said4), ['no way', 'you will fall']);
+assert.deepEqual(chatLines(said4, 'They wrote that the ladder is too tall.'), ['that ladder is too tall']);
+assert.deepEqual(chatLines(['a'.repeat(50), 'b'.repeat(40)]), ['b'.repeat(40)], '80 characters at most');
+assert.equal(+chatNeed(['that ladder is too tall']).toFixed(2), +(0.15 + readTime('that ladder is too tall')).toFixed(2));
+assert.equal(+chatNeed(['no way', 'you will fall']).toFixed(3), +(0.15 + 0.25 + 6 / 15 + readTime('you will fall')).toFixed(3));
+{
+  const P = (id, more = {}) => ({ id, kind: 'photo', dur: 0, file: `${id}.jpg`, desc: desc(more) });
+  const pRoll = [P('p1'), P('p2'), P('p3'), P('p4'), P('ch', { kind: 'screenshot', said_in_chat: ['that ladder is too tall'] }),
+    { id: 'v9', kind: 'video', dur: 20, file: 'v9.mov', hasAudio: true, desc: desc({ kind: 'video', clip_music: 'live' }) }];
+  const V = dur => ({ file: 'v.wav', dur, rate: 24000, age: 1 }), B = (say, item, more = {}) => ({ say, text: '', hold: 2, shots: [{ item, start: 0 }], ...more });
+  const nat = styles.nature.look, need = chatNeed(['that ladder is too tall']), plan = beats => ({ title: '', end_card: '', beats });
+  // an old plan with a chat in a beat under a line about something else: the chat becomes a silent beat of its own, up as long as it
+  // takes to read (and not a second more), and nobody talks over it
+  const split = timeline(plan([B('They gather.', 'p1'), { ...B('One of them brings a ladder.', 'ch'), shots: [{ item: 'ch', start: 0 }, { item: 'p2', start: 0 }] }, B('It holds.', 'p3')]), pRoll, [V(1.5), V(2), V(1)], nat, null);
+  const chatAt = split.shots.find(s => s.card?.kind === 'chat');
+  assert.deepEqual(split.beats.map(b => b.say), ['They gather.', '', 'One of them brings a ladder.', 'It holds.']);
+  assert.ok(Math.abs(chatAt.dur - need) < 1e-9 && !split.vos.some(v => v.t0 < chatAt.t0 + need && v.t0 + v.dur > chatAt.t0));
+  // a line that reads the chat out keeps it; the footage goes silent
+  const quoted = timeline(plan([B('They gather.', 'p1'), { ...B('Someone wrote: that ladder is too tall.', 'ch'), shots: [{ item: 'ch', start: 0 }, { item: 'p2', start: 0 }] }, B('It holds.', 'p3')]), pRoll, [V(1.5), V(2.5), V(1)], nat, null);
+  assert.deepEqual(quoted.beats.map(b => b.say !== ''), [true, true, false, true]);
+  // a chat alone in its beat under a different line: the line waits until it is read
+  const waits = timeline(plan([B('They gather.', 'p1'), B('One of them brings a ladder.', 'ch'), B('It holds.', 'p3')]), pRoll, [V(1.5), V(2), V(1)], nat, null);
+  assert.ok(waits.vos[1].t0 >= waits.shots[1].t0 + need - 1e-9);
+  // the payoff's line gets 0.5 s of quiet before it and 1.2 s after its last word, even in a look with almost no gap; a reel under 12 s plays on
+  const tight = timeline(plan([B('They gather.', 'p1'), B('One of them brings a ladder.', 'p2'), B('It holds.', 'p3')]), pRoll, [V(1.5), V(2), V(1)], { ...nat, gap: 0.2, outro: 0.3 }, null);
+  const [, wind, pay] = tight.vos;
+  assert.ok(pay.t0 - (wind.t0 + wind.dur) >= PRE_PAYOFF - 1e-9 && tight.total - (pay.t0 + pay.dur) >= POST_PAYOFF - 1e-9 && tight.total === REEL.min);
+  // a card stays up for its reading time in capitals, at least 1.5 s, at most 1 s more; a line over three photos keeps one shot per 1.6 s
+  const card = timeline(plan([B('They gather.', 'p1'), { say: '', text: '', hold: 6, shots: [], card: { kind: 'time', text: 'Two hours later' } }, { ...B('One of them brings a ladder, then another, then a third.', 'p2'), shots: ['p2', 'p3', 'p4'].map(item => ({ item, start: 0 })) }, B('It holds.', 'p3')]), pRoll, [V(1.5), null, V(3.5), V(1)], nat, null);
+  const cardShot = card.shots.find(s => s.kind === 'card'), r = readTime('Two hours later', { caps: true });
+  assert.ok(cardShot.dur >= r - 1e-9 && cardShot.dur <= r + 1 + 1e-9);
+  assert.deepEqual(card.shots.filter(s => s.b === 2).map(s => +s.dur.toFixed(2)), [2.2, 2.2], '0.45 + 3.5 + 0.45 s is room for two shots');
+  // a wordless montage keeps every picture, each up at least 1.2 s
+  const mont = timeline(plan([B('They gather.', 'p1'), { say: '', text: '', hold: 1, shots: ['p2', 'p3', 'p4'].map(item => ({ item, start: 0 })) }, B('It holds.', 'p3')]), pRoll, [V(1.5), null, V(1)], nat, null);
+  assert.deepEqual(mont.shots.filter(s => s.b === 1).map(s => +s.dur.toFixed(2)), [1.2, 1.2, 1.2]);
+  // too much talk: the gaps open rather than any word going, up to 0.9 s, and what is left over is reported
+  const talky = { ...nat, gap: 0.1, lead: 0.1, outro: 0.5 }, lines4 = plan(['p1', 'p2', 'p4', 'p3'].map((item, i) => B(`line ${i}`, item)));
+  const eased = timeline(lines4, pRoll, [1.5, 1.5, 1.5, 1.5].map(V), talky, null);
+  assert.ok(eased.vos.reduce((a, v) => a + v.dur, 0) / eased.total <= 0.705 && eased.vos[2].t0 - (eased.vos[1].t0 + eased.vos[1].dur) > 0.2);
+  const full = timeline(lines4, pRoll, [4, 4, 4, 4].map(V), talky, null);
+  assert.ok(Math.abs(full.vos[2].t0 - (full.vos[1].t0 + full.vos[1].dur) - 0.9) < 1e-9);
+  assert.match(pace(full, talky).breaks.join('\n'), /talks for 80 % of the reel, more than 70 %/);
+  // over 40 s: the montage goes first, then the least funny middle beat; the hook and the payoff stay
+  // (5.95 s hook, six 5.9 s lines, a 3.6 s montage, a 5.9 s payoff and its 1.6 s outro: 52.45 s; without the montage and two lines 37.05 s)
+  const lines = ['line 1', 'line 2', 'line 3', 'line 4', 'line 5', 'line 6'].map((say, i) => B(say, ['p2', 'p4'][i % 2]));
+  const montage = { say: '', text: '', hold: 1, shots: ['p2', 'p3', 'p4'].map(item => ({ item, start: 0 })) };
+  const cut40 = timeline(plan([B('line 0', 'p1'), ...lines.slice(0, 2), montage, ...lines.slice(2), B('It holds.', 'p3')]), pRoll, [V(5), V(5), V(5), null, V(5), V(5), V(5), V(5), V(5)], nat, null);
+  assert.deepEqual([+cut40.total.toFixed(2), cut40.beats.map(b => b.say).join('|')], [37.05, 'line 0|line 3|line 4|line 5|line 6|It holds.']);
+  // a clip with its own music: as the payoff the bed fades out under it and it plays; anywhere else it is turned down to 0.1
+  const tuned = timeline(plan([B('They gather.', 'p1'), B('One of them plays.', 'v9'), B('It holds.', 'p3'), { say: '', text: '', hold: 3, shots: [{ item: 'v9', start: 10 }] }]), pRoll, [V(1.5), V(1.5), V(1), null], nat, null);
+  assert.deepEqual([tuned.music.at(-1), tuned.shots[1].vol, tuned.shots.at(-1).vol], [{ t0: tuned.shots.at(-1).t0, t1: tuned.total, gain: 0, fade: 1 }, 0.1, 1]);
+  // every text in the report: when it was up, for how long, and what it needed ('spoken' when the line reads it)
+  const shown = pace(split, nat).texts.find(x => x.kind === 'chat');
+  assert.deepEqual([shown.at, shown.up, shown.need], [+chatAt.t0.toFixed(2), +chatAt.dur.toFixed(2), +need.toFixed(2)]);
+}
+// the plan checks lint() adds before any voice: too many middle beats, a long label under another line, more shots than the line has
+// time for, a middle beat that is not a set-up, turn or montage
+{
+  const b = (role, say, more = {}) => ({ role, say, text: '', label: '', hold: 2, shots: [{ item: 'c01', start: 0 }], ...more });
+  const found = planPace({ beats: [b('hook', 'They gather.'), b('setup', 'They drum.', { label: 'Homo percussor nocturnus' }), b('turn', 'One.', { shots: [0, 1, 2].map(() => ({ item: 'c01', start: 0 })) }), b('hook', 'Two.'), b('setup', 'Three.'), b('payoff', 'It holds.')] }, usable, { maxBeats: 6, spineMax: 2 }).join('\n');
+  for (const want of [/4 beats between the hook and the payoff\. Keep 3/, /beat 2: the label "Homo percussor nocturnus" is 24 characters/, /beat 3: 3 shots under a line spoken in about 1\.0 s\. Each shot needs 1\.6 s: list 1/, /beat 4: is a hook in the middle/]) assert.match(found, want);
+  assert.deepEqual(planPace({ beats: [b('hook', 'x')] }, usable, { silent: true }), [], 'a caption style is music-led');
+}
+// the finished reel's checks: text up shorter than its reading time, talk share, length
+{
+  const fake = { total: 10, musicLed: false, talkMax: 0.7, shots: [{ t0: 0, dur: 10, kind: 'photo', b: 0 }], texts: [], vos: [{ t0: 0.5, dur: 8, text: 'w w w w w w w w w w', b: 0 }], layers: [{ image: text('A LONG LINE NOBODY READS IN TIME'), t0: 1, t1: 2 }] };
+  const p = pace(fake, {});
+  for (const want of [/"A LONG LINE NOBODY READS IN TIME" is up 1\.00 s at 1\.0 s and needs 3\.\d\d s/, /talks for 80 %/, /the reel is 10\.0 s, outside 12 to 40 s/]) assert.match(p.breaks.join('\n'), want);
+  assert.equal(pace({ ...fake, layers: [{ ...fake.layers[0], read: 'chrome' }] }, {}).texts.length, 0, 'chrome needs no reading time');
+}
 
 // ffmpeg, whisper and the Swift tools read other people's files: no key of any kind reaches them
 const keys = { SUPABASE_SERVICE_ROLE_KEY: 'x', SUPABASE_URL: 'x', S3_ACCESS_KEY_ID: 'x', S3_SECRET_ACCESS_KEY: 'x', ANTHROPIC_API_KEY: 'x', FISH_API_KEY: 'x', GH_TOKEN: 'x' };

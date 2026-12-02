@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { mkdtemp, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { funnyScores, rawFunny, clipMusic, bleepHeard, finishNotes } from './lib/score.mjs';
-import { cluster, nameIssues, bleepNames, readTags, castBrief, strayNames, namesIn, idsOf, writeCast } from './lib/cast.mjs';
+import { cluster, nameIssues, bleepNames, readTags, castBrief, strayNames, namesIn, idsOf, writeCast, printsBy } from './lib/cast.mjs';
 import { mosaicOf, bleeps, handsAt, keysOf, bleepAt, encodeWith, namedSpans } from './lib/censor.mjs';
 import { brief, lint, enforce, hard } from './lib/ai.mjs';
 import { X264 } from './lib/render.mjs';
@@ -125,6 +125,16 @@ assert.deepEqual((await readdir(path.join(tmp, 'cast'))).filter(f => f.endsWith(
 await rm(path.join(tmp, 'cast', 'anchors.json'));
 await writeCast({ people: [{ id: 'p1', anchor: 'f7@0', crop }] }, tmp);
 assert.deepEqual(await json('cast.json'), { p1: '' }, 'names without anchors say nothing about who is who: start again blank');
+// SFace's cutoff: one person seen two ways (0.42 apart) is one group; two faces under the same face-replacing lens (0.515) are not
+const at = dd => [1 - dd, Math.sqrt(1 - (1 - dd) ** 2)]; // a unit vector dd (1 - cosine) away from [1, 0]
+const pair = dd => cluster([{ v: [1, 0], apart: new Set() }, { v: at(dd), apart: new Set() }]).length;
+assert.deepEqual([pair(0.42), pair(0.515)], [1, 2]);
+// without the face model the cast step falls back to the feature print (and castRoll returns it as `by`)
+process.env.RUSHES_FACE_MODEL = path.join(tmp, 'none.mlmodelc');
+assert.equal(await printsBy(), 'feature print');
+process.env.RUSHES_FACE_MODEL = tmp; // something there
+assert.equal(await printsBy(), 'sface');
+delete process.env.RUSHES_FACE_MODEL;
 await rm(tmp, { recursive: true, force: true });
 
 // censor: a still mosaic on a photo; a moving one follows the hand in straight lines and holds before and after

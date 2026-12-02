@@ -6,6 +6,8 @@ cache/
 .DS_Store
 **/assets/sfx-local/
 **/assets/characters-local/
+# the cast list's face model (engine/tools/get-face-model.sh), downloaded, never committed
+engine/assets/models/
 
 # local only
 docs/video-transcripts-local/

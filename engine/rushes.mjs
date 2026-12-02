@@ -105,6 +105,7 @@ if (cmd === 'cast') {
   if (!roster) { console.error('rushes: the cast list needs Apple Vision (a Mac with tools/sense.swift)'); process.exit(1); }
   const file = await writeCast(roster, work);
   for (const p of roster.people) console.log(`${p.id}  in ${p.items.join(', ')}  ${path.join(path.dirname(file), `${p.id}.jpg`)}`);
+  if (roster.by !== 'sface') console.log('No face model (assets/models/sface.mlmodelc; run tools/get-face-model.sh): faces were told apart by Apple\'s generic feature print, so one person may be split into several');
   console.log(`\n${roster.people.length} people. Write first names into ${file} ({"p1": "Sam"}; leave a blank for anyone not to be named), then make a reel with --cast ${file}`);
   process.exit(0);
 }
@@ -240,7 +241,7 @@ const report = {
   filters: items.filter(i => i.desc?.filter).map(i => i.id),
   muted_music: muted.map(m => `${m.item.name}: ${m.why}`),
   censored: [...new Set(censored.map(c => c.item.name))], names_bleeped_after_story: bleeped,
-  cast: roster ? { people: roster.people.length, tagged: Object.keys(tags ?? {}).length, per_item: Object.fromEntries(items.filter(i => i.people?.length).map(i => [i.id, i.people])) } : null,
+  cast: roster ? { people: roster.people.length, by: roster.by === 'sface' ? 'sface' : 'feature print (no face model, so people may be split: tools/get-face-model.sh)', tagged: Object.keys(tags ?? {}).length, per_item: Object.fromEntries(items.filter(i => i.people?.length).map(i => [i.id, i.people])) } : null,
 };
 await writeFile(out.replace(/\.mp4$/, '.json'), JSON.stringify(report, null, 2));
 await writeFile(out.replace(/\.mp4$/, '.plan.json'), JSON.stringify(plan, null, 2)); // render it again with --plan

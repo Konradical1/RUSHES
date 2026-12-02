@@ -1,33 +1,40 @@
 // CAST LIST. Who is who across one roll, worked out on the phone by code, never by the AI, and only when asked for
 // (`node rushes.mjs cast <folder>`, or `--cast cast.json`). In the real app this is opt-in and runs on the phone; the only thing
 // that reaches the server is the first names a person typed into their own cast list.
-//   castRoll()   each face big enough to read is turned upright, cropped tight and described by Apple Vision's image feature
-//                print (tools/sense.swift prints). A face followed through a clip is one unit. Units are joined bottom-up (average
-//                distance) while closer than JOIN, never two faces seen at once in one picture. People are p1, p2 ... by first appearance,
-//                or by anchors.json (idsOf) once someone has tagged them.
+//   castRoll()   each face big enough to read is described by the SFace face recogniser (tools/sense.swift sface: the face aligned
+//                by its eyes, nose and mouth, 128 numbers), or, without the model (tools/get-face-model.sh), by Apple Vision's generic
+//                image feature print on an upright tight crop (sense prints), which splits one person into several. A face followed
+//                through a clip is one unit. Units are joined bottom-up (average distance) while closer than JOIN, never two faces seen
+//                at once in one picture. People are p1, p2 ... by first appearance, or by anchors.json (idsOf) once someone has tagged them.
 //                The prints are biometric data about minors: they live in local variables of castRoll and nowhere else (not on the
 //                items, not in the notes, the report or any cache). What leaves it is `it.people` (['p1', 'p2']) and one crop per person.
 //   names        the rule check (nameIssues) and the last safety net (bleepNames): a name nobody tagged is never said or shown, and a
 //                tagged one is never said over a shot that person is not in.
 import path from 'node:path';
-import { mkdir, readdir, copyFile, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdir, readdir, copyFile, writeFile, readFile, rm, stat } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { swiftTool, lines, faceTracks } from './ingest.mjs';
 
 const exec = promisify(execFile);
-// How far apart (1 - cosine of the two prints) two faces may be and still be one person. Measured on two real rolls (README, "Cast list"):
-// the same person came out 0.10 to 0.55 apart and two different people as close as 0.15, so no number separates them. 0.15 is set so
-// that nobody is merged with someone else (a name on the wrong face is the harm); the price is that one person is split into several.
-// ponytail: a generic image print, not a face recogniser. Swap in an on-device face model and measure this knob again.
-const JOIN = Number(process.env.RUSHES_CAST_JOIN) || 0.15;
+// How far apart (1 - cosine of the two prints) two faces may be and still be one person. Measured on two real rolls (README, "Cast list"),
+// where a name on the wrong face is the harm and a person split in two only means tagging them twice:
+//   SFace: the same person 0.21 to 0.53 apart, different people 0.705 and more, but two faces under the same face-replacing lens 0.515
+//          apart. 0.45 sits between the last same-person join that counts (0.42) and that, rounded down. RUSHES_CAST_JOIN tunes it.
+//   feature print: the same person 0.10 to 0.55, different people from 0.15, so nothing separates them; 0.15 merges nobody and splits
+//          people often. Fixed: a knob tuned for SFace would merge everyone here.
+export const JOIN = { sface: Number(process.env.RUSHES_CAST_JOIN) || 0.45, 'feature print': 0.15 };
+const MODEL = () => process.env.RUSHES_FACE_MODEL || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'models', 'sface.mlmodelc');
+// Which print tells faces apart here: 'sface', or 'feature print' when the model is missing (tools/get-face-model.sh makes it).
+export const printsBy = () => stat(MODEL()).then(() => 'sface', () => 'feature print');
 
 const unit = v => { const n = Math.hypot(...v) || 1; return v.map(x => x / n); };
 const mean = vs => unit(vs[0].map((_, j) => vs.reduce((s, v) => s + v[j], 0) / vs.length));
 export const distance = (a, b) => 1 - a.reduce((s, x, j) => s + x * b[j], 0);
 
 // Bottom-up clustering. units: [{ v (unit vector), apart: Set of unit indexes it can never join }]. Returns a list of index lists.
-export function cluster(units, join = JOIN) {
+export function cluster(units, join = JOIN.sface) {
   let groups = units.map((_, i) => [i]);
   const d = units.map(a => units.map(b => distance(a.v, b.v)));
   for (;;) {
@@ -54,12 +61,14 @@ export function idsOf(groups, anchors = null) {
   return groups.map(us => { const hit = held.filter(p => us.some(u => u.anchor === anchors[p])); return hit.length === 1 ? hit[0] : `p${++next}`; });
 }
 
-// Sets it.people on every item and returns { people: [{ id, items, anchor, crop, crops }] } (crops: paths in the work folder), or null
-// without the Mac tools.
-export async function castRoll(items, workDir, { join = JOIN, anchors = null } = {}) {
+// Sets it.people on every item and returns { people: [{ id, items, anchor, crop, crops }], by } (crops: paths in the work folder; by: printsBy),
+// or null without the Mac tools.
+export async function castRoll(items, workDir, { join = null, anchors = null } = {}) {
   for (const it of items) it.people = [];
   const tool = await swiftTool('sense');
   if (!tool) return null;
+  const model = MODEL(), by = await printsBy();
+  join ??= JOIN[by];
   const dir = path.join(workDir, 'cast', 'faces');
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
@@ -74,10 +83,10 @@ export async function castRoll(items, workDir, { join = JOIN, anchors = null } =
       for (const s of big) want.push({ it, file: path.join(frames, files[s.i]), key: `${it.id}#${n}`, anchor: `${it.hash}#${n}`, t0: k[0].t, t1: k.at(-1).t, box: s.box });
     });
   }
-  if (!want.length) return { people: [] };
+  if (!want.length) return { people: [], by };
   let seen;
   try {
-    seen = lines(await exec(tool, ['prints', dir, ...want.map(w => w.file)], { timeout: 300_000, maxBuffer: 1 << 28 }));
+    seen = lines(await exec(tool, [...(by === 'sface' ? ['sface', model] : ['prints']), dir, ...want.map(w => w.file)], { timeout: 300_000, maxBuffer: 1 << 28 }));
   } catch { return null; }
   const units = new Map();
   want.forEach((w, i) => {
@@ -102,7 +111,7 @@ export async function castRoll(items, workDir, { join = JOIN, anchors = null } =
     for (const u of us) if (!u.it.people.includes(ids[n])) u.it.people.push(ids[n]);
     return { id: ids[n], items: [...new Set(us.map(u => u.it.id))], anchor: us[0].anchor, crop: us[0].crops[0], crops: us.flatMap(u => u.crops) };
   });
-  return { people };
+  return { people, by };
 }
 
 // `node rushes.mjs cast <folder>`: one crop per person and a cast.json for a human to fill in ({"p1": "Sam"}), with anchors.json beside it

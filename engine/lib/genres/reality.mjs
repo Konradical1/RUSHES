@@ -1,275 +1,255 @@
-// L. Reality show: a dry, sarcastic narrator voices the roll as an episode. It opens on a title card, the show's own logo
-// ("PREVIOUSLY ON SAM'S WEEK") slammed in big over the dimmed first frame with a sting, then stills of what is coming flash by; each scene
-// gets its day and time as a corner tag ("MONDAY, 10 PM", from the line) and each new cast member a slanted name strap with a role tag and
-// a joke (the writer's label, "baker: third attempt tonight"); a chat becomes a drawn "SOMEONE GOT A TEXT" card, a notification with a ding and a
-// reply being typed; white flashes and whooshes between scenes; the last line, "Coming up: ...", is cut off by the logo and a two-note
-// sting, then the payoff plays out clean. All drawn here, nobody's real show.
-import { VOICED, one } from '../looks.mjs';
-import { text, createCanvas, loadImage, W, H, SAFE } from '../dress.mjs';
-import { shareTime, clearOf, readTime } from '../text.mjs';
+// L. Reality show: an upbeat "previously on". A bright announcer catches the viewer up on the week, in order, so the last scene makes
+// sense. The show's title grows in over a blurred still of the cold open with a sting; each recap scene gets its day and hour in the
+// corner (the item's own timestamp) or, once, a pink strap with the role of the person the story follows; a doubting text is a
+// notification card the narrator reads out in full; "But then..." over the payoff's wind-up is cut off by the sting and the title again,
+// then the payoff plays clean. Flat slabs, one hard shadow, Lilita One for the show's own type. Our own drawing, nobody's real show.
+// Research: scratchpad genre-reality.md (concept, cards, sounds, punch list) and decisions.md (one story, reading time, one lead at a time).
+import { VOICED } from '../looks.mjs';
+import { text, plate, panel, createCanvas, loadImage, W, H, SAFE, FPS, OUT } from '../dress.mjs';
+import { shareTime, clearOf, readTime, glanceable } from '../text.mjs';
 
-const PINK = '#ff2d87', GOLD = '#ffd23f', NIGHT = '#1d0730';
-const GLOSS = ['#ffffff', '#fff1c2', '#ffc93c', '#ff8a1f']; // each line of the logo: white shine on top, gold to orange below
-const OPEN = 0.95; // the shortest time the logo is up, at the top and at the sting
-const SUB_BOTTOM = 1236, SUB_TOP = SUB_BOTTOM - 190; // subtitles sit low in the area the apps leave clear; straps go above them
-const TAG = { x: SAFE.x0, y: SAFE.y0 + 10, size: 54 }; // the corner tag: PREVIOUSLY, the time of a scene, COMING UP
-const eyesOf = f => [f.y + f.h * 0.18, f.y + f.h * 0.5]; // the eyes in a face box (brow to chin, grown upward for hair), as nature.mjs guesses
-// A sentence that is only a time ("Monday, 10 pm.") becomes the scene's time tag in the corner, the show's own chyron, not a subtitle.
-const STAMP = /^(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|yesterday)?[ ,]*(?:\d{1,2}(?::\d\d)?\s*[ap]\.?m\.?|midnight|noon)?\.*$/i;
-const stampOf = p => (/\d|day\b|night|noon/i.test(p) && STAMP.test(p.trim()) ? p.trim().replace(/\.+$/, '') : '');
+const PINK = '#FF2D87', YELLOW = '#FFE14D', INK = '#14061F';
+const SHOW = { font: 'Lilita One', weight: '400', color: '#ffffff' }; // the show's own type: the title, the text header, the strap
+const SUB_BOTTOM = 1236, MID = 760; // subtitles sit on the bottom of the area the apps leave clear; titles centre on the middle band
+const DAY = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+const ANIMAL = /\b(?:dogs?|cats?|pupp(?:y|ies)|kittens?|birds?|horses?|rabbits?|hamsters?|pets?|animals?)\b/i;
+const ENERGETIC = '802e3bc2b27e49c2995d23ef70e6ac89'; // Fish "Energetic Male": a generic American promo voice (decision 16)
 
-// A slanted bar with words on it, and a tab on its left edge: the show's corner tags and name straps.
-function strap(str, { size = TAG.size, fill = PINK, color = '#ffffff', upper = true, tab = GOLD } = {}) {
-  const t = text(str, { size, color, upper, spacing: upper ? 3 : 0, maxLines: 1, maxWidth: 700 });
-  const h = Math.round(size * 1.5), lean = Math.round(h * 0.3), tw = tab ? Math.round(size * 0.3) : 0, w = t.width - 12 + size + lean + tw;
-  const c = createCanvas(w, h), x = c.getContext('2d');
-  const slab = (x0, x1, col) => { x.fillStyle = col; x.beginPath(); x.moveTo(x0 + lean, 0); x.lineTo(x1 + lean, 0); x.lineTo(x1, h); x.lineTo(x0, h); x.fill(); };
-  slab(0, w - lean, fill);
-  if (tab) slab(0, tw, tab);
-  x.drawImage(t, Math.round((w + tw - t.width) / 2), Math.round((h - t.height) / 2));
+// The day and hour an item was taken, the way the writer is told it (hourOf in ai.mjs: 9:51 pm is 10 PM): "MONDAY · 10 PM".
+function whenTag(taken) {
+  if (!taken) return '';
+  const h = (Number(taken.slice(11, 13)) + (Number(taken.slice(14, 16)) >= 45)) % 24;
+  return `${DAY[new Date(taken).getDay()]} · ${h === 0 ? 'MIDNIGHT' : h === 12 ? 'NOON' : `${h % 12} ${h < 12 ? 'AM' : 'PM'}`}`;
+}
+
+// The rows a canvas has ink on, so display type stacks by its letters and not by its line boxes.
+function rows(c) {
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, on = y => { for (let i = y * c.width * 4 + 3, e = i + c.width * 4; i < e; i += 4) if (d[i] > 8) return true; return false; };
+  let a = 0, b = c.height - 1;
+  while (a < b && !on(a)) a++;
+  while (b > a && !on(b)) b--;
+  return [a, b + 1];
+}
+const stack = (parts, gaps) => { // centred, each part's ink `gap` px under the one before
+  let y = 0;
+  const at = parts.map((p, k) => { const [a, b] = rows(p), top = y - a; y = top + b + (gaps[k] ?? 0); return top; });
+  const c = createCanvas(Math.max(...parts.map(p => p.width)), y - (gaps[parts.length - 1] ?? 0)), x = c.getContext('2d');
+  parts.forEach((p, k) => x.drawImage(p, Math.round((c.width - p.width) / 2), at[k]));
   return c;
-}
-
-// The lower third for a new cast member: the role in bold caps on pink, the joke under it on white, stepped to the right.
-function nameStrap(role, joke) {
-  const a = strap(`the ${role}`, { size: 66 }), b = joke ? strap(joke, { size: 48, fill: '#ffffff', color: NIGHT, upper: false, tab: false }) : null;
-  const c = createCanvas(Math.max(a.width, b ? b.width + 52 : 0), a.height + (b ? b.height - 2 : 0)), x = c.getContext('2d');
-  if (b) x.drawImage(b, 52, a.height - 2);
-  x.drawImage(a, 0, 0);
-  return c;
-}
-
-// The show's logo: two lines of poster type, glossy, in a pink neon outline that glows, with an optional strap above.
-// Returns the logo at rest and its entrance: it slams down from 1.28 times its size (whole from the first frame, so a thumbnail has it),
-// then a light sweeps across the letters. Every frame is one size; the logo sits in its middle. z scales the whole logo.
-function lockup(top, big, kicker = '', z = 1) {
-  const st = { font: 'League Gothic', weight: '400', color: GLOSS, stroke: Math.round(6 * z), strokeColor: PINK, maxLines: 1 };
-  const k = kicker ? strap(kicker, { size: Math.round(46 * z) }) : null;
-  const a = text(top, { ...st, size: Math.round(140 * z), spacing: Math.round(6 * z), maxWidth: Math.min(880, 680 * z) }), b = text(big, { ...st, size: Math.round(250 * z), spacing: Math.round(8 * z), maxWidth: Math.min(880, 720 * z) });
-  const ay = k ? k.height - Math.round(24 * z) : 0, by = ay + a.height - Math.round(86 * z);
-  const gw = Math.max(a.width, b.width, k?.width ?? 0), glyphs = createCanvas(gw, by + b.height), g = glyphs.getContext('2d');
-  g.drawImage(a, (gw - a.width) / 2, ay); g.drawImage(b, (gw - b.width) / 2, by);
-  const shine = p => { // a slanted band of light across the letters only
-    const c = createCanvas(glyphs.width, glyphs.height), x = c.getContext('2d'), cx = -160 * z + p * (gw + 320 * z);
-    x.drawImage(glyphs, 0, 0);
-    x.globalCompositeOperation = 'source-atop';
-    const band = x.createLinearGradient(cx - 90 * z, 60 * z, cx + 90 * z, -20 * z);
-    band.addColorStop(0, 'rgba(255,255,255,0)'); band.addColorStop(0.5, 'rgba(255,255,255,0.95)'); band.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = band; x.fillRect(0, 0, c.width, c.height);
-    return c;
-  };
-  const P = Math.round(44 * z), rw = gw + P * 2, rh = glyphs.height + P * 2, fw = Math.ceil(rw * 1.28 / 2) * 2, fh = Math.ceil(rh * 1.28 / 2) * 2;
-  const pose = (s, p = null) => {
-    const c = createCanvas(fw, fh), x = c.getContext('2d');
-    x.translate(fw / 2, fh / 2); x.scale(s, s); x.translate(-rw / 2, -rh / 2);
-    x.shadowColor = 'rgba(20,0,30,0.85)'; x.shadowBlur = 30 * z; x.shadowOffsetY = 10 * z; x.drawImage(glyphs, P, P);
-    x.shadowOffsetY = 0; x.shadowColor = PINK; x.shadowBlur = 28 * z; x.drawImage(glyphs, P, P);
-    x.shadowColor = 'transparent';
-    if (p !== null) x.drawImage(shine(p), P, P);
-    if (k) x.drawImage(k, P + (gw - k.width) / 2, P);
-    return c;
-  };
-  const frames = [...[1.28, 1.1, 0.97, 1].map(s => pose(s)), ...Array.from({ length: 14 }, (_, i) => pose(1, i / 13)), pose(1)];
-  return { frames, rest: frames.at(-1), w: fw, h: fh, top: (fh - rh) / 2 + P, height: rh - P * 2 };
-}
-const showName = owner => (owner ? `${owner.toUpperCase()}'S` : 'THIS');
-
-// A white flash for a cut: up to white on the cut's frame and gone 0.2 s later.
-const WHITE = [0.5, 1, 0.75, 0.5, 0.28, 0.1, 0];
-let whites;
-const flash = (t, sound) => {
-  whites ??= WHITE.map(a => { const c = createCanvas(W, H), x = c.getContext('2d'); x.fillStyle = `rgba(255,255,255,${a})`; x.fillRect(0, 0, W, H); return c; });
-  return { frames: whites, x: 0, y: 0, t0: Math.max(0, t - 1 / 30), t1: t + 0.25, ...(sound ? { sound } : {}) };
 };
 
-// The set dimmed to the show's night purple, darker at top and bottom: under the logo at the top and at the sting.
-let dim;
-const dimmer = () => {
-  if (dim) return dim;
-  dim = createCanvas(W, H); const x = dim.getContext('2d'), g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, 'rgba(29,7,48,0.85)'); g.addColorStop(0.5, 'rgba(29,7,48,0.5)'); g.addColorStop(1, 'rgba(29,7,48,0.85)');
-  x.fillStyle = g; x.fillRect(0, 0, W, H);
-  return dim;
-};
+// The show's display type: white, one ink outline, one hard pink shadow straight down, no blur (genre-reality.md 7.1).
+const display = size => ({ ...SHOW, size, upper: true, outline: 0.09, outlineColor: INK, drop: { x: 0, y: Math.round(size * 0.07), blur: 0, color: PINK }, maxWidth: 720, maxLines: 1 }); // 720 + the outline stays in the safe 760
+// The title: an optional kicker on a flat yellow slab, the owner's name, WEEK (150 and 200 on the type scale, inside the safe width).
+function title(owner, kicker = '') {
+  const k = kicker && plate(kicker, { size: 48, color: INK, tracking: 0.08, upper: true }, { fill: YELLOW });
+  return stack([k, text(owner ? `${owner}'s` : 'this', display(150)), text('week', display(200))].filter(Boolean), k ? [16, 8] : [8]);
+}
+// Grows from 90 % to its size over 10 frames (OUT), whole from the first frame, so the reel's first frame (its thumbnail) has it.
+const grow = img => Array.from({ length: 11 }, (_, k) => {
+  const s = 0.9 + 0.1 * OUT(k / 10), c = createCanvas(img.width, img.height), x = c.getContext('2d');
+  x.translate(img.width / 2, img.height / 2); x.scale(s, s); x.drawImage(img, -img.width / 2, -img.height / 2);
+  return c;
+});
 
-// A still of a shot to come, graded like the show, for the "previously on" flashes. The frames ingest grabbed are used;
-// a selfie clip whose frames were flipped for the describer is flipped back, so it matches the reel.
-async function freezeFrame(s) {
-  const it = s.item, want = s.start + Math.min(s.dur / 2, 1.2);
-  const f = it.frames.reduce((a, b) => (Math.abs(b.t - want) < Math.abs(a.t - want) ? b : a));
-  const img = await loadImage(f.file), c = createCanvas(W, H), x = c.getContext('2d');
-  const k = Math.max(W / img.width, H / img.height) * 1.04;
-  x.filter = 'saturate(1.45) contrast(1.12) sepia(0.12)';
+// Shot s's picture near its second `at`, blurred and darkened, full frame: under the title and the text card, so no title ever sits on
+// a face. Never a screenshot, a meme or a censored picture (flat ink instead). A selfie whose frames were flipped for the describer is
+// flipped back, so it matches the reel.
+async function backdrop(s, at) {
+  const c = panel({ w: W, h: H, color: INK }), it = s?.item, fs = it?.frames;
+  if (!fs?.length || ['screenshot', 'meme'].includes(it.desc?.kind) || it.desc?.censor?.length) return c;
+  const f = fs.reduce((a, b) => (Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a)), img = await loadImage(f.file), x = c.getContext('2d');
+  const k = Math.max(W / img.width, H / img.height) * 1.12;
+  x.filter = 'blur(28px) brightness(0.55)';
   if (it.mirrored) { x.translate(W, 0); x.scale(-1, 1); }
   x.drawImage(img, (W - img.width * k) / 2, (H - img.height * k) / 2, img.width * k, img.height * k);
   return c;
 }
 
-// The text that came in, as a phone notification of our own drawing: a gradient icon with a speech bubble, "A FRIEND", "now", the words.
+// The text that came in, as a phone notification of our own drawing, the safe area's width: a flat pink app square, "A FRIEND", the
+// words in 64 px, left-aligned like a real one (text() centres its lines, so its lines, as it broke them, are drawn here one by one).
 function notification(msg) {
-  const w = 760, body = text(msg, { size: 62, color: '#1b1b22', maxWidth: w - 80, maxLines: 3 }), h = 128 + body.height;
-  const c = createCanvas(w, h), x = c.getContext('2d');
-  x.fillStyle = 'rgba(255,255,255,0.97)'; x.beginPath(); x.roundRect(0, 0, w, h, 44); x.fill();
-  const ig = x.createLinearGradient(36, 30, 108, 102); ig.addColorStop(0, GOLD); ig.addColorStop(1, PINK);
-  x.fillStyle = ig; x.beginPath(); x.roundRect(36, 30, 72, 72, 18); x.fill();
-  x.fillStyle = '#ffffff'; x.beginPath(); x.ellipse(72, 63, 23, 17, 0, 0, Math.PI * 2); x.fill();
-  x.beginPath(); x.moveTo(57, 71); x.lineTo(50, 88); x.lineTo(70, 77); x.fill();
-  x.drawImage(text('A FRIEND', { size: 38, color: '#1b1b22', spacing: 2 }), 124, 26);
-  const now = text('now', { size: 32, color: '#8a8a96' });
-  x.drawImage(now, w - 32 - now.width, 30);
-  x.drawImage(body, 36, 114);
+  const w = SAFE.x1 - SAFE.x0, pad = 40, body = text(msg, { size: 64, color: INK, maxWidth: w - pad * 2, maxLines: 3 }), from = text('a friend', { size: 36, color: 'rgba(20,6,31,0.6)', tracking: 0.08, upper: true });
+  const lh = Math.round(body.size * 1.2), c = createCanvas(w, 36 + 68 + 16 + lh * body.lines + 40), x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; x.beginPath(); x.roundRect(0, 0, w, c.height, 16); x.fill();
+  x.fillStyle = PINK; x.beginPath(); x.roundRect(pad, 36, 68, 68, 15); x.fill();
+  x.fillStyle = '#ffffff'; x.beginPath(); x.ellipse(pad + 34, 68, 21, 16, 0, 0, Math.PI * 2); x.fill();
+  x.beginPath(); x.moveTo(pad + 19, 76); x.lineTo(pad + 13, 92); x.lineTo(pad + 32, 81); x.fill();
+  x.drawImage(from, pad + 90 - from.margin, 70 - from.height / 2);
+  x.font = `700 ${body.size}px "TikTok Sans", "Helvetica Neue", Arial, sans-serif`; x.fillStyle = INK; x.textBaseline = 'middle';
+  body.says.forEach((l, k) => x.fillText(l, pad, 36 + 68 + 16 + lh * k + lh / 2)); // says: one entry a line (text() draws each once)
   return c;
 }
 
-// The reply being typed under the text: a pink bubble whose three dots light up in turn, 0.15 s each, over and over.
-function typing() {
-  const w = 200, h = 104;
-  return [0, 1, 2].flatMap(on => {
-    const c = createCanvas(w, h), x = c.getContext('2d'), g = x.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, PINK); g.addColorStop(1, '#c2187a');
-    x.fillStyle = g; x.beginPath(); x.roundRect(0, 0, w, h, 52); x.fill();
-    for (let d = 0; d < 3; d++) { x.fillStyle = d === on ? '#ffffff' : 'rgba(255,255,255,0.45)'; x.beginPath(); x.arc(56 + d * 44, h / 2 - (d === on ? 6 : 0), 15, 0, Math.PI * 2); x.fill(); }
-    return Array(5).fill(c);
-  });
+// The name strap: the role alone, Lilita One on a flat pink slab. Two parts: the slab wipes in, the word rises into it 3 frames later.
+function strap(role) {
+  const word = text(role, { ...SHOW, size: 64, upper: true, tracking: 0.03, maxWidth: 700, maxLines: 1 }), [a, b] = rows(word), px = 32, py = 24;
+  return { slab: panel({ w: word.width - word.margin * 2 + px * 2, h: b - a + py * 2, color: PINK }), word, dx: px - word.margin, dy: py - a };
 }
 
-// The card a chat becomes: the show's set, a purple glow with light rays. "SOMEONE GOT A TEXT" slams in over it from dress, in the logo's
-// lettering, and the notification drops in with the ding.
-function drawCard() {
-  const c = createCanvas(W, H), x = c.getContext('2d');
-  const g = x.createRadialGradient(W / 2, 820, 40, W / 2, 820, 1300);
-  g.addColorStop(0, '#9a2290'); g.addColorStop(0.45, '#3d0d57'); g.addColorStop(1, '#0b0313');
-  x.fillStyle = g; x.fillRect(0, 0, W, H);
-  x.save(); x.translate(W / 2, 820);
-  for (let k = 0; k < 18; k++) { x.rotate(Math.PI / 9); x.fillStyle = k % 2 ? 'rgba(255,255,255,0.05)' : 'rgba(255,45,135,0.08)'; x.beginPath(); x.moveTo(0, 0); x.lineTo(-110, -1700); x.lineTo(110, -1700); x.fill(); }
-  x.restore();
+// A subtitle: 48 px on a plate that (the words plus 30 px) stays inside the safe width. Two lines break by meaning (design.md 2.3): at
+// the first comma when each half fits a line, else with no short word left at the end of the first ("later, the / filter"). text()
+// balances by width alone, so such a pair is drawn here line by line, the way text() lays out its own (its `says` holds its lines).
+const SUB = { size: 48, maxWidth: SAFE.x1 - SAFE.x0 - 30, maxLines: 2, plate: 'rgba(20,6,31,0.72)', pad: 12 };
+function subtitle(str) {
+  const c = text(str, SUB);
+  if (c.lines !== 2 || c.size !== SUB.size) return c;
+  const comma = str.match(/^([^,]{10,},) (.+)$/), [a, b] = c.says, short = a.match(/^(.+) (a|an|the|to|of|in|on|at|for|with|and|or|my|our|their|his|her|its)$/i);
+  for (const two of [comma && [comma[1], comma[2]], short && [short[1], `${short[2]} ${b}`]]) {
+    const ls = two?.map(l => text(l, { size: SUB.size, maxWidth: 1e5, maxLines: 1 }));
+    if (!ls || ls.some(l => l.width - l.margin * 2 > SUB.maxWidth)) continue;
+    const w = Math.max(...ls.map(l => l.width - l.margin * 2)) + c.margin * 2, lh = Math.round(SUB.size * 1.2), out = createCanvas(w + (w % 2), c.height), x = out.getContext('2d');
+    x.fillStyle = SUB.plate; x.beginPath(); x.roundRect(c.margin / 2, c.margin / 2, out.width - c.margin, out.height - c.margin, 22); x.fill();
+    ls.forEach((l, k) => x.drawImage(l, Math.round((out.width - l.width) / 2), c.margin + lh * k - l.margin));
+    return Object.assign(out, { size: c.size, margin: c.margin, lines: 2 });
+  }
   return c;
 }
+
+// The corner tag: the scene's day and hour, white tracked capitals on an ink slab with a pink bar. Read as "MONDAY 10 PM" (the dot is
+// punctuation), which is short enough to glance at.
+const cornerTag = when => Object.assign(plate(when, { size: 36, tracking: 0.1, color: '#ffffff' }, { fill: 'rgba(20,6,31,0.88)', tab: PINK, tabW: 10 }), { says: [when.replace(' · ', ' ')] });
 
 // Layers for the finished timeline (README, "Genre files").
-async function dress({ total, shots, lines, owner }) {
-  const out = [], over = [];
+async function dress({ total, shots, lines, owner, plan }) {
+  const out = [], starts = [], last = shots.at(-1), hook = shots[0], n = last.b;
+  // One lead at a time (decision 11): a graphic starts 6 frames or more after every unrelated entrance already placed, and none of
+  // those starts while its own `len` frames of entrance still play.
+  const free = (t, len = 6) => { let f = Math.round(t * FPS); while (starts.some(g => g > f - 6 && g < f + len)) f++; return f / FPS; };
+  const take = t => starts.push(Math.round(t * FPS));
   const ends = b => Math.max(...shots.filter(s => s.b === b).map(s => s.t0 + s.dur));
-  const first = s => shots.find(x => x.b === s.b) === s;
-  const last = shots.at(-1), hookEnd = ends(0);
-  const payLine = last.b > 0 ? lines.find(l => l.b === last.b) : null;
-  const sting = Math.max(hookEnd, Math.min(total - 1.2, payLine ? payLine.t1 - 0.04 : total - 1.6)); // the logo cuts the last line off
-  const hook = shots[0];
-  // The faces on screen from reel second a to b (a photo's are there all along; a clip's carry the second they were seen at).
-  const facesAt = (a, b) => shots.filter(s => s.t0 < b && s.t0 + s.dur > a).flatMap(s => (s.faces ?? []).filter(f => f.t == null || (f.t >= s.start + a - s.t0 - 0.3 && f.t <= s.start + b - s.t0 + 0.3)));
+  // The faces on screen from reel second a to b, as the band from the brows to the chin that no text may cross (design.md 2.1).
+  const nogo = (a, b) => shots.filter(s => s.t0 < b && s.t0 + s.dur > a).flatMap(s => (s.faces ?? []).filter(f => f.t == null || (f.t >= s.start + a - s.t0 - 0.3 && f.t <= s.start + b - s.t0 + 0.3)).map(f => ({ ...f, y: f.y + f.h * 0.3, h: f.h * 0.7 })));
+  const hits = (x, y, w, h, fs) => fs.some(f => x < f.x + f.w && x + w > f.x && y < f.y + f.h && y + h > f.y);
+  // The payoff's line ("But then...") runs into the title coming in again with the sting, and the payoff plays clean for 2 s after it.
+  // An ellipsis, not a dash: a dash makes voice.mjs clip the line's end, and two words in 0.4 s break the speed cap (T9).
+  const payLine = n > 0 ? lines.findLast(l => l.b === n) : null;
+  const sting = n > 0 ? Math.max(last.t0 + 0.3, Math.min(total - 2.8, payLine ? payLine.t1 - 0.04 : last.t0 + 0.6)) : null;
 
-  // Previously on: stills of two or three shots to come flash by at the end of the cold open, half a second each, each on a white flash
-  // and a whoosh, and the episode starts on the next one (never the payoff, never a chat, never a picture with names in
-  // it: these stills are the describer's frames, not the blurred cut).
-  const seen = new Set([hook.item?.id, last.item?.id]);
-  const pool = shots.filter(s => s.b > 0 && s.kind !== 'card' && s.item?.frames?.length && !['screenshot', 'meme'].includes(s.item.desc?.kind) && !s.item.desc?.said_in_chat?.length && !s.item.desc?.redact?.length && !seen.has(s.item.id) && seen.add(s.item.id));
-  const n = Math.min(3, pool.length, Math.max(0, Math.floor((hookEnd - OPEN) / 0.4))), d = n ? Math.min(0.55, (hookEnd - OPEN) / n) : 0;
-  for (let k = 0; k < n; k++) {
-    const s = pool[n > 1 ? Math.round((k * (pool.length - 1)) / (n - 1)) : 0], t0 = hookEnd - (n - k) * d;
-    out.push({ image: await freezeFrame(s), x: 0, y: 0, t0, t1: t0 + d }, flash(t0, 'whoosh'));
-  }
-
-  // The top is a title card: on the first frame the picture dims and the logo slams in big with the sting, for about a second and
-  // a quarter (a selfie's face fills the frame, so there is no room beside it); then the cold open plays under the PREVIOUSLY tag.
-  const logoEnd = Math.min(n ? hookEnd - n * d : hookEnd, Math.max(OPEN, 1.3));
-  const logo = lockup(showName(owner), 'WEEK', 'previously on', 1.25);
-  over.push({ image: dimmer(), x: 0, y: 0, t0: 0, t1: logoEnd, exit: 'fade' },
-    { frames: logo.frames, x: (W - logo.w) / 2, y: (SAFE.y0 + SAFE.y1 - logo.height) / 2 - 60 - logo.top, t0: 0, t1: logoEnd, exit: 'fade', sound: 'sting' });
-  if (hookEnd - logoEnd > 0.4) out.push({ image: strap('previously'), x: TAG.x, y: TAG.y, t0: logoEnd, t1: hookEnd, enter: 'slide', from: 'left' });
-
-  // Every new scene comes in on a white flash and a whoosh. A text comes in on a ding instead: "SOMEONE GOT A TEXT" slams in, the
-  // notification drops from the top, and once the narrator has read it a reply starts being typed under it.
-  for (const s of shots.filter(x => x.b > 0 && first(x))) {
-    out.push(flash(s.t0, s.kind === 'card' ? null : 'whoosh'));
-    if (s.kind !== 'card') continue;
-    const head = lockup('SOMEONE', 'GOT A TEXT', '', 1.1), end = s.t0 + s.dur; // never the owner's name: that would cast them as a person on screen
-    out.push({ frames: head.frames, x: (W - head.w) / 2, y: 330 - head.top, t0: s.t0, t1: end });
-    const msg = s.card?.text?.replace(/^["“]+|["”]+$/g, '').trim(); // the writer quotes the chat line
-    if (!msg) continue;
-    const note = notification(msg), ny = 330 + head.height + 110, dots = typing();
-    out.push({ image: note, x: (W - note.width) / 2, y: ny, t0: s.t0 + 0.05, t1: end, enter: 'slide', from: 'top' },
-      { image: createCanvas(2, 2), x: 0, y: 0, t0: s.t0 + 0.15, t1: s.t0 + 0.2, sound: 'ding' },
-      { frames: dots, loop: true, x: SAFE.x1 - dots[0].width, y: ny + note.height + 44, t0: s.t0 + Math.min(1.8, s.dur * 0.6), t1: end });
-  }
-
-  // Subtitles, low: whole sentences, one or two lines, all of a line in one place, stepping above a face they would cover (and the mouth
-  // under it) when there is room. Not for the title line or the text (both are on screen already). A time is the scene's corner tag instead.
+  // Subtitles: whole sentences, one or two lines, low; up a little only when they would cross a face. Not under the title (it says the
+  // line) or a card (it shows the words).
   const subs = [];
   for (const l of lines) {
     if (l.b === 0 || shots.find(s => s.b === l.b)?.kind === 'card') continue;
-    const said = [];
-    for (const p of shareTime(l.text.match(/[^.!?]+[.!?]*/g)?.map(p => p.trim()).filter(Boolean) ?? [], l.t0, l.t1 - l.t0, 0.8)) {
-      const s = shots.find(x => x.b === l.b), when = stampOf(p.text);
-      if (when && l.b !== last.b && s) { out.push({ image: strap(when, { fill: GOLD, color: NIGHT, tab: PINK }), x: TAG.x, y: TAG.y, t0: s.t0 + 0.15, t1: Math.min(ends(l.b) - 0.05, sting), enter: 'slide', from: 'left', exit: 'fade' }); continue; }
-      if (p.t0 < sting) said.push({ image: text(p.text, { size: 58, maxWidth: 780, maxLines: 2, plate: 'rgba(29,7,48,0.7)', pad: 12 }), t0: p.t0, t1: Math.min(p.t1, sting) });
-    }
+    const t1 = l.b === n && sting != null ? Math.min(l.t1, sting) : l.t1;
+    const said = shareTime(l.text.match(/[^.!?]+[.!?]*/g)?.map(p => p.trim()).filter(Boolean) ?? [], l.t0, t1 - l.t0, 1).map(p => ({ ...p, image: subtitle(p.text) }));
     if (!said.length) continue;
-    const h = Math.max(...said.map(u => u.image.height));
-    const top = clearOf(SUB_BOTTOM - h, h, facesAt(said[0].t0, said.at(-1).t1).map(f => ({ ...f, h: f.h * 1.15 })), { ...SAFE, y0: TAG.y + TAG.size * 1.5 + 24 });
-    for (const u of said) subs.push({ ...u, x: Math.round((W - u.image.width) / 2), y: top + h - u.image.height, w: u.image.width, h: u.image.height });
+    const h = Math.max(...said.map(u => u.image.height)), top = clearOf(SUB_BOTTOM - h, h, nogo(l.t0, t1), { ...SAFE, y0: 470 });
+    said.forEach((u, k) => {
+      subs.push({ image: u.image, x: Math.round((W - u.image.width) / 2), y: top + h - u.image.height, t0: u.t0, t1: u.t1, enter: k ? 'cut' : 'fade', ...(k < said.length - 1 ? { exit: 'cut' } : {}), name: `subtitle "${u.text}"` });
+      take(u.t0);
+    });
   }
-  over.push(...subs.map(({ w, h, ...l }) => l));
 
-  // A name strap on the first shot of each new cast member the writer labelled ("baker: third attempt tonight"), just above the subtitles
-  // (never on them); when that would cross a face's eyes it goes above the faces if there is room.
-  for (const s of shots.filter(x => x.b > 0 && x.kind !== 'card' && x.beat?.label && first(x)).slice(0, 3)) {
-    // Up for its reading time (readTime, pacing.md); with no room for the joke the role alone, with no room for that none.
-    const [role, ...rest] = s.beat.label.split(':'), t0 = s.t0 + 0.5, room = Math.min(ends(s.b) - 0.1, sting) - t0; // after the time tag
-    const joke = readTime(`THE ${role.trim().toUpperCase()} ${rest.join(':').trim()}`) <= room ? rest.join(':').trim() : '';
-    const need = readTime(`THE ${role.trim().toUpperCase()} ${joke}`), t1 = t0 + Math.min(room, Math.max(need, 2.8));
-    if (need > room) continue;
-    const image = nameStrap(role.trim(), joke), ih = image.height;
-    const near = subs.filter(u => u.t0 < t1 && u.t1 > t0), faces = facesAt(t0, t1);
-    let y = clearOf(Math.min(SUB_TOP, ...near.filter(u => u.y > H / 2).map(u => u.y)) - 16 - ih, ih, near, { ...SAFE, y0: 420 });
-    const up = Math.min(...faces.map(f => f.y)) - 24 - ih;
-    if (faces.map(eyesOf).some(([a, b]) => y < b && y + ih > a) && up >= 420 && !near.some(u => up < u.y + u.h && up + ih > u.y)) y = up;
-    out.push({ image, x: SAFE.x0, y, t0, t1, enter: 'slide', from: 'left', exit: 'fade' });
+  // The text card: the scene we were in, blurred like a lock screen, and the notification drops in with a ding 3 frames after the cut.
+  // The narrator reads it all out, so the card is up for the whole line (the timeline holds it). Its words are timed once, as the
+  // card's own text, so the drawing does not count them again.
+  const cards = [];
+  for (const s of shots.filter(x => x.kind === 'card' && x.card?.kind && x.card.kind !== 'chat')) {
+    const end = s.t0 + s.dur, group = `text card ${s.b}`, before = shots.findLast(x => x.t0 < s.t0 && x.kind !== 'card');
+    const msg = s.card.text?.replace(/^["“]+|["”]+$/g, '').trim();
+    cards.push({ image: await backdrop(before, before ? before.start + before.dur : 0), x: 0, y: 0, t0: s.t0, t1: end, group, name: 'text card' });
+    if (msg) { const note = Object.assign(notification(msg), { says: [] }); cards.push({ image: note, x: Math.round((W - note.width) / 2), y: Math.round(MID - 60 - note.height / 2), t0: s.t0 + 3 / FPS, t1: end, enter: { kind: 'rise', from: 'top', dist: 48, frames: 8 }, sound: 'ding', soundAt: 5, group, name: 'notification' }); }
+    take(s.t0);
   }
-  if (last.b > 0) out.push({ image: strap('coming up'), x: TAG.x, y: TAG.y, t0: last.t0 + 0.2, t1: sting, enter: 'slide', from: 'left' });
+  if (sting != null) take(sting);
 
-  // "Coming up: ..." is cut off by a white flash, the set dimming and the logo slamming in again on the sting, big, for under a second;
-  // then the payoff plays out to the end with nothing over it (a face that lunges at the lens is the last thing seen).
-  if (last.b > 0) {
-    const end = lockup(showName(owner), 'WEEK', '', 1.4), t1 = Math.min(total, sting + OPEN);
-    over.push(flash(sting), { image: dimmer(), x: 0, y: 0, t0: sting, t1, exit: 'fade' }, { frames: end.frames, x: (W - end.w) / 2, y: (SAFE.y0 + SAFE.y1 - end.height) / 2 - 60 - end.top, t0: sting, t1, exit: 'fade', sound: 'sting', read: 'chrome' }); // the logo again: seen, not read
+  // Each recap scene gets one thing besides its subtitle: the strap, once, where the person the story follows first appears (the
+  // writer's label, the role alone), or else the day and hour it was taken in the corner. Never both with a subtitle: that is three
+  // things to read over a voice. A montage, a card, the cold open and the payoff get neither.
+  let strapped = false;
+  for (let b = 1; b < n; b++) {
+    const mine = shots.filter(s => s.b === b), s = mine[0];
+    if (!s || s.kind === 'card' || s.beat?.role === 'montage' || new Set(mine.map(x => x.item?.id)).size > 1) continue;
+    const end = ends(b), role = !strapped && s.beat?.label?.trim().toUpperCase();
+    if (role && glanceable(role)) {
+      const t0 = free(s.t0 + 0.25, 10), t1 = end - 0.2, st = strap(role), w = st.slab.width, h = st.slab.height; // slab 8 frames, word 3 + 7
+      const under = subs.filter(u => u.t0 < t1 && u.t1 > t0), bottom = Math.min(SUB_BOTTOM, ...under.map(u => u.y)) - 24, fs = nogo(t0, t1);
+      const y = clearOf(bottom - h, h, fs, { ...SAFE, y0: 470, y1: bottom });
+      if (t1 - t0 - 3 / FPS >= readTime(role) && !hits(SAFE.x0, y, w, h, fs)) { // the word is up 3 frames less than its slab
+        const leave = { kind: 'slide', from: 'left', dist: 12, frames: 6 };
+        out.push({ image: st.slab, x: SAFE.x0, y, t0, t1, enter: 'wipe', exit: leave, sound: 'tick', group: `strap ${b}`, name: 'strap' },
+          { image: st.word, x: SAFE.x0 + st.dx, y: y + st.dy, t0: t0 + 3 / FPS, t1, enter: 'rise', exit: leave, group: `strap ${b}`, name: `strap "${role}"` });
+        take(t0); strapped = true; continue;
+      }
+    }
+    const when = whenTag(s.item?.taken), tag = when && cornerTag(when);
+    if (!tag || lines.some(l => l.b === b && l.text.toUpperCase().includes(when.split(' ')[0]))) continue; // the line already says the day
+    const t0 = free(s.t0), fs = nogo(t0, end), x = [SAFE.x0, SAFE.x1 - tag.width].find(x => !hits(x, SAFE.y0, tag.width, tag.height, fs));
+    if (x == null || end - t0 < readTime(tag.says[0])) continue;
+    out.push({ image: tag, x, y: SAFE.y0, t0, t1: end, enter: { kind: 'wipe', frames: 6 }, sound: 'tick', name: `time tag "${when}"` }); // a chip: 6 frames, done before the next start
+    take(t0);
   }
-  return [...out, ...over.map(l => ({ ...l, over: true }))];
+
+  // The cold open is the show's title over a blurred still of it, with the sting; it leaves growing a little as it fades, on the cut.
+  // At the payoff the title comes in again, smaller words and no kicker, for 0.8 s (seen, not read: it was read at the top).
+  const tonight = plan?.sub === 'tonight', open = title(owner, tonight ? 'tonight on' : 'previously on'), hookEnd = ends(0);
+  const leave = { kind: 'zoom', scale: 1.04, frames: 6 };
+  const top = [{ image: await backdrop(hook, hook.start + 0.2), x: 0, y: 0, t0: 0, t1: hookEnd, name: 'title backdrop' },
+    { frames: grow(open), x: Math.round((W - open.width) / 2), y: Math.round(MID - open.height / 2), t0: 0, t1: hookEnd, exit: leave, sound: 'sting', name: 'title' }];
+  const again = [];
+  if (sting != null) {
+    const t1 = Math.min(total, sting + 0.8), logo = title(owner);
+    again.push({ image: await backdrop(last, last.start + sting - last.t0), x: 0, y: 0, t0: sting, t1, group: 'sting', name: 'sting backdrop' },
+      { frames: grow(logo), x: Math.round((W - logo.width) / 2), y: Math.round(MID - logo.height / 2), t0: sting, t1, exit: leave, sound: 'sting', read: 'chrome', group: 'sting', name: 'sting title' });
+  }
+  return [...cards, ...out, ...subs, ...top, ...again];
+}
+
+// A recap needs a few moments, someone in them, and time passing between them (genre-reality.md 8). A roll that is one scene, has
+// nobody in it or has too little gets the plainer "tonight" episode instead of a recap of a week that did not happen.
+function fits(usable) {
+  const cast = usable.filter(i => !['screenshot', 'meme'].includes(i.desc?.kind) && (i.desc?.people_count > 0 || ANIMAL.test(i.desc?.main_subject ?? '')));
+  const hours = usable.filter(i => i.taken).map(i => Date.parse(i.taken) / 36e5), span = hours.length > 1 ? Math.max(...hours) - Math.min(...hours) : 0;
+  const why = usable.length < 3 ? `${usable.length} usable items, and a recap needs 3`
+    : !cast.length ? 'nobody is in it, and a recap needs someone doing something'
+    : span < 2 ? 'it all happens within two hours, so there is no earlier to recap' : '';
+  return why ? { ok: false, why, sub: 'tonight' } : { ok: true, why: `${cast.length} items with someone in them, over ${Math.round(span)} hours`, sub: 'previously' };
 }
 
 export default {
   name: 'Reality show',
   outline: `STYLE: REALITY SHOW
 
-An upbeat teen-sitcom "previously on": a bright announcer with a smile in the voice catches the viewer up on this week so the last scene makes sense. The hype is in the voice and the music, not the words.
+An upbeat teen-show "previously on": a bright announcer with a smile in his voice catches the viewer up on the week, like a friend who was there, in plain words. The hype is in the voice and the music, never in the words.
 
-- The hook: say exactly "Previously, on <Name>'s week..." with the name THE OWNER gives, or "Previously, on This Week..." when none is named, and nothing else, over the payoff's wind-up.
-- Then two or three recap beats from the spine, in time order, each one plain sentence of four to nine words that carries the one word the payoff will pick up. The first may open on its day and time ("Monday, 10 pm."), which becomes the scene's time tag; after that, the gap from the beat before.
-- A chat that doubts what the payoff shows is the drama. It goes on a card beat right before the payoff: card {kind: "text", text: the doubting line copied exactly, in quotation marks}, shots [], and say reads it aloud: who wrote it and when, then the line itself in quotation marks ("The next morning, a friend writes: <the line>").
-- The payoff: "Coming up:" and at most four more words, cut off by the show's sting, so it ends on a dash. It names what is coming, never how it ends. Start about two and a half seconds before the moment. No effects.
-- The set-up's funniest face (scored 3 or more) may get a freeze at -1. One freeze and one punch at most.
-- Often the payoff is the only joke. After a chat, the payoff answers it with a word from the chat.
+- The hook: say exactly: "Previously, on <Name>'s week..." with the name THE OWNER gives ("this week" without one), and nothing else.
+- The recap: one or two beats from earlier in the week that lead to the last scene, in time order, one plain sentence each about what was done. Anything else goes in the montage or is left out. The first may open on its day; after that, how long after, or nothing: the show prints each scene's day and hour.
+- Follow the payoff's person or thing and call them the same way each time ("the baker", "the canoe"). When the notes cannot tell whether a clip shows them, stay with what is done.
+- A chat that doubts what the payoff shows is the drama: a card beat right before the payoff, card {kind: "text", text: the line copied exactly, in quotation marks}, shots []. Its say reads it all out: when and who, then the line in quotation marks.
+- The payoff: say exactly: "But then..." over the wind-up; the show's sting cuts in. Start about two and a half seconds before the moment, no effects. The clip is the answer and the reel's one joke.
+- One freeze at most, on a set-up face scored 3 or more.
+- The tonight variant, for a roll that is one scene: "Tonight" in place of "Previously", that scene's beats in order, no days.
 
-From other rolls, never reuse: "The dog gets one bath a week." "Coming up: bath number two—"`,
-  label: `The name strap, on the beat where the main character first appears: the plain role their action gives them ("the baker"), at most three words, no joke. One in the reel at most, never on the hook, the payoff or a card; "" on every other beat. Never a name, a look, clothes, a face or a filter.`,
-  subs: one('previously', 'Previously on over the wind-up, two or three plain recap beats from the spine, the chat as a text card, and a turn cut off by the sting on the payoff.'),
-  target: { thin: 13, short: 18, full: 21 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },
-  words: { thin: 18, short: 22, full: 26 }, lineMax: 9,
-  // Fish Audio: a dry Scottish narrator, and a plain generic one for --safe-voices. Without a Fish key the free local voice stands in.
-  voice: { voice: 'bm_lewis', speed: 1, age: 0.97, fish: { id: 'ac9ca52238b042d9a2d4f17026b1c3a6', speed: 0.95 }, safeFish: { id: 'beb44e5fac1e4b33a15dfcdcc2a9421d', speed: 0.95 } },
-  bed: 'oneline', captions: 'none', owner: true, // may say "Previously, on Sam's week"
-  effects: ['freeze', 'punch'], effectsMax: 4,
-  cards: { text: 'a chat line (from said_in_chat) that doubts what the payoff shows, copied exactly inside quotation marks; the narrator reads it after a short lead-in. At most one.' }, cardMax: 1,
-  drawCard, dress,
-  // made once into assets/genres/reality/<name>.wav by ffmpeg
+From other rolls, never reuse: "The pizza went into the oven an hour early." "Two hours later, the canoe was back on the roof of the car."`,
+  label: `The name strap, on the beat where the person (or animal) the story follows first appears: their plain role from what they do there ("the baker"), two words and sixteen letters at most, no joke. One in the reel at most, never on the hook, the payoff or a card; "" on every other beat. Never a name, a look, clothes, a face or a filter.`,
+  subs: [
+    { id: 'previously', name: 'previously', shape: 'Previously on over the cold open, one or two plain recap beats that lead to the last scene, in time order, a doubting chat as a text card, and "But then..." over the payoff, cut off by the sting.' },
+    // only when fits() says the roll is one scene, has nobody in it, or is too small (rushes.mjs asks for it): never picked by rotation
+    { id: 'tonight', name: 'tonight', needs: { items: Infinity }, shape: 'For a roll that is one scene: "Tonight, on <Name>\'s week..." over the cold open, that scene in two or three plain beats in order with no days, and "But then..." over the payoff, cut off by the sting.' },
+  ],
+  fits,
+  target: { thin: 18, short: 24, full: 30 }, beats: { thin: [3, 4], short: [4, 5], full: [4, 6] }, // room to read: 30 to 40 s beats a rushed 20
+  words: { thin: 16, short: 24, full: 28 }, lineMax: 9,
+  // Fish "Energetic Male" at 0.9 (about 2.4 words a second; at 1.0 it measured 2.7). Without a Fish key the free local voice stands in.
+  voice: { voice: 'am_puck', speed: 1, fish: { id: ENERGETIC, speed: 0.9 }, safeFish: { id: ENERGETIC, speed: 0.9 } },
+  bed: 'reality', captions: 'none', owner: true, // may say "Previously, on Sam's week"
+  effects: ['freeze'], effectsMax: 1,
+  cards: { text: 'a chat line (from said_in_chat) that doubts what the payoff shows, copied exactly inside quotation marks; the narrator reads all of it after a short lead-in. At most one.' }, cardMax: 1,
+  drawCard: () => panel({ w: W, h: H, color: INK }), // dress lays the blurred scene, the header and the notification over it
+  dress,
+  // made once into assets/genres/reality/<name>-<hash>.wav by ffmpeg (genre-reality.md 5): a rising power-chord "da-DAH" with a kick and
+  // a crash for the title, a quiet tick when a strap or tag lands, a soft two-note ding for the text
   sounds: {
-    whoosh: { synth: 'anoisesrc=c=pink:r=48000:a=1,highpass=f=500,lowpass=f=6000,volume=2.5,afade=t=in:d=0.13:curve=exp,afade=t=out:st=0.13:d=0.27:curve=exp', secs: 0.4, vol: 0.4 },
-    ding: { synth: "aevalsrc='0.55*sin(2*PI*1760*t)*exp(-7*t)+0.25*sin(2*PI*3520*t)*exp(-11*t)+0.45*gte(t,0.12)*sin(2*PI*2349*(t-0.12))*exp(-6*(t-0.12))':s=48000", secs: 0.9, vol: 0.7 },
-    sting: { synth: "aevalsrc='0.4*(lt(t,0.17)*exp(-5*t)*(sin(2*PI*98*t)+0.6*sin(2*PI*196*t)+0.35*sin(2*PI*294*t)+0.2*sin(2*PI*392*t))+gte(t,0.21)*exp(-2.4*(t-0.21))*(sin(2*PI*92.5*t)+0.6*sin(2*PI*185*t)+0.35*sin(2*PI*277.5*t)+0.2*sin(2*PI*370*t)+0.15*sin(2*PI*740*t)))':s=48000", secs: 1.4, vol: 0.6 },
+    sting: { synth: "aevalsrc='0.2*(lt(t,0.13)*(2*(146.83*t-floor(146.83*t+0.5))+2*(220*t-floor(220*t+0.5))+2*(293.66*t-floor(293.66*t+0.5)))+gte(t,0.17)*exp(-1.4*(t-0.17))*(2*(164.81*t-floor(164.81*t+0.5))+2*(246.94*t-floor(246.94*t+0.5))+2*(329.63*t-floor(329.63*t+0.5))))+0.6*gte(t,0.17)*sin(2*PI*58*(t-0.17))*exp(-18*(t-0.17))':s=48000,asoftclip=type=tanh:threshold=0.6,lowpass=f=5000[g];anoisesrc=c=white:r=48000:a=0.5,highpass=f=4000,afade=t=in:st=0.165:d=0.005,afade=t=out:st=0.17:d=1.3:curve=exp[c];[g][c]amix=inputs=2:weights=1 0.35:normalize=0", secs: 1.6, vol: 0.55 },
+    tick: { synth: "aevalsrc='0.5*sin(2*PI*1400*t)*exp(-60*t)+0.25*sin(2*PI*2800*t)*exp(-90*t)':s=48000", secs: 0.12, vol: 0.2 },
+    ding: { synth: "aevalsrc='0.45*sin(2*PI*1318.5*t)*exp(-9*t)+0.4*gte(t,0.1)*sin(2*PI*1760*(t-0.1))*exp(-7*(t-0.1))':s=48000", secs: 0.7, vol: 0.55 },
   },
   look: {
-    ...VOICED, lead: 0.55, gap: 0.36, outro: 2.6, subtitles: false, // outro: the payoff plays out after the sting clipVol: 0.16, bedVol: 0.3,
-    freeze: { hold: 0.7, grey: false }, punch: { zoom: 0.22 },
-    // warm, punchy, over-saturated, soft corners
-    grade: { saturation: 1.4, contrast: 1.1, brightness: 0.01, vignette: 'PI/5', filter: 'colorbalance=rs=0.05:bs=-0.06:rm=0.05:gm=0.01:bm=-0.05:rh=0.03:bh=-0.03' },
+    ...VOICED, lead: 0.55, gap: 0.45, outro: 3, subtitles: false, clipVol: 0.16, bedVol: 0.24, bedFade: 0.03, // outro: the payoff plays on after the sting
+    freeze: { hold: 0.7, grey: false },
+    chat: { bg: [INK, INK], bubble: '#ffffff', color: INK, label: 'rgba(255,255,255,0.6)' }, // a chat shown as a thread instead of a card
+    // warm and a little punchy, no vignette
+    grade: { saturation: 1.15, contrast: 1.04, brightness: 0.01, filter: 'colorbalance=rs=0.025:bs=-0.03:rm=0.025:gm=0.005:bm=-0.025:rh=0.015:bh=-0.015' },
   },
 };

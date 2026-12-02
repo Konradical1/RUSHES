@@ -20,6 +20,14 @@ export function usernameProblem(name: string): string | null {
 }
 
 /**
+ * The genre to ask create_job for when none was picked: 'auto' for 'surprise', and for a saved style that is no longer
+ * among the public `ids` (create_job raises bad_genre for it). Kept while the styles are still loading (`ids` empty).
+ */
+export function reelGenre(style: string, ids: string[]): string {
+  return style === 'surprise' || (ids.length > 0 && !ids.includes(style)) ? 'auto' : style;
+}
+
+/**
  * Up to `max` items for a reel: videos first, then photos, each spread evenly across the day rather than bunched at
  * one end. Takes items oldest first and keeps that order.
  */

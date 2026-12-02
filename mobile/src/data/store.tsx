@@ -40,7 +40,7 @@
  *   addClip({ uri, kind })   saves a capture to Photos, then refreshes the roll
  *   removeClip(id)           roll.removeFromRoll(id)
  *   job                      the reel being made (Job in types.ts), or null; stays after it ends until the next make
- *   makeReel(kind, genre?)   'first' uses the last 7 days, 'daily' and 'remake' today's roll; genre defaults to me.style ('surprise' = 'auto')
+ *   makeReel(kind, genre?)   'first' uses the last 7 days, 'daily' and 'remake' today's roll; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
  *   postReel(id)             shows your reel to your friends
  *   toggleLike(reelId)       likes or unlikes
  *   addComment(reelId, text) collapses whitespace, trims, caps at COMMENT_MAX; false (and posts nothing) when empty
@@ -64,7 +64,7 @@ import { make, poll } from '@/lib/make';
 import { scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
-import { isoDate } from '@/lib/rules';
+import { isoDate, reelGenre } from '@/lib/rules';
 import { call, configured, google, hasGoogle, supabase } from '@/lib/supabase';
 import { channel, defaultChannel } from '@/theme';
 import { previews } from './previews';
@@ -158,7 +158,8 @@ const PLAIN: Record<string, string> = {
   username_taken: 'Someone has that username. Try another.',
   bad_username: 'Only a to z, 0 to 9, dots and underscores, 3 to 20.',
   under_13: 'RUSHES is for people 13 and older.',
-  blocked_word: "That comment has a word we don't allow.",
+  blocked_word: "That has a word we don't allow. Try other words.", // a comment or a username
+  bad_genre: 'That style is not available any more. Pick another in Profile.',
   'Network request failed': "No connection. Try again when you're online.",
 };
 /** A failure in plain words: the server's codes mapped, anything else as it came. */
@@ -250,7 +251,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (card.error ?? own.error) throw card.error ?? own.error;
     if (uidRef.current !== id) return;
     setHasProfile(!!card.data && !!own.data);
-    if (!card.data || !own.data) return;
+    if (!card.data || !own.data) {
+      // Read fine, but no profile: a session that ended without signOut (refresh token refused, account deleted
+      // elsewhere) left the last account's onboarding here, which would skip this one past the username page. A new
+      // user before create_profile has these unset already. Birthday and terms stay for createProfile.
+      setLocal((l) => ({ ...l, onboarded: false, username: '', aiConsentAt: null }));
+      return;
+    }
     addPeople([toUser(card.data)]);
     const p = own.data;
     setLocal((l) => ({
@@ -664,7 +671,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       making.current = true;
       const mine = uid;
       try {
-        const end = await make(kind, genre ?? (me.style === 'surprise' ? 'auto' : me.style), kind === 'first' ? week : today, setJob, () => uidRef.current !== mine);
+        const style = reelGenre(me.style, genres.map((g) => g.id)); // a saved style that went private: 'auto', not bad_genre
+        const end = await make(kind, genre ?? style, kind === 'first' ? week : today, setJob, () => uidRef.current !== mine);
         await finish(end);
       } catch (e) {
         setJob((j) => j && { ...j, status: 'failed', error: plain(e) });

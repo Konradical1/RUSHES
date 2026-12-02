@@ -10,6 +10,9 @@ import { call, supabase } from './supabase';
 // ponytail: a copy of settings.max_items, which only the service role reads (create_job raises too_many_items past it); read it through an RPC if it starts changing
 export const MAX_ITEMS = 12;
 const MAX_BYTES = 150 * 1024 * 1024; // the media function signs nothing bigger
+// All of a job's items together. Mirrors the worker's MAX_BYTES in engine/worker/lib.mjs, which only refuses a bigger
+// job after the whole upload, so the phone keeps to it while picking.
+const MAX_JOB_BYTES = 1.5e9;
 const SLOW_MS = 60_000; // Photos taking longer than this to hand over one item: treat it as not on the phone
 const POLL_MS = 2000;
 
@@ -25,9 +28,10 @@ const within = <T>(p: Promise<T>, ms: number) => Promise.race([p, sleep(ms).then
 /**
  * A copy of the item in the cache to upload from: a background upload runs in another process, which cannot read
  * Photos' own files. 'cloud' when it is not on the phone (iCloud only, gone, or too slow to hand over: never waits on
- * a download), 'big' for anything over 150 MB, null for a format the server does not take (ProRAW .dng, GIF).
+ * a download), 'big' for anything over 150 MB or over the `left` bytes the job still has room for, null for a format
+ * the server does not take (ProRAW .dng, GIF).
  */
-async function prepare(item: RollItem, n: number): Promise<Ready | 'cloud' | 'big' | null> {
+async function prepare(item: RollItem, n: number, left: number): Promise<Ready | 'cloud' | 'big' | null> {
   const asset = new Asset(item.id);
   let src: File;
   try {
@@ -39,7 +43,7 @@ async function prepare(item: RollItem, n: number): Promise<Ready | 'cloud' | 'bi
   const ext = src.extension.replace('.', '').toLowerCase();
   if (!EXTS.has(ext)) return null;
   // Photos go up as they are. ponytail: no on-device transcode; trim on the phone when the engine's phone-side cut lands
-  if (src.size > MAX_BYTES) return 'big';
+  if (src.size > Math.min(MAX_BYTES, left)) return 'big';
   const file = new File(Paths.cache, `upload-${n}.${ext}`);
   await src.copy(file, { overwrite: true });
   return { item, file, ext };
@@ -59,16 +63,22 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
 
   const ready: Ready[] = [];
   try {
-    // Pick, read, and pick again from what is left to stand in for anything skipped, until there are enough.
-    let pool = items;
+    // Pick, read, and pick again from what is left to stand in for anything skipped, until there are enough. Only the
+    // first reel refills, from the week: a daily or a remake sends at most what the review sheet showed (the same
+    // pickItems of the day), because the sheet promises nothing else leaves the phone.
+    let pool = kind === 'first' ? items : pickItems(items, MAX_ITEMS);
     let n = 0;
+    let left = MAX_JOB_BYTES;
     while (ready.length < MAX_ITEMS && pool.length) {
       const batch = pickItems(pool, MAX_ITEMS - ready.length);
       pool = pool.filter((i) => !batch.includes(i));
       for (const item of batch) {
-        const got = await prepare(item, n++);
+        const got = await prepare(item, n++, left);
         if (got === 'cloud' || got === 'big') set({ skipped: { ...job.skipped, [got]: job.skipped[got] + 1 } });
-        else if (got) ready.push(got);
+        else if (got) {
+          ready.push(got);
+          left -= got.file.size;
+        }
       }
     }
     if (!ready.length) {
@@ -85,8 +95,10 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     if (error) throw error;
     set({ id: row.id, total: ready.length });
 
-    const { urls } = await call<{ urls: { n: number; url: string; headers: Record<string, string> }[] }>('media/upload-urls', { job_id: row.id });
     for (const [i, r] of ready.entries()) {
+      // Signed just before each PUT: a link lasts 10 minutes, and the uploads before this one may have taken longer.
+      // ponytail: the function signs every item on each call (12 at most); ask for one n if that ever shows up
+      const { urls } = await call<{ urls: { n: number; url: string; headers: Record<string, string> }[] }>('media/upload-urls', { job_id: row.id });
       const signed = urls?.find((u) => u.n === i + 1);
       if (!signed) throw new Error('The server sent no upload link for a clip. Try again.');
       // Exactly the headers the URL was signed with (type and length). A background session keeps going if the app is left.

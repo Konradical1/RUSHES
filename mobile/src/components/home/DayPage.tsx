@@ -220,7 +220,7 @@ function Making({ height }: { height: number }) {
 function MakingNote({ height }: { height: number }) {
   const { job } = useStore();
   const { cloud, big } = job?.skipped ?? { cloud: 0, big: 0 };
-  const why = [cloud && `${cloud} only in iCloud`, big && `${big} over 150 MB`].filter(Boolean).join(', ');
+  const why = [cloud && `${cloud} only in iCloud`, big && `${big} too big`].filter(Boolean).join(', ');
   return (
     <View style={[s.cast, { height }]}>
       <View style={s.grow}>
@@ -467,7 +467,7 @@ function Review({ open, onClose }: { open: boolean; onClose: () => void }) {
             ))}
           </View>
           {over > 0 && <Text color="textMuted">{`${over} more left out: a reel takes ${MAX_ITEMS} at most, spread across your day.`}</Text>}
-          <Text color="textMuted">photos only in iCloud and videos over 150 MB are skipped.</Text>
+          <Text color="textMuted">photos only in iCloud and videos over 150 MB are skipped. a reel sends 1.5 GB at most.</Text>
           {roll.access === 'limited' && (
             <View style={s.limited}>
               <Text color="textMuted">RUSHES only sees the photos you picked.</Text>

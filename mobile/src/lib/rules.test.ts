@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { isoDate, isUnder13, pickItems, usernameProblem } from './rules.ts';
+import { isoDate, isUnder13, pickItems, reelGenre, usernameProblem } from './rules.ts';
 
 test('under 13 until the 13th birthday, then not', () => {
   const born = new Date(2013, 5, 15);
@@ -41,4 +41,13 @@ test('pickItems: videos first, spread across the day, oldest first', () => {
   assert.equal(pickItems(day.slice(0, 5), 12).length, 5); // fewer than max: all of them
   assert.deepEqual(pickItems([], 12), []);
   assert.equal(pickItems(Array.from({ length: 20 }, (_, at) => ({ at, kind: 'video' as const })), 12).length, 12);
+  // make() picks again from the review sheet's pick: it must come back whole, so a daily sends exactly what was shown.
+  assert.deepEqual(pickItems(got, 12), got);
+});
+
+test('reelGenre: surprise and a style no longer offered become auto; the saved one is kept while styles load', () => {
+  assert.equal(reelGenre('surprise', ['nature']), 'auto');
+  assert.equal(reelGenre('nature', ['nature', 'noir']), 'nature');
+  assert.equal(reelGenre('gone', ['nature']), 'auto');
+  assert.equal(reelGenre('nature', []), 'nature');
 });

@@ -53,7 +53,7 @@ export type Job = {
   stage: string | null; // what the engine is doing, while running
   sent: number; // items uploaded so far, of `total`
   total: number;
-  skipped: { cloud: number; big: number }; // left out: only in iCloud, or a video over 150 MB
+  skipped: { cloud: number; big: number }; // left out: only in iCloud, or too big (over 150 MB, or past the reel's 1.5 GB)
   error: string | null; // a plain reason when it failed
   reelId: string | null; // when done
 };

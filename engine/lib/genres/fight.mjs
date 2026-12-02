@@ -218,13 +218,13 @@ The announcer says only his calls, one short line each, and never the owner's na
 - The hook is the walkout: the bout clip before the first real attempt, as the person squares up. Line: "In the red corner..."
 - Then a card of kind "tape" with shots [], its text the opponent in one to three words. Line: "And in the blue corner... <the opponent>."
 - A chat that doubts the person comes next, shown silent: the pre-fight talk.
-- Then one round per real attempt, in time order, one shot each: a second clip of the bout, or a later moment of the same clip. A round's line is only its call: the word round and its number in words, or final round for the last of two or more. One attempt is an exhibition: no round call, the walkout goes to the result. The last round is the payoff clip a few seconds before its moment.
+- Then one round per real attempt, in time order, one shot each: a second clip of the bout, or a later moment of the same clip. When the opponent is a doubt, only what was filmed after the chat is an attempt: what came before it is not in the bout. A round's line is only its call: the word round and its number in words, or final round for the last of two or more. One attempt is an exhibition: no round call, the walkout goes to the result. The last round is the payoff clip a few seconds before its moment.
 - The payoff is the moment the bout is decided, with effects [{"kind": "freeze", "at": -1}]. Its line calls the result in a few plain words and says the words of its label.
 
 Start every clip after any heard words that hold a name or a swear.
 
 From other rolls, never reuse: "A draw. The canoe stays on the car." "Winner by knockout, the red corner!"`,
-  label: `Only on the payoff beat, "" on every other: the result the broadcast prints on the frozen frame. The winner, one comma, then two to four plain words for what the payoff shows. The winner is RED CORNER when the payoff shows the person doing what they went at, the opponent as on the card when it shows the opponent on top. When it shows neither, DRAW, or NO CONTEST when something else stops it: never invent a winner.`,
+  label: `Only on the payoff beat, "" on every other: the result the broadcast prints on the frozen frame. The winner, one comma, then two to four plain words for what the payoff shows. The winner is RED CORNER when the payoff shows the person doing what they went at, the opponent as on the card when it shows the opponent on top. Against a doubt that they never would, a payoff that shows them at it at all is RED CORNER, and the words after the comma say only what is seen. When it shows neither, DRAW, or NO CONTEST when something else stops it: never invent a winner.`,
   subs: [
     { id: 'match', name: 'match', shape: 'The walkout on the bout clip, the tale-of-the-tape card naming the opponent, the doubting chat shown silent if the roll has one, one round per real attempt in time order, and the result frozen on the payoff.' },
     // The plain fallback, written only when fits() says the roll has no second round (or --sub asks for it), never by the day's rotation.

@@ -7,10 +7,10 @@ import Animated, {
   LayoutAnimationConfig, useReducedMotion, withTiming, type EntryAnimationsValues, type ExitAnimationsValues,
 } from 'react-native-reanimated';
 
-import { premiereTime, useStore } from '@/data/store';
+import { reelTime } from '@/data/store';
 import type { User } from '@/data/types';
 import { tap } from '@/lib/feedback';
-import { formatCountdown } from '@/lib/premiere';
+import { formatCountdown } from '@/lib/time';
 import { DISPLAY_MAX_SCALE, displayType, light, motion, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
 
 const isDisplay = (v: TypeVariant) => v.startsWith('display');
@@ -157,10 +157,10 @@ export function Avatar({ user, size = 40 }: { user: Pick<User, 'username' | 'col
 // ---------- BigWords ----------
 
 type BigWordsProps = {
-  words: string[]; // e.g. ['film.', 'cut.', 'premiere.']; forced to lowercase
+  words: string[]; // e.g. ['your', 'day.']; forced to lowercase
   variant?: 'display' | 'displayMedium' | 'displaySmall';
   size?: number; // font size in pt, instead of a variant's (a title on a poster)
-  dot?: string; // colour of the full stop; default orange (a genre's name takes its channel colour)
+  dot?: string; // colour of the full stop; default orange (a style's name takes its colour)
   style?: StyleProp<ViewStyle>;
 };
 
@@ -248,7 +248,7 @@ function rollOut(v: ExitAnimationsValues) {
 }
 
 type CountdownProps = {
-  to?: number; // epoch ms; default tonight's premiere (premiereTime, so the Demo switches apply)
+  to?: number; // epoch ms; default the next 21:00, when tonight's reel is ready (reelTime)
   size?: number; // font size in pt, default 64, scaled with Dynamic Type. With `width` it is the largest allowed (default none)
   width?: number; // the digits fill this width whatever the time reads ("08:17:34" or "17:34"), up to `size`
   color?: string; // default orange (accentText: deep orange on the light background, accent in dark and on video)
@@ -262,11 +262,10 @@ type CountdownProps = {
 export function Countdown({ to, size, width, color }: CountdownProps) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
-  const { demo } = useStore();
   const reduced = useReducedMotion();
   const now = useNow();
 
-  const left = Math.max(0, (to ?? premiereTime(now, demo)) - now);
+  const left = Math.max(0, (to ?? reelTime(now)) - now);
   const text = formatCountdown(left);
   const fs = width
     ? Math.min(width / Countdown.width(text, 1), size ?? Infinity)

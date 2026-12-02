@@ -1,0 +1,86 @@
+// app.json as code, so the Google URL scheme can come from mobile/.env (Expo loads .env before it reads this).
+// With no Google iOS client id the plugin is left out, and the app hides the Google button.
+const googleIos = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+
+// Apple's required reasons for the APIs React Native and Expo modules touch (privacy manifest).
+const api = (type, reason) => ({ NSPrivacyAccessedAPIType: `NSPrivacyAccessedAPICategory${type}`, NSPrivacyAccessedAPITypeReasons: [reason] });
+
+module.exports = {
+  expo: {
+    name: 'RUSHES',
+    slug: 'rushes',
+    version: '1.0.0',
+    orientation: 'portrait',
+    icon: './assets/images/icon.png',
+    scheme: 'rushes',
+    userInterfaceStyle: 'automatic',
+    ios: {
+      bundleIdentifier: 'com.konradfischer.rushes',
+      supportsTablet: false,
+      usesAppleSignIn: true,
+      infoPlist: { ITSAppUsesNonExemptEncryption: false },
+      privacyManifests: {
+        NSPrivacyAccessedAPITypes: [
+          api('UserDefaults', 'CA92.1'),
+          api('FileTimestamp', 'C617.1'),
+          api('SystemBootTime', '35F9.1'),
+          api('DiskSpace', 'E174.1'),
+        ],
+      },
+    },
+    android: {
+      package: 'com.konradfischer.rushes',
+      predictiveBackGestureEnabled: false,
+    },
+    plugins: [
+      'expo-router',
+      [
+        'expo-splash-screen',
+        {
+          backgroundColor: '#14110F',
+          image: './assets/images/dot.png',
+          imageWidth: 28,
+        },
+      ],
+      [
+        'expo-camera',
+        {
+          cameraPermission: 'RUSHES uses the camera to film photos and clips for your day.',
+          microphonePermission: 'RUSHES uses the microphone to record sound with your clips.',
+          barcodeScannerEnabled: false,
+        },
+      ],
+      [
+        'expo-audio',
+        {
+          microphonePermission: 'RUSHES uses the microphone to record sound with your clips.',
+          enableBackgroundPlayback: false,
+        },
+      ],
+      [
+        'expo-media-library',
+        {
+          photosPermission:
+            "RUSHES gathers today's photos and videos to make your reel. You see them first, and nothing leaves your phone until you say so.",
+          savePhotosPermission: 'RUSHES saves what you film in the app to your Photos, so it joins your day.',
+        },
+      ],
+      [
+        'expo-notifications',
+        {
+          enableRemoteNotifications: false,
+        },
+      ],
+      'expo-asset',
+      'expo-apple-authentication',
+      // The reversed client id: 123-abc.apps.googleusercontent.com -> com.googleusercontent.apps.123-abc
+      ...(googleIos
+        ? [['@react-native-google-signin/google-signin', { iosUrlScheme: googleIos.split('.').reverse().join('.') }]]
+        : []),
+    ],
+    experiments: {
+      typedRoutes: true,
+      reactCompiler: true,
+    },
+  },
+};

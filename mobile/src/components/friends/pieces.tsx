@@ -1,16 +1,14 @@
-// Pieces shared by the Friends tab, a friend's page, Profile and Privacy.
-import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+// Pieces shared by the Friends tab, a friend's page, Profile, Privacy and Terms.
+import { Stack, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { Billing, GenreTag, Glow, Laurels, Poster, Shade } from '@/components/film';
-import { isLocked, premiereLabel } from '@/components/home/ReelPage';
+import { Caps, Glow, Poster, Shade, Streak, StyleTag } from '@/components/film';
 import { BigWords, Press, Text } from '@/components/ui';
-import { genre } from '@/data/mock';
 import { useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
-import { radius, space, useTheme, videoChrome } from '@/theme';
+import { isoDate } from '@/lib/rules';
+import { radius, space, useTheme } from '@/theme';
 
 /** True at the accessibility text sizes, where rows stack their controls under the label instead of squeezing it. */
 export const useStackedRows = () => useWindowDimensions().fontScale >= 1.5;
@@ -31,7 +29,7 @@ export function Heading({ children, count }: { children: string; count?: number 
 
 type ChipProps = { title: string; onPress: () => void; disabled?: boolean; haptic?: boolean; accessibilityLabel: string };
 
-/** Small quiet pill for row actions (Accept, Knock, Unblock). 36 pt plus hitSlop makes a 44 pt target. */
+/** Small quiet pill for row actions (Add, Accept, Nudge, Unblock). 36 pt plus hitSlop makes a 44 pt target. */
 export function Chip({ title, onPress, disabled, haptic, accessibilityLabel }: ChipProps) {
   const { colors } = useTheme();
   return (
@@ -48,15 +46,47 @@ export function Chip({ title, onPress, disabled, haptic, accessibilityLabel }: C
   );
 }
 
-/** A name in the display face with the streak in laurels under it. */
+/** A name in the display face with the streak under it, a plain number of days. */
 export function NameAndStreak({ name, streak }: { name: string; streak: number }) {
-  const nights = `${streak} ${streak === 1 ? 'night' : 'nights'}`;
+  const days = `${streak} ${streak === 1 ? 'day' : 'days'}`;
   return (
-    <View accessible accessibilityRole="header" accessibilityLabel={streak ? `${name}, ${nights} in a row` : name} style={s.name}>
+    <View accessible accessibilityRole="header" accessibilityLabel={streak ? `${name}, ${days} in a row` : name} style={s.name}>
       <Text variant="displayMedium" numberOfLines={1} adjustsFontSizeToFit>{name}</Text>
-      {streak > 0 ? <Laurels size={22}>{nights}</Laurels> : <Text variant="subhead" color="textMuted">no streak. yet.</Text>}
+      {streak > 0 ? <Streak days={streak} size={22} /> : <Text variant="subhead" color="textMuted">no streak yet.</Text>}
     </View>
   );
+}
+
+/** The store's last failure in plain words, with Try again (reloads everything) and a way to put it away. Nothing when all is well. */
+export function ErrorLine({ style }: { style?: StyleProp<ViewStyle> }) {
+  const { error, clearError, refresh } = useStore();
+  const { colors } = useTheme();
+  if (!error) return null;
+  return (
+    <View style={[s.error, { backgroundColor: colors.surface }, style]}>
+      <Text accessibilityRole="alert" style={s.errorText}>{error}</Text>
+      <Chip
+        title="Try again"
+        accessibilityLabel="Try again"
+        onPress={() => {
+          clearError();
+          refresh();
+        }}
+      />
+      <Press onPress={clearError} accessibilityLabel="Dismiss" style={s.dismiss}>
+        <SymbolView name="xmark" size={14} weight="semibold" tintColor={colors.textMuted} />
+      </Press>
+    </View>
+  );
+}
+
+/** A reel's day as people say it: today, yesterday, or "Mon 30 Nov". */
+export function dayLabel(day: string): string {
+  const now = new Date();
+  if (day === isoDate(now)) return 'today';
+  if (day === isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'yesterday';
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 const GAP = space.m;
@@ -81,13 +111,11 @@ if (__DEV__) {
 }
 
 /**
- * Reels as a wall of posters, newest first: the newest gets top billing on its own with the glow behind it, the next
- * ones go two to a row, older ones three, and the last row is always full. A poster opens its reel. A post-to-see
- * reel shows its poster blurred past reading, and a tap opens the camera.
+ * Reels as a wall of posters, newest first: the newest on its own at the top with the glow behind it, the next ones
+ * two to a row, older ones three, and the last row is always full. A poster opens its reel.
  */
-export function Filmography({ reels }: { reels: Reel[] }) {
+export function ReelsWall({ reels }: { reels: Reel[] }) {
   const { width } = useWindowDimensions();
-  const { demo } = useStore();
   const inner = width - space.side * 2;
   return (
     <View style={s.wall}>
@@ -99,7 +127,7 @@ export function Filmography({ reels }: { reels: Reel[] }) {
             {/* Centred behind the top poster, which is about 1.1 x the column tall. */}
             {top && <Glow size={inner * 1.5} style={{ position: 'absolute', left: -inner * 0.25, top: -inner * 0.2 }} />}
             {row.map((r) => (
-              <ReelPoster key={r.id} reel={r} width={w} top={top} locked={isLocked(r, demo)} />
+              <ReelPoster key={r.id} reel={r} width={w} top={top} />
             ))}
           </View>
         );
@@ -108,35 +136,55 @@ export function Filmography({ reels }: { reels: Reel[] }) {
   );
 }
 
-function ReelPoster({ reel, width, top, locked }: { reel: Reel; width: number; top: boolean; locked: boolean }) {
+function ReelPoster({ reel, width, top }: { reel: Reel; width: number; top: boolean }) {
   const router = useRouter();
-  const g = genre[reel.style];
-  const date = premiereLabel(reel.premiere);
+  const g = useStore().genre(reel.style);
+  const date = dayLabel(reel.day);
+  // A reel nobody else can see yet says so: only its author gets it before it is posted.
+  const when = reel.postedAt ? date : `${date} · only you`;
   return (
     <Press
-      onPress={() => (locked ? router.dismissTo('/camera') : router.push({ pathname: '/reel/[id]', params: { id: reel.id } }))}
-      accessibilityLabel={locked ? `Reel from ${date}, locked` : `${g.name} reel, ${date}`}
-      accessibilityHint={locked ? 'Post your own reel to see it. Opens the camera.' : 'Plays the reel'}
+      onPress={() => router.push({ pathname: '/reel/[id]', params: { id: reel.id } })}
+      accessibilityLabel={`${g.name} reel, ${when}`}
+      accessibilityHint="Plays the reel"
     >
-      <Poster source={locked ? null : reel.poster} tilt={top ? -1.5 : 0} still style={{ width }}>
-        {locked && <Image source={reel.poster} blurRadius={40} contentFit="cover" style={StyleSheet.absoluteFill} />}
+      <Poster source={reel.posterUrl} tilt={top ? -1.5 : 0} still style={{ width }}>
         <Shade />
-        {/* The top poster's title already names its genre, so it carries no tag. */}
-        {locked ? (
-          <SymbolView name="lock.fill" size={15} tintColor={videoChrome.text} style={s.tag} />
-        ) : (
-          !top && <GenreTag id={reel.style} style={s.tag} />
-        )}
+        {/* The top poster's title already names its style, so it carries no tag. */}
+        {!top && <StyleTag id={reel.style} style={s.tag} />}
         <View style={s.credits}>
-          {locked ? (
-            <BigWords words={['post', 'to', 'see.']} size={top ? 28 : 17} />
-          ) : (
-            top && <BigWords words={`${g.name}.`.split(' ')} size={Math.round(width * 0.15)} dot={g.color} />
-          )}
-          <Billing size={top ? 20 : 15} color="bulb">{date}</Billing>
+          {top && <BigWords words={`${g.name}.`.split(' ')} size={Math.round(width * 0.15)} dot={g.color} />}
+          <Caps size={top ? 20 : 15} color="bulb">{when}</Caps>
         </View>
       </Poster>
     </Press>
+  );
+}
+
+/**
+ * A text from docs/legal as the app shows it, under a header with Back (onboarding opens it too). Blocks are split by
+ * blank lines: "# " is the big words, "## " a heading, "> " the draft note, lines starting "- " a list; the rest are paragraphs.
+ */
+export function Legal({ title, text }: { title: string; text: string }) {
+  const { colors } = useTheme();
+  return (
+    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={s.legal}>
+      <Stack.Screen options={{ headerShown: true, title }} />
+      {text
+        .trim()
+        .split(/\n\s*\n/)
+        .map((block, i) =>
+          block.startsWith('# ') ? (
+            <BigWords key={i} words={block.slice(2).split(' ')} variant="displayMedium" style={s.legalTitle} />
+          ) : block.startsWith('## ') ? (
+            <Heading key={i}>{block.slice(3)}</Heading>
+          ) : block.startsWith('> ') ? (
+            <Text key={i} color="accentText" style={[s.p, s.semibold]}>{block.slice(2)}</Text>
+          ) : (
+            <Text key={i} style={s.p}>{block.replace(/^- /gm, '•  ')}</Text>
+          ),
+        )}
+    </ScrollView>
   );
 }
 
@@ -146,8 +194,14 @@ const s = StyleSheet.create({
   semibold: { fontWeight: '600' },
   chip: { minHeight: 36, minWidth: 44, borderRadius: radius.pill, paddingHorizontal: space.l, alignItems: 'center', justifyContent: 'center' },
   name: { alignItems: 'flex-start', gap: space.s, paddingTop: space.l },
+  error: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s, borderRadius: radius.card, paddingLeft: space.l, paddingVertical: space.s },
+  errorText: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
+  dismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   wall: { gap: GAP },
   wallRow: { flexDirection: 'row', justifyContent: 'center', gap: GAP },
   tag: { position: 'absolute', top: space.s, left: space.s },
   credits: { position: 'absolute', left: space.s, right: space.s, bottom: space.s, gap: space.xs },
+  legal: { paddingHorizontal: space.side, paddingTop: space.l, paddingBottom: space.xxl },
+  legalTitle: { marginBottom: space.s },
+  p: { marginTop: space.m },
 });

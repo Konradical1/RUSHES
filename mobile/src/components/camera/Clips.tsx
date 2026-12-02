@@ -10,11 +10,11 @@ import Animated, {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { Billing, Poster, Shade } from '@/components/film';
+import { Caps, Poster, Shade } from '@/components/film';
 import { GlassButton } from '@/components/Glass';
 import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
 import { Press, Text } from '@/components/ui';
-import type { Clip } from '@/data/types';
+import type { RollItem } from '@/data/types';
 import { motion, OnVideo, radius, space, videoChrome } from '@/theme';
 
 const OBJECT = motion.object;
@@ -23,11 +23,11 @@ const SNAP = motion.snap;
 const ENTER = { duration: motion.screenMs, easing: motion.ease };
 const LEAVE = { duration: motion.swapMs, easing: motion.ease };
 
-const describe = (clip: Clip, take: number) =>
-  `Take ${take}, a ${clip.kind === 'video' ? 'clip' : 'photo'} from ${new Date(clip.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+const describe = (clip: RollItem, n: number) =>
+  `Clip ${n}, a ${clip.kind === 'video' ? 'video' : 'photo'} from ${new Date(clip.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 
 /** One of today's clips as a poster: the photo itself, or a clip's first frame. A file that will not load leaves the quiet dark frame. */
-export function ClipPoster({ clip, children, ...poster }: { clip: Clip } & Omit<ComponentProps<typeof Poster>, 'source'>) {
+export function ClipPoster({ clip, children, ...poster }: { clip: RollItem } & Omit<ComponentProps<typeof Poster>, 'source'>) {
   const frame = useFirstFrame(clip.kind === 'video' ? clip.uri : null);
   return (
     <Poster {...poster}>
@@ -42,7 +42,7 @@ export function ClipPoster({ clip, children, ...poster }: { clip: Clip } & Omit<
 const FAN = [{ tilt: 0, x: 0, y: 0 }, { tilt: -5, x: -0.14, y: 0.03 }, { tilt: 7, x: 0.16, y: 0.05 }];
 
 type ClipStackProps = {
-  clips: Clip[]; // oldest first
+  clips: RollItem[]; // oldest first
   width: number; // of one poster
   /** Where a new clip flies in from, relative to its place on the stack: an offset in pt and a starting scale. */
   from: { x: number; y: number; scale: number };
@@ -74,8 +74,8 @@ export function ClipStack({ clips, width, from, onOpen }: ClipStackProps) {
     <Press
       onPress={onOpen}
       disabled={!clips.length}
-      accessibilityElementsHidden={!clips.length} // empty, it is only room for the first take, and VoiceOver skips it
-      accessibilityLabel={`${clips.length} ${clips.length === 1 ? 'take' : 'takes'} today`}
+      accessibilityElementsHidden={!clips.length} // empty, it is only room for the first clip, and VoiceOver skips it
+      accessibilityLabel={`${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} today`}
       accessibilityHint="Opens the newest one"
       style={[s.stack, { width }]}
     >
@@ -105,13 +105,13 @@ export function ClipStack({ clips, width, from, onOpen }: ClipStackProps) {
 }
 
 type ClipPreviewProps = {
-  clips: Clip[]; // oldest first, never empty
+  clips: RollItem[]; // oldest first, never empty
   onClose: () => void;
-  onDelete: (clip: Clip) => void; // after the system alert confirms it
+  onDelete: (clip: RollItem) => void; // leave it out of the reel, after the system alert confirms it
 };
 
 /**
- * Today's takes full screen, opened on the newest: swipe sideways for the others, drag down (or Done) to put them
+ * Today's clips full screen, opened on the newest: swipe sideways for the others, drag down (or Done) to put them
  * away. The drag is followed 1:1 and released with its own speed. Mount it only while open.
  */
 export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
@@ -159,10 +159,11 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
     transform: [{ translateY: y.get() }, { scale: (0.94 + 0.06 * shown.get()) * (1 - (0.3 * y.get()) / height) }],
   }));
 
+  // It only leaves the reel: the photo or video stays in Photos.
   const confirmDelete = () =>
-    Alert.alert('Delete this take?', "It won't be in tonight's reel.", [
+    Alert.alert("Leave this out of tonight's reel?", 'It stays in your Photos.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => onDelete(clip) },
+      { text: 'Leave out', style: 'destructive', onPress: () => onDelete(clip) },
     ]);
 
   return (
@@ -176,7 +177,7 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
               pagingEnabled
               showsHorizontalScrollIndicator={false}
               contentOffset={{ x: (clips.length - 1) * width, y: 0 }}
-              // The take turns over as the page crosses the middle, so the slate, Delete and the playing clip follow the finger.
+              // The clip turns over as the page crosses the middle, so its number, Leave out and the playing clip follow the finger.
               scrollEventThrottle={16}
               onScroll={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
             >
@@ -184,7 +185,7 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
                 <View key={c.id} accessible accessibilityRole="image" accessibilityLabel={describe(c, i + 1)} style={{ width, height }}>
                   {failed.includes(c.id) ? (
                     <View style={[StyleSheet.absoluteFill, s.center]}>
-                      <Text variant="subhead" color="textMuted">This take didn't load.</Text>
+                      <Text variant="subhead" color="textMuted">This clip didn't load.</Text>
                     </View>
                   ) : c.kind === 'video' && c === clip ? (
                     <ReelVideo source={c.uri} active muted={false} posterColor={videoChrome.bg} />
@@ -194,14 +195,14 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
                 </View>
               ))}
             </ScrollView>
-            {/* Cover-fit puts the picture under the status bar; the shade keeps the clock, the take and Done readable. */}
+            {/* Cover-fit puts the picture under the status bar; the shade keeps the clock, the clip number and Done readable. */}
             <Shade from="top" height={150} />
             <SafeAreaView edges={['top', 'bottom']} pointerEvents="box-none" style={s.chrome}>
               <View pointerEvents="box-none" style={s.top}>
-                <Billing size={28} color="bulb">{`Take ${index + 1}`}</Billing>
+                <Caps size={28} color="bulb">{`clip ${index + 1}`}</Caps>
                 <GlassButton label="Done" title="Done" onPress={close} />
               </View>
-              <GlassButton label="Delete this take" title="Delete" icon="trash" iconColor={videoChrome.red} onPress={confirmDelete} />
+              <GlassButton label="Leave this clip out of tonight's reel" title="Leave out" icon="minus.circle" iconColor={videoChrome.red} onPress={confirmDelete} />
             </SafeAreaView>
           </Animated.View>
         </GestureDetector>
@@ -211,7 +212,7 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
 }
 
 /** A photo, or the first frame of a clip that is not the one playing. */
-function StillOf({ clip, onError }: { clip: Clip; onError: () => void }) {
+function StillOf({ clip, onError }: { clip: RollItem; onError: () => void }) {
   const frame = useFirstFrame(clip.kind === 'video' ? clip.uri : null);
   return <Image source={clip.kind === 'video' ? frame : clip.uri} contentFit="cover" style={StyleSheet.absoluteFill} onError={onError} />;
 }

@@ -1,47 +1,93 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, Share, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
-import { Billing, GenreTag, Glow, Grain, Poster } from '@/components/film';
-import { Chip, Heading, useStackedRows } from '@/components/friends/pieces';
+import { Caps, Glow, Grain, Poster, Streak, StyleTag } from '@/components/film';
+import { Chip, ErrorLine, Heading, useStackedRows } from '@/components/friends/pieces';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
-import { genres } from '@/data/mock';
-import { useReels, useStore } from '@/data/store';
+import { useReels, useStore, type Store } from '@/data/store';
 import type { User } from '@/data/types';
-import { knock, success } from '@/lib/feedback';
+import { success } from '@/lib/feedback';
 import { radius, space, type, useTheme } from '@/theme';
 
-const INVITE =
-  "get on rushes. you film dumb stuff all day, it cuts it into a 20 second trailer, and we all premiere at 9 pm. " +
-  "no link yet, it's still a test build. soon.";
+type Found = Awaited<ReturnType<Store['searchUsers']>>[number];
+type Relation = Found['relation'];
+type Person = Pick<User, 'id' | 'username' | 'color'>;
+
+// ponytail: no App Store or TestFlight link yet; add it to this line when there is one
+const invite = (username: string) =>
+  `get on rushes. every night it turns your day's photos and videos into a 20 second reel, and your friends see it. add me: ${username}`;
+const nudge = (username: string) => `hey ${username}, film a bit of your day? it goes in your reel tonight at 9.`;
 
 const GAP = space.m;
 const FADE = space.xxl;
+const SEARCH_WAIT = 300; // ms after the last key before the server is asked
 
 export default function Friends() {
-  const router = useRouter();
   const { colors } = useTheme();
   const { width, height } = useWindowDimensions();
-  const stacked = useStackedRows();
-  const { friends, requests, acceptRequest, ignoreRequest } = useStore();
+  const { me, error, loaded, genres, friends, requests, suggestions, acceptRequest, ignoreRequest, sendRequest, searchUsers } = useStore();
   const reels = useReels();
   const [query, setQuery] = useState('');
-  const [knocked, setKnocked] = useState<string[]>([]);
+  const [found, setFound] = useState<Found[] | null>(null); // null while the server is being asked
+  const [changed, setChanged] = useState<Record<string, Relation>>({}); // what you did to a search result here
 
-  const q = query.trim().toLowerCase();
-  const match = (u: User) => u.username.toLowerCase().includes(q);
-  const asks = requests.filter(match);
-  const cast = friends.filter((f) => f.clipsToday > 0 && match(f));
-  const noShows = friends.filter((f) => f.clipsToday === 0 && match(f));
-  const nobody = !friends.length && !requests.length;
-  const noMatch = !nobody && !asks.length && !cast.length && !noShows.length;
+  const q = query.trim();
+  useEffect(() => {
+    if (!q) return;
+    let stale = false;
+    setFound(null);
+    const wait = setTimeout(() => searchUsers(q).then((list) => !stale && setFound(list)), SEARCH_WAIT);
+    return () => {
+      stale = true;
+      clearTimeout(wait);
+    };
+    // searchUsers is a new function on every store change; only the words should ask again.
+  }, [q]);
 
-  const open = (u: User) => router.push({ pathname: '/user/[id]', params: { id: u.id } });
+  const loading = !loaded && !error;
+  const filming = friends.filter((f) => f.clipsToday > 0);
+  const notYet = friends.filter((f) => f.clipsToday === 0);
+  const nobody = !loading && !error && !friends.length && !requests.length;
+  const covers = genres.filter((g) => g.poster); // a friend with no reel yet borrows a style's poster
+
   // Two and a half posters across, so the shelf plainly goes on; a little smaller on a short phone, to fit above the button.
   const posterW = Math.round(Math.min((width - space.side - GAP * 2) / 2.5, height * 0.18));
+
+  const relationChip = (p: Found) => {
+    const relation = changed[p.id] ?? p.relation;
+    if (relation === 'none') {
+      return (
+        <Chip
+          title="Add"
+          accessibilityLabel={`Add ${p.username} as a friend`}
+          onPress={() => {
+            sendRequest(p.id);
+            setChanged((c) => ({ ...c, [p.id]: 'requested' }));
+          }}
+        />
+      );
+    }
+    if (relation === 'incoming') {
+      return (
+        <Chip
+          title="Accept"
+          haptic={false}
+          accessibilityLabel={`Accept ${p.username}'s friend request`}
+          onPress={() => {
+            success();
+            acceptRequest(p.id);
+            setChanged((c) => ({ ...c, [p.id]: 'friend' }));
+          }}
+        />
+      );
+    }
+    const title = relation === 'friend' ? 'Friends' : 'Requested';
+    return <Chip title={title} disabled accessibilityLabel={relation === 'friend' ? `${p.username} is your friend` : `Friend request sent to ${p.username}`} onPress={() => {}} />;
+  };
 
   return (
     <View style={[s.root, { backgroundColor: colors.bg }]}>
@@ -62,52 +108,63 @@ export default function Friends() {
                 returnKeyType="search"
                 selectionColor={colors.accent} // the caret is the dot, as in onboarding's name field
                 maxLength={20} // as long as a username can be
-                accessibilityLabel="Search friends by username"
+                accessibilityLabel="Search people by username"
                 style={[s.searchInput, { color: colors.text }]}
               />
             </View>
+            <ErrorLine style={s.error} />
 
-            {nobody && (
-              <View style={s.empty}>
-                <BigWords words={['no', 'friends', 'yet.']} variant="displaySmall" />
-                <Text color="textMuted">it's better with witnesses. invite a few.</Text>
-              </View>
+            {q ? (
+              // Searching: anyone on RUSHES, with what you can do about each.
+              found === null ? (
+                <Text color="textMuted" style={s.empty}>looking…</Text>
+              ) : found.length ? (
+                found.map((p) => (
+                  <PersonRow key={p.id} person={p} relation={changed[p.id] ?? p.relation}>
+                    {relationChip(p)}
+                  </PersonRow>
+                ))
+              ) : (
+                <Text color="textMuted" numberOfLines={2} style={s.empty}>
+                  nobody called “{q}”.
+                </Text>
+              )
+            ) : (
+              <>
+                {loading && <Text color="textMuted" style={s.empty}>getting your friends…</Text>}
+                {nobody && (
+                  <View style={s.empty}>
+                    <BigWords words={['no', 'friends', 'yet.']} variant="displaySmall" />
+                    <Text color="textMuted">
+                      {suggestions.length ? 'add people you may know, just below, or invite a few friends.' : 'invite a few friends to get started.'}
+                    </Text>
+                  </View>
+                )}
+
+                {requests.length > 0 && <Heading count={requests.length}>asking to be friends</Heading>}
+                {requests.map((u) => (
+                  <PersonRow key={u.id} person={u} relation="incoming" line="wants to be friends">
+                    <Chip
+                      title="Accept"
+                      haptic={false}
+                      accessibilityLabel={`Accept ${u.username}`}
+                      onPress={() => {
+                        success();
+                        acceptRequest(u.id);
+                      }}
+                    />
+                    <Press onPress={() => ignoreRequest(u.id)} accessibilityLabel={`Ignore ${u.username}'s request`} style={s.dismiss}>
+                      <SymbolView name="xmark" size={15} weight="semibold" tintColor={colors.textMuted} />
+                    </Press>
+                  </PersonRow>
+                ))}
+
+                {filming.length > 0 && <Heading count={filming.length}>filming today</Heading>}
+              </>
             )}
-            {noMatch && (
-              <Text color="textMuted" numberOfLines={2} style={s.empty}>
-                nobody called “{query.trim()}”.
-              </Text>
-            )}
-
-            {asks.map((u) => (
-              <View key={u.id} style={[s.ask, stacked && s.askStacked]}>
-                <View accessible accessibilityLabel={`${u.username} wants in`} style={s.who}>
-                  <Avatar user={u} size={32} />
-                  <Text numberOfLines={2} style={s.shrink}>
-                    <Text style={s.bold}>{u.username}</Text> wants in
-                  </Text>
-                </View>
-                <View style={s.actions}>
-                  <Chip
-                    title="Accept"
-                    haptic={false}
-                    accessibilityLabel={`Accept ${u.username}`}
-                    onPress={() => {
-                      success();
-                      acceptRequest(u.id);
-                    }}
-                  />
-                  <Press onPress={() => ignoreRequest(u.id)} accessibilityLabel={`Dismiss ${u.username}'s request`} style={s.dismiss}>
-                    <SymbolView name="xmark" size={15} weight="semibold" tintColor={colors.textMuted} />
-                  </Press>
-                </View>
-              </View>
-            ))}
-
-            {cast.length > 0 && <Heading count={cast.length}>in tonight's premiere</Heading>}
           </View>
 
-          {cast.length > 0 && (
+          {!q && filming.length > 0 && (
             <View>
               <Glow size={width * 1.3} style={[s.glow, { left: -width * 0.15, top: (posterW * 8) / 9 - width * 0.65 }]} />
               <ScrollView
@@ -118,73 +175,102 @@ export default function Friends() {
                 style={s.shelfView}
                 contentContainerStyle={s.shelf}
               >
-                {cast.map((u, i) => {
-                  // Tonight's poster: their reel for tonight, else their newest; someone with none yet borrows a genre's.
-                  const reel = reels.find((r) => r.userId === u.id && r.premiere === 'tonight') ?? reels.find((r) => r.userId === u.id);
+                {filming.map((u, i) => {
+                  const reel = reels.find((r) => r.userId === u.id); // their newest
+                  const clips = `${u.clipsToday} ${u.clipsToday === 1 ? 'clip' : 'clips'}`;
                   return (
-                    <Press
-                      key={u.id}
-                      onPress={() => open(u)}
-                      accessibilityLabel={`${u.username}, ${u.clipsToday} ${u.clipsToday === 1 ? 'clip' : 'clips'} today, ${u.streak} ${u.streak === 1 ? 'night' : 'nights'} in a row`}
-                      accessibilityHint="Opens their page"
-                    >
-                      <Poster source={reel?.poster ?? genres[i % genres.length].poster} shade tilt={i % 2 ? 1 : -1} still style={{ width: posterW }}>
-                        {reel && <GenreTag id={reel.style} style={s.tag} />}
+                    <ShelfPoster key={u.id} person={u} label={`${u.username}, ${clips} today${u.streak ? `, ${u.streak} ${u.streak === 1 ? 'day' : 'days'} in a row` : ''}`}>
+                      <Poster source={reel?.posterUrl ?? covers[i % covers.length]?.poster} shade tilt={i % 2 ? 1 : -1} still style={{ width: posterW }}>
+                        {reel && <StyleTag id={reel.style} style={s.tag} />}
                         <View style={s.credits}>
                           <Text variant="displaySmall" numberOfLines={1} adjustsFontSizeToFit style={s.castName}>
                             {u.username}
                           </Text>
                           <View style={s.billing}>
-                            <Billing>{`${u.clipsToday} ${u.clipsToday === 1 ? 'clip' : 'clips'}`}</Billing>
-                            {u.streak > 0 && <Billing color="bulb">{`${u.streak} ${u.streak === 1 ? 'night' : 'nights'}`}</Billing>}
+                            <Caps>{clips}</Caps>
+                            {u.streak > 0 && <Streak days={u.streak} />}
                           </View>
                         </View>
                       </Poster>
-                    </Press>
+                    </ShelfPoster>
                   );
                 })}
               </ScrollView>
             </View>
           )}
 
-          <View style={s.pad}>
-            {noShows.length > 0 && <Heading>no-shows</Heading>}
-            {noShows.map((u) => {
-              const done = knocked.includes(u.id);
-              const line = u.streak ? `${u.streak} ${u.streak === 1 ? 'night' : 'nights'}, then silence.` : 'nothing filmed. bold.';
-              return (
-                <View key={u.id} style={stacked ? s.rowStacked : s.row}>
-                  <Press onPress={() => open(u)} accessibilityLabel={`${u.username}, ${line}`} accessibilityHint="Opens their page" style={s.who}>
-                    <Avatar user={u} size={40} />
-                    <View style={s.shrink}>
-                      <Text style={s.bold}>{u.username}</Text>
-                      <Text variant="subhead" color="textMuted">{line}</Text>
-                    </View>
-                  </Press>
-                  <View style={stacked && s.knockStacked}>
-                    <Chip
-                      title={done ? 'Knocked' : 'Knock'}
-                      disabled={done}
-                      haptic={false} // the knock is three taps of its own
-                      accessibilityLabel={done ? `Knocked on ${u.username}` : `Knock on ${u.username}`}
-                      onPress={() => {
-                        knock();
-                        setKnocked((ids) => [...ids, u.id]);
-                      }}
-                    />
-                  </View>
-                </View>
-              );
-            })}
-          </View>
+          {!q && (
+            <View style={s.pad}>
+              {notYet.length > 0 && <Heading count={notYet.length}>not yet today</Heading>}
+              {notYet.map((u) => (
+                <PersonRow
+                  key={u.id}
+                  person={u}
+                  relation="friend"
+                  line={u.streak ? `${u.streak} ${u.streak === 1 ? 'day' : 'days'} in a row` : 'no clips yet today'}
+                >
+                  {/* ponytail: share-sheet nudge; push when the push key exists */}
+                  <Chip title="Nudge" accessibilityLabel={`Nudge ${u.username}`} onPress={() => Share.share({ message: nudge(u.username) })} />
+                </PersonRow>
+              ))}
+
+              {suggestions.length > 0 && <Heading count={suggestions.length}>people you may know</Heading>}
+              {suggestions.map((p) => (
+                <PersonRow key={p.id} person={p} relation="none" line={p.mutuals ? `${p.mutuals} mutual ${p.mutuals === 1 ? 'friend' : 'friends'}` : 'new here'}>
+                  <Chip title="Add" accessibilityLabel={`Add ${p.username} as a friend`} onPress={() => sendRequest(p.id)} />
+                </PersonRow>
+              ))}
+            </View>
+          )}
         </ScrollView>
         {/* The list fades out above the button instead of stopping at a hard edge. The bottom safe area includes the tab bar. */}
         <View style={s.bar}>
           <LinearGradient colors={[`${colors.bg}00`, colors.bg]} pointerEvents="none" style={s.fade} />
-          <Button title="Invite friends" onPress={() => Share.share({ message: INVITE })} />
+          <Button title="Invite friends" onPress={() => Share.share({ message: invite(me.username) })} />
         </View>
       </SafeAreaView>
       <Grain />
+    </View>
+  );
+}
+
+/** Opens someone's page, taking their name and colour along: the page has them even for someone the app has not loaded. */
+function useOpen() {
+  const router = useRouter();
+  return (p: Person, relation: Relation) =>
+    router.push({ pathname: '/user/[id]', params: { id: p.id, username: p.username, color: p.color, relation } });
+}
+
+function ShelfPoster({ person, label, children }: { person: User; label: string; children: ReactNode }) {
+  const open = useOpen();
+  return (
+    <Press onPress={() => open(person, 'friend')} accessibilityLabel={label} accessibilityHint="Opens their page">
+      {children}
+    </Press>
+  );
+}
+
+type PersonRowProps = { person: Person; relation: Relation; line?: string; children: ReactNode };
+
+/** A person: avatar, name and a quiet line, opening their page; their actions on the right (under it at large text sizes). */
+function PersonRow({ person, relation, line, children }: PersonRowProps) {
+  const open = useOpen();
+  const stacked = useStackedRows();
+  return (
+    <View style={stacked ? s.rowStacked : s.row}>
+      <Press
+        onPress={() => open(person, relation)}
+        accessibilityLabel={line ? `${person.username}, ${line}` : person.username}
+        accessibilityHint="Opens their page"
+        style={s.who}
+      >
+        <Avatar user={person} size={40} />
+        <View style={s.shrink}>
+          <Text style={s.bold}>{person.username}</Text>
+          {line && <Text variant="subhead" color="textMuted">{line}</Text>}
+        </View>
+      </Press>
+      <View style={[s.actions, stacked && s.actionsStacked]}>{children}</View>
     </View>
   );
 }
@@ -199,13 +285,13 @@ const s = StyleSheet.create({
     paddingHorizontal: space.l, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth,
   },
   searchInput: { flex: 1, fontSize: type.body.fontSize, paddingVertical: space.s },
+  error: { marginTop: space.m },
   empty: { gap: space.m, marginTop: space.xl },
-  ask: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 48 },
-  askStacked: { flexDirection: 'column', alignItems: 'flex-start', paddingVertical: space.s },
   who: { flexGrow: 1, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.s },
   shrink: { flexShrink: 1 },
   bold: { fontWeight: '600' },
   actions: { flexDirection: 'row', alignItems: 'center' },
+  actionsStacked: { paddingLeft: 40 + space.m },
   dismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -space.m },
   glow: { position: 'absolute' },
   // Not clipped: a scroll view that cuts at its edge draws a hard line through the posters' soft shadows.
@@ -214,11 +300,10 @@ const s = StyleSheet.create({
   tag: { position: 'absolute', top: space.s, left: space.s },
   credits: { position: 'absolute', left: space.m, right: space.m, bottom: space.m, gap: space.xs },
   castName: { fontSize: 26 },
-  // Clips over nights, always two lines, so every name on the shelf stands at the same height.
+  // Clips over days.
   billing: { gap: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 60 },
   rowStacked: { paddingBottom: space.s },
-  knockStacked: { paddingLeft: 40 + space.m },
   bar: { paddingHorizontal: space.side, paddingVertical: space.s },
   fade: { position: 'absolute', left: 0, right: 0, top: -FADE, height: FADE },
 });

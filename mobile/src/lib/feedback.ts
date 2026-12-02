@@ -32,9 +32,6 @@ const pool = {
   shutter: voices(require('../../assets/sounds/shutter.wav')),
   pop: voices(require('../../assets/sounds/pop.wav')),
   stamp: voices(require('../../assets/sounds/stamp.wav')),
-  knock: voices(require('../../assets/sounds/knock.wav')),
-  clap: voices(require('../../assets/sounds/clap.wav')),
-  projector: voices(require('../../assets/sounds/projector.wav'), 1),
 };
 
 // UI sounds belong in the ambient session: silent with the ringer switch off, mixed under the user's own music.
@@ -82,7 +79,7 @@ const impact = (style: keyof typeof Haptics.ImpactFeedbackStyle) => {
 
 /** Any press. The Press primitive fires this on touch-down, so call it yourself only for a gesture. */
 export const tap = () => impact('Light');
-/** A choice moved: a channel flipped, a digit changed, a picker row. */
+/** A choice moved: a style flipped, a digit changed, a picker row. */
 export const select = () => {
   Haptics.selectionAsync().catch(() => {});
 };
@@ -100,7 +97,7 @@ export const shutter = () => {
   impact('Medium');
   sound('shutter');
 };
-/** A genre was picked (a mouth pop). */
+/** A style was picked (a mouth pop). */
 export const pop = () => {
   impact('Light');
   sound('pop');
@@ -110,31 +107,3 @@ export const stamp = () => {
   impact('Rigid');
   sound('stamp');
 };
-/** You knocked on a friend who has not filmed: three knocks on a door, each with its own tap, getting firmer. */
-export const knock = () => {
-  impact('Light');
-  sound('knock');
-  setTimeout(() => impact('Medium'), 225); // where the second and third knocks fall in the recording
-  setTimeout(() => impact('Heavy'), 465);
-};
-/** The premiere starts (a clapperboard). */
-export const clap = () => {
-  impact('Heavy');
-  sound('clap');
-};
-/**
- * The premiere build-up: a 35 mm projector spinning up for three seconds, under the 3-2-1 leader. Returns a function
- * that stops it (when the leader is skipped or the screen goes away); calling that after it has ended does nothing.
- */
-export function projector(): () => void {
-  impact('Soft');
-  const p = sound('projector');
-  return () => {
-    try {
-      p?.pause();
-      p?.seekTo(0, 0, 0).catch(() => {});
-    } catch {
-      // released or never loaded: nothing to stop
-    }
-  };
-}

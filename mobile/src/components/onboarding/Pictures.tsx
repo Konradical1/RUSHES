@@ -1,4 +1,5 @@
-// The live pictures beside onboarding's words, for pages 1, 2, 3, 6 and 8. (Page 4 is Roll, 5 is Channels, 7 is Premiere.)
+// The live pictures beside onboarding's words: Cover (page 1), Rating (page 2), Credit (page 4) and Buzz (page 7).
+// (Roll is pages 5 and 7, Channels page 6, FirstReel page 8.)
 import { useEventListener } from 'expo';
 import { SymbolView } from 'expo-symbols';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -8,14 +9,13 @@ import Animated, {
   ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
 
-import { Billing, GenreTag, Poster } from '@/components/film';
-import { ReelVideo } from '@/components/ReelVideo';
-import { BigWords, Countdown, Press, Text } from '@/components/ui';
-import { genre } from '@/data/mock';
+import { Caps, Poster, StyleTag } from '@/components/film';
+import { Press, Text } from '@/components/ui';
+import { previews } from '@/data/previews';
 import { holdAudio, land } from '@/lib/feedback';
-import { displayType, FIXED_MAX_SCALE, motion, radius, space, useTheme, videoChrome } from '@/theme';
+import { displayType, motion, radius, space, useTheme, videoChrome } from '@/theme';
 
-// The boring day: a dog asleep, pancakes, feet on a desk, laundry. The nature-doc preview is cut from the same scenes.
+// An ordinary day: a dog asleep, pancakes, feet on a desk, laundry. The nature-doc preview is cut from the same scenes.
 const CLIPS = [
   require('../../../assets/clips/clip1.jpg'),
   require('../../../assets/clips/clip2.jpg'),
@@ -53,7 +53,7 @@ export function Stage({ children }: { children: (w: number, h: number) => ReactN
 
 type Box = { w: number; h: number };
 
-// ---------- page 1: a boring camera roll is cut into a reel ----------
+// ---------- page 1: a camera roll is cut into a reel ----------
 
 // Where each photo lands, in poster widths from the centre, back to front. The dog is in front: it is the reel's first shot.
 const ROLL = [
@@ -66,19 +66,20 @@ const ROLL = [
 const ROLL_MS = 1400;
 
 /**
- * Four photos of nothing land as a loose stack, then one hard cut turns them into the nature-doc reel playing in a
- * poster: the same scenes, now narrated. It loops. Muted until the speaker is tapped (video sound ignores the silent
- * switch, so a first launch must not make any).
+ * Four photos from a day land as a loose stack, then one hard cut turns them into the nature-doc reel playing in a
+ * poster: the same scenes, now narrated. It loops, and tells the page at each cut (`onCut(true)` as the reel starts).
+ * Muted until the speaker is tapped (video sound ignores the silent switch, so a first launch must not make any).
  */
-export function Cover({ w, h }: Box) {
+export function Cover({ w, h, onCut }: Box & { onCut: (reel: boolean) => void }) {
   const [phase, setPhase] = useState<'roll' | 'reel'>('roll');
   const [sound, setSound] = useState(false);
-  const player = useVideoPlayer(genre.nature.video, (p) => {
+  const player = useVideoPlayer(previews.nature.video, (p) => {
     p.muted = true;
   });
   useEventListener(player, 'playToEnd', () => setPhase('roll'));
 
   useEffect(() => {
+    onCut(phase === 'reel');
     if (phase === 'roll') {
       player.currentTime = 0; // rewound behind the photos, so the cut lands on a frame, not on an empty poster
       // An edit point, not an animation: the photos get a beat on screen, then the cut.
@@ -105,16 +106,16 @@ export function Cover({ w, h }: Box) {
     <View style={s.fill}>
       {/* The reel stays mounted, hidden and paused on its first frame while the photos have the screen. */}
       <View pointerEvents={reel ? 'box-none' : 'none'} accessibilityElementsHidden={!reel} style={[s.centre, !reel && s.hidden]}>
-        <Poster source={genre.nature.poster} tilt={-1.5} style={{ width: reelW }}>
+        <Poster source={previews.nature.poster} tilt={-1.5} style={{ width: reelW }}>
           <VideoView
             player={player}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             nativeControls={false}
             allowsVideoFrameAnalysis={false}
-            accessibilityLabel="The same day as a nature documentary."
+            accessibilityLabel="The same day as a 20 second reel."
           />
-          <GenreTag id="nature" style={s.tag} />
+          <StyleTag id="nature" style={s.tag} />
           <Press
             onPress={() => {
               player.muted = sound;
@@ -130,7 +131,7 @@ export function Cover({ w, h }: Box) {
         </Poster>
       </View>
       {!reel && (
-        <View style={StyleSheet.absoluteFill} accessible accessibilityRole="image" accessibilityLabel="Four photos of a boring day: a dog asleep, pancakes, feet on a desk, laundry.">
+        <View style={StyleSheet.absoluteFill} accessible accessibilityRole="image" accessibilityLabel="Four photos from a day: a dog asleep, pancakes, feet on a desk, laundry.">
           {ROLL.map((p, i) => (
             <Animated.View
               key={i}
@@ -146,65 +147,10 @@ export function Cover({ w, h }: Box) {
   );
 }
 
-// ---------- page 2: film. cut. premiere. ----------
+// ---------- page 2: the 13+ card ----------
 
 /**
- * The three steps, each a small moving picture beside its word: the day's photos one after another, a finished reel
- * playing, and tonight's countdown running on a poster.
- */
-export function Steps({ w, h }: Box) {
-  const [clip, setClip] = useState(0);
-  // Content on a beat (a new photo every 0.7 s), not an animation.
-  useEffect(() => {
-    const beat = setInterval(() => setClip((n) => (n + 1) % CLIPS.length), 700);
-    return () => clearInterval(beat);
-  }, []);
-
-  const posterH = Math.min((h - space.l * 2 - space.s) / 3, 240);
-  const posterW = (posterH * 9) / 16;
-  const size = w < 400 ? 40 : 48;
-  const rows = [
-    { word: 'film.', line: 'dumb stuff, all day', picture: <Poster source={CLIPS[clip]} tilt={-2} style={{ height: posterH }} /> },
-    {
-      word: 'cut.', line: 'we do that part',
-      picture: (
-        // Not the nature doc: its shots are the photos above, and the two posters would keep showing the same picture.
-        <Poster source={genre.recap.poster} tilt={1.5} style={{ height: posterH }}>
-          <ReelVideo source={genre.recap.video} active />
-        </Poster>
-      ),
-    },
-    {
-      word: 'premiere.', line: "9 pm. everyone's at once.",
-      picture: (
-        <Poster source={genre.story.poster} shade tilt={-1} style={{ height: posterH }}>
-          <View style={s.tonight}>
-            <Countdown width={posterW - space.m * 2} />
-          </View>
-        </Poster>
-      ),
-    },
-  ];
-
-  return (
-    <View style={s.steps}>
-      {rows.map((row, i) => (
-        <Animated.View key={row.word} entering={landing(i * 70)} style={s.step}>
-          {row.picture}
-          <View style={s.stepWords}>
-            <BigWords words={[row.word]} size={size} />
-            <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{row.line}</Text>
-          </View>
-        </Animated.View>
-      ))}
-    </View>
-  );
-}
-
-// ---------- page 3: the rating card ----------
-
-/**
- * A film-rating card for the age question, centred in the room it is given and printed as large as that room allows
+ * A plain 13+ card for the age question, centred in the room it is given and printed as large as that room allows
  * (about 130 pt tall at k = 1; the width caps it so the strip stays on one line). `strip` is its second row, a label
  * and a value: the age the wheels say.
  */
@@ -217,40 +163,40 @@ export function Rating({ w, h, strip }: Box & { strip: [label: string, value: st
       <Animated.View
         entering={landing()}
         accessible
-        accessibilityLabel={`Rated 13 and up. ${strip[0]}: ${strip[1] === '?' ? 'not answered yet' : strip[1]}.`}
+        accessibilityLabel={`RUSHES is for 13 and up. ${strip[0]}: ${strip[1] === '?' ? 'not answered yet' : strip[1]}.`}
         style={[s.rating, edge]}
       >
         <View style={s.ratingRow}>
           <View style={[s.ratingMark, edge]}>
-            <Billing size={46 * k}>13+</Billing>
+            <Caps size={46 * k}>13+</Caps>
           </View>
           <View style={s.ratingText}>
-            <Billing size={20 * k}>Contains laundry, pancakes and mild napping</Billing>
+            <Caps size={20 * k}>RUSHES is for people 13 and older</Caps>
           </View>
         </View>
         <View style={[s.ratingStrip, edge]}>
-          <Billing size={17 * k}>{strip[0]}</Billing>
-          <Billing size={17 * k} color="bulb">{strip[1]}</Billing>
+          <Caps size={17 * k}>{strip[0]}</Caps>
+          <Caps size={17 * k} color="bulb">{strip[1]}</Caps>
         </View>
       </Animated.View>
     </View>
   );
 }
 
-// ---------- page 6: one buzz a day ----------
+// ---------- page 7: the 9 pm nudge ----------
 
 // A fan, back to front: the two at the back sit 0.6 of a phone to each side, a little lower, tilted away. On a wide
 // phone their outer edges may run off the screen, like the stacks on Home.
 const PHONES = [
   { wallpaper: CLIPS[1], x: -0.6, y: 0.05, tilt: -6 },
-  { wallpaper: genre.oneline.poster, x: 0.6, y: 0.05, tilt: 6 },
-  { wallpaper: genre.roast.poster, x: 0, y: 0, tilt: 1 },
+  { wallpaper: previews.oneline.poster, x: 0.6, y: 0.05, tilt: 6 },
+  { wallpaper: previews.roast.poster, x: 0, y: 0, tilt: 1 },
 ];
 
 /**
- * Three lock screens at the same minute, fanned, and one notification across all of them. It lands with a haptic as
- * the page does, and the phones shake once (not with Reduce Motion). Sized by the room's height, so a tall phone gets
- * tall lock screens.
+ * Three lock screens at 9 pm, fanned, and the nightly notification across all of them: you and your friends get it
+ * together. It lands with a haptic as the page does, and the phones shake once (not with Reduce Motion). Sized by the
+ * room's height, so a tall phone gets tall lock screens.
  */
 export function Buzz({ w, h }: Box) {
   const { colors, isDark } = useTheme();
@@ -266,12 +212,12 @@ export function Buzz({ w, h }: Box) {
   const phoneH = (phoneW * 16) / 9;
 
   return (
-    <View style={s.centre} accessible accessibilityLabel="A notification from rushes on three phones at once: film now. two minutes.">
+    <View style={s.centre} accessible accessibilityLabel="A notification from RUSHES at 9 pm on three phones: your day is ready.">
       <Animated.View style={[{ width: phoneW, height: phoneH }, shaking]}>
         {PHONES.map((p, i) => (
           <Poster key={i} source={p.wallpaper} tilt={p.tilt} style={[s.phone, { width: phoneW, left: p.x * phoneW, top: p.y * phoneH }]}>
             <View pointerEvents="none" style={s.dim} />
-            <RNText allowFontScaling={false} style={[displayType(phoneW * 0.24), s.clock, { marginTop: phoneH * 0.08 }]}>4:17</RNText>
+            <RNText allowFontScaling={false} style={[displayType(phoneW * 0.24), s.clock, { marginTop: phoneH * 0.08 }]}>9:00</RNText>
           </Poster>
         ))}
       </Animated.View>
@@ -288,25 +234,25 @@ export function Buzz({ w, h }: Box) {
             <Text variant="subhead" maxFontSizeMultiplier={1.3} style={s.strong}>rushes</Text>
             <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3}>now</Text>
           </View>
-          <Text variant="subhead" maxFontSizeMultiplier={1.3}>film now. two minutes.</Text>
+          <Text variant="subhead" maxFontSizeMultiplier={1.3}>your day is ready.</Text>
         </View>
       </Animated.View>
     </View>
   );
 }
 
-// ---------- page 8: the credit ----------
+// ---------- page 4: the name on the poster ----------
 
-/** A poster whose billing block carries the name being typed. */
+/** A poster with the username being typed printed across its foot. */
 export function Credit({ name, height, source }: { name: string; height: number; source: number }) {
-  const shown = name.slice(0, 20) || 'nobody';
+  const shown = name.slice(0, 20) || 'you';
   return (
     <Animated.View entering={landing()}>
-      <Poster source={source} shade tilt={-2} style={{ height }} accessibilityLabel={`A poster. It reads: a ${shown} production.`}>
+      <Poster source={source} shade tilt={-2} style={{ height }} accessibilityLabel={`A poster with your username on it: ${shown}.`}>
         <View style={s.credit}>
-          <Billing size={Math.max(15, Math.round(height * 0.085))} numberOfLines={4} allowFontScaling={false}>
-            A <RNText style={{ color: videoChrome.bulb }}>{shown}</RNText> production
-          </Billing>
+          <Caps size={Math.max(15, Math.round(height * 0.085))} numberOfLines={4} allowFontScaling={false} color="bulb">
+            {shown}
+          </Caps>
         </View>
       </Poster>
     </Animated.View>
@@ -322,11 +268,6 @@ const s = StyleSheet.create({
   tag: { position: 'absolute', left: space.s, top: space.s },
   speaker: { position: 'absolute', right: 0, top: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   speakerDisc: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,17,15,0.6)' },
-
-  steps: { flex: 1, justifyContent: 'center', gap: space.l, paddingHorizontal: space.side },
-  step: { flexDirection: 'row', alignItems: 'center', gap: space.l },
-  stepWords: { flex: 1, gap: space.xs },
-  tonight: { position: 'absolute', left: space.m, right: space.m, bottom: space.m, gap: space.s },
 
   ratingRoom: { flex: 1, justifyContent: 'center', paddingHorizontal: space.side },
   rating: { borderWidth: 2, borderRadius: radius.poster },

@@ -3,8 +3,6 @@ import { createContext, createElement, useContext, type ReactNode } from 'react'
 import { useColorScheme } from 'react-native';
 import { cubicBezier, Easing } from 'react-native-reanimated';
 
-import type { Style } from '@/data/types';
-
 type Colors = {
   bg: string; surface: string; text: string; textMuted: string; line: string;
   accent: string; onAccent: string; accentText: string; bulb: string; red: string;
@@ -18,7 +16,7 @@ export const dark: Colors = {
 };
 export const light: Colors = {
   bg: '#F6EFE4', surface: '#FFFBF4', text: '#14110F', textMuted: '#6B635A', line: 'rgba(20,17,15,0.12)',
-  // Deep amber, not the dark set's bulb yellow: #FFD23F on cream is about 1.3:1 and the laurels disappear.
+  // Deep amber, not the dark set's bulb yellow: #FFD23F on cream is about 1.3:1 and the streak disappears.
   accent: '#FF6A13', onAccent: '#14110F', accentText: '#B8430A', bulb: '#B87A00', red: '#FF3B30',
 };
 /** Anything drawn over a playing reel, a poster or the viewfinder uses this set, in light mode too. */
@@ -27,10 +25,12 @@ export const videoChrome = dark;
 /** The curtain. Only inside glows and gradients behind posters, never a flat fill or text. */
 export const velvet = '#5A0F1C';
 
-/** One hue per genre: its tag, the picker's room tint, the full stop of its name. */
-export const channel: Record<Style, string> = {
+/** One hue per style: its tag, the picker's room tint, the full stop of its name. Used when the genres table has none. */
+export const channel: Record<string, string> = {
   nature: '#7FC46B', roast: '#FF5A4D', tiktokvoice: '#5CB8FF', recap: '#FF8A3D', story: '#B79CFF', oneline: '#F6EFE4',
 };
+/** A style with no colour anywhere (a new engine style): warm grey, still light enough for ink letters on it. */
+export const defaultChannel = '#A69E94';
 
 /**
  * Screen options for the status bar text. Expo Go's Info.plist sets UIViewControllerBasedStatusBarAppearance to NO,

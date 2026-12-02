@@ -1,43 +1,59 @@
-/** The six genres the picker offers, in picker order. Family Guy and Quandale are out until their voices can be published. */
-export type Style = 'nature' | 'roast' | 'tiktokvoice' | 'recap' | 'story' | 'oneline';
-/** A genre is a channel: its name, its colour, one line in its own voice, and an eight-second preview with a poster frame. */
+/** A style id from the `genres` table ('nature', 'familyguy', 'quandale', ...). New engine styles arrive without a build. */
+export type Style = string;
+/** A style: its name, its colour, one line in its own voice, and (for the six bundled ones) an eight-second preview. */
 export type Genre = {
   id: Style;
   name: string; // sentence case, e.g. 'Nature doc'
-  color: string; // channel colour (theme.channel)
-  line: string; // lowercase, ends in a full stop
-  video: number /* require() */;
-  poster: number /* require() */;
+  line: string | null; // lowercase, ends in a full stop; null for a new engine style nobody has written one for
+  color: string; // its colour from the table, else theme.channel, else theme.defaultChannel
+  voiced: boolean;
+  video?: number /* require() */; // no bundled preview: show a colour card
+  poster?: number /* require() */;
 };
 export type User = { id: string; username: string; color: string; streak: number; clipsToday: number };
 export type Comment = { id: string; userId: string; text: string; at: number };
 export type Reel = {
   id: string;
   userId: string;
+  day: string; // YYYY-MM-DD, the day it is of
+  kind: 'daily' | 'first';
   style: Style;
-  video: number /* require(): the preview of its style */;
-  poster: number /* require(): a frame of that video, for expo-image */;
-  premiere: 'tonight' | 'lastNight' | string /* ISO date (YYYY-MM-DD) for older */;
+  title: string | null;
+  seconds: number | null;
+  videoUrl: string | null; // presigned, good for an hour; null until the media function has answered
+  posterUrl: string | null;
+  postedAt: number | null; // epoch ms; null = only its author sees it
+  musicCredit: string | null;
   likes: number;
   likedByMe: boolean;
-  comments: Comment[];
+  comments: Comment[]; // oldest first
 };
-export type Clip = { id: string; uri: string; kind: 'photo' | 'video'; at: number };
+/** A photo or video from the camera roll. `uri` is `ph://<id>`, which expo-image and expo-video both play. */
+export type RollItem = { id: string; uri: string; kind: 'photo' | 'video'; at: number /* taken, epoch ms */; duration: number | null /* ms */ };
 
-/** You. Every field here is persisted. */
+/** You: what this phone keeps (onboarding) merged with your profile on the server. */
 export type Me = {
-  username: string; // '' until onboarding page 8
-  birthday: string | null; // ISO date; never stored for under 13
-  onboarded: boolean;
-  onboardingPage: number; // 0-based, 0..7
-  likedStyles: Style[];
+  id: string; // '' when signed out
+  onboarded: boolean; // phone; false again after sign out
+  onboardingPage: number; // phone; 0-based, 0..7
+  under13Lock: boolean; // phone; an under-13 answer locks the app across relaunches
+  username: string; // server; '' until createProfile
+  birthday: string | null; // ISO date; the phone's answer until the profile exists, then the server's. Never stored for under 13
   style: Style | 'surprise';
+  likedStyles: Style[];
+  termsAt: string | null; // ISO; set at sign in
+  aiConsentAt: string | null; // ISO; set on the consent page
 };
 
-/** Switches in Profile > Demo, for testing this fake-data build. Not persisted. */
-export type Demo = {
-  hasReelTonight: boolean;
-  afterPremiere: boolean;
-  momentEndsAt: number | null; // epoch ms; "the moment" is live while this is set (the store clears it at the end)
-  premiereAt: number | null; // epoch ms; "Premiere in 15 seconds" sets it, and premiereTime() counts down to it until it passes
+/** A reel being made: gathered and uploaded by the phone, then rendered by the Dell worker. */
+export type Job = {
+  id: string | null; // null while the items are being read, before create_job answers
+  kind: 'daily' | 'first' | 'remake';
+  status: 'uploading' | 'queued' | 'running' | 'done' | 'failed' | 'canceled';
+  stage: string | null; // what the engine is doing, while running
+  sent: number; // items uploaded so far, of `total`
+  total: number;
+  skipped: { cloud: number; big: number }; // left out: only in iCloud, or a video over 150 MB
+  error: string | null; // a plain reason when it failed
+  reelId: string | null; // when done
 };

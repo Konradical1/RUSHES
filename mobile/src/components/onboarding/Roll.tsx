@@ -3,28 +3,27 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { Billing, Laurels, Poster, Shade } from '@/components/film';
+import { Caps, Poster, Shade } from '@/components/film';
 import { shutter } from '@/lib/feedback';
 import { space, videoChrome } from '@/theme';
 import { landing } from './Pictures';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const LAUNDRY = require('../../../assets/clips/clip4.jpg');
-const REDACTED = [0.82, 0.6, 0.7]; // the bars across a classified poster, as parts of its width
+const REDACTED = [0.82, 0.6, 0.7]; // the bars across the poster while photos are off, as parts of its width
 
 type Props = {
   w: number;
   h: number;
   photos: 'ask' | 'allowed' | 'denied';
-  onNone: () => void; // allowed, and nothing from the last seven days
 };
 
 /**
- * Page 4: a teaser poster for the camera roll, on a still of somebody's floor of laundry. Once photos are allowed, up to
- * eight from the last seven days land on it as a growing stack of posters. They are read here, shown here and kept
- * nowhere. Denied, the teaser is redacted.
+ * Pages 5 and 7: a poster for the camera roll, on a still of somebody's floor of laundry. Once photos are allowed, up
+ * to eight from the last seven days land on it as a growing stack of posters. They are read here, shown here and kept
+ * nowhere. Denied, the poster is redacted.
  */
-export function Roll({ w, h, photos, onNone }: Props) {
+export function Roll({ w, h, photos }: Props) {
   const [ids, setIds] = useState<string[] | null>(null); // null until read; [] when the week is empty
 
   useEffect(() => {
@@ -38,10 +37,9 @@ export function Roll({ w, h, photos, onNone }: Props) {
       .then((items) => {
         if (!live) return;
         setIds(items.map((a) => a.id).reverse()); // oldest at the back, newest lands last, on top
-        if (!items.length) return onNone();
-        shutter();
+        if (items.length) shutter();
       })
-      .catch(() => {}); // a failed read is not "nothing": the teaser just stays
+      .catch(() => {}); // the page's words come from the store; a failed read here only leaves the poster bare
     return () => {
       live = false;
     };
@@ -52,7 +50,7 @@ export function Roll({ w, h, photos, onNone }: Props) {
   const n = ids?.length ?? 0;
   // The stack fans out sideways as far as the screen allows; the back is tilted most, the front nearly straight.
   const step = n > 1 ? Math.min(posterW * 0.3, (w - posterW - space.side * 4) / (n - 1)) : 0;
-  const billing = photos === 'denied' ? 'classified' : ids?.length === 0 ? 'still in production' : 'coming soon';
+  const billing = photos === 'denied' ? 'photos off' : 'last 7 days';
 
   return (
     <View
@@ -70,10 +68,10 @@ export function Roll({ w, h, photos, onNone }: Props) {
             </View>
           )}
           <View style={s.top}>
-            <Laurels>{billing}</Laurels>
+            <Caps color="bulb">{billing}</Caps>
           </View>
           <View style={s.bottom}>
-            <Billing size={Math.max(20, posterW * 0.14)} allowFontScaling={false}>Your camera roll</Billing>
+            <Caps size={Math.max(20, posterW * 0.14)} allowFontScaling={false}>Your camera roll</Caps>
           </View>
         </Poster>
       </View>

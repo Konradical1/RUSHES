@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { isoDate, isUnder13, usernameProblem } from './rules.ts';
+import { isoDate, isUnder13, pickItems, usernameProblem } from './rules.ts';
 
 test('under 13 until the 13th birthday, then not', () => {
   const born = new Date(2013, 5, 15);
@@ -27,4 +27,18 @@ test('usernames: letters, numbers, dot, underscore, 3 to 20', () => {
   assert.match(usernameProblem('ab')!, /At least 3/);
   assert.match(usernameProblem('a'.repeat(21))!, /20 characters/);
   for (const bad of ['   ', 'hi there', 'emoji😀', 'ümlaut', 'semi;colon']) assert.match(usernameProblem(bad)!, /Only/, bad);
+});
+
+test('pickItems: videos first, spread across the day, oldest first', () => {
+  const day = Array.from({ length: 30 }, (_, at) => ({ at, kind: at % 10 === 0 ? ('video' as const) : ('photo' as const) }));
+  const got = pickItems(day, 12);
+  assert.equal(got.length, 12);
+  assert.deepEqual(got.filter((i) => i.kind === 'video').map((i) => i.at), [0, 10, 20]); // every video
+  assert.deepEqual(got.map((i) => i.at), [...got.map((i) => i.at)].sort((a, b) => a - b));
+  const photos = got.filter((i) => i.kind === 'photo').map((i) => i.at);
+  assert.ok(photos[0] < 5 && photos[photos.length - 1] > 25, 'photos reach both ends of the day');
+  assert.equal(new Set(got).size, 12, 'no item twice');
+  assert.equal(pickItems(day.slice(0, 5), 12).length, 5); // fewer than max: all of them
+  assert.deepEqual(pickItems([], 12), []);
+  assert.equal(pickItems(Array.from({ length: 20 }, (_, at) => ({ at, kind: 'video' as const })), 12).length, 12);
 });

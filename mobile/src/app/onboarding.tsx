@@ -1,11 +1,10 @@
 import { DatePicker, Host } from '@expo/ui/swift-ui';
 import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers';
-import { requestPermissionsAsync as askPhotos } from 'expo-media-library';
-import { requestPermissionsAsync as askNotifications } from 'expo-notifications';
-import { Stack } from 'expo-router';
+import { AppleAuthenticationButton, AppleAuthenticationButtonStyle, AppleAuthenticationButtonType } from 'expo-apple-authentication';
+import { router, Stack } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useState, type ReactNode } from 'react';
-import { Keyboard, KeyboardAvoidingView, Linking, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Keyboard, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,80 +12,170 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { Glow, Grain } from '@/components/film';
 import { Channels } from '@/components/onboarding/Channels';
-import { Buzz, Cover, Credit, Rating, Stage, Steps } from '@/components/onboarding/Pictures';
-import { Premiere } from '@/components/onboarding/Premiere';
+import { Buzz, Cover, Credit, Rating, Stage } from '@/components/onboarding/Pictures';
+import { FirstReel } from '@/components/onboarding/FirstReel';
 import { Roll } from '@/components/onboarding/Roll';
-import { BigWords, Button, Press, Text } from '@/components/ui';
-import { genre } from '@/data/mock';
-import { useStore } from '@/data/store';
-import type { Style } from '@/data/types';
+import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
+import { previews } from '@/data/previews';
+import { CONSENT, useReels, useStore } from '@/data/store';
+import type { Job, Style } from '@/data/types';
 import { success } from '@/lib/feedback';
+import { askNotifications } from '@/lib/notify';
 import { isoDate, isUnder13, usernameProblem } from '@/lib/rules';
-import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, fonts, light, motion, radius, space, statusBar, useTheme } from '@/theme';
+import { configured } from '@/lib/supabase';
+import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, fonts, motion, radius, space, statusBar, useTheme } from '@/theme';
 
 const STEPS = 8;
 const HEADER = 44; // the row with the progress bar and the back button
 const DEFAULT_BIRTHDAY = new Date(2010, 5, 15);
 const SNAP = motion.snap;
+const CHECK_MS = 300; // the username check waits for a pause in typing
 
-type Photos = 'ask' | 'allowed' | 'denied';
+// What the Dell does next, from the stage it last reported (engine/worker/lib.mjs).
+const NEXT: Record<string, string> = {
+  download: 'looking through your photos.',
+  ingest: 'looking through your photos.',
+  describe: 'writing the story.',
+  story: 'adding the sound.',
+  voice: 'cutting it together.',
+  cut: 'finishing the video.',
+  render: 'almost there.',
+  upload: 'almost there.',
+};
+
+/** The making of the first reel, in plain words. */
+function progress(job: Job | null): string {
+  if (!job || job.status === 'uploading') return job?.total ? `sending ${job.sent} of ${job.total}.` : 'getting your photos ready.';
+  if (job.status === 'queued') return 'waiting its turn. this takes a few minutes.';
+  return NEXT[job.stage ?? ''] ?? 'making your reel.';
+}
 
 const yearsOld = (born: Date, now = new Date()) =>
   now.getFullYear() - born.getFullYear() - (now < new Date(now.getFullYear(), born.getMonth(), born.getDate()) ? 1 : 0);
 
-/** The day someone turns 13, as "15 June 2037". Worked out from the wheels for the stop page; never stored. */
-const thirteenth = (born: Date) =>
-  new Date(born.getFullYear() + 13, born.getMonth(), born.getDate()).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
-
 /**
- * Eight pages on one screen. A page change is a cut: the new page is simply there and its button can be pressed from
- * the first frame, so nothing ever waits for an animation; only its picture lands. Every page has a live picture
- * of what its words say; the orange dot is the full stop of the big words and turns up again as the pick stamp, the
- * notification's icon, the flood before the premiere and the caret of the name field.
+ * Eight pages on one screen: what RUSHES is, age, sign in, username, the last 7 days, style, consent and the first
+ * reel being made, then the reel and friends. A page change is a cut: the new page is simply there and its button can
+ * be pressed from the first frame; only its picture lands. The orange dot is the full stop of the big words and the
+ * caret of the name field. Where the user is lives in me.onboardingPage, so a relaunch comes back to the same page;
+ * the effects below move a signed-out user back to sign in and a returning one (who already has a profile) to Home.
  */
 export default function Onboarding() {
-  const { me, setMe } = useStore();
+  const store = useStore();
+  const { me, setMe, session, error, clearError, roll, genres, job } = store;
+  const reels = useReels();
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
 
   const [page, setPage] = useState(me.onboardingPage);
-  const [under13, setUnder13] = useState(false);
-  const [photos, setPhotos] = useState<Photos>('ask');
-  const [emptyRoll, setEmptyRoll] = useState(false);
+  const [cut, setCut] = useState(false); // page 1: the photos have been cut into the reel
   const [birthday, setBirthday] = useState(() => (me.birthday ? new Date(`${me.birthday}T12:00`) : DEFAULT_BIRTHDAY));
-  // "That's me" waits until the wheels have been turned, so a double tap on "Got it" cannot answer with the default.
+  // "That's me" waits until the wheels have been turned, so a double tap on "Get started" cannot answer with the default.
   const [answered, setAnswered] = useState(me.birthday !== null);
+  const [email, setEmail] = useState(''); // the dev sign-in
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [free, setFree] = useState<boolean | null | 'checking'>(); // the username check; undefined while there is nothing to check
   const [liked, setLiked] = useState<Style[]>(me.likedStyles);
-  const [name, setName] = useState(me.username);
+  const [why, setWhy] = useState(false); // page 7: "Not now" was pressed once
+  const [asked, setAsked] = useState(false); // page 7: notifications were answered
+  const [kept, setKept] = useState(false); // page 8: the reel was watched, or skipped
   const [reelOn, setReelOn] = useState(false);
+  const busy = useRef(false); // a sign in is running
+  const creating = useRef(false); // createProfile is running: the username that turns up is new, not a returning user's
 
-  const blocked = page === 2 && under13;
-  const denied = page === 3 && photos === 'denied';
-  const flooded = page === 6;
-  const canBack = page >= 1 && page <= 5 && !blocked;
-  const id = `${page}${blocked ? '-13' : ''}${denied ? '-denied' : ''}`;
-  const first = liked[0] ?? 'nature'; // the genre of the first reel and of the poster on the last page
+  const locked = me.under13Lock;
+  const canRead = roll.access === 'all' || roll.access === 'limited';
+  const first = reels.find((r) => r.userId === me.id && r.kind === 'first');
+  const consent =
+    !me.aiConsentAt ? (why ? 'why' : 'ask')
+    : job?.status === 'failed' || job?.status === 'canceled' ? 'failed'
+    : job ? 'making'
+    : canRead && roll.weekCount ? 'ready' : 'empty';
+  const showReel = !kept && (!!first || job?.status === 'done');
+  const canBack = !locked && (page === 1 || page === 2 || page === 5 || (page === 6 && !job));
+  const id = locked ? 'locked' : `${page}${page === 6 ? consent : page === 7 ? showReel : ''}`;
 
   const go = (next: number) => {
+    clearError();
     setPage(next);
     setMe({ onboardingPage: next });
   };
   const back = () => go(page - 1);
+  const finish = () => {
+    Keyboard.dismiss();
+    success();
+    setMe({ onboarded: true, onboardingPage: 0 });
+  };
+
+  // Signed out (or the session ran out) part way: back to signing in. Signed in on that page: on to the username.
+  useEffect(() => {
+    if (locked) return;
+    if (!session && page > 2) go(2);
+    else if (session && page === 2) go(3);
+  }, [session, page, locked]);
+
+  // A returning user: their profile turned up after signing in, so there is nothing left to set up.
+  useEffect(() => {
+    if (page === 3 && store.hasProfile && !creating.current) finish();
+  }, [page, store.hasProfile]);
+
+  // The styles load with the rest after signing in; ask again if they are not here (that load failed).
+  useEffect(() => {
+    if (page === 5 && !genres.length) store.refresh();
+  }, [page]);
+
+  // The first reel is done: show it.
+  useEffect(() => {
+    if (page === 6 && job?.status === 'done') go(7);
+  }, [page, job?.status]);
+
+  // The username check, once typing pauses.
+  useEffect(() => {
+    if (name.length < 3 || usernameProblem(name)) return setFree(undefined);
+    setFree('checking');
+    let live = true;
+    const wait = setTimeout(() => {
+      store.usernameAvailable(name).then(
+        (ok) => live && setFree(ok),
+        () => live && setFree(null),
+      );
+    }, CHECK_MS);
+    return () => {
+      live = false;
+      clearTimeout(wait);
+    };
+  }, [name]);
 
   const confirmAge = () => {
     if (isUnder13(birthday, new Date())) {
-      setMe({ birthday: null }); // an earlier, older answer must not survive either
-      setUnder13(true);
+      setMe({ birthday: null, under13Lock: true }); // an earlier, older answer must not survive either
     } else {
       setMe({ birthday: isoDate(birthday) });
-      go(3);
+      go(2);
     }
   };
 
-  const allowPhotos = async () => {
-    const res = await askPhotos().catch(() => null);
-    setPhotos(res?.granted ? 'allowed' : 'denied');
+  /** The page effect moves on once the session arrives; a cancel or a failure (its words in `error`) stays here. */
+  const signIn = async (how: () => Promise<boolean>) => {
+    if (busy.current) return;
+    busy.current = true;
+    await how().finally(() => {
+      busy.current = false;
+    });
+  };
+
+  const nameOk = name.length >= 3 && !usernameProblem(name) && free !== false && free !== 'checking';
+  const saveName = async () => {
+    if (!nameOk || creating.current) return;
+    Keyboard.dismiss();
+    creating.current = true;
+    if (await store.createProfile(name)) {
+      success();
+      go(4);
+    }
+    creating.current = false;
   };
 
   const toggleStyle = (style: Style) => {
@@ -95,48 +184,57 @@ export default function Onboarding() {
     setMe({ likedStyles: next });
   };
 
-  const allowNotifications = async () => {
-    await askNotifications().catch(() => null);
-    go(6);
+  // The make waits for the consent to be saved: create_job refuses a job without it.
+  const agree = async () => {
+    if (!(await setMe({ aiConsentAt: new Date().toISOString() }))) return;
+    if (canRead && roll.weekCount) store.makeReel('first');
   };
 
-  const problem = usernameProblem(name);
-  const valid = name.length > 0 && !problem;
-  const finish = () => {
-    if (!valid) return;
-    Keyboard.dismiss();
-    success();
-    setMe({ username: name, onboarded: true, onboardingPage: 0 });
+  const allowNotifications = async () => {
+    await askNotifications().catch(() => false);
+    setAsked(true);
+  };
+
+  const skipWait = () => {
+    setKept(true); // the reel turns up on Home when it is done
+    go(7);
   };
 
   // ---------- each page: its words and its picture ----------
 
   const body = (() => {
+    if (locked) {
+      return (
+        <>
+          <Words words={['come back', 'at 13.']} line="rushes is for 13 and up. nothing was saved." />
+          <Stage>{(w, h) => <Rating w={w} h={h} strip={['Your age', 'under 13']} />}</Stage>
+        </>
+      );
+    }
     switch (page) {
       case 0:
         return (
           <>
-            <Stage>{(w, h) => <Cover w={w} h={h} />}</Stage>
+            <Stage>{(w, h) => <Cover w={w} h={h} onCut={setCut} />}</Stage>
+            {/* Both sets of words are laid out, so the picture keeps its size at the cut. */}
             <View style={s.words}>
-              <BigWords words={['rushes.']} />
-              <Line>your day, cut into a trailer. you did nothing.</Line>
+              <View style={cut && s.hidden} accessibilityElementsHidden={cut}>
+                <BigWords words={["it's all in", 'your phone.']} variant="displayMedium" style={s.column} />
+                <Line>hundreds of photos a week. nobody sees them. not even you.</Line>
+              </View>
+              {cut && (
+                <View style={s.over}>
+                  <BigWords words={['rushes.']} />
+                  <Line>every night, your day as a 20 second reel.</Line>
+                </View>
+              )}
             </View>
           </>
         );
       case 1:
-        return <Stage>{(w, h) => <Steps w={w} h={h} />}</Stage>;
-      case 2:
-        if (under13) {
-          return (
-            <>
-              <Words words={['come back', 'at 13.']} line="rushes is for 13 and up. nothing was saved." />
-              <Stage>{(w, h) => <Rating w={w} h={h} strip={['Doors open', thirteenth(birthday)]} />}</Stage>
-            </>
-          );
-        }
         return (
           <>
-            <Words words={['how old', 'are you.']} line="we have to ask. it's the law, not us." />
+            <Words words={['how old', 'are you.']} line="you need to be 13 or older to use rushes." />
             <Stage>{(w, h) => <Rating w={w} h={h} strip={['Your age', answered ? String(yearsOld(birthday)) : '?']} />}</Stage>
             <Host matchContents={{ vertical: true }} alignment="top" colorScheme={isDark ? 'dark' : 'light'} style={s.wheels}>
               <DatePicker
@@ -153,48 +251,22 @@ export default function Onboarding() {
             </Host>
           </>
         );
+      case 2:
+        return <Words words={['make it', 'yours.']} line="sign in, so your reels and your friends stay with you." />;
       case 3:
-        return (
-          <>
-            {denied ? (
-              <Words words={['fine. be', 'mysterious.']} line="film clips in the app instead. you can turn photos on later in Settings." />
-            ) : (
-              <Words
-                words={['brace', 'yourself.']}
-                line={emptyRoll ? 'nothing in 7 days. impressive.' : "we're about to go through your camera roll. last 7 days only."}
-              />
-            )}
-            <Stage>{(w, h) => <Roll w={w} h={h} photos={photos} onNone={() => setEmptyRoll(true)} />}</Stage>
-          </>
-        );
-      case 4:
-        return (
-          <>
-            <Words words={['pick your', 'poison.']} line="swipe to flip channels. tap the ones you'd post." />
-            <Stage>{(w, h) => <Channels w={w} h={h} liked={liked} onToggle={toggleStyle} />}</Stage>
-          </>
-        );
-      case 5:
-        return (
-          <>
-            <Words words={['one buzz', 'a day.']} line="everyone gets it at the same moment. you get two minutes to film whatever you're doing." />
-            <Stage>{(w, h) => <Buzz w={w} h={h} />}</Stage>
-          </>
-        );
-      case 7:
         return (
           <View style={s.namePage}>
             <View style={s.nameRow}>
-              <Credit name={name} height={Math.round(Math.min(250, height * (height < 700 ? 0.2 : 0.24)))} source={genre[first].poster} />
+              <Credit name={name} height={Math.round(Math.min(250, height * (height < 700 ? 0.2 : 0.24)))} source={previews.nature.poster} />
               <View style={s.nameWords}>
-                <BigWords words={['name', 'yourself.']} variant="displaySmall" style={s.column} />
+                <BigWords words={['pick a', 'username.']} variant="displaySmall" style={s.column} />
                 <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={1.3}>this is how friends find you.</Text>
               </View>
             </View>
             <TextInput
               value={name}
               onChangeText={(t) => setName(t.toLowerCase())}
-              onSubmitEditing={finish}
+              onSubmitEditing={saveName}
               autoFocus
               selectionColor={colors.accent} // the dot's last job: it is the caret
               autoCapitalize="none"
@@ -204,66 +276,252 @@ export default function Onboarding() {
               keyboardType="ascii-capable"
               returnKeyType="done"
               submitBehavior="blurAndSubmit"
+              maxLength={20}
               maxFontSizeMultiplier={DISPLAY_MAX_SCALE}
               accessibilityLabel="Username"
               accessibilityHint="3 to 20 letters, numbers, dots or underscores."
               style={[s.field, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.line }]}
             />
-            <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3} style={s.under}>
-              {problem ?? 'By continuing you agree to the Terms and Privacy Policy.'}
+            <Text variant="caption" color={free === false ? 'red' : 'textMuted'} maxFontSizeMultiplier={1.3} style={s.under}>
+              {usernameProblem(name) ??
+                (free === 'checking' ? 'checking.'
+                  : free === true ? "that one's free."
+                  : free === false ? 'someone has that one. try another.'
+                  : free === null ? "couldn't check it. you can still try."
+                  : 'letters, numbers, dots and underscores.')}
             </Text>
           </View>
         );
+      case 4: {
+        const n = roll.weekCount;
+        const line =
+          roll.access === 'undetermined' ? 'your reel is made from the photos and videos already on your phone. you see them before anything is sent.'
+          : !canRead ? "rushes can't make reels without your photos. you can let it see them in Settings."
+          : n ? `${n === 1 ? '1 photo or video' : `${n} photos and videos`} this week. let's use them.`
+          : 'no photos or videos from this week yet. take some, and make your first reel from Home.';
+        return (
+          <>
+            <Words words={['your last', '7 days.']} line={line} />
+            <Stage>{(w, h) => <Roll w={w} h={h} photos={canRead ? 'allowed' : roll.access === 'none' ? 'denied' : 'ask'} />}</Stage>
+          </>
+        );
+      }
+      case 5:
+        return (
+          <>
+            <Words
+              words={['pick a', 'style.']}
+              line={genres.length ? 'swipe to see them all. tap the ones you like.' : error ? "the styles didn't load." : 'getting the styles.'}
+            />
+            {genres.length > 0 && (
+              <Stage>
+                {(w, h) => <Channels key={genres.map((g) => g.id).join()} w={w} h={h} genres={genres} liked={liked} onToggle={toggleStyle} />}
+              </Stage>
+            )}
+          </>
+        );
+      case 6:
+        switch (consent) {
+          case 'ask':
+          case 'why':
+            return (
+              <>
+                <Words
+                  words={['one thing', 'first.']}
+                  line={
+                    why
+                      ? "rushes can't make reels without this. nothing leaves your phone unless you agree."
+                      : CONSENT
+                  }
+                />
+                {canRead && <Stage>{(w, h) => <Roll w={w} h={h} photos="allowed" />}</Stage>}
+              </>
+            );
+          case 'empty':
+            return (
+              <Words
+                words={['your reel', 'can wait.']}
+                line={
+                  canRead
+                    ? 'there are no photos or videos from this week on your phone yet. take some, and make your first reel from Home.'
+                    : "rushes can't see your photos. let it in Settings, then make your first reel from Home."
+                }
+              />
+            );
+          case 'ready':
+            return (
+              <>
+                <Words words={['your first', 'reel.']} line="made from your last 7 days. it takes a few minutes." />
+                <Stage>{(w, h) => <Roll w={w} h={h} photos="allowed" />}</Stage>
+              </>
+            );
+          case 'failed':
+            // The reason is in the error line above the buttons.
+            return <Words words={["that didn't", 'work.']} line="your reel couldn't be made this time. you can make one from Home later." />;
+          default:
+            return (
+              <>
+                <Words words={['making', 'your reel.']} line={asked ? progress(job) : `${progress(job)} want a nudge at 9 each night?`} />
+                <Stage>{(w, h) => (asked ? <Roll w={w} h={h} photos="allowed" /> : <Buzz w={w} h={h} />)}</Stage>
+              </>
+            );
+        }
+      case 7:
+        if (showReel) {
+          // Playing: all <FirstReel>. Otherwise the reel or its link is still on its way.
+          return first?.videoUrl ? null : <Words words={['your reel', 'is ready.']} line={error ? "it didn't load here. it's saved, and it'll be on Home." : 'loading it.'} />;
+        }
+        return (
+          <>
+            <Words words={['find your', 'friends.']} line="add people you know. you see each other's reels." />
+            <People />
+          </>
+        );
       default:
-        return null; // page 7 is all <Premiere>
+        return null;
     }
   })();
 
   const controls = (() => {
+    if (locked) return null;
     switch (page) {
-      case 0: return <Button title="ok go" onPress={() => go(1)} />;
-      case 1: return <Button title="Got it" onPress={() => go(2)} />;
-      case 2:
-        if (under13) return null;
+      case 0: return <Button title="Get started" onPress={() => go(1)} />;
+      case 1:
         return <Button title="That's me" onPress={confirmAge} disabled={!answered} accessibilityHint={answered ? undefined : 'Turn the wheels to your birthday first.'} />;
-      case 3:
-        if (photos === 'ask') return <Button title="Allow photos" onPress={allowPhotos} />;
+      case 2:
+        // A build made without mobile/.env has no server to sign in to: say so rather than fail on a tap.
+        if (!configured) {
+          return (
+            <Text color="textMuted" accessibilityRole="alert">
+              not connected. this build has no server settings (mobile/.env), so signing in is off.
+            </Text>
+          );
+        }
         return (
           <>
-            <Button title="Keep going" onPress={() => go(4)} />
-            {denied && <Button variant="quiet" title="Open Settings" onPress={() => Linking.openSettings()} />}
+            {/* Apple's own button, above Google's, as Apple asks. Keyed by scheme: its colours are set when it is made. */}
+            <AppleAuthenticationButton
+              key={isDark ? 'dark' : 'light'}
+              buttonType={AppleAuthenticationButtonType.CONTINUE}
+              buttonStyle={isDark ? AppleAuthenticationButtonStyle.WHITE : AppleAuthenticationButtonStyle.BLACK}
+              cornerRadius={28}
+              onPress={() => signIn(store.signInWithApple)}
+              style={s.apple}
+            />
+            {store.hasGoogle && <Button variant="quiet" title="Continue with Google" onPress={() => signIn(store.signInWithGoogle)} />}
+            <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3} style={s.legal}>
+              By continuing you agree to the{' '}
+              <Text variant="caption" accessibilityRole="link" onPress={() => router.push('/terms')} style={s.link}>Terms</Text>
+              {' '}and the{' '}
+              <Text variant="caption" accessibilityRole="link" onPress={() => router.push('/privacy')} style={s.link}>Privacy Policy</Text>.
+            </Text>
+            {store.devSignIn && (
+              <View style={s.dev}>
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="test email"
+                  placeholderTextColor={colors.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="email-address"
+                  accessibilityLabel="Test account email"
+                  style={[s.devField, { color: colors.text, borderColor: colors.line }]}
+                />
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="password"
+                  placeholderTextColor={colors.textMuted}
+                  secureTextEntry
+                  accessibilityLabel="Test account password"
+                  style={[s.devField, { color: colors.text, borderColor: colors.line }]}
+                />
+                <Button variant="quiet" title="Dev sign in" disabled={!email.trim() || !password} onPress={() => signIn(() => store.devSignIn!(email.trim(), password))} />
+              </View>
+            )}
           </>
         );
-      case 4: return <Button title={liked.length ? 'These ones' : 'Surprise me'} onPress={() => go(5)} />;
+      // Waits until the profile has been looked for: a returning user moves on instead of picking a name twice.
+      case 3: return <Button title="Use this username" onPress={saveName} disabled={!nameOk || store.hasProfile !== false} />;
+      case 4:
+        if (roll.access === 'undetermined') return <Button title="Allow photos" onPress={() => roll.askAccess().catch(() => {})} />;
+        return (
+          <>
+            <Button title="Keep going" onPress={() => go(5)} />
+            {roll.access === 'limited' && <Button variant="quiet" title="Choose more photos" onPress={roll.pickMore} />}
+            {roll.access === 'none' && <Button variant="quiet" title="Open Settings" onPress={() => Linking.openSettings()} />}
+          </>
+        );
       case 5:
         return (
           <>
-            <Button title="Allow notifications" onPress={allowNotifications} />
-            <Button variant="quiet" title="Not now" onPress={() => go(6)} />
+            <Button title={liked.length ? 'These ones' : 'Surprise me'} onPress={() => go(6)} />
+            {!genres.length && error && <Button variant="quiet" title="Try again" onPress={store.refresh} />}
           </>
         );
-      case 7: return <Button title="Start my streak" onPress={finish} disabled={!valid} />;
+      case 6:
+        switch (consent) {
+          case 'ask':
+          case 'why':
+            return (
+              <>
+                <Button title="I agree" onPress={agree} />
+                <Button variant="quiet" title={why ? 'Skip for now' : 'Not now'} onPress={() => (why ? go(7) : setWhy(true))} />
+              </>
+            );
+          case 'empty': return <Button title="Keep going" onPress={() => go(7)} />;
+          case 'ready':
+            return (
+              <>
+                <Button title="Make my reel" onPress={() => store.makeReel('first')} />
+                <Button variant="quiet" title="Skip for now" onPress={() => go(7)} />
+              </>
+            );
+          case 'failed':
+            return (
+              <>
+                <Button title="Keep going" onPress={() => go(7)} />
+                <Button variant="quiet" title="Try again" onPress={() => store.makeReel('first')} />
+              </>
+            );
+          default:
+            if (asked) return <Button variant="quiet" title="Skip the wait" onPress={skipWait} />;
+            return (
+              <>
+                <Button title="Allow notifications" onPress={allowNotifications} />
+                <Button variant="quiet" title="Not now" onPress={() => setAsked(true)} />
+              </>
+            );
+        }
+      case 7:
+        if (showReel) return first?.videoUrl ? null : <Button variant="quiet" title="Keep going" onPress={() => setKept(true)} />;
+        return <Button title="Done" onPress={finish} />;
       default: return null;
     }
   })();
 
-  const filled = flooded ? colors.onAccent : colors.accent;
-  const unfilled = flooded ? light.line : colors.line;
-
   return (
     <View style={[s.fill, { backgroundColor: colors.bg }]}>
-      <Stack.Screen options={statusBar(flooded ? (reelOn ? 'light' : 'dark') : 'auto')} />
-      {/* The picker tints the room itself. */}
-      {page !== 4 && !flooded && <Glow size={width * 1.6} style={[s.glow, { left: -width * 0.3, top: height * 0.4 - width * 0.8 }]} />}
+      <Stack.Screen options={statusBar(reelOn ? 'light' : 'auto')} />
+      {/* The style picker tints the room itself. */}
+      {!(page === 5 && genres.length) && <Glow size={width * 1.6} style={[s.glow, { left: -width * 0.3, top: height * 0.4 - width * 0.8 }]} />}
       {/* The keyboard covers the home indicator, so take back the safe-area padding the controls add. */}
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={s.fill}>
         <Page key={id} top={insets.top + HEADER} canBack={canBack} onBack={back}>{body}</Page>
-        <View key={`${id}-controls`} style={[s.controls, { paddingBottom: insets.bottom + space.s }]}>{controls}</View>
+        <View key={`${id}-controls`} style={[s.controls, { paddingBottom: insets.bottom + space.s }]}>
+          {error && (
+            <Press haptic={false} onPress={clearError} accessibilityLabel={error} accessibilityHint="Hides this message." style={s.error}>
+              <Text variant="subhead" color="red" maxFontSizeMultiplier={1.3}>{error}</Text>
+            </Press>
+          )}
+          {controls}
+        </View>
       </KeyboardAvoidingView>
       <Grain />
-      {flooded && <Premiere style={first} onPlaying={setReelOn} onKeep={() => go(7)} />}
+      {page === 7 && !locked && showReel && first?.videoUrl && <FirstReel reel={first} onPlaying={setReelOn} onKeep={() => setKept(true)} />}
       {/* Page 1 is the reel, the wordmark and one button: no progress bar yet. */}
-      {page > 0 && !reelOn && (
+      {page > 0 && !locked && !reelOn && (
         <View pointerEvents="box-none" style={[s.header, { top: insets.top }]}>
           {canBack && (
             <Press onPress={back} accessibilityLabel="Back" style={s.back}>
@@ -272,12 +530,40 @@ export default function Onboarding() {
           )}
           <View accessible accessibilityRole="progressbar" accessibilityLabel={`Step ${page + 1} of ${STEPS}`} style={[s.progress, !canBack && s.progressAlone]}>
             {Array.from({ length: STEPS }, (_, i) => (
-              <View key={i} style={[s.segment, { backgroundColor: i <= page ? filled : unfilled }]} />
+              <View key={i} style={[s.segment, { backgroundColor: i <= page ? colors.accent : colors.line }]} />
             ))}
           </View>
         </View>
       )}
     </View>
+  );
+}
+
+/** Page 8, after the reel: people you may know, each with an Add button. Someone asked leaves the list. */
+function People() {
+  const { suggestions, sendRequest } = useStore();
+  if (!suggestions.length) {
+    return (
+      <View style={s.words}>
+        <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>no one to suggest yet. find people by username in the Friends tab.</Text>
+      </View>
+    );
+  }
+  return (
+    <ScrollView contentContainerStyle={s.people}>
+      {suggestions.slice(0, 8).map((p) => (
+        <View key={p.id} style={s.person}>
+          <Avatar user={p} />
+          <View style={s.fill}>
+            <Text numberOfLines={1}>{p.username}</Text>
+            <Text variant="caption" color="textMuted">{p.mutuals ? `${p.mutuals} mutual ${p.mutuals === 1 ? 'friend' : 'friends'}` : 'new here'}</Text>
+          </View>
+          <Press onPress={() => sendRequest(p.id)} accessibilityLabel={`Add ${p.username}`} style={s.add}>
+            <Text variant="subhead" color="accentText" style={s.strong}>Add</Text>
+          </Press>
+        </View>
+      ))}
+    </ScrollView>
   );
 }
 
@@ -332,6 +618,7 @@ function Line({ children }: { children: string }) {
 
 const s = StyleSheet.create({
   fill: { flex: 1 },
+  hidden: { opacity: 0 },
   glow: { position: 'absolute' },
   header: { position: 'absolute', left: 0, right: 0, height: HEADER, flexDirection: 'row', alignItems: 'center', paddingRight: space.side },
   back: { width: 44, height: HEADER, alignItems: 'center', justifyContent: 'center' },
@@ -340,10 +627,17 @@ const s = StyleSheet.create({
   segment: { flex: 1, height: 3, borderRadius: 1.5 },
   edge: { position: 'absolute', left: 0, bottom: 0, width: space.xl },
   words: { paddingHorizontal: space.side, paddingTop: space.s },
+  over: { position: 'absolute', left: space.side, right: space.side, top: space.s },
   column: { flexDirection: 'column' },
   line: { marginTop: space.s },
   controls: { paddingHorizontal: space.side, paddingTop: space.m, gap: space.xs },
+  error: { paddingVertical: space.xs },
   wheels: { alignSelf: 'stretch', marginHorizontal: space.side },
+  apple: { height: 56, alignSelf: 'stretch' },
+  legal: { textAlign: 'center', marginTop: space.xs },
+  link: { textDecorationLine: 'underline' },
+  dev: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.s },
+  devField: { flex: 1, minHeight: 36, paddingHorizontal: space.s, borderRadius: radius.card / 2, borderWidth: StyleSheet.hairlineWidth },
   namePage: { flex: 1, paddingHorizontal: space.side, paddingTop: space.s },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.l },
   nameWords: { flex: 1, gap: space.s },
@@ -352,4 +646,8 @@ const s = StyleSheet.create({
     fontFamily: fonts.display, fontSize: 26,
   },
   under: { marginTop: space.s },
+  people: { paddingHorizontal: space.side, paddingTop: space.l, gap: space.m },
+  person: { flexDirection: 'row', alignItems: 'center', gap: space.m },
+  add: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s },
+  strong: { fontWeight: '600' },
 });

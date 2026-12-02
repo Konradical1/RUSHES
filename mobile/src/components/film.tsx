@@ -1,7 +1,6 @@
-// The poster world: the pieces that make a nothing day look like a film release.
+// The poster look: posters, the words printed on them, the style tag, the streak, grain and glow.
 import { Image, type ImageSource } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { SymbolView } from 'expo-symbols';
 import type { ReactNode } from 'react';
 import {
   Image as RNImage, Text as RNText, StyleSheet, View,
@@ -9,7 +8,7 @@ import {
 } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
-import { genre } from '@/data/mock';
+import { useStore } from '@/data/store';
 import type { Style } from '@/data/types';
 import {
   DISPLAY_MAX_SCALE, fonts, light, motion, OnVideo, radius, space, useTheme, velvet, videoChrome, type ColorToken,
@@ -28,14 +27,14 @@ type PosterProps = {
   still?: boolean;
   /** Size and place it here: give a width (or a height) and it keeps 9:16; pass `aspectRatio` to change that. */
   style?: StyleProp<ViewStyle>;
-  /** Drawn inside the frame, over the image: a title, a Billing block, a GenreTag, or a video filling it. Uses the dark colour set. */
+  /** Drawn inside the frame, over the image: a title, a Caps block, a StyleTag, or a video filling it. Uses the dark colour set. */
   children?: ReactNode;
   /** Set it when the poster is a picture on its own; leave it out when a Press around it carries the label. */
   accessibilityLabel?: string;
 };
 
 /**
- * The unit of content: clips, reels, friends and genres all appear as one. 9:16, radius 8, a hairline cream edge and a
+ * The unit of content: clips, reels, friends and styles all appear as one. 9:16, radius 8, a hairline cream edge and a
  * deep soft shadow. Give it a picture, children, or both. While the picture loads (or if it never does) the frame is a
  * quiet warm dark. For a video under words, leave `shade` off and put `<Shade />` between the video and the words.
  */
@@ -75,16 +74,16 @@ export function Shade({ from = 'bottom', height = '55%' }: { from?: 'top' | 'bot
   );
 }
 
-// ---------- Billing and Laurels ----------
+// ---------- Caps and Streak ----------
 
-type BillingProps = RNTextProps & { size?: number; color?: ColorToken };
+type CapsProps = RNTextProps & { size?: number; color?: ColorToken };
 
 /**
  * League Gothic capitals, tracked +4%: the words printed on a poster (the credits block, the line across its top).
  * Never on a control, a heading or a sentence. `size` is in pt and never goes below 15. Lines wrap tight, and the box
  * ends close under the baseline.
  */
-export function Billing({ size = 17, color = 'text', style, ...rest }: BillingProps) {
+export function Caps({ size = 17, color = 'text', style, ...rest }: CapsProps) {
   const { colors } = useTheme();
   const fontSize = Math.max(15, size);
   return (
@@ -101,24 +100,17 @@ export function Billing({ size = 17, color = 'text', style, ...rest }: BillingPr
   );
 }
 
-/** A number or two short words between festival laurels, in bulb yellow (amber by day). For the streak: `<Laurels>12 nights</Laurels>`. */
-export function Laurels({ children, size = 17, accessibilityLabel }: { children: string; size?: number; accessibilityLabel?: string }) {
-  const { colors } = useTheme();
-  const leaf = Math.round(Math.max(15, size) * 1.25);
-  return (
-    <View accessible accessibilityLabel={accessibilityLabel ?? children} style={s.laurels}>
-      <SymbolView name="laurel.leading" size={leaf} weight="semibold" tintColor={colors.bulb} />
-      <Billing size={size} color="bulb">{children}</Billing>
-      <SymbolView name="laurel.trailing" size={leaf} weight="semibold" tintColor={colors.bulb} />
-    </View>
-  );
+/** The streak: a plain number of days in bulb yellow (amber by day). `<Streak days={12} />` reads "12 days". */
+export function Streak({ days, size = 17 }: { days: number; size?: number }) {
+  const words = `${days} ${days === 1 ? 'day' : 'days'}`;
+  return <Caps size={size} color="bulb" accessibilityLabel={`${words} in a row`}>{words}</Caps>;
 }
 
-// ---------- GenreTag ----------
+// ---------- StyleTag ----------
 
-/** A small pill with the genre's name on its channel colour. */
-export function GenreTag({ id, style }: { id: Style; style?: StyleProp<ViewStyle> }) {
-  const g = genre[id];
+/** A small pill with the style's name on its colour. Unknown styles get the default colour and their id as name. */
+export function StyleTag({ id, style }: { id: Style; style?: StyleProp<ViewStyle> }) {
+  const g = useStore().genre(id);
   return (
     <View style={[s.tag, { backgroundColor: g.color }, style]}>
       <RNText maxFontSizeMultiplier={1.3} numberOfLines={1} style={s.tagText}>{g.name.toLowerCase()}</RNText>
@@ -140,8 +132,8 @@ export function Grain() {
 
 /**
  * The warm light behind a screen's hero: an orange core falling off into a wider velvet one. `size` is the width of
- * the velvet; place it with `style` (position absolute, behind the hero). `color` swaps the core, for a genre's
- * channel colour. By day it is a faint warm wash with no velvet.
+ * the velvet; place it with `style` (position absolute, behind the hero). `color` swaps the core, for a style's
+ * colour. By day it is a faint warm wash with no velvet.
  */
 export function Glow({ size, color, style }: { size: number; color?: string; style?: StyleProp<ViewStyle> }) {
   const { colors, isDark } = useTheme();
@@ -164,7 +156,6 @@ const s = StyleSheet.create({
   frame: { flex: 1, borderRadius: radius.poster, overflow: 'hidden' },
   edge: { ...StyleSheet.absoluteFill, borderRadius: radius.poster, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(246,239,228,0.32)' },
   shade: { position: 'absolute', left: 0, right: 0 },
-  laurels: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   // The hairline keeps the cream "one line" tag visible on the cream ground by day.
   tag: {
     alignSelf: 'flex-start', minHeight: 22, justifyContent: 'center', paddingHorizontal: space.s, borderRadius: radius.pill,

@@ -1,0 +1,76 @@
+import { Legal } from '@/components/friends/pieces';
+
+// The same words as docs/legal/terms.md, which is the copy people review: change both together.
+const TEXT = `
+# terms of use.
+
+> DRAFT, not in force yet. The owner must read and approve every line before launch, replace CONTACT_EMAIL and GOVERNING_LAW, and have it checked by someone who knows the law where RUSHES is offered. This is not legal advice.
+
+Last updated 1 December 2026.
+
+## the deal
+
+RUSHES turns the photos and videos from your day into a short reel you can share with your friends. By signing in you agree to these terms and to our privacy policy. If you don't agree, please don't use RUSHES.
+
+## who can use it
+
+You must be 13 or older. Give your real birthday, keep to one account, and keep your sign-in to yourself. If you are under the age of adulthood where you live, read these terms with a parent or guardian.
+
+## your content
+
+Your photos, videos, reels and comments stay yours. To run RUSHES you let us store them, send them to the services named in the privacy policy to make your reel, and show them to the people you share them with. That permission ends when you delete them or your account, apart from short-lived backups.
+
+Only upload what you have the right to. If other people are in your photos and videos, make sure they're OK with being in your reel.
+
+## the rules
+
+There is zero tolerance for objectionable content and abusive users. Don't post, comment or send anything that:
+
+- bullies, harasses, threatens or shames anyone
+- is hateful about who someone is, such as their race, religion, gender, sexuality or disability
+- is sexual or nude, and never anything sexual involving anyone under 18
+- shows or encourages violence, self-harm or dangerous acts
+- is illegal, or helps someone break the law
+- shares someone's private information or pictures without their OK
+- pretends to be someone else, or is spam
+
+We remove content that breaks these rules and ban the accounts that post it. Anything that sexually exploits a child is reported to the authorities.
+
+## report and block
+
+Every reel, comment and profile has Report and Block. Blocking someone hides you from each other straight away. We look at every report within 24 hours, remove what breaks the rules, and remove the user who posted it.
+
+## reels made by AI
+
+Your reel is written and voiced by AI from your photos and videos. It can get things wrong or say something odd, so watch it before you post it: you decide whether your friends see it. Some styles are inspired by shows and internet characters. RUSHES isn't made, sponsored or endorsed by their owners.
+
+## limits
+
+To keep RUSHES running for everyone there are limits, such as how many reels you can make in a day. On a busy day your reel may be ready the next day instead.
+
+## the app itself
+
+RUSHES is provided as it is. We work to keep it running and your things safe, but we can't promise it will always be available or free of mistakes. As far as the law allows, we aren't responsible for losses that come from using it. Nothing here takes away rights the law gives you that can't be signed away.
+
+We may change or stop parts of RUSHES. If we change these terms in a way that matters, we'll tell you in the app before the change applies.
+
+## ending
+
+You can delete your account at any time in Profile. We may suspend or end an account that breaks these terms.
+
+## the App Store
+
+If you got RUSHES from the App Store, these terms are between you and us, not Apple. Apple isn't responsible for RUSHES, its content, its support or any claims about it, and has no duty to maintain it. Apple and its subsidiaries can enforce these terms as third-party beneficiaries.
+
+## law
+
+GOVERNING_LAW (placeholder: the owner writes which law governs these terms and where disputes are heard, before launch)
+
+## contact
+
+CONTACT_EMAIL (placeholder: the owner puts the real address here before launch)
+`;
+
+export default function Terms() {
+  return <Legal title="Terms" text={TEXT} />;
+}

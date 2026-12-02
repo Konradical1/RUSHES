@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { StoreProvider, useStore } from '@/data/store';
 import '@/lib/feedback'; // the sound players are made as the app starts, so the first sound is not late
+import { scheduleWeek } from '@/lib/notify';
 import { fonts, useTheme, videoChrome } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -26,13 +27,20 @@ export default function RootLayout() {
 }
 
 function App({ fontsReady }: { fontsReady: boolean }) {
-  const { ready, me } = useStore();
+  const { ready, me, session } = useStore();
   const { colors, isDark } = useTheme();
   const shown = ready && fontsReady;
+  // Signed in, with a profile, through onboarding, and not locked by an under-13 answer.
+  const inApp = me.onboarded && !!session && !!me.username && !me.under13Lock;
 
   useEffect(() => {
     if (shown) SplashScreen.hideAsync();
   }, [shown]);
+
+  // The week of nudges, as soon as there is an app to nudge into (it does nothing without permission).
+  useEffect(() => {
+    if (inApp) scheduleWeek().catch(() => {});
+  }, [inApp]);
 
   if (!shown) return null;
 
@@ -55,10 +63,9 @@ function App({ fontsReady }: { fontsReady: boolean }) {
             headerTintColor: colors.text,
           }}
         >
-          <Stack.Protected guard={me.onboarded} redirectTo="/onboarding">
+          <Stack.Protected guard={inApp} redirectTo="/onboarding">
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="profile" options={{ headerShown: true, title: 'Profile' }} />
-            <Stack.Screen name="privacy" options={{ headerShown: true, title: 'Privacy' }} />
             <Stack.Screen name="user/[id]" options={{ headerShown: true, title: '' }} />
             <Stack.Screen
               name="reel/[id]"
@@ -74,9 +81,12 @@ function App({ fontsReady }: { fontsReady: boolean }) {
               }}
             />
           </Stack.Protected>
-          <Stack.Protected guard={!me.onboarded}>
+          <Stack.Protected guard={!inApp}>
             <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
           </Stack.Protected>
+          {/* Open from the sign-in page too, before there is an account. */}
+          <Stack.Screen name="privacy" options={{ headerShown: true, title: 'Privacy' }} />
+          <Stack.Screen name="terms" options={{ headerShown: true, title: 'Terms' }} />
         </Stack>
       </ThemeProvider>
     </GestureHandlerRootView>

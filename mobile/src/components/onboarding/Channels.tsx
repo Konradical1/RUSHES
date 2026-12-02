@@ -10,12 +10,10 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { Poster, Shade } from '@/components/film';
 import { BigWords, Press, Text } from '@/components/ui';
-import { genres } from '@/data/mock';
 import type { Genre, Style } from '@/data/types';
 import { holdAudio, land, pop, select, tap } from '@/lib/feedback';
 import { motion, space, useTheme, videoChrome } from '@/theme';
 
-const COUNT = genres.length;
 const GAP = space.m; // between posters
 const FADE_MS = 200;
 const DOTS = 28; // height of the position indicator
@@ -30,16 +28,17 @@ const OBJECT = motion.object;
 type Voice = { player: VideoPlayer; gain: number };
 
 /**
- * The picker's players and their volumes. At rest there are three players: the channel in focus, playing, and its two
- * neighbours, loaded and paused, so a flip starts at once. A flip crossfades: every frame the new channel's gain goes up
+ * The picker's players and their volumes. At rest there are three players: the style in focus, playing, and its two
+ * neighbours, loaded and paused, so a flip starts at once. A flip crossfades: every frame the new style's gain goes up
  * and the old one's down, on an equal-power curve, over 200 ms; a player that reaches silence is paused. `muted` is never
- * touched (it would change the audio session mid-fade). A channel that is still fading out keeps its player until it
- * is silent, so for a moment there can be a fourth. `show` gets the players the posters should display.
+ * touched (it would change the audio session mid-fade). A style that is still fading out keeps its player until it
+ * is silent, so for a moment there can be a fourth. `videos` are the styles' bundled previews in order (a style without
+ * one gets no player and is silent); `show` gets the players the posters should display.
  */
-function mixer(show: (players: Map<number, VideoPlayer>) => void) {
+function mixer(videos: (number | undefined)[], show: (players: Map<number, VideoPlayer>) => void) {
   const voices = new Map<number, Voice>();
   const retired: VideoPlayer[] = [];
-  let on = -1; // the channel in focus; -1 once the page is left, and then everything fades out
+  let on = -1; // the style in focus; -1 once the page is left, and then everything fades out
   let frame = 0;
   let last = 0;
   let done = () => {};
@@ -52,8 +51,9 @@ function mixer(show: (players: Map<number, VideoPlayer>) => void) {
       retired.push(v.player);
     }
     for (const i of [on - 1, on, on + 1]) {
-      if (i < 0 || i >= COUNT || voices.has(i)) continue;
-      const player = createVideoPlayer(genres[i].video);
+      const video = videos[i];
+      if (video == null || voices.has(i)) continue;
+      const player = createVideoPlayer(video);
       player.loop = true;
       player.volume = 0;
       voices.set(i, { player, gain: 0 });
@@ -97,7 +97,7 @@ function mixer(show: (players: Map<number, VideoPlayer>) => void) {
   };
 
   return {
-    /** Bring a channel into focus: it plays and fades up while whatever was playing fades out. */
+    /** Bring a style into focus: it plays and fades up while whatever was playing fades out. */
     tune(i: number) {
       on = i;
       cast();
@@ -129,27 +129,30 @@ function mixer(show: (players: Map<number, VideoPlayer>) => void) {
 type Props = {
   w: number;
   h: number;
+  genres: Genre[]; // not empty; read once (key the picker by the ids so a new list mounts a new one)
   liked: Style[];
   onToggle: (id: Style) => void;
 };
 
 /**
- * Page 5: a channel flipper. One poster in focus, playing with its sound; the neighbours peek in from the sides, dimmed
- * and tilted. Swiping flips the channel: the sound crossfades, the room takes the new channel's colour and there is a
- * selection haptic. Tapping the poster in focus picks it (the dot stamps onto its corner) or unpicks it.
+ * Page 6: the style picker. One poster in focus, playing with its sound (a style without a bundled preview is a colour
+ * card); the neighbours peek in from the sides, dimmed and tilted. Swiping flips the style: the sound crossfades, the
+ * room takes the new style's colour and there is a selection haptic. Tapping the poster in focus picks it (the dot
+ * stamps onto its corner) or unpicks it.
  */
-export function Channels({ w, h, liked, onToggle }: Props) {
+export function Channels({ w, h, genres, liked, onToggle }: Props) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
+  const count = genres.length;
   const [first] = useState(() => Math.max(0, genres.findIndex((g) => liked.includes(g.id))));
   const [focus, setFocus] = useState(first);
   const [players, setPlayers] = useState(() => new Map<number, VideoPlayer>());
-  const [mix] = useState(() => mixer(setPlayers));
+  const [mix] = useState(() => mixer(genres.map((g) => g.video), setPlayers));
   const list = useAnimatedRef<Animated.ScrollView>();
   const pos = useSharedValue(first); // the scroll position in posters: 2.5 is halfway between the third and the fourth
 
   useEffect(() => {
-    holdAudio(mix, true); // the channels have sound: UI sounds leave the audio session alone
+    holdAudio(mix, true); // the previews have sound: UI sounds leave the audio session alone
     mix.tune(first);
     const sub = AppState.addEventListener('change', (state) => mix.wake(state === 'active'));
     return () => {
@@ -173,7 +176,7 @@ export function Channels({ w, h, liked, onToggle }: Props) {
     mix.tune(i);
   };
   useAnimatedReaction(
-    () => Math.min(COUNT - 1, Math.max(0, Math.round(pos.get()))),
+    () => Math.min(count - 1, Math.max(0, Math.round(pos.get()))),
     (i, was) => {
       if (was !== null && i !== was) scheduleOnRN(flip, i);
     },
@@ -255,11 +258,12 @@ function Channel({ g, index, pos, width, still, focused, picked, player, onPress
       <Press
         haptic={false}
         onPress={onPress}
-        accessibilityLabel={`${g.name}. ${g.line}`}
+        accessibilityLabel={g.line ? `${g.name}. ${g.line}` : g.name}
         accessibilityState={{ selected: picked }}
-        accessibilityHint={!focused ? 'Flips to this channel.' : picked ? 'Removes this genre.' : 'Picks this genre for your reels.'}
+        accessibilityHint={!focused ? 'Shows this style.' : picked ? 'Unpicks this style.' : 'Picks this style for your reels.'}
       >
-        <Poster source={g.poster} style={{ width }}>
+        {/* No bundled preview: a card in the style's colour. */}
+        <Poster source={g.poster} style={[{ width }, g.poster == null && { backgroundColor: g.color }]}>
           {player && (
             <VideoView
               player={player}
@@ -274,7 +278,7 @@ function Channel({ g, index, pos, width, still, focused, picked, player, onPress
           <Shade height="45%" />
           <View style={s.foot}>
             <BigWords words={`${g.name}.`.split(' ')} size={width >= 230 ? 34 : 28} dot={g.color} />
-            {/* Only the channel on air shows its line (on the neighbours it is cut off by the screen edge); it keeps its room so the name never jumps. */}
+            {/* Only the style in focus shows its line (on the neighbours it is cut off by the screen edge); it keeps its room so the name never jumps. */}
             {/* Printed on the poster, so a narrow one keeps it at print size: larger, it covers the reel's captions. */}
             <Text variant={width >= 230 ? 'body' : 'subhead'} maxFontSizeMultiplier={width >= 230 ? 1.15 : 1} style={!focused && s.hidden}>{g.line}</Text>
           </View>
@@ -299,7 +303,7 @@ function stampIn() {
 
 type TintProps = { index: number; pos: SharedValue<number>; color: string; size: number; left: number; top: number };
 
-/** One channel's colour in the room: a glow behind the carousel, as strong as that channel is close to focus. */
+/** One style's colour in the room: a glow behind the carousel, as strong as that style is close to focus. */
 function Tint({ index, pos, color, size, left, top }: TintProps) {
   const { isDark } = useTheme();
   const full = isDark ? 0.55 : 0.3;

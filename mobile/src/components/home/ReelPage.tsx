@@ -1,45 +1,67 @@
-import { Asset } from 'expo-asset';
+import { File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
-import { useRef } from 'react';
-import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect } from 'react';
+import { AccessibilityInfo, Alert, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { interpolate, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { GenreTag, Glow, Poster, Shade } from '@/components/film';
+import { Shade, StyleTag } from '@/components/film';
 import { reportOrBlock } from '@/components/home/moderation';
-import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
-import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
-import { genre, ME_ID } from '@/data/mock';
+import { ReelVideo } from '@/components/ReelVideo';
+import { Avatar, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
-import type { Demo, Reel } from '@/data/types';
+import type { Reel } from '@/data/types';
 import { tap } from '@/lib/feedback';
 // Pages are exactly one window tall and never scroll, so their text stops growing at FIXED_MAX_SCALE.
-import { FIXED_MAX_SCALE, OnVideo, space, videoChrome } from '@/theme';
+import { FIXED_MAX_SCALE, OnVideo, radius, space, videoChrome } from '@/theme';
 
 export type Insets = { top: number; bottom: number };
 
-/** Which premiere the friends feed shows: tonight's once it has happened, otherwise last night's. */
-export const feedPremiere = (demo: Demo): Reel['premiere'] => (demo.afterPremiere ? 'tonight' : 'lastNight');
-
-/** Your reel for tonight is out: it premiered and you had one. Not while Demo is counting down to a premiere. */
-export const reelIsOut = (demo: Demo) => demo.afterPremiere && demo.hasReelTonight && demo.premiereAt === null;
-
 /** The line under "not here." wherever a reel is missing. */
-export const REEL_GONE = "this reel was removed, or it's from someone you blocked.";
+export const REEL_GONE = "this reel isn't here. it was taken down, or you reported it or blocked who made it.";
 
-/** Post-to-see: friends' reels from the latest premiere stay locked until you have a reel for it. */
-export const isLocked = (reel: Reel, demo: Demo) =>
-  !demo.hasReelTonight && reel.userId !== ME_ID && reel.premiere === feedPremiere(demo);
+/** "today", "yesterday", or "Nov 28": the day a reel is of (YYYY-MM-DD). */
+export function dayLabel(day: string) {
+  const [y, m, d] = day.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const ago = Math.round((new Date().setHours(0, 0, 0, 0) - date.getTime()) / 86_400_000); // rounded: a DST day is 23 or 25 hours
+  return ago === 0 ? 'today' : ago === 1 ? 'yesterday' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
 
-export function premiereLabel(premiere: Reel['premiere']) {
-  if (premiere === 'tonight') return 'tonight';
-  if (premiere === 'lastNight') return 'last night';
-  const [y, m, d] = premiere.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+let sharing = false; // one share sheet at a time, however fast the button is pressed again
+/** Downloads the reel (the share sheet needs a file on the phone), then opens the share sheet, which has Save Video. */
+export async function shareReel(reel: Reel) {
+  if (sharing) return;
+  if (!reel.videoUrl) return Alert.alert('This reel is still loading', 'Try again in a moment.');
+  sharing = true;
+  try {
+    // Overwritten each time: a remake keeps the reel's id and changes the video.
+    const file = await File.downloadFileAsync(reel.videoUrl, new File(Paths.cache, `rushes-${reel.day}-${reel.id.slice(0, 8)}.mp4`), { idempotent: true });
+    await Sharing.shareAsync(file.uri, { mimeType: 'video/mp4', UTI: 'public.mpeg-4' });
+  } catch {
+    Alert.alert("Couldn't save or share this reel", 'Check your connection and try again.');
+  } finally {
+    sharing = false;
+  }
+}
+
+/** The store's last failure in plain words, on a dark pill that reads over anything. A tap puts it away. */
+export function Problem({ style }: { style?: StyleProp<ViewStyle> }) {
+  const { error, clearError } = useStore();
+  useEffect(() => {
+    if (error) AccessibilityInfo.announceForAccessibility(error);
+  }, [error]);
+  if (!error) return null;
+  return (
+    <Press onPress={clearError} accessibilityLabel={error} accessibilityHint="Dismisses this message" style={[s.problem, style]}>
+      <Text variant="subhead" style={s.problemText} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{error}</Text>
+      <SymbolView name="xmark" size={12} weight="bold" tintColor={videoChrome.text} />
+    </Press>
+  );
 }
 
 type Props = {
@@ -50,7 +72,6 @@ type Props = {
   active: boolean; // the visible page
   muted: boolean;
   onToggleMute: () => void;
-  locked: boolean;
 };
 
 const DOUBLE_MS = 300;
@@ -58,16 +79,15 @@ const DOUBLE_MS = 300;
 const BURST_MS = 450;
 const BURST = 96;
 
-/** One friend reel, full bleed: tap for sound, double-tap to like, one critic's quote, actions on the right. */
-export function ReelPage({ reel, height, insets, near, active, muted, onToggleMute, locked }: Props) {
-  const { user, toggleLike, block } = useStore();
+/** One posted reel, full bleed: tap for sound, double-tap to like, the first comment, actions on the right. */
+export function ReelPage({ reel, height, insets, near, active, muted, onToggleMute }: Props) {
+  const { me, user, genre, toggleLike, block, report } = useStore();
   const reduced = useReducedMotion();
   const author = user(reel.userId);
   const name = author?.username ?? 'someone';
-  const mine = reel.userId === ME_ID;
-  const quote = reel.comments.at(0);
-  const critic = quote ? (user(quote.userId)?.username ?? 'someone') : '';
-  const sharing = useRef(false);
+  const mine = reel.userId === me.id;
+  const first = reel.comments.at(0);
+  const commenter = first ? (user(first.userId)?.username ?? 'someone') : '';
   const lastTap = useSharedValue(0);
   const heart = useSharedValue(1); // how far the burst has run; 1 is over
   const heartX = useSharedValue(0);
@@ -103,149 +123,88 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
     ],
   }));
 
-  const share = async () => {
-    if (sharing.current) return;
-    sharing.current = true;
-    try {
-      // The share sheet needs a file on disk; a bundled reel is copied to the cache first.
-      const [file] = await Asset.loadAsync(reel.video);
-      if (!file.localUri) throw new Error('no local file');
-      await Sharing.shareAsync(file.localUri);
-    } catch {
-      Alert.alert("Couldn't share this reel", 'Try again in a moment.');
-    } finally {
-      sharing.current = false;
-    }
-  };
   const openComments = () => router.push(`/comments/${reel.id}`);
+  const more = () =>
+    reportOrBlock('reel', name, () => block(reel.userId), (reason) => report({ userId: reel.userId, reelId: reel.id, reason }));
 
   return (
     <OnVideo>
       <View style={[s.page, { height }]}>
-        {/* The poster is always there, so a page is never blank; behind the lock it is all there is, blurred. */}
-        <Image source={reel.poster} blurRadius={locked ? 28 : 0} style={StyleSheet.absoluteFill} contentFit="cover" />
-        {near && !locked && <ReelVideo source={reel.video} poster={reel.poster} active={active} muted={muted} />}
+        {/* The poster is always under the player, so a page is never blank while the video loads. */}
+        {!!reel.posterUrl && <Image source={reel.posterUrl} style={StyleSheet.absoluteFill} contentFit="cover" />}
+        {near && !!reel.videoUrl && <ReelVideo source={reel.videoUrl} poster={reel.posterUrl} active={active} muted={muted} />}
+        {!reel.videoUrl && <Text variant="subhead" style={s.loading}>loading this reel.</Text>}
         {/* The status bar, the pill and a back button read on bright footage. */}
         <Shade from="top" height={insets.top + 96} />
-        {locked ? (
-          <Locked reel={reel} name={name} height={height} insets={insets} />
-        ) : (
-          <>
-            <Shade height="45%" />
-            <GestureDetector gesture={taps}>
-              <View
-                style={StyleSheet.absoluteFill}
-                accessible
-                accessibilityRole="button"
-                accessibilityLabel={`${name}'s reel, sound ${muted ? 'off' : 'on'}`}
-                accessibilityHint={`Turns sound ${muted ? 'on' : 'off'}`}
-                onAccessibilityTap={onToggleMute}
-              />
-            </GestureDetector>
-            <Animated.View pointerEvents="none" style={[s.burst, burst]}>
-              <SymbolView name="heart.fill" size={BURST} tintColor={videoChrome.red} />
-            </Animated.View>
-            {/* Sound sits up top, level with the pill: the reels' burned-in captions fill the middle band of the frame
-                (about 42-54% of its height), so the column below stays short enough to start under it. */}
-            <View style={[s.sound, { top: insets.top + space.xs }]}>
-              <Action icon={muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'} label={muted ? 'Turn sound on' : 'Turn sound off'} onPress={onToggleMute} />
-            </View>
-            <View pointerEvents="box-none" style={[s.chrome, { paddingBottom: insets.bottom + space.l }]}>
-              <View pointerEvents="box-none" style={s.grow}>
-                {quote && (
-                  // One run of text, the critic straight after the quote: kept short, it stays under the band where the
-                  // reels burn in their captions (down to about 76% of the frame on the recap hook).
-                  <Press onPress={openComments} accessibilityLabel={`${critic} says: ${quote.text}`} accessibilityHint="Opens the reviews" style={s.quote}>
-                    <Text variant="subhead" style={s.quoteText} numberOfLines={2} maxFontSizeMultiplier={1.3}>
-                      “{quote.text}”<Text variant="subhead" style={s.critic}>{`  ${critic}`}</Text>
-                    </Text>
-                  </Press>
-                )}
-                <Press
-                  onPress={() => router.push(mine ? '/profile' : `/user/${reel.userId}`)}
-                  accessibilityLabel={`${name}, ${genre[reel.style].name}, ${premiereLabel(reel.premiere)}`}
-                  accessibilityHint={mine ? 'Opens your profile' : 'Opens their page'}
-                  style={s.byline}
-                >
-                  {author && <Avatar user={author} size={40} />}
-                  <View style={s.who}>
-                    <Text style={s.name} numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{name}</Text>
-                    <View style={s.tagRow}>
-                      <GenreTag id={reel.style} />
-                      <Text variant="subhead" style={s.meta} numberOfLines={1} maxFontSizeMultiplier={1.3}>{premiereLabel(reel.premiere)}</Text>
-                    </View>
-                  </View>
-                </Press>
+        <Shade height="45%" />
+        <GestureDetector gesture={taps}>
+          <View
+            style={StyleSheet.absoluteFill}
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={`${name}'s reel, sound ${muted ? 'off' : 'on'}`}
+            accessibilityHint={`Turns sound ${muted ? 'on' : 'off'}`}
+            onAccessibilityTap={onToggleMute}
+          />
+        </GestureDetector>
+        <Animated.View pointerEvents="none" style={[s.burst, burst]}>
+          <SymbolView name="heart.fill" size={BURST} tintColor={videoChrome.red} />
+        </Animated.View>
+        {/* Sound sits up top, level with the pill: the reels' burned-in captions fill the middle band of the frame
+            (about 42-54% of its height), so the column below stays short enough to start under it. */}
+        <View style={[s.sound, { top: insets.top + space.xs }]}>
+          <Action icon={muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'} label={muted ? 'Turn sound on' : 'Turn sound off'} onPress={onToggleMute} />
+        </View>
+        <View pointerEvents="box-none" style={[s.chrome, { paddingBottom: insets.bottom + space.l }]}>
+          <View pointerEvents="box-none" style={s.grow}>
+            {first && (
+              // One run of text, who said it straight after: kept short, it stays under the band where the reels burn
+              // in their captions (down to about 76% of the frame on the recap hook).
+              <Press onPress={openComments} accessibilityLabel={`${commenter} says: ${first.text}`} accessibilityHint="Opens the comments" style={s.quote}>
+                <Text variant="subhead" style={s.quoteText} numberOfLines={2} maxFontSizeMultiplier={1.3}>
+                  {first.text}<Text variant="subhead" style={s.commenter}>{`  ${commenter}`}</Text>
+                </Text>
+              </Press>
+            )}
+            <Press
+              onPress={() => router.push(mine ? '/profile' : `/user/${reel.userId}`)}
+              accessibilityLabel={`${name}${reel.title ? `, ${reel.title}` : ''}, ${genre(reel.style).name} style, ${dayLabel(reel.day)}`}
+              accessibilityHint={mine ? 'Opens your profile' : 'Opens their page'}
+              style={s.byline}
+            >
+              {author && <Avatar user={author} size={40} />}
+              <View style={s.who}>
+                <Text style={s.name} numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{name}</Text>
+                {!!reel.title && <Text variant="subhead" style={s.meta} numberOfLines={1} maxFontSizeMultiplier={1.3}>{reel.title}</Text>}
+                <View style={s.tagRow}>
+                  <StyleTag id={reel.style} />
+                  <Text variant="subhead" style={s.meta} numberOfLines={1} maxFontSizeMultiplier={1.3}>{dayLabel(reel.day)}</Text>
+                </View>
               </View>
-              <View style={s.actions}>
-                <Action
-                  icon={reel.likedByMe ? 'heart.fill' : 'heart'}
-                  tint={reel.likedByMe ? videoChrome.red : undefined}
-                  count={reel.likes}
-                  label={`Like, ${reel.likes} likes`}
-                  selected={reel.likedByMe}
-                  onPress={() => toggleLike(reel.id)}
-                />
-                <Action icon="bubble.right.fill" count={reel.comments.length} label={`Reviews, ${reel.comments.length}`} onPress={openComments} />
-                <Action icon="arrowshape.turn.up.right.fill" label="Share reel" onPress={share} />
-                {!mine && <Action icon="ellipsis" label="More" onPress={() => reportOrBlock('reel', name, () => block(reel.userId))} />}
-              </View>
-            </View>
-          </>
-        )}
+            </Press>
+            {/* The music licence asks for the credit wherever the reel plays. */}
+            {!!reel.musicCredit && (
+              <Text variant="caption" style={s.meta} numberOfLines={1} maxFontSizeMultiplier={1.3} accessibilityLabel={`Music: ${reel.musicCredit}`}>
+                ♪ {reel.musicCredit}
+              </Text>
+            )}
+          </View>
+          <View style={s.actions}>
+            <Action
+              icon={reel.likedByMe ? 'heart.fill' : 'heart'}
+              tint={reel.likedByMe ? videoChrome.red : undefined}
+              count={reel.likes}
+              label={`Like, ${reel.likes} likes`}
+              selected={reel.likedByMe}
+              onPress={() => toggleLike(reel.id)}
+            />
+            <Action icon="bubble.right.fill" count={reel.comments.length} label={`Comments, ${reel.comments.length}`} onPress={openComments} />
+            <Action icon="arrowshape.turn.up.right.fill" label="Save or share" onPress={() => shareReel(reel)} />
+            {!mine && <Action icon="ellipsis" label="Report or block" onPress={more} />}
+          </View>
+        </View>
       </View>
     </OnVideo>
-  );
-}
-
-/**
- * Post-to-see, drawn as the exchange it is: your poster for theirs, side by side, and theirs stays out of focus
- * until yours exists. No player is mounted behind it.
- */
-function Locked({ reel, name, height, insets }: { reel: Reel; name: string; height: number; insets: Insets }) {
-  const { clips } = useStore();
-  const { width, fontScale } = useWindowDimensions();
-  const newest = clips.at(-1);
-  const frame = useFirstFrame(newest?.kind === 'video' ? newest.uri : null);
-  // The two posters take the height the words and the button leave, and never more than half the width each.
-  const room = height - insets.top - insets.bottom - 300 - 80 * (Math.min(fontScale, FIXED_MAX_SCALE) - 1);
-  const inner = width - 2 * space.side;
-  const w = Math.max(72, Math.min(inner * 0.56, (room * 0.9 * 9) / 16));
-  const title = w * 0.2;
-
-  return (
-    <>
-      <View style={s.dim} />
-      <Shade height="60%" />
-      <View style={[s.lock, { paddingTop: insets.top + 60, paddingBottom: insets.bottom + space.l }]}>
-        <View style={s.trade} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Poster tilt={-4} style={{ width: w }}>
-            {newest ? (
-              <>
-                <Image source={newest.kind === 'video' ? (frame ?? null) : newest.uri} style={StyleSheet.absoluteFill} contentFit="cover" />
-                <Shade />
-              </>
-            ) : (
-              <Glow size={w * 2} style={s.art} />
-            )}
-            <BigWords words={['yours.']} size={title} style={s.owner} />
-          </Poster>
-          {/* On a tall phone the two are wide enough to overlap, like cards held in one hand. */}
-          <Poster tilt={4} style={{ width: w, marginLeft: Math.min(space.xl, inner - 2 * w) }}>
-            <Image source={reel.poster} blurRadius={16} style={StyleSheet.absoluteFill} contentFit="cover" />
-            <Shade />
-            <GenreTag id={reel.style} style={s.tag} />
-            <BigWords words={[`${name}'s.`]} size={Math.min(title, (w - 2 * space.m) / (0.58 * (name.length + 2.4)))} dot={genre[reel.style].color} style={s.owner} />
-          </Poster>
-        </View>
-        <View style={s.lockWords}>
-          <BigWords words={['post', 'to', 'see.']} variant="displayMedium" />
-          <Text style={s.meta} maxFontSizeMultiplier={FIXED_MAX_SCALE}>a reel for a reel. your friends' reels unlock when yours exists.</Text>
-        </View>
-        {/* Shown full screen (reel/[id]) it must pop back to the tabs first; on Home, dismissTo does nothing. */}
-        <Button title="Open camera" onPress={() => (router.canDismiss() ? router.dismissTo('/camera') : router.navigate('/camera'))} />
-      </View>
-    </>
   );
 }
 
@@ -273,9 +232,10 @@ const s = StyleSheet.create({
   page: { backgroundColor: videoChrome.bg, overflow: 'hidden' },
   chrome: { ...StyleSheet.absoluteFill, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: space.side, paddingRight: space.s, gap: space.m },
   grow: { flex: 1 },
+  loading: { position: 'absolute', top: '48%', left: 0, right: 0, textAlign: 'center', color: `${videoChrome.text}CC` },
   quote: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
   quoteText: { fontWeight: '600' },
-  critic: { fontWeight: '400', color: `${videoChrome.text}CC` },
+  commenter: { fontWeight: '400', color: `${videoChrome.text}CC` },
   byline: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: space.m, minHeight: 44, paddingBottom: space.xs },
   who: { flexShrink: 1, gap: 2 },
   name: { fontWeight: '600' },
@@ -291,11 +251,9 @@ const s = StyleSheet.create({
   icon: { width: 30, height: 30, fontSize: 28 },
   count: { fontWeight: '600', marginTop: 2 },
   burst: { position: 'absolute', left: 0, top: 0, width: BURST, height: BURST },
-  dim: { ...StyleSheet.absoluteFill, backgroundColor: `${videoChrome.bg}73` },
-  lock: { ...StyleSheet.absoluteFill, paddingHorizontal: space.side, gap: space.xl },
-  trade: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  art: { position: 'absolute', alignSelf: 'center', top: '-10%' },
-  owner: { position: 'absolute', left: space.m, right: space.m, bottom: space.m },
-  tag: { position: 'absolute', left: space.s, top: space.s },
-  lockWords: { gap: space.m },
+  problem: {
+    flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, paddingHorizontal: space.m, paddingVertical: space.s,
+    borderRadius: radius.card, backgroundColor: `${videoChrome.bg}E6`,
+  },
+  problemText: { flexShrink: 1, color: videoChrome.text },
 });

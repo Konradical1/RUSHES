@@ -30,9 +30,24 @@ The engine lives in [`engine/`](engine/). Its [README](engine/README.md) has the
 | | |
 |---|---|
 | Reel engine (one command, runs on a home server) | ✅ done |
-| Server API | next |
-| iPhone app and UI | after that |
+| Backend: Supabase logins, database, access rules, presigned media ([`supabase/`](supabase/)) | ✅ built, not deployed yet |
+| Dell worker: takes jobs, runs the engine, uploads the reel ([`engine/worker/`](engine/worker/)) | ✅ built, not deployed yet |
+| iPhone app on real data: sign in, camera roll, friends, real reels ([`mobile/`](mobile/)) | ✅ builds for the simulator |
 | TestFlight / App Store | goal: Dec 20, 2026 |
+
+## Running it
+
+```
+iPhone app (mobile/) -> Supabase (auth, rows, Edge Functions) -> bucket (Cloudflare R2)
+                                    ^                                  ^
+                                    +---- Dell worker (engine/worker/) +
+```
+
+1. One-time setup, in order: [`docs/setup.md`](docs/setup.md) (Supabase project, bucket, Google and Apple sign-in,
+   `mobile/.env`, `engine/.env`, test accounts).
+2. Worker: `cd engine && node worker/worker.mjs` on the Mac, or `worker\start-worker.ps1` on the Dell
+   ([its README](engine/worker/README.md)).
+3. App: [`mobile/README.md`](mobile/README.md).
 
 Goals for Dec 20: 300 users, 2,000 highlight reels, 30% of users making 3 or more a week, a friends feed, and "2026: The Trailer".
 

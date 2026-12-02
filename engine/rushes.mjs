@@ -24,7 +24,7 @@ import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, fishOf, voiceUse 
 import { timeline, cut, render } from './lib/render.mjs';
 import { castRoll, writeCast, readTags, bleepNames } from './lib/cast.mjs';
 import { finishNotes } from './lib/score.mjs';
-import { findHands, censorPieces, bleeps, speakWithBleeps } from './lib/censor.mjs';
+import { findHands, censorPieces, bleeps, muteNames, speakWithBleeps } from './lib/censor.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(here, '.env')); } catch { /* the key may already be in the environment */ }
@@ -88,10 +88,13 @@ const name = flag('name', path.basename(folder)).replace(/[^\w-]/g, '_').slice(0
 const owner = (flag('owner') ?? '').replace(/[^\p{L}'-]/gu, '').slice(0, 20); // a first name, letters only: it goes into the writer's brief
 const work = path.join(here, 'work', `${name}-${cmd === 'cast' ? 'cast' : styleId}`);
 await mkdir(work, { recursive: true });
-// The cast list (lib/cast.mjs): first names a person typed for p1, p2 ..., and anchors.json beside it, which says which face each id is.
+// The cast list (lib/cast.mjs): first names a person typed for p1, p2 ..., and anchors.json beside it, which says which face each id is
+// (for `cast` run again: the one it wrote last time, so the people keep their numbers). A name counts only for an id anchors.json has.
 const castFile = flag('cast') && path.resolve(flag('cast'));
-const tags = castFile ? readTags(JSON.parse(await readFile(castFile, 'utf8'))) : null;
-const anchors = castFile ? await readFile(path.join(path.dirname(castFile), 'anchors.json'), 'utf8').then(JSON.parse, () => null) : null;
+const anchorFile = path.join(castFile ? path.dirname(castFile) : path.join(work, 'cast'), 'anchors.json');
+const anchors = castFile || cmd === 'cast' ? await readFile(anchorFile, 'utf8').then(JSON.parse, () => null) : null;
+if (castFile && !anchors) { console.error(`rushes: no anchors.json beside ${castFile}, so nothing says which face p1 is. Run node rushes.mjs cast <folder> and fill in the cast.json it writes`); process.exit(1); }
+const tags = castFile ? Object.fromEntries(Object.entries(readTags(JSON.parse(await readFile(castFile, 'utf8')))).filter(([p]) => p in anchors)) : null;
 
 const t = timer();
 let { items, skipped } = await ingest(folder, work);
@@ -153,8 +156,9 @@ if (planFile) { // a saved plan may come from another roll or be edited by hand:
   plan.beats = plan.beats.filter(b => (b.shots = (b.shots ?? []).filter(s => ok.has(s.item))).length || b.card?.kind);
   if (!plan.beats.length) throw new Error(`${planFile} shows nothing from ${folder}`);
 }
-// The last safety net for names: one the roll knows of (said in a clip, written in a picture) that nobody tagged becomes [bleep].
-const bleeped = bleepNames(plan, items.filter(i => i.desc && !i.desc.sensitive), [...Object.values(tags ?? {}), owner].filter(Boolean));
+// The last safety net for names, on a saved plan too: one the roll knows of (said in a clip, written in a picture) that nobody tagged
+// becomes [bleep]; a tagged name, or the owner's, over a shot that person is not in becomes "someone".
+const bleeped = bleepNames(plan, items.filter(i => i.desc && !i.desc.sensitive), { tags, owner });
 t.mark('story');
 await writeFile(path.join(work, 'plan.json'), JSON.stringify(plan, null, 2));
 await writeFile(path.join(work, 'items.json'), JSON.stringify(items.map(({ frames, file, ...keep }) => keep), null, 2));
@@ -195,9 +199,10 @@ for (const m of muted) m.item.hasAudio = false;
 const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: !has('no-riser') });
 for (const s of tl.shots) if (muted.some(m => m.item.id === s.item)) s.vol = 0;
 const uploadBytes = await cut(tl, path.join(work, 'pieces'));
-// A rude gesture: its hand turns to a mosaic on the piece itself (still the phone), and a bleep plays on the cut to it.
+// A rude gesture: its hand turns to a mosaic on the piece itself (still the phone), and a bleep plays as it comes up.
+// A name said in a clip: the clip's sound goes quiet over that line, with a bleep.
 const censored = await censorPieces(tl, items);
-tl.fx.push(...await bleeps(censored, plan));
+tl.fx.push(...await bleeps(censored, plan), ...await muteNames(tl, items, plan, style.look.clipVol));
 t.mark('cut');
 
 // The genre's dressing: layers over the footage, drawn from the finished timeline (README, "Genre files").

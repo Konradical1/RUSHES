@@ -10,7 +10,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pool, still } from './ff.mjs';
 import { blurRects } from './ingest.mjs';
-import { nameIssues, castBrief, namedIn } from './cast.mjs';
+import { nameIssues, castBrief, namedIn, bleepNames } from './cast.mjs';
 import { WRITER as DEFAULT_WRITER } from './styles.mjs';
 
 export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
@@ -136,8 +136,8 @@ FACE FILTERS
 - With a filter on, the face you see is not the person's face: never describe it. Say once, in summary, that a face filter is on, and describe only what the person does with it ("pulls faces at the camera with a face filter on", "turns slowly toward the lens with a filter on"). The same goes for faces, moments and comedy: what they do, never what the filter does to them.
 
 RUDE GESTURES
-- censor lists every stretch where someone in the picture makes a rude hand gesture (the middle finger, or a gesture like it): [{t0, t1, what: "hand gesture"}], with the seconds it is visible judged from the frame labels (0 and 0 for a still). The editor pixelates the hand and plays a bleep, which is the joke, so a rude gesture alone does not make an item sensitive.
-- Only a rude gesture. A wave, a peace sign, a thumbs up, pointing or a fist is not listed. Empty when there is none.
+- censor lists every stretch where someone in the picture holds up the middle finger: [{t0, t1, what: "hand gesture"}], with the seconds it is visible judged from the frame labels (0 and 0 for a still). The editor pixelates the hand and plays a bleep, which is the joke, so a middle finger alone does not make an item sensitive.
+- Only the middle finger. A wave, a peace sign, a thumbs up, pointing or a fist is not listed. Any other rude gesture, any sexual gesture, and any gesture made with the mouth or tongue is not listed here: it makes the item sensitive. Empty when there is none.
 
 MUSIC IN A CLIP
 - clip_music says where the music in a video comes from. The editor must not export a song that an app laid over a clip, and must never mute music that is the point of the clip.
@@ -207,7 +207,7 @@ FIELDS (fill them in this order)
 - funny: {face, action, staged, text, sound}, each 0 to 3, as explained under FUNNY.
 - funny_why: at most five words on what makes it funny ("drum fill, face screwed up"), or "nothing much".
 - best_start: for a video, the t0 of its best moment. 0 for a still.
-- sensitive: true if this must never appear in a reel friends could see: nudity or sexual content, IDs, bank or medical details, passwords or codes, phone numbers or home addresses, a message thread about something private (sex, money, health, a fight, gossip or insults about someone), injuries, anything humiliating or illegal. A harmless chat (plans, jokes, teasing, a song) is not sensitive because names are on it: they go in redact and are blurred. Shirtless people at a gym, a pool or at home are not sensitive by themselves. A rude hand gesture is not sensitive by itself: it goes in censor.
+- sensitive: true if this must never appear in a reel friends could see: nudity or sexual content, IDs, bank or medical details, passwords or codes, phone numbers or home addresses, a message thread about something private (sex, money, health, a fight, gossip or insults about someone), injuries, anything humiliating or illegal. A harmless chat (plans, jokes, teasing, a song) is not sensitive because names are on it: they go in redact and are blurred. Shirtless people at a gym, a pool or at home are not sensitive by themselves. A middle finger is not sensitive by itself: it goes in censor. Any sexual gesture, or one made with the mouth or tongue, is sensitive.
 - sensitive_why: the reason in a few words, or empty.`;
 
 // What the file itself says about how it was made, as one sentence for the describer.
@@ -266,7 +266,7 @@ export function enforce(desc) {
   if (names.length) {
     const re = new RegExp(`(?<![\\p{L}\\p{N}])(${names.sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'giu');
     const hide = v => (typeof v === 'string' ? v.replace(re, 'a friend') : Array.isArray(v) ? v.map(hide) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, hide(x)])) : v);
-    for (const k of Object.keys(out)) if (!['redact', 'heard', 'sounds'].includes(k)) out[k] = hide(out[k]);
+    for (const k of Object.keys(out)) if (!['redact', 'heard', 'sounds', 'heard_names'].includes(k)) out[k] = hide(out[k]); // heard_names stay names: they are what gets bleeped
   }
   return out;
 }
@@ -637,8 +637,9 @@ function clock(where, line, its) {
 }
 
 const YOU = /\b(you|your|yours|you're|yourself)\b/i;
-// The rules that must never reach a reel: how someone looks, calling someone on screen "you", guessing a gender.
-const hard = list => list.filter(x => /mentions how someone looks|is "you"|about someone/.test(x)).length;
+// The rules that must never reach a reel: how someone looks, calling someone on screen "you", guessing a gender, a name nobody tagged,
+// a tagged name over someone else's shot.
+export const hard = list => list.filter(x => /mentions how someone looks|is "you"|about someone|which nobody tagged|is not in this shot/.test(x)).length;
 
 // "six hours later", "next mornin'", "a week later": the gap must be the real one between this picture and the timed picture shown before it.
 const NUM = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
@@ -789,6 +790,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       const fix = s => NEUTRAL.slice(0, 4).reduce((o, [re, to]) => o.replace(re, m => (m[0] === m[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to)), s)
         .split(/(?<=[.!?])\s+/).filter(x => !LOOKS.test(x) && (b.limits.you || !YOU.test(x)) && !ownerSlip(x, b.limits.owner)).join(' ');
       plan = { ...plan, end_card: fix(plan.end_card), beats: plan.beats.map(x => ({ ...x, say: fix(x.say), text: fix(x.text), ...(x.label ? { label: fix(x.label) } : {}), ...(x.card ? { card: { ...x.card, text: fix(x.card.text) } } : {}) })) };
+      bleepNames(plan, usable, { tags, owner: b.limits.me || b.limits.owner }); // a stray name becomes [bleep], a misplaced one "someone"
       issues = lint(plan, usable, b.limits);
     }
     return { ...plan, issues, drafts, thought: first.thought, effort };

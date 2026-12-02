@@ -3,12 +3,14 @@
 // that reaches the server is the first names a person typed into their own cast list.
 //   castRoll()   each face big enough to read is turned upright, cropped tight and described by Apple Vision's image feature
 //                print (tools/sense.swift prints). A face followed through a clip is one unit. Units are joined bottom-up (average
-//                distance) while closer than JOIN, never two faces seen at once in one picture. People are p1, p2 ... by first appearance.
+//                distance) while closer than JOIN, never two faces seen at once in one picture. People are p1, p2 ... by first appearance,
+//                or by anchors.json (idsOf) once someone has tagged them.
 //                The prints are biometric data about minors: they live in local variables of castRoll and nowhere else (not on the
 //                items, not in the notes, the report or any cache). What leaves it is `it.people` (['p1', 'p2']) and one crop per person.
-//   names        the rule check (nameIssues) and the last safety net (bleepNames): a name nobody tagged is never said or shown.
+//   names        the rule check (nameIssues) and the last safety net (bleepNames): a name nobody tagged is never said or shown, and a
+//                tagged one is never said over a shot that person is not in.
 import path from 'node:path';
-import { mkdir, readdir, copyFile, writeFile, rm, access } from 'node:fs/promises';
+import { mkdir, readdir, copyFile, writeFile, readFile, rm } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { swiftTool, lines, faceTracks } from './ingest.mjs';
@@ -43,9 +45,17 @@ export function cluster(units, join = JOIN) {
   }
 }
 
+// The ids. anchors ({ p1: '3f2a…@0' }, written by writeCast) name a face by its file's fingerprint (it.hash, the same whatever the file
+// is called or where it sorts) and its number in that file, so a person keeps their id when the roll changes: the group that holds that
+// face again. A group holding no anchor, or two (the faces came out grouped differently this time), gets a new number nobody tagged.
+export function idsOf(groups, anchors = null) {
+  const held = Object.keys(anchors ?? {});
+  let next = Math.max(0, ...held.map(p => Number(p.slice(1)) || 0));
+  return groups.map(us => { const hit = held.filter(p => us.some(u => u.anchor === anchors[p])); return hit.length === 1 ? hit[0] : `p${++next}`; });
+}
+
 // Sets it.people on every item and returns { people: [{ id, items, anchor, crop, crops }] } (crops: paths in the work folder), or null
-// without the Mac tools. anchors ({ p1: 'c03#0' }, written by writeCast) keep the ids a human tagged: a person is the one whose group
-// holds that face again. A group holding no anchor, or two (the faces came out grouped differently this time), gets an x id nobody tagged.
+// without the Mac tools.
 export async function castRoll(items, workDir, { join = JOIN, anchors = null } = {}) {
   for (const it of items) it.people = [];
   const tool = await swiftTool('sense');
@@ -61,7 +71,7 @@ export async function castRoll(items, workDir, { join = JOIN, anchors = null } =
     const frames = path.join(workDir, 'frames', `${it.id}-6fps`), files = (await readdir(frames)).sort();
     faceTracks(it.faces.map(s => ({ t: s.t, f: s.boxes }))).filter(k => k.length >= 2).forEach((k, n) => {
       const big = [...k].sort((a, b) => b.box[3] - a.box[3]).filter((s, j, all) => all.slice(0, j).every(o => Math.abs(o.t - s.t) >= 1)).slice(0, 2);
-      for (const s of big) want.push({ it, file: path.join(frames, files[s.i]), key: `${it.id}#${n}`, t0: k[0].t, t1: k.at(-1).t, box: s.box });
+      for (const s of big) want.push({ it, file: path.join(frames, files[s.i]), key: `${it.id}#${n}`, anchor: `${it.hash}#${n}`, t0: k[0].t, t1: k.at(-1).t, box: s.box });
     });
   }
   if (!want.length) return { people: [] };
@@ -76,7 +86,7 @@ export async function castRoll(items, workDir, { join = JOIN, anchors = null } =
     // A photo gives one unit per face; a clip's view gives the face nearest the box it was picked for.
     const ks = w.box ? [o.faces.map((b, k) => [k, Math.hypot(b[0] + b[2] / 2 - w.box[0] - w.box[2] / 2, b[1] + b[3] / 2 - w.box[1] - w.box[3] / 2)]).sort((a, b) => a[1] - b[1])[0]].filter(([, dd]) => dd < 0.1).map(([k]) => k) : o.faces.map((_, k) => k);
     for (const k of ks) {
-      const key = w.key ?? `${w.it.id}@${k}`, u = units.get(key) ?? { key, it: w.it, t0: w.t0 ?? 0, t1: w.t1 ?? 0, prints: [], crops: [], size: 0 };
+      const key = w.key ?? `${w.it.id}@${k}`, u = units.get(key) ?? { key, anchor: w.anchor ?? `${w.it.hash}@${k}`, it: w.it, t0: w.t0 ?? 0, t1: w.t1 ?? 0, prints: [], crops: [], size: 0 };
       u.prints.push(unit(o.prints[k]));
       if (o.faces[k][3] > u.size) { u.size = o.faces[k][3]; u.crops.unshift(o.crops[k]); } else u.crops.push(o.crops[k]);
       units.set(key, u);
@@ -86,71 +96,97 @@ export async function castRoll(items, workDir, { join = JOIN, anchors = null } =
   list.forEach((a, i) => list.forEach((b, j) => { if (i !== j && a.it === b.it && a.t0 <= b.t1 && b.t0 <= a.t1) a.apart.add(j); }));
   const order = new Map(items.map((it, i) => [it, i]));
   const first = g => Math.min(...g.map(i => order.get(list[i].it) * 10 - list[i].size));
-  const people = cluster(list, join).sort((a, b) => first(a) - first(b)).map((g, n) => {
-    const us = g.map(i => list[i]).sort((a, b) => b.size - a.size), hit = Object.keys(anchors ?? {}).filter(p => us.some(u => u.key === anchors[p]));
-    const id = !anchors ? `p${n + 1}` : hit.length === 1 ? hit[0] : `x${n + 1}`;
-    for (const u of us) if (!u.it.people.includes(id)) u.it.people.push(id);
-    return { id, items: [...new Set(us.map(u => u.it.id))], anchor: us[0].key, crop: us[0].crops[0], crops: us.flatMap(u => u.crops) };
+  const groups = cluster(list, join).sort((a, b) => first(a) - first(b)).map(g => g.map(i => list[i]).sort((a, b) => b.size - a.size));
+  const ids = idsOf(groups, anchors);
+  const people = groups.map((us, n) => {
+    for (const u of us) if (!u.it.people.includes(ids[n])) u.it.people.push(ids[n]);
+    return { id: ids[n], items: [...new Set(us.map(u => u.it.id))], anchor: us[0].anchor, crop: us[0].crops[0], crops: us.flatMap(u => u.crops) };
   });
   return { people };
 }
 
 // `node rushes.mjs cast <folder>`: one crop per person and a cast.json for a human to fill in ({"p1": "Sam"}), with anchors.json beside it
-// (which face each id stands for: an item id and a face number, nothing biometric). A filled cast.json is never overwritten.
+// (which face each id stands for: a file fingerprint and a face number, nothing biometric). Run again on a changed roll (rushes.mjs passes
+// the anchors back in), the people keep their ids and typed names, new people are added blank, and the crops are all of this run.
+// A cast.json with no anchors.json beside it says nothing about who is who, so it starts again blank.
 export async function writeCast(cast, workDir) {
-  const dir = path.join(workDir, 'cast'), file = path.join(dir, 'cast.json');
+  const dir = path.join(workDir, 'cast'), file = path.join(dir, 'cast.json'), anchorFile = path.join(dir, 'anchors.json');
   await mkdir(dir, { recursive: true });
+  for (const f of await readdir(dir)) if (/^[px]\d+\.jpg$/.test(f)) await rm(path.join(dir, f));
   for (const p of cast.people) await copyFile(p.crop, path.join(dir, `${p.id}.jpg`));
-  if (await access(file).then(() => true, () => false)) return file;
-  await writeFile(file, `${JSON.stringify(Object.fromEntries(cast.people.map(p => [p.id, ''])), null, 2)}\n`);
-  await writeFile(path.join(dir, 'anchors.json'), `${JSON.stringify(Object.fromEntries(cast.people.map(p => [p.id, p.anchor])), null, 2)}\n`);
+  const old = f => readFile(f, 'utf8').then(JSON.parse, () => ({}));
+  const anchors = await old(anchorFile), names = Object.keys(anchors).length ? await old(file) : {};
+  for (const p of cast.people) { names[p.id] ??= ''; anchors[p.id] ??= p.anchor; }
+  await writeFile(file, `${JSON.stringify(names, null, 2)}\n`);
+  await writeFile(anchorFile, `${JSON.stringify(anchors, null, 2)}\n`);
   return file;
 }
 
-// A filled cast.json as { p1: 'Sam' }: first names only (letters, an apostrophe or a hyphen, at most 20), blanks dropped.
-export const readTags = json => Object.fromEntries(Object.entries(json ?? {}).filter(([k, v]) => /^p\d+$/.test(k) && /^[\p{L}][\p{L}'-]{0,19}$/u.test(String(v).trim())).map(([k, v]) => [k, String(v).trim()]));
+// A filled cast.json as { p1: 'Sam' }: first names only (letters, an apostrophe or a hyphen, at most 20), blanks dropped. Only strings:
+// {"p1": null} leaves p1 unnamed, it does not name them "null".
+export const readTags = json => Object.fromEntries(Object.entries(json ?? {}).filter(([k, v]) => /^p\d+$/.test(k) && typeof v === 'string' && /^[\p{L}][\p{L}'-]{0,19}$/u.test(v.trim())).map(([k, v]) => [k, v.trim()]));
 
 // ---------- names in lines
 
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const word = n => new RegExp(`(?<![\\p{L}\\p{N}])${esc(n)}(?![\\p{L}\\p{N}])`, 'iu');
-// Every name the roll knows of that nobody tagged: said in a clip (heard_names), written in a picture (redact), and each word of those.
+// The names in a list (heard_names, redact): each entry, and each word of it of three letters or more, the same pieces enforce() hides
+// in the notes. A handle is not cut at _ . or @: "@its.me_on_drums" would make "its", "me", "on" and "drums" names. "a friend" is what
+// older notes wrote in place of a name.
+export const namesIn = list => [...new Set((list ?? []).filter(n => !/^a friend$/i.test(n)).flatMap(n => [n, ...n.split(/\s+/).filter(w => w.length >= 3)]).map(n => n.trim()).filter(n => n.length >= 2 && /\p{L}/u.test(n)))];
+// A name counts where it is written as one: with a capital letter ("Will", not "they will"), exactly as listed when it is a handle
+// ("riley_k"), or anywhere in a line with no capitals at all (a silent style's captions are lowercased). `not`: what may follow it.
+// ponytail: an all-lowercase caption still loses an ordinary word that is also a name in the roll ("they will", with a Will in it).
+const nameRe = (n, not = '') => new RegExp(`(?<![\\p{L}\\p{N}])${esc(n)}(?![\\p{L}\\p{N}])${not ? `(?!${not})` : ''}`, 'giu');
+const asName = (m, n, line) => /^\P{L}*\p{Lu}/u.test(m) || (m === n && /[^\p{L}'’ -]/u.test(n)) || !/\p{Lu}/u.test(line);
+export const says = (n, line, not = '') => [...String(line ?? '').matchAll(nameRe(n, not))].some(([m]) => asName(m, n, line));
+export const swapName = (line, n, to, not = '') => String(line ?? '').replace(nameRe(n, not), m => (asName(m, n, line) ? to : m));
+// Every name the roll knows of that nobody tagged: said in a clip (heard_names) or written in a picture (redact).
 export function strayNames(usable, allowed = []) {
   const ok = new Set(allowed.map(n => n.toLowerCase()));
-  return [...new Set(usable.flatMap(i => [...(i.desc?.heard_names ?? []), ...(i.desc?.redact ?? [])]).flatMap(n => [n, ...n.split(/[\s_.@]+/)]).map(n => n.trim()).filter(n => n.length >= 2 && /\p{L}/u.test(n) && !ok.has(n.toLowerCase())))];
+  return namesIn(usable.flatMap(i => [...(i.desc?.heard_names ?? []), ...(i.desc?.redact ?? [])])).filter(n => !ok.has(n.toLowerCase()));
 }
 const OWNED = String.raw`['’]s\s+(?:[\p{L}-]+\s+){0,2}(?:camera\s+roll|roll|days?|nights?|week(?:end)?|month|life|story|photos|pictures|phone)\b`;
 
-// The rule check for names. tags: { p1: 'Sam' } from the cast file; owner: whose roll it is. A tagged name may only be said about an
-// item that person is in (the owner's also as "Sam's week"); any other name the roll knows of may not be said at all, quoted or not.
-export function nameIssues(plan, usable, { tags = null, owner = '' } = {}) {
+// Every line of a plan with the items on screen while it plays (a card's are those of the footage after it), and a way to change it.
+function linesOf(plan, usable) {
   const byId = new Map(usable.map(i => [i.id, i])), out = [];
-  const named = Object.entries(tags ?? {}), stray = strayNames(usable, [...named.map(([, n]) => n), owner].filter(Boolean));
-  const check = (where, line, its) => {
-    if (!line) return;
-    const bad = stray.find(n => word(n).test(line));
-    if (bad) out.push(`${where}: says the name "${bad}", which nobody tagged. Say "someone"; inside a quote write [bleep] in its place`);
-    for (const n of new Set(named.map(([, x]) => x))) {
-      const bare = n.toLowerCase() === owner.toLowerCase() ? line.replace(new RegExp(`${esc(n)}${OWNED}`, 'giu'), '') : line;
-      if (word(n).test(bare) && !its.some(i => namedIn(i, tags).includes(n))) out.push(`${where}: calls someone ${n}, but ${n} is not in this shot. Use the name only on an item whose "named" lists it`);
-    }
-  };
+  const its = b => (b?.shots ?? []).map(s => byId.get(s.item)).filter(Boolean);
   plan.beats.forEach((b, i) => {
     const where = i === 0 ? 'the hook' : i === plan.beats.length - 1 ? 'the payoff' : `beat ${i + 1}`;
-    const shown = b.card?.kind ? plan.beats.slice(i + 1).find(x => !x.card?.kind) : b, its = (shown?.shots ?? []).map(s => byId.get(s.item)).filter(Boolean);
-    for (const line of [b.say, b.text, b.label, b.card?.text]) check(where, line, its);
+    const shown = its(b.card?.kind ? plan.beats.slice(i + 1).find(x => !x.card?.kind) : b);
+    for (const k of ['say', 'text', 'label']) if (b[k]) out.push({ where, line: b[k], its: shown, set: v => { b[k] = v; } });
+    if (b.card?.text) out.push({ where, line: b.card.text, its: shown, set: v => { b.card = { ...b.card, text: v }; } });
   });
-  check('end card', plan.end_card, (plan.beats.at(-1)?.shots ?? []).map(s => byId.get(s.item)).filter(Boolean));
+  if (plan.end_card) out.push({ where: 'end card', line: plan.end_card, its: its(plan.beats.at(-1)), set: v => { plan.end_card = v; } });
+  return out;
+}
+// The names in a line that are said over a shot they do not belong to: a tagged name whose person is not in it, or the owner's name
+// other than as "Sam's week" when the owner is not tagged there.
+const misplaced = (line, its, names, tags, owner) => names.filter(n => says(n, line, n.toLowerCase() === owner.toLowerCase() ? OWNED : '') && !its.some(i => namedIn(i, tags).includes(n)));
+
+// The rule check for names. tags: { p1: 'Sam' } from the cast file; owner: whose roll it is. A tagged name may only be said about an
+// item that person is in (the owner's also as "Sam's week"); any other name the roll knows of may not be said at all, quoted or not.
+// Both are hard breaks in story() (lib/ai.mjs), and bleepNames() fixes whatever is left.
+export function nameIssues(plan, usable, { tags = null, owner = '' } = {}) {
+  const named = [...new Set(Object.values(tags ?? {}))], stray = strayNames(usable, [...named, owner].filter(Boolean)), out = [];
+  for (const { where, line, its } of linesOf(plan, usable)) {
+    const bad = stray.find(n => says(n, line));
+    if (bad) out.push(`${where}: says the name "${bad}", which nobody tagged. Say "someone"; inside a quote write [bleep] in its place`);
+    for (const n of misplaced(line, its, named, tags, owner)) out.push(`${where}: calls someone ${n}, but ${n} is not in this shot. Use the name only on an item whose "named" lists it`);
+  }
   return out;
 }
 
-// The last safety net, after the story: any name nobody tagged that is still in a line becomes [bleep] (spoken as a bleep, drawn as a black bar).
-export function bleepNames(plan, usable, allowed = []) {
-  const stray = strayNames(usable, allowed);
-  const fix = s => stray.reduce((o, n) => o.replace(new RegExp(word(n).source, 'giu'), '[bleep]'), s ?? '');
+// The last safety net, on every plan before the voice and the cut (a saved or hand-edited one too): a name nobody tagged becomes [bleep]
+// (spoken as a bleep, drawn as a black bar), and a tagged name, or the owner's, over a shot that person is not in becomes "someone".
+export function bleepNames(plan, usable, { tags = null, owner = '' } = {}) {
+  const named = [...new Set([...Object.values(tags ?? {}), owner].filter(Boolean))], stray = strayNames(usable, named);
   const was = JSON.stringify(plan);
-  plan.beats = plan.beats.map(b => ({ ...b, say: fix(b.say), text: fix(b.text), ...(b.label != null ? { label: fix(b.label) } : {}), ...(b.card ? { card: { ...b.card, text: fix(b.card.text) } } : {}) }));
-  plan.end_card = fix(plan.end_card);
+  for (const { line, its, set } of linesOf(plan, usable)) {
+    let v = stray.reduce((o, n) => swapName(o, n, '[bleep]'), line);
+    for (const n of misplaced(v, its, named, tags, owner)) v = swapName(v, n, 'someone', n.toLowerCase() === owner.toLowerCase() ? OWNED : '');
+    if (v !== line) set(/\p{Lu}/u.test(line) ? v.replace(/(^|[.!?]\s+)someone\b/g, '$1Someone') : v);
+  }
   return JSON.stringify(plan) !== was;
 }
 

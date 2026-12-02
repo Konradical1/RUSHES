@@ -5,13 +5,17 @@
 //   funnyScores()  one funny score per item, 1 to 10, ranked within the roll: the describer's rubric plus the free signals the
 //                  phone measured. `interest` (1 to 5) is derived from it, so everything that sorted by interest still works.
 import { enforce } from './ai.mjs';
+import { namesIn, swapName } from './cast.mjs';
 
-const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// The same names and the same matching as the rule check (lib/cast.mjs): "give it to me on the drums" keeps its words. A line that
+// lost a name is marked `bleeped`, so the clip's own sound is muted there too (lib/censor.mjs muteNames).
 export function bleepHeard(d) {
-  const names = [...(d.heard_names ?? []), ...(d.redact ?? [])].flatMap(n => [n, ...n.split(/[\s_.@]+/)]).map(n => n.trim()).filter(n => n.length >= 2 && /\p{L}/u.test(n));
+  const names = namesIn([...(d.heard_names ?? []), ...(d.redact ?? [])]).sort((a, b) => b.length - a.length);
   if (!names.length || !d.heard?.length) return d.heard;
-  const re = new RegExp(`(?<![\\p{L}\\p{N}])(${names.sort((a, b) => b.length - a.length).map(esc).join('|')})(?![\\p{L}\\p{N}])`, 'giu');
-  return d.heard.map(h => ({ ...h, text: h.text.replace(re, '[bleep]') }));
+  return d.heard.map(h => {
+    const text = names.reduce((o, n) => swapName(o, n, '[bleep]'), h.text);
+    return text === h.text ? h : { ...h, text, bleeped: true };
+  });
 }
 
 // A song laid over a saved clip cannot be exported with the reel and fights the reel's own music: that clip is muted. Music made in

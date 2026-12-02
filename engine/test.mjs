@@ -8,6 +8,7 @@ import { textCanvas, groupWords, shareTime, fitter, clearOf, ENTRANCES } from '.
 import { bar, counter, typewriter, plainCard, stamp } from './lib/dress.mjs';
 import { ttsKey } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
+import { observed } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
 
 const desc = (over = {}) => ({ kind: 'photo', summary: 's', details: ['d'], people: 'none', setting: 'x', action: 'still', mood: 'm', visible_text: '', comedy: '', interest: 3, best_start: 0, sensitive: false, sensitive_why: '', ...over });
@@ -278,6 +279,7 @@ assert.deepEqual(end.effects, [{ kind: 'punch', at: 0.5 }]);
 // faces: boxes on a picture map onto the reel's frame with its layout, and a caption on a face moves to the clear band
 assert.deepEqual(screenBoxes([{ x: 0.25, y: 0.5, w: 0.5, h: 0.25 }], 1080, 1920)[0], { x: 270, y: 960, w: 540, h: 480 });
 assert.equal(screenBoxes([{ x: 0, y: 0, w: 1, h: 1 }], 1920, 1080)[0].y, (1920 - 1080 * 1080 * 1.3 / 1920) / 2, 'a landscape picture sits in the middle');
+assert.deepEqual(screenBoxes([{ x: 0, y: 0, w: 1, h: 1 }], 1290, 203)[0], { x: 0, y: (1920 - 203 * 1080 / 1290) / 2, w: 1080, h: 203 * 1080 / 1290 }, 'a chat strip keeps both its edges');
 assert.equal(clearOf(1100, 100, []), 1100, 'no faces: the caption stays');
 assert.equal(clearOf(1100, 100, [{ x: 300, y: 1000, w: 400, h: 400 }]), 876, 'moved above the face, the nearer clear band inside the safe area');
 assert.equal(clearOf(400, 100, [{ x: 300, y: 300, w: 400, h: 300 }]), 624, 'moved below a face near the top');
@@ -299,6 +301,8 @@ assert.equal(planSchema(styles.recap).shape.beats.element.shape.label, undefined
 const lab = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [{ say: 'a', text: '', label: 'Homo percussor nocturnus maximus magnificus rex', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { label: true });
 assert.equal(lab.beats[0].label, 'Homo percussor nocturnus maximus magnificus rex'.split(' ').slice(0, 6).join(' '));
 assert.match(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'the bald one' }] }, usable, {}).join(), /\(label\): mentions how someone looks/);
+assert.match(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'Homo filtratus nasalis' }] }, usable, {}).join(), /mentions how someone looks \("nasalis"\)/, 'a Latin name built from a nose');
+assert.deepEqual(lint({ ...lab, beats: [{ ...lab.beats[0], label: 'Homo percussor nocturnus' }] }, usable, {}), []);
 
 // the reel lands on the funny face: a shot pointed near it shows it; with a freeze in the shot, the face's middle is on the freeze frame
 const faceClip = { ...clip, id: 'v3', hasAudio: true, desc: desc({ kind: 'video', faces: [{ t0: 16.5, t1: 18.5, what: 'tips head back', funny: 4 }, { t0: 3, t1: 4, what: 'small', funny: 1 }], sounds: [{ label: 'laughter', t0: 8, t1: 9, conf: 0.8 }] }) };
@@ -310,12 +314,16 @@ assert.equal(onMoment(faceClip, 3, 3, 0.5), 3, 'a face scored 1 is not worth mov
 const frozen = timeline({ title: '', end_card: '', beats: [{ say: 'h', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { say: 'x', text: '', hold: 2, shots: [{ item: 'v3', start: 16.5 }], effects: [{ kind: 'freeze', at: -1 }, { kind: 'punch', at: -1 }] }, { say: 'y', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, [...items, faceClip], [1, 2, 1].map(dur => ({ file: 'v.wav', dur, rate: 24000, age: 1 })), styles.reality.look, null).shots[1];
 assert.ok(Math.abs(frozen.start + frozen.effects.find(e => e.kind === 'freeze').at - 17.5) < 0.01, 'the freeze frame is the middle of the face moment');
 // face boxes from ingest become plain boxes, background faces are dropped, and a box keeps the second it was seen at
-assert.deepEqual(faceBoxes([{ t: 1.5, boxes: [[0.1, 0.2, 0.3, 0.4], [0.8, 0.8, 0.02, 0.03]] }]), [{ x: 0.1, y: 0.2, w: 0.3, h: 0.4, t: 1.5 }]);
+assert.deepEqual(faceBoxes([{ t: 1.5, boxes: [[0.1, 0.2, 0.3, 0.4], [0.8, 0.8, 0.02, 0.03]] }]), [{ x: 0.1, y: 0.08, w: 0.3, h: 0.54, t: 1.5 }], 'grown upward for the hair');
 assert.equal(screenBoxes(faceBoxes([{ t: 9, boxes: [[0.1, 0.2, 0.3, 0.4]] }]), 1080, 1920, 0, 2).length, 0, 'a face seen outside the shot is left out');
 // a photo with names to hide carries its blur boxes into the cut, as one filter chain per box
 const chatShot = timeline({ title: '', end_card: '', beats: [{ say: 'x', text: '', hold: 2, shots: [{ item: 'n1', start: 0 }] }] }, [{ id: 'n1', kind: 'photo', dur: 0, file: 'n.png', text: [{ s: 'Avery', w: [['Avery', 0.02, 0.06, 0.1, 0.2]] }], desc: desc({ redact: ['Avery'] }) }], [{ file: 'v.wav', dur: 1, rate: 24000, age: 1 }], styles.reality.look, null).shots[0];
 assert.ok(chatShot.blur.length === 1 && chatShot.blur[0].x < 0.02 && /crop=iw\*0\.\d+.*gblur.*overlay/.test(blurOf(chatShot.blur)));
 assert.deepEqual(timeline({ title: '', end_card: '', beats: [{ say: 'x', text: '', hold: 2, shots: [{ item: 'n1', start: 0 }] }] }, [{ id: 'n1', kind: 'photo', dur: 0, file: 'n.png', desc: desc({ redact: ['Avery'] }) }], [{ file: 'v.wav', dur: 1, rate: 24000, age: 1 }], styles.reality.look, null).shots[0].blur, [{ x: 0, y: 0, w: 1, h: 1 }], 'a name that cannot be found blurs the whole picture');
+
+// nature's species card says the hour the way the narrator does (hourOf)
+assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(observed), ['observed Monday, 10 PM', 'observed Tuesday, 7 PM', 'observed Tuesday, 7 AM']);
+assert.deepEqual(['2026-11-30T21:51', '2026-12-01T19:01', '2026-12-01T07:44'].map(t => hourOf(t).toUpperCase()), ['10 PM', '7 PM', '7 AM']);
 
 console.log('ok');
 process.exit(0);

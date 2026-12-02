@@ -57,8 +57,10 @@ export function onMoment(it, asked, from, len, at = null) {
 }
 
 // Face boxes as ingest measures them ([{t, boxes: [[x, y, w, h]]}], 0..1 of the upright picture) as plain {x, y, w, h, t} boxes.
-// Faces under 6% of the picture's height are background: captions do not dodge them and punches do not aim at them.
-export const faceBoxes = faces => (faces ?? []).flatMap(f => (f.boxes ? f.boxes.map(([x, y, w, h]) => ({ x, y, w, h, t: f.t })) : [f])).filter(b => b.h >= 0.06);
+// A face box runs from the brows to the chin, so it is grown by 30% upward for the forehead and hair (a caption moved just above
+// the bare box sat on the hair). Faces under 6% of the picture's height are background: captions do not dodge them and punches do not aim at them.
+const r4 = v => +v.toFixed(4);
+export const faceBoxes = faces => (faces ?? []).flatMap(f => (f.boxes ? f.boxes.map(([x, y, w, h]) => ({ x, y: r4(y - h * 0.3), w, h: r4(h * 1.35), t: f.t })) : [f])).filter(b => b.h >= 0.08);
 // The faces on screen in a shot from a to b seconds after it starts (a photo's are there all along).
 const facesAt = (s, a, b) => (s?.faces ?? []).filter(f => s.kind !== 'video' || f.t == null || (f.t >= s.start + a - 0.3 && f.t <= s.start + b + 0.3));
 
@@ -230,13 +232,16 @@ export const blurOf = rects => (rects ?? []).map(({ x, y, w, h }, i) => {
 // Anything else (landscape, 3:4 photos, tall screenshots) is shown whole over a blurred copy of itself.
 // (Phone screenshots are a little taller than 9:16; filling the frame costs them only the status bar and the tab bar.)
 const fills = (w, h) => { const r = w / h, target = W / H; return r > target * 0.8 && r < target * 1.2; };
+// A landscape picture shown whole is a thin strip on a phone, so it is enlarged 1.3 times and loses a little of each side.
+// A strip wider than 2.5:1 (a cropped chat, a banner) is mostly words that must keep their first letters: it fills the width exactly.
+const widen = (w, h) => (w / h >= 2.5 ? 1 : 1.3);
 
 // Face boxes on an item (0..1 of the upright picture, optionally with the second t they were seen at) as pixels on the reel's
 // frame, laid out the same way as the picture itself (see layout below). Boxes seen outside the seconds the shot plays are left out.
 export function screenBoxes(boxes, w, h, from = 0, to = Infinity) {
   let k, ox, oy;
   if (fills(w, h)) { k = Math.max(W / w, H / h); ox = (w * k - W) / 2; oy = (h * k - H) / 2; }
-  else if (w / h >= 1.2) { k = (W * 1.3) / w; ox = (w * k - W) / 2; oy = -(H - h * k) / 2; }
+  else if (w / h >= 1.2) { k = (W * widen(w, h)) / w; ox = (w * k - W) / 2; oy = -(H - h * k) / 2; }
   else { k = Math.min(W / w, H / h); ox = -(W - w * k) / 2; oy = -(H - h * k) / 2; }
   return boxes.filter(b => b.t == null || (b.t >= from - 0.5 && b.t <= to + 0.5)).map(b => ({ x: b.x * w * k - ox, y: b.y * h * k - oy, w: b.w * w * k, h: b.h * h * k, ...(b.t != null ? { t: b.t } : {}) }));
 }
@@ -287,8 +292,7 @@ function finish(s, look) {
 function layout(src, tag, w, h, ow, oh) {
   if (fills(w, h)) return `${src}scale=${ow}:${oh}:force_original_aspect_ratio=increase,crop=${ow}:${oh}[lay${tag}]`;
   const bw = Math.round(ow / 20) * 2, bh = Math.round(oh / 20) * 2;
-  // A landscape picture shown whole is a thin strip on a phone, so it is enlarged 1.3 times and loses a little of each side.
-  const fg = w / h >= 1.2 ? `scale=${Math.round((ow * 1.3) / 2) * 2}:-2,crop=${ow}:ih`
+  const fg = w / h >= 1.2 ? `scale=${Math.round((ow * widen(w, h)) / 2) * 2}:-2,crop=${ow}:ih`
     : `scale=${ow}:${oh}:force_original_aspect_ratio=decrease:force_divisible_by=2`;
   return `${src}split[a${tag}][b${tag}];`
     + `[a${tag}]scale=${bw}:${bh}:force_original_aspect_ratio=increase,crop=${bw}:${bh},gblur=sigma=5,scale=${ow}:${oh},eq=brightness=-0.1[bg${tag}];`

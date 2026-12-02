@@ -2,7 +2,7 @@
 // bars (look.grade), a species lower third on each new subject (the writer's per-beat `label`), a corner channel mark, and subtitles.
 import { HOOK, END, one } from '../looks.mjs';
 import { text, createCanvas, W } from '../dress.mjs';
-import { shareTime } from '../text.mjs';
+import { shareTime, clearOf } from '../text.mjs';
 
 const AMBER = '#e4b968';
 const SUB_BOTTOM = 1236; // subtitles sit on the bottom of the area the apps leave clear (y 290-1250); the lower third goes above them
@@ -31,8 +31,9 @@ function species(latin, sub) {
   return c;
 }
 
-const at = (taken, o) => new Date(taken).toLocaleString('en-US', o);
-const observed = taken => (taken ? `observed ${at(taken, { weekday: 'long' })}, ${at(taken, { hour: 'numeric' })}` : 'observed in the wild'); // "observed Wednesday, 7 PM"
+// The hour as the narrator says it (hourOf in ai.mjs): 9:51 pm is "10 PM". ai.mjs cannot be imported here (styles.mjs -> genres -> ai.mjs is a cycle).
+const at = (taken, o, late = 0) => new Date(new Date(taken).getTime() + late).toLocaleString('en-US', o);
+export const observed = taken => (taken ? `observed ${at(taken, { weekday: 'long' })}, ${at(taken, { hour: 'numeric' }, 15 * 60e3)}` : 'observed in the wild'); // "observed Wednesday, 7 PM"
 
 // Layers for the finished timeline (README, "Genre files"): the mark all along, a lower third on each beat the writer labelled, subtitles over everything.
 function dress({ total, shots, lines }) {
@@ -42,7 +43,8 @@ function dress({ total, shots, lines }) {
     const end = Math.min(total - 0.2, s.t0 + 3.6, ...shots.filter(x => x.b === s.b).map(x => x.t0 + x.dur - 0.15));
     if (end - s.t0 < 1.5) continue;
     const image = species(s.beat.label, observed(s.item?.taken));
-    out.push({ image, x: 160, y: SUB_BOTTOM - 175 - image.height, t0: s.t0 + 0.3, t1: end, enter: 'fade', exit: 'fade' });
+    // off the faces in the shot when there is a clear band (s.faces are screen boxes); a face that fills the frame leaves it where it is
+    out.push({ image, x: 160, y: clearOf(SUB_BOTTOM - 175 - image.height, image.height, s.faces), t0: s.t0 + 0.3, t1: end, enter: 'fade', exit: 'fade' });
   }
   // Documentary subtitles: whole sentences, one or two lines, each up for its share of the spoken line.
   for (const l of lines) {
@@ -69,7 +71,7 @@ An elderly British naturalist who has narrated wildlife films for sixty years is
 - A face moment scored 4 or 5 is a rare behaviour caught on film: he notes it in the same flat voice ("The display lasts two seconds.").
 - The payoff line is his shortest and flattest: "Nobody knows why."
 - The word budget in the brief is a hard limit. He speaks slowly.`,
-  label: `The film names each new species. On the first beat that shows a subject (a person, a group, an animal) give the made-up Latin species name the film would print: two or three words of obviously fake Latin built only from what they are doing in this item ("Homo percussor", "Felis supervisor domesticus", "Homo pianissimus nocturnus"). Never from how anyone looks, what they wear or how old they are. "" on every other beat, and at most three in a reel.`,
+  label: `The film names each new species. On the first beat that shows a subject (a person, a group, an animal) give the made-up Latin species name the film would print: two or three words of obviously fake Latin built only from what they are doing in this item ("Homo percussor", "Felis supervisor domesticus", "Homo pianissimus nocturnus"). Never from a face, a nose, hair, a body, a filter or effect on the picture, clothes or age: only from the action. "" on every other beat, and at most three in a reel.`,
   subs: one('plain', 'Hook on the wind-up, then where they are, what they do, and the payoff with one flat line.'),
   target: { thin: 13, short: 17, full: 22 }, beats: { thin: [2, 3], short: [3, 4], full: [5, 6] },
   wordsPerSecond: 1.9, secondsPerShot: 3.8, lineMax: 13,
@@ -81,6 +83,6 @@ An elderly British naturalist who has narrated wildlife films for sixty years is
     title: HOOK, hook: HOOK, end: END,
     caption: { font: 'Georgia', size: 52, italic: true, shadow: 14, y: 0.6, maxWidth: 760, plate: 'rgba(0,0,0,0.45)' },
     // a film print: a touch less colour, warm highlights, soft corners, fine grain, and letterbox bars under the apps' own top and bottom bars
-    grade: { saturation: 0.86, contrast: 1.06, gamma: 0.97, vignette: 'PI/5', bars: 150, filter: 'colorbalance=rh=0.04:bh=-0.04:rs=0.02:bs=-0.02,noise=alls=6:allf=t' },
+    grade: { saturation: 0.86, contrast: 1.05, gamma: 1.04, vignette: 'PI/5', bars: 150, filter: 'colorbalance=rh=0.04:bh=-0.04:rs=0.02:bs=-0.02,noise=alls=6:allf=t' },
   },
 };

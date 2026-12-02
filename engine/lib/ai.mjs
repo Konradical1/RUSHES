@@ -564,7 +564,8 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
 
 const DEAD = ['no regrets', 'no notes', 'no further questions', 'has seen things', 'did its best', 'nobody asked', 'would do it again', 'understood the assignment', 'main character', 'plot twist', 'core memory', 'vibes', 'iconic', 'in its natural habitat', 'the cycle continues', 'at last', 'were harmed']
   .map(d => [d, new RegExp(`(^|[^a-z])${d}([^a-z]|$)`, 'i')]); // whole phrases only: "that last slice" is fine
-const LOOKS = /\b(hair(ed|y|cut|s)?|curly|blonde?|bald|beard(ed)?|shirtless|topless|naked|skinny|chubby|muscl\w*)\b/i;
+// Latin too, for the made-up species names some genres print: nose, hair, beard, bald, fat, thin, pale.
+const LOOKS = /\b(hair(ed|y|cut|s)?|curly|blonde?|bald|beard(ed)?|shirtless|topless|naked|skinny|chubby|muscl\w*|nas(us|alis|utus|o)|capill\w*|crinit\w*|barbat\w*|calv(us|a|ities)|pingu(is|e)|obes\w*|gracil(is|e)|pallid\w*)\b/i;
 
 // Times are written the way people say them ("1 am"), and any hour, day or date must be the real one of a picture it plays over.
 function clock(where, line, its) {

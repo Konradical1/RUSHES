@@ -60,6 +60,7 @@ Never add the `private` schema to the API's exposed schemas: its functions read 
 - **Reports**: Dashboard > Table Editor > `reports`, newest first. Each row names the reporter and the user, reel or comment reported. Set `handled_at` when it is dealt with.
 - **Hide a reel or comment**: set its `hidden_at`, in the Table Editor or the SQL editor: `update reels set hidden_at = now() where id = '...';` (or `comments`). A hidden reel is left visible to its author only; a hidden comment disappears for everyone. Clear `hidden_at` to undo. To remove an account entirely, delete the user under Authentication > Users (its bucket objects stay; the app's own Delete account removes those too).
 - **Word filter**: `insert into private.blocked_words values ('word');` in the SQL editor. Comments containing a listed word, as a whole word in any case or with an s on the end, are refused.
+  Usernames are stricter: `create_profile` refuses a listed word anywhere inside one, since a name has no word breaks.
 - **Limits**: the `settings` table (`max_items`, `reels_per_day`, `remakes_per_day`, `daily_usd_cap`, `est_usd_per_item`, `est_usd_story`). What each job cost is in `jobs.usd`; why one failed is in `jobs.error` and `jobs.report`.
 
 ## For the app and the worker
@@ -70,4 +71,4 @@ Never add the `private` schema to the API's exposed schemas: its functions read 
 - `POST /media/urls` answers `{[reel_id]: {video, poster}}` for the reels the caller can read (at most 100 ids per call); the URLs last an hour.
 - `POST /account/apple-code` belongs after `create_profile` (the token is kept in `profile_private`); before that it answers 409 `no_profile` without spending the code.
 - `claim_job` answers a row of nulls when there is nothing to do. `finish_job`'s `reel` is `{id?, genre, variant, title, seconds, video_key, poster_key, music_credit}`; pass `id` to make it the new reel's id (the key names can then use it). A remake keeps the day's reel id, `posted_at`, likes and comments.
-- The app may update its own `profile_private` row (`style`, `liked_styles`, `tz`, `ai_consent_at`) and `days` rows, post a reel by setting `reels.posted_at` (the only reels column it can write), and insert or delete its own `blocks`, `likes` and `comments`.
+- The app may update its own `profile_private` row (`style`, `liked_styles`, `terms_at`, `ai_consent_at`; not `birthday`, `tz` or the Apple token) and `days` rows, post a reel by setting `reels.posted_at` (the only reels column it can write), and insert or delete its own `blocks`, `likes` and `comments`.

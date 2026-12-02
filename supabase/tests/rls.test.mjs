@@ -212,3 +212,43 @@ test('create_profile refuses under 13 and stores nothing', async () => {
   assert.equal((await sql('select 1 from profiles where id = $1', [kid])).length, 0);
   assert.equal((await sql('select 1 from profile_private where id = $1', [kid])).length, 0);
 });
+
+test('create_job: an upload in progress counts toward the daily cap; retrying an abandoned upload still fits', async () => {
+  // create or replace in the later migration kept the first one's execute grants.
+  for (const fn of ['public.create_job(date,text,text,jsonb)', 'public.create_profile(text,date,text)']) {
+    const [g] = await sql(`select has_function_privilege('anon', $1, 'execute') as anon,
+                                  has_function_privilege('authenticated', $1, 'execute') as signed_in`, [fn]);
+    assert.deepEqual(g, { anon: false, signed_in: true }, fn);
+  }
+  await consent('e');
+  await consent('f');
+  const limits = (perItem, story, cap) => db.exec(`
+    update settings set value = '${perItem}' where key = 'est_usd_per_item';
+    update settings set value = '${story}' where key = 'est_usd_story';
+    update settings set value = '${cap}' where key = 'daily_usd_cap';`);
+  await limits(100, 0, 350); // room for one 3-item job (300) on top of the cents earlier tests spent
+  const [first] = await job('e');
+  await assert.rejects(job('f'), /daily_cap/); // e's upload is not queued yet but holds its 300
+  const [retry] = await job('e'); // the app quit mid-upload: e's own unfinished one is canceled before the sum
+  assert.equal(retry.status, 'uploading');
+  assert.equal((await sql('select status from jobs where id = $1', [first.id]))[0].status, 'canceled');
+  await limits(0.035, 0.06, 10);
+});
+
+test('create_profile refuses a listed word anywhere inside a username', async () => {
+  const id = crypto.randomUUID();
+  await sql('insert into auth.users (id) values ($1)', [id]);
+  const [{ word }] = await sql('select word from private.blocked_words order by word limit 1');
+  await assert.rejects(q(id, `select create_profile($1, '2000-01-01', 'UTC')`, [`X${word.toUpperCase()}99`]), /blocked_word/);
+});
+
+test('a user writes only the profile_private columns the app writes, and never their profiles row', async () => {
+  await assert.rejects(q(U.c, `update profiles set username = 'admin' where id = $1`, [U.c]), /permission denied/);
+  for (const set of [`birthday = '2020-01-01'`, `tz = 'UTC'`, `apple_refresh_token = 'x'`]) {
+    await assert.rejects(q(U.c, `update profile_private set ${set} where id = $1`, [U.c]), /permission denied/, set);
+  }
+  // Every column setMe in mobile/src/data/store.tsx sends.
+  await q(U.c, `update profile_private set style = 'recap', liked_styles = '{recap}', terms_at = now(), ai_consent_at = now()
+                where id = $1`, [U.c]);
+  assert.equal((await sql('select style from profile_private where id = $1', [U.c]))[0].style, 'recap');
+});

@@ -222,8 +222,8 @@ assert.deepEqual([scrub.summary, scrub.people, scrub.details, scrub.cannot_tell,
 assert.deepEqual([enforce({ people: "The left person's blond hair hangs over the right person's shoulder." }).people, enforce({ people: "The person's cap says 'YOUR COACH' in white." }).people], ['', "The person's cap says 'YOUR COACH' in white."]);
 assert.deepEqual([mirrorVerdict(11, 38), mirrorVerdict(23, 6), mirrorVerdict(5, 0)], [true, false, null]);
 // notes: a face filter stays a fact, what it does to the face goes; a main subject lost to the filter falls back to the summary
-const filt = enforce({ main_subject: 'A person wearing a face filter that gives them a long stretched nose and big cartoon eyes waves.', summary: 'Someone in an oversized grey hoodie sits.', details: ['The eyes look huge, likely from the filter', 'A stretched-face filter covers their face'] });
-assert.deepEqual([filt.main_subject, filt.summary, filt.details], ['A person wearing a face filter waves.', 'Someone in a grey hoodie sits.', ['A face filter covers their face']]);
+const filt = enforce({ main_subject: 'A person wearing a face filter that turns them into a giant-eyed alien face hops on one foot.', summary: 'Someone in an oversized red jacket sits.', details: ['The eyes look huge, likely from the filter', 'A squished-face filter is on'] });
+assert.deepEqual([filt.main_subject, filt.summary, filt.details], ['A person wearing a face filter hops on one foot.', 'Someone in a red jacket sits.', ['A face filter is on']]);
 assert.equal(enforce({ main_subject: '', summary: 'A person stares at the lens.', people: 'One person, a face filter applied' }).main_subject, 'Someone wearing a face filter. A person stares at the lens.');
 
 // brief: one variant is offered, and the seed moves it on; background details never reach the writer

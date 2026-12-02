@@ -6,16 +6,16 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AppState, Text as RNText, StyleSheet, View } from 'react-native';
 import Animated, {
-  Easing, FadeIn, LinearTransition, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay,
-  withSequence, withSpring, withTiming,
+  ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Logo, useLaunching, Wordmark } from '@/components/brand';
 import { Caps, Poster, Shade } from '@/components/film';
-import { Button, Dot, Press, Text } from '@/components/ui';
+import { Button, Press, Text } from '@/components/ui';
 import { previews } from '@/data/previews';
 import { holdAudio, land } from '@/lib/feedback';
-import { displayType, FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
+import { displayType, FIXED_MAX_SCALE, light, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 // An ordinary day: a dog asleep, pancakes, feet on a desk, laundry. The nature-doc preview is cut from the same scenes.
 export const CLIPS = [
@@ -57,52 +57,22 @@ type Box = { w: number; h: number };
 
 // ---------- page 1: the dot becomes the name ----------
 
-const NAME = 'rushes';
-const MARK = 76; // the name's size; a logo, so not scaled with Dynamic Type
-const TYPE_AT = 1700; // ms: the first letter, as the dot shrinks into a full stop; then one each TYPE_MS
-const TYPE_MS = 100;
-const OPEN_AT = 3000; // the name drops and the reel cuts in
-// Main.dc.html's landing curve, one overshoot, on a clock (not a spring) so the letters can be timed against it.
-const OVERSHOOT = Easing.bezier(0.34, 1.56, 0.64, 1);
-const DROP = LinearTransition.springify().mass(OBJECT.mass).stiffness(OBJECT.stiffness).damping(OBJECT.damping);
-let opened = false; // once a launch: back on page 1, the reel is already playing
+const MARK = 240; // the wordmark's width over the reel; a logo, so not scaled with Dynamic Type
 
 /**
- * Page 1, the whole screen. On ink the orange dot lands alone, pulses once, and "rushes" is typed in front of it, the
- * dot the caret and then the full stop. The name drops to the foot of the screen and the nature-doc preview cuts in
- * behind it, full bleed, with the line and Get started; the dot then blinks like a record light. With Reduce Motion
- * (and on coming back) it opens there. Muted until the speaker is tapped (video sound ignores the silent switch, so a
- * first launch must not make any).
+ * Page 1, the whole screen: the nature-doc preview, full bleed, with the wordmark, the line and Get started at its
+ * foot. The launch animation (Launch) covers it at first and lands RUSHES on the wordmark here as it clears; the reel
+ * starts then, and the line and the button fade in. Muted until the speaker is tapped (video sound ignores the silent
+ * switch, so a first launch must not make any).
  */
 export function Opening({ onStart }: { onStart: () => void }) {
   const insets = useSafeAreaInsets();
-  const reduced = useReducedMotion();
-  const skip = reduced || opened;
-  const [typed, setTyped] = useState(skip ? NAME.length : 0);
-  const [open, setOpen] = useState(skip);
+  const open = !useLaunching();
   const [sound, setSound] = useState(false);
-  const grow = useSharedValue(skip ? 1 : 0);
   const player = useVideoPlayer(previews.nature.video, (p) => {
     p.muted = true;
     p.loop = true;
   });
-
-  useEffect(() => {
-    if (skip) return;
-    // Lands at 0.5 s, pulses at 1.2 s, is the full stop by 2 s.
-    grow.set(withSequence(
-      withDelay(490, withTiming(2.6, { duration: 420, easing: OVERSHOOT })),
-      withDelay(280, withTiming(3.2, { duration: 175 })),
-      withTiming(2.6, { duration: 175 }),
-      withDelay(140, withTiming(1, { duration: 280, easing: motion.ease })),
-    ));
-    const timers = [...NAME].map((_, i) => setTimeout(() => setTyped(i + 1), TYPE_AT + i * TYPE_MS));
-    timers.push(setTimeout(() => {
-      opened = true;
-      setOpen(true);
-    }, OPEN_AT));
-    return () => timers.forEach(clearTimeout);
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -117,45 +87,33 @@ export function Opening({ onStart }: { onStart: () => void }) {
     return () => holdAudio(player, false);
   }, [sound]);
 
-  const growing = useAnimatedStyle(() => ({ transform: [{ scale: grow.get() }] }));
+  // Laid out from the start, so the wordmark is already where the launch lands it.
+  const late = [s.late, { opacity: open ? 1 : 0 }];
 
   return (
     <OnVideo>
       <View style={[StyleSheet.absoluteFill, s.ink]}>
-        {/* Mounted from the start, hidden and paused on its first frame, so the cut lands on a picture. */}
-        <View accessibilityElementsHidden={!open} style={[StyleSheet.absoluteFill, !open && s.hidden]}>
-          <Image source={previews.nature.poster} style={StyleSheet.absoluteFill} contentFit="cover" />
-          <VideoView
-            player={player}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            nativeControls={false}
-            allowsVideoFrameAnalysis={false}
-            accessibilityLabel="A day as a 20 second reel."
-          />
-          <Shade />
-        </View>
+        {/* Paused on its first frame until the launch clears, so the cut lands on a picture. */}
+        <Image source={previews.nature.poster} style={StyleSheet.absoluteFill} contentFit="cover" />
+        <VideoView
+          player={player}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          nativeControls={false}
+          allowsVideoFrameAnalysis={false}
+          accessibilityLabel="A day as a 20 second reel."
+        />
+        <Shade />
         <View style={[s.room, { paddingTop: insets.top, paddingBottom: insets.bottom + space.s }]}>
-          {/* Centred while it is typed, then at the foot: the layout change is the drop. */}
-          <View style={[s.splash, open && s.footed]}>
-            <Animated.View
-              layout={typed === NAME.length ? DROP : undefined}
-              accessible
-              accessibilityRole="header"
-              accessibilityLabel="rushes."
-              style={s.mark}
-            >
-              {/* A zero-width space holds the line's height before the first letter. */}
-              <Text variant="display" allowFontScaling={false} style={{ fontSize: MARK }}>{NAME.slice(0, typed) || '\u200B'}</Text>
-              <Dot size={MARK} line={displayType(MARK).lineHeight} mascot={open ? 'rec' : undefined} style={growing} />
+          <View style={s.foot}>
+            <Wordmark width={MARK} launch />
+            <Animated.View style={late}>
+              <Text maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>every night, your day as a 20 second reel.</Text>
             </Animated.View>
-            {open && (
-              <Animated.View entering={FadeIn.duration(motion.screenMs).delay(120)}>
-                <Text maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>every night, your day as a 20 second reel.</Text>
-              </Animated.View>
-            )}
           </View>
-          {open && <Button title="Get started" onPress={onStart} />}
+          <Animated.View pointerEvents={open ? 'auto' : 'none'} style={late}>
+            <Button title="Get started" onPress={onStart} />
+          </Animated.View>
         </View>
         {open && (
           <Press
@@ -256,7 +214,7 @@ export function Buzz({ w, h }: Box) {
         style={[s.banner, { marginTop: -phoneH * 0.36, backgroundColor: colors.surface, borderColor: colors.line, shadowOpacity: isDark ? 0.5 : 0.2 }]}
       >
         <View style={s.icon}>
-          <View style={[s.iconDot, { backgroundColor: colors.accent }]} />
+          <Logo height={10} ink={light.text} />
         </View>
         <View style={s.bannerText}>
           <View style={s.bannerTop}>
@@ -295,10 +253,9 @@ const s = StyleSheet.create({
 
   ink: { backgroundColor: videoChrome.bg },
   room: { flex: 1, paddingHorizontal: space.side },
-  splash: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  footed: { alignItems: 'flex-start', justifyContent: 'flex-end', paddingBottom: space.xl },
-  mark: { flexDirection: 'row', alignItems: 'flex-end' },
-  line: { marginTop: space.s },
+  foot: { flex: 1, alignItems: 'flex-start', justifyContent: 'flex-end', paddingBottom: space.xl },
+  late: { transitionProperty: 'opacity', transitionDuration: motion.screenMs },
+  line: { marginTop: space.m },
   speaker: { position: 'absolute', width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   speakerDisc: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,17,15,0.6)' },
 
@@ -318,8 +275,7 @@ const s = StyleSheet.create({
     padding: space.m, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth,
     shadowColor: '#000', shadowRadius: 16, shadowOffset: { width: 0, height: 8 },
   },
-  icon: { width: 38, height: 38, borderRadius: 9, backgroundColor: videoChrome.bg, alignItems: 'center', justifyContent: 'center' },
-  iconDot: { width: 14, height: 14, borderRadius: 7 },
+  icon: { width: 38, height: 38, borderRadius: 9, backgroundColor: light.bg, alignItems: 'center', justifyContent: 'center' },
   bannerText: { flex: 1, gap: 2 },
   bannerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   strong: { fontWeight: '600' },

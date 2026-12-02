@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { Launch } from '@/components/brand';
 import { StoreProvider, useStore } from '@/data/store';
 import '@/lib/feedback'; // the sound players are made as the app starts, so the first sound is not late
 import { scheduleWeek } from '@/lib/notify';
@@ -16,7 +17,7 @@ export const unstable_settings = { anchor: '(tabs)' };
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
-    [fonts.display]: require('../../assets/fonts/TikTokSans-Bold.ttf'),
+    [fonts.display]: require('../../assets/fonts/Nunito-Black.ttf'),
     [fonts.billing]: require('../../assets/fonts/LeagueGothic-Regular.ttf'),
   });
   return (
@@ -42,53 +43,57 @@ function App({ fontsReady }: { fontsReady: boolean }) {
     if (inApp) scheduleWeek().catch(() => {});
   }, [inApp]);
 
-  if (!shown) return null;
-
   const base = isDark ? DarkTheme : DefaultTheme;
   const navTheme = {
     ...base,
     colors: { ...base.colors, primary: colors.text, background: colors.bg, card: colors.bg, text: colors.text, border: colors.line },
   };
 
+  // The stack waits for the store and the fonts; Launch is up from the first frame, under the native splash screen.
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider value={navTheme}>
-        {/* Screen titles use the display face, like the Friends tab's large title. On Liquid Glass the title takes its
-            colour from headerTintColor (system white or black without it); it also tints the header buttons. */}
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            headerBackButtonDisplayMode: 'minimal',
-            headerTitleStyle: { fontFamily: fonts.display },
-            headerTintColor: colors.text,
-          }}
-        >
-          <Stack.Protected guard={inApp} redirectTo="/onboarding">
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="profile" options={{ headerShown: true, title: 'Profile' }} />
-            <Stack.Screen name="user/[id]" options={{ headerShown: true, title: '' }} />
-            <Stack.Screen
-              name="reel/[id]"
-              options={{ headerShown: true, headerTransparent: true, title: '', headerTintColor: videoChrome.text }}
-            />
-            <Stack.Screen
-              name="comments/[reelId]"
-              options={{
-                presentation: 'formSheet',
-                sheetAllowedDetents: [0.6, 1],
-                sheetGrabberVisible: true,
-                contentStyle: { backgroundColor: colors.bg },
+    <>
+      {shown && (
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <ThemeProvider value={navTheme}>
+            {/* Screen titles use the display face, like the Friends tab's large title. On Liquid Glass the title takes its
+                colour from headerTintColor (system white or black without it); it also tints the header buttons. */}
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                headerBackButtonDisplayMode: 'minimal',
+                headerTitleStyle: { fontFamily: fonts.display },
+                headerTintColor: colors.text,
               }}
-            />
-          </Stack.Protected>
-          <Stack.Protected guard={!inApp}>
-            <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
-          </Stack.Protected>
-          {/* Open from the sign-in page too, before there is an account. */}
-          <Stack.Screen name="privacy" options={{ headerShown: true, title: 'Privacy' }} />
-          <Stack.Screen name="terms" options={{ headerShown: true, title: 'Terms' }} />
-        </Stack>
-      </ThemeProvider>
-    </GestureHandlerRootView>
+            >
+              <Stack.Protected guard={inApp} redirectTo="/onboarding">
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="profile" options={{ headerShown: true, title: 'Profile' }} />
+                <Stack.Screen name="user/[id]" options={{ headerShown: true, title: '' }} />
+                <Stack.Screen
+                  name="reel/[id]"
+                  options={{ headerShown: true, headerTransparent: true, title: '', headerTintColor: videoChrome.text }}
+                />
+                <Stack.Screen
+                  name="comments/[reelId]"
+                  options={{
+                    presentation: 'formSheet',
+                    sheetAllowedDetents: [0.6, 1],
+                    sheetGrabberVisible: true,
+                    contentStyle: { backgroundColor: colors.bg },
+                  }}
+                />
+              </Stack.Protected>
+              <Stack.Protected guard={!inApp}>
+                <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+              </Stack.Protected>
+              {/* Open from the sign-in page too, before there is an account. */}
+              <Stack.Screen name="privacy" options={{ headerShown: true, title: 'Privacy' }} />
+              <Stack.Screen name="terms" options={{ headerShown: true, title: 'Terms' }} />
+            </Stack>
+          </ThemeProvider>
+        </GestureHandlerRootView>
+      )}
+      <Launch start={shown} />
+    </>
   );
 }

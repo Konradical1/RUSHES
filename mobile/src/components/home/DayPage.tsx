@@ -11,6 +11,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Caps, Glow, Grain, Poster, Shade, Streak, StyleTag } from '@/components/film';
+import { Wordmark } from '@/components/brand';
 import { Action, shareReel, type Insets } from '@/components/home/ReelPage';
 import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
 import { Avatar, BigWords, Button, Countdown, Press, Text, useNow } from '@/components/ui';
@@ -137,13 +138,13 @@ const breathe = {
 } as const;
 
 /** The wordmark (or, over your reel, what it is), the streak, and your avatar, which opens Profile. */
-function TopBar({ words = ['rushes.'] }: { words?: string[] }) {
+function TopBar({ words }: { words?: string[] }) {
   const { me, user } = useStore();
   // Your card arrives with your profile; until then your name and the default colour stand in.
   const you = user(me.id) ?? { username: me.username, color: defaultChannel, streak: 0 };
   return (
     <View style={s.top}>
-      <BigWords words={words} variant="displaySmall" />
+      {words ? <BigWords words={words} variant="displaySmall" /> : <Wordmark width={124} launch />}
       <View style={s.topRight}>
         {you.streak > 0 && <Streak days={you.streak} />}
         <Press onPress={() => router.push('/profile')} accessibilityLabel="Profile" style={s.hit}>

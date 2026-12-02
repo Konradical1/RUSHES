@@ -56,9 +56,9 @@ const yearsOld = (born: Date, now = new Date()) =>
 /**
  * Eight pages on one screen: what RUSHES is, age, sign in, username, the last 7 days, style, consent and the first
  * reel being made, then the reel and friends. A page change is a cut: the new page is simply there and its button can
- * be pressed from the first frame; only its picture lands. The first page is the one exception: it opens with the dot
- * alone becoming the name (Opening). The orange dot is the full stop of the big words, the caret of the name field and
- * the mascot: it blinks, hops and buzzes. Where the user is lives in me.onboardingPage, so a relaunch comes back to
+ * be pressed from the first frame; only its picture lands. The first page (Opening) is where the launch animation
+ * lands the wordmark. The orange dot is the logo's, the full stop of the big words, the caret of the name field and
+ * the mascot: it hops and buzzes. Where the user is lives in me.onboardingPage, so a relaunch comes back to
  * the same page; the effects below move a signed-out user back to sign in and a returning one (who already has a
  * profile) to Home.
  */

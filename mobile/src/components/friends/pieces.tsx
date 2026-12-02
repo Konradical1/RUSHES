@@ -17,7 +17,7 @@ export const useStackedRows = () => useWindowDimensions().fontScale >= 1.5;
 // under it (53 pt there). The display cap is for big words on screens that cannot scroll; these screens scroll.
 const HEADING_SCALE = 58 / 22;
 
-/** A section heading: TikTok Sans, lowercase, with a quiet count after it when there is one (5, "2 of 7"). */
+/** A section heading: the display face, lowercase, with a quiet count after it when there is one (5, "2 of 7"). */
 export function Heading({ children, count }: { children: string; count?: number | string }) {
   return (
     <View accessible accessibilityRole="header" accessibilityLabel={count === undefined ? children : `${children}, ${count}`} style={s.heading}>

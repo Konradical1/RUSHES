@@ -12,7 +12,7 @@ import { reelTime } from '@/data/store';
 import type { User } from '@/data/types';
 import { tap } from '@/lib/feedback';
 import { formatCountdown } from '@/lib/time';
-import { DISPLAY_MAX_SCALE, displayType, light, motion, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
+import { DISPLAY_MAX_SCALE, displayLine, displayType, light, motion, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
 
 const isDisplay = (v: TypeVariant) => v.startsWith('display');
 
@@ -21,7 +21,7 @@ const isDisplay = (v: TypeVariant) => v.startsWith('display');
 type TextProps = RNTextProps & { variant?: TypeVariant; color?: ColorToken };
 
 /**
- * Themed text. Display variants are TikTok Sans, capped at 1.15x Dynamic Type, and set with `displayType`: a line
+ * Themed text. Display variants are Nunito Black, capped at 1.15x Dynamic Type, and set with `displayType`: a line
  * tall enough that glyph tops are never clipped, pulled back up by a negative top margin. For a display size off
  * the scale pass `style={{ fontSize }}`; a `marginTop` in `style` is added to the built-in one. Other variants are
  * SF Pro and scale freely.
@@ -198,18 +198,17 @@ export function BigWords({ words, variant = 'display', size, dot, mascot, style 
 
 // ---------- Dot ----------
 
-/** Something for the dot to do: blink like a record light, hop, or buzz with two rings. */
-export type Mascot = 'rec' | 'hop' | 'buzz';
+/** Something for the dot to do: hop, or buzz with two rings. */
+export type Mascot = 'hop' | 'buzz';
 
-// TikTok Sans Bold's full stop, in em: its advance, and the dot in it, 0.052 in from either side.
-const STOP = { advance: 0.285, dot: 0.18, side: 0.052 };
+// Nunito Black's full stop, in em: its advance, and the dot in it, 0.038 in from either side.
+const STOP = { advance: 0.272, dot: 0.195, side: 0.038 };
 
 // Each step of a loop: how long it takes, where it ends, its curve. The loops are 1.5 s (Mascot.dc.html).
 type Step = [ms: number, to: number, easing?: WithTimingConfig['easing']];
 const loop = (steps: Step[]) =>
   withRepeat(withSequence(...steps.map(([duration, to, easing = Easing.linear]) => withTiming(to, { duration, easing }))), -1);
 
-const REC: Step[] = [[750, 1], [90, 0.15], [330, 0.15], [90, 1], [240, 1]];
 // The hop: ms, lift in em, width, height, curve. Squash, up stretched, down, squashed on landing, round again, rest.
 const HOP: [number, number, number, number, WithTimingConfig['easing']][] = [
   [120, 0, 1.25, 0.7, Easing.bezier(0.3, 0.6, 0.4, 1)],
@@ -230,7 +229,7 @@ type DotProps = {
 };
 
 /**
- * The full stop as a view, so it can move: the size of TikTok Sans Bold's and on the same baseline. Put it at the end
+ * The full stop as a view, so it can move: the size of Nunito Black's and on the same baseline. Put it at the end
  * of a row with its words, aligned to the bottom. Still with Reduce Motion.
  */
 export function Dot({ size, line, color, mascot, style }: DotProps) {
@@ -240,13 +239,11 @@ export function Dot({ size, line, color, mascot, style }: DotProps) {
   const wide = useSharedValue(1);
   const tall = useSharedValue(1);
   const shake = useSharedValue(0);
-  const lit = useSharedValue(1);
   const ring1 = useSharedValue(0);
   const ring2 = useSharedValue(0);
   const act = reduced ? undefined : mascot;
 
   useEffect(() => {
-    if (act === 'rec') lit.set(loop(REC));
     if (act === 'hop') {
       lift.set(loop(HOP.map(([ms, y, , , e]): Step => [ms, y * size, e])));
       wide.set(loop(HOP.map(([ms, , x, , e]): Step => [ms, x, e])));
@@ -260,12 +257,11 @@ export function Dot({ size, line, color, mascot, style }: DotProps) {
     // Setting a value stops its loop.
     return () => {
       [lift, shake, ring1, ring2].forEach((v) => v.set(0));
-      [wide, tall, lit].forEach((v) => v.set(1));
+      [wide, tall].forEach((v) => v.set(1));
     };
   }, [act, size]);
 
   const moving = useAnimatedStyle(() => ({
-    opacity: lit.get(),
     transform: [{ translateX: shake.get() }, { translateY: lift.get() }, { scaleX: wide.get() }, { scaleY: tall.get() }],
   }));
   const spread1 = useAnimatedStyle(() => ({ opacity: 0.9 * (1 - ring1.get()), transform: [{ scale: 1 + 3.2 * ring1.get() }] }));
@@ -274,14 +270,14 @@ export function Dot({ size, line, color, mascot, style }: DotProps) {
   const d = STOP.dot * size;
   const disc = { position: 'absolute', left: STOP.side * size, width: d, height: d, borderRadius: d / 2 } as const;
   const fill = color ?? colors.accent;
-  // The font is 1.3 em tall, centred in its line, with the baseline 0.3 em above its foot; the dot dips 0.005 em below.
-  const above = (line - 1.3 * size) / 2 + 0.295 * size;
+  // The font's own line is centred in the line it is given; the dot dips 0.006 em below the baseline.
+  const above = (line - displayLine.height * size) / 2 + (displayLine.below - 0.006) * size;
   return (
     <Animated.View style={[{ width: STOP.advance * size, height: d, marginBottom: above }, style]}>
       {act === 'buzz' && [spread1, spread2].map((spread, i) => (
         <Animated.View key={i} style={[disc, { borderWidth: 2, borderColor: fill }, spread]} />
       ))}
-      <Animated.View style={[disc, { backgroundColor: fill }, act === 'rec' && [s.rec, { shadowColor: fill }], moving]} />
+      <Animated.View style={[disc, { backgroundColor: fill }, moving]} />
     </Animated.View>
   );
 }
@@ -325,9 +321,9 @@ export function useNow() {
   return now;
 }
 
-// Box widths in em. TikTok Sans's widest digit ('4') is 0.647 em, so no digit is squeezed and none moves its neighbours.
-const DIGIT = 0.66;
-const COLON = 0.3;
+// Box widths in em. Every Nunito Black digit is 0.6 em wide, so none is squeezed and none moves its neighbours.
+const DIGIT = 0.62;
+const COLON = 0.28;
 /** Digits stand 0.72 em above the baseline and nothing hangs below it, so this is the whole height of the ink. */
 const DIGIT_HEIGHT = 0.74;
 
@@ -379,10 +375,10 @@ export function Countdown({ to, size, width, color }: CountdownProps) {
       ? `${plural(Math.ceil(left / 1000), 'second')} left`
       : `${mins >= 60 ? `${plural(Math.floor(mins / 60), 'hour')} ` : ''}${plural(mins % 60, 'minute')} left`;
 
-  // The line is 1.3 em so nothing is clipped. Two negative margins leave a box as tall as the digits with the
+  // The line is the font's own height so nothing is clipped. Two negative margins leave a box as tall as the digits with the
   // baseline on its bottom edge. (A fixed height on the box instead would cut the line short and shave the bottoms.)
   const set = displayType(fs);
-  const baseline = (set.lineHeight - 1.3 * fs) / 2 + fs;
+  const baseline = (set.lineHeight - displayLine.height * fs) / 2 + displayLine.above * fs;
   const glyph = {
     ...set, letterSpacing: 0, color: color ?? colors.accentText,
     marginTop: Countdown.height(fs) - baseline, marginBottom: baseline - set.lineHeight,
@@ -420,7 +416,6 @@ const s = StyleSheet.create({
   label: { fontSize: type.body.fontSize, lineHeight: type.body.lineHeight, fontWeight: '600', textAlign: 'center' },
   words: { flexDirection: 'row', flexWrap: 'wrap' },
   dotted: { flexDirection: 'row', alignItems: 'flex-end' },
-  rec: { shadowOpacity: 0.8, shadowRadius: 9, shadowOffset: { width: 0, height: 0 } },
   row: { flexDirection: 'row' },
   centre: { alignItems: 'center' },
 });

@@ -11,6 +11,7 @@ module.exports = {
     slug: 'rushes',
     version: '1.0.0',
     orientation: 'portrait',
+    // The logo on cream; iOS also gets a dark one (ink ground, cream wink).
     icon: './assets/images/icon.png',
     scheme: 'rushes',
     userInterfaceStyle: 'automatic',
@@ -18,6 +19,7 @@ module.exports = {
       bundleIdentifier: 'com.konradfischer.rushes',
       supportsTablet: false,
       usesAppleSignIn: true,
+      icon: { light: './assets/images/icon.png', dark: './assets/images/icon-dark.png' },
       infoPlist: { ITSAppUsesNonExemptEncryption: false },
       privacyManifests: {
         NSPrivacyAccessedAPITypes: [
@@ -37,9 +39,11 @@ module.exports = {
       [
         'expo-splash-screen',
         {
-          backgroundColor: '#14110F',
-          image: './assets/images/dot.png',
-          imageWidth: 28,
+          // The logo, 124 pt wide, on the theme's ground: the launch animation starts as this picture (SPLASH in brand.tsx).
+          backgroundColor: '#F6EFE4',
+          image: './assets/images/splash.png',
+          imageWidth: 124,
+          dark: { backgroundColor: '#14110F', image: './assets/images/splash-dark.png' },
         },
       ],
       [

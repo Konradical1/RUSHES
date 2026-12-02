@@ -38,28 +38,30 @@ export const defaultChannel = '#A69E94';
  */
 export const statusBar = (style: 'light' | 'dark' | 'auto') => (isRunningInExpoGo() ? {} : { statusBarStyle: style });
 
-/** `display`: TikTok Sans Bold (big words, countdown, titles on posters). `billing`: League Gothic (words printed on a poster). */
-export const fonts = { display: 'TikTokSans-Bold', billing: 'LeagueGothic-Regular' } as const;
+/** `display`: Nunito Black (big words, countdown, titles on posters). `billing`: League Gothic (words printed on a poster). */
+export const fonts = { display: 'Nunito-Black', billing: 'LeagueGothic-Regular' } as const;
+/** Nunito Black's own line in em: its top above the baseline, its foot below. The dot and the countdown are placed by it. */
+export const displayLine = { above: 1.011, below: 0.353, height: 1.364 } as const;
 
 /**
- * TikTok Sans at any size, safe from clipping. The font's own line is 1.3 em, and iOS shaves the glyph tops of any
- * line set shorter, so the line is 1.3 em and a negative top margin pulls the words back up to where a 1 em line
+ * The display face at any size, safe from clipping. The font's own line is 1.364 em, and iOS shaves the glyph tops of
+ * any line set shorter, so the line is 1.37 em and a negative top margin pulls the words back up to where a 1 em line
  * would put them (stacked lines come out about 0.98 em apart). `scale` is the Dynamic Type multiplier in effect, so
  * the margin grows with the text. Put the result on a Text; the Text and BigWords primitives already do.
  */
 export const displayType = (fontSize: number, scale = 1) => ({
   fontFamily: fonts.display,
   fontSize,
-  lineHeight: Math.ceil(fontSize * 1.3),
+  lineHeight: Math.ceil(fontSize * 1.37),
   letterSpacing: -fontSize / 64,
-  marginTop: -Math.round(fontSize * scale * 0.33),
+  marginTop: -Math.round(fontSize * scale * 0.39),
 });
 
-/** Font size, line height and tracking in pt. Display sizes use TikTok Sans; the rest use SF Pro. */
+/** Font size, line height and tracking in pt. Display sizes use Nunito Black; the rest use SF Pro. */
 export const type = {
-  display: { fontSize: 64, lineHeight: 84, letterSpacing: -1 },
-  displayMedium: { fontSize: 48, lineHeight: 63, letterSpacing: -1 },
-  displaySmall: { fontSize: 34, lineHeight: 45, letterSpacing: -0.5 },
+  display: { fontSize: 64, lineHeight: 88, letterSpacing: -1 },
+  displayMedium: { fontSize: 48, lineHeight: 66, letterSpacing: -1 },
+  displaySmall: { fontSize: 34, lineHeight: 47, letterSpacing: -0.5 },
   title: { fontSize: 22, lineHeight: 28, letterSpacing: 0 },
   body: { fontSize: 17, lineHeight: 22, letterSpacing: 0 },
   subhead: { fontSize: 15, lineHeight: 20, letterSpacing: 0 },

@@ -349,7 +349,7 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     graph.push(`[cat]fade=t=out:st=${sec(Math.max(0, tl.total - 0.6))}:d=0.6[faded]`); // no fade in: a black first frame is a black thumbnail
     last = 'faded';
   }
-  // Dress layers under the captions, then the captions, the speakers' pictures, and the layers that go over everything.
+  // Dress layers under the captions, then the speakers' pictures, the captions, and the layers that go over everything.
   const dress = over => layers.forEach((l, i) => {
     if (!!l.over !== over) return;
     const k = add('-framerate', String(FPS), '-i', l.sp.pattern);
@@ -357,6 +357,13 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     last = `lo${i}`;
   });
   dress(false);
+  // A speaker's picture while they talk: lower corner, under the captions (a picture made large with look.face.height must not hide them) and above the app's own buttons.
+  (tl.faces ?? []).forEach((f, i) => {
+    const sp = pics[f.file], k = add('-framerate', String(FPS), '-i', sp.pattern);
+    graph.push(...overlay(sp, k, last, `fo${i}`, { x: f.side ? W - sp.w : 0, y: Math.max(0, H - (look.face?.feet ?? 300) - sp.h), t0: f.t0, t1: f.t1 })); // look.face.height sets the size
+    last = `fo${i}`;
+  });
+
   const tf = look.textFade ?? 0.18;
   cards.forEach((c, i) => {
     // Each card is fed only for the frames it is visible. The next group of a line replaces it on the same frame (a hard swap);
@@ -365,13 +372,6 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     const k = add('-framerate', String(FPS), '-i', c.pattern);
     graph.push(...overlay(c, k, last, `o${i}`, { x: c.x, y: c.y, t0: c.t0, t1: c.t1, fadeOut: swapped || c.t1 >= tl.total - 0.01 ? 0 : tf }));
     last = `o${i}`;
-  });
-
-  // A speaker's picture while they talk: lower corner, under the caption line and above the app's own buttons.
-  (tl.faces ?? []).forEach((f, i) => {
-    const sp = pics[f.file], k = add('-framerate', String(FPS), '-i', sp.pattern);
-    graph.push(...overlay(sp, k, last, `fo${i}`, { x: f.side ? W - sp.w : 0, y: Math.max(0, H - (look.face?.feet ?? 300) - sp.h), t0: f.t0, t1: f.t1 })); // look.face.height sets the size
-    last = `fo${i}`;
   });
   dress(true);
 

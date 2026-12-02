@@ -8,6 +8,8 @@ cache/
 **/assets/characters-local/
 # a genre's sounds are made by ffmpeg from the recipe in its genre file on first use
 **/assets/genres/**/*.wav
+# music whose site forbids re-posting the bare file: engine/tools/get-music.sh fetches it
+**/assets/music/local/
 
 # local only
 docs/video-transcripts-local/

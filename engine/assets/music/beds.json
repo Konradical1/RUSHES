@@ -11,7 +11,42 @@
   "nature": {"file": "morning-mood.m4a", "bpm": 0, "start": 0, "credit": "Grieg, Peer Gynt Suite No. 1, \"Morning Mood\", Musopen Symphony recording, public domain"},
   "quandale": {"file": "spazzmatica-polka.m4a", "bpm": 140, "start": 0.023, "credit": "\"Spazzmatica Polka\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
   "roast": {"file": "vicious.m4a", "bpm": 80, "start": 0.023, "credit": "\"Vicious\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
-  "fight": {"file": "run-amok.m4a", "bpm": 148, "start": 1.66, "credit": "\"Run Amok\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
-  "mission": {"file": "cipher.m4a", "bpm": 150, "start": 13.62, "credit": "\"Cipher\" by Kevin MacLeod (incompetech.com), CC BY 4.0"},
-  "truecrime": {"file": "investigations.m4a", "bpm": 95, "start": 0.035, "credit": "\"Investigations\" by Kevin MacLeod (incompetech.com), CC BY 4.0"}
+  "truecrime": [
+    {"file": "local/intervention-no-melody.m4a", "bpm": 100, "start": 0.012, "credit": "\"Intervention (No Piano Melody)\" by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)"},
+    {"file": "under-suspicion.m4a", "bpm": 131, "start": 0.255, "credit": "\"Under Suspicion\" by Lee Rosevere, from Music For Podcasts - Serious, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), freemusicarchive.org (edited)"},
+    {"file": "making-the-connections.m4a", "bpm": 0, "start": 0, "credit": "\"Making the Connections\" by Lee Rosevere, from Music For Podcasts - Serious, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), freemusicarchive.org (edited)"},
+    {"file": "systematic.m4a", "bpm": 87.5, "start": 0.157, "credit": "\"Systematic\" by Lee Rosevere, from Music For Podcasts - Serious, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), freemusicarchive.org (edited)"},
+    {"file": "local/anabasis-i.m4a", "bpm": 0, "start": 0, "credit": "'Anabasis I' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)"},
+    {"file": "local/the-waster.m4a", "bpm": 0, "start": 0, "rare": true, "credit": "'The Waster' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)"}
+  ],
+  "mission": [
+    {"file": "funk-trunk.m4a", "bpm": 100, "start": 0, "credit": "\"Funk Trunk\" by Ketsa (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
+    {"file": "funky-miami.m4a", "bpm": 107, "start": 0, "credit": "\"Funky Miami\" by John Bartmann (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
+    {"file": "chernobyl-instrumental.m4a", "bpm": 79, "start": 0.006, "credit": "\"Chernobyl Instrumental\" by Kontext (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
+    {"file": "tension.m4a", "bpm": 80, "start": 0.197, "credit": "\"Tension\" by 1000Handz.com x Coba Beats (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
+    {"file": "hold-the-ace.m4a", "bpm": 90, "start": 0.023, "credit": "\"Hold the Ace\" by Mr Smith (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
+    {"file": "crime.m4a", "bpm": 100, "start": 0.313, "credit": "\"Crime\" by HoliznaCC0 (freemusicarchive.org), CC0"}
+  ],
+  "reality": [
+    {"file": "airplane-mode.m4a", "bpm": 89.5, "start": 0.012, "credit": "Music - \"Airplane Mode\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
+    {"file": "local/green-daze.m4a", "bpm": 95, "start": 0.592, "credit": "Music - \"Green Daze\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
+    {"file": "swansong.m4a", "bpm": 85, "start": 0.615, "credit": "Music - \"Swansong\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
+    {"file": "with-no-goodbye.m4a", "bpm": 159, "start": 0.18, "credit": "Music - \"With No Goodbye\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
+    {"file": "cherubs.m4a", "bpm": 82.5, "start": 0.279, "credit": "Music - \"Cherubs\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
+    {"file": "local/yeah-yeah-yeah.m4a", "bpm": 156, "start": 0.151, "credit": "Music - \"Yeah Yeah Yeah (Long)\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"}
+  ],
+  "fight": [
+    {"file": "local/big-boi-pants.m4a", "bpm": 77, "start": 0.488, "credit": "Music - \"Big Boi Pants\" by Shane Ivers, Silverman Sound (https://www.silvermansound.com) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
+    {"file": "local/beat-symphony.m4a", "bpm": 109.5, "start": 0.035, "credit": "Music - \"Beat Symphony\" by Shane Ivers, Silverman Sound (https://www.silvermansound.com) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
+    {"file": "mars.m4a", "bpm": 0, "start": 0, "rare": true, "credit": "Music - Holst, \"Mars, the Bringer of War\" (The Planets), performed by TMO Orchestra. Recording by Gyeonggi Arts Center Grand Theater / TMO Orchestra (https://www.youtube.com/watch?v=losG9W_PUHc, via Wikimedia Commons) · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ · Edited"},
+    {"file": "local/juggernaut.m4a", "bpm": 0, "start": 0, "credit": "'Juggernaut' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)"},
+    {"file": "local/rock-energy-v2.m4a", "bpm": 150, "start": 0, "credit": "Music - \"Rock Energy V2\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
+    {"file": "local/seismic.m4a", "bpm": 137, "start": 0.041, "rare": true, "credit": "Music - \"Seismic\" by Shane Ivers, Silverman Sound (https://www.silvermansound.com) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"}
+  ],
+  "timecards": [
+    {"file": "honolulu-march.m4a", "bpm": 123, "start": 0, "credit": "\"Honolulu March\", Pale K. Lua and David K. Kaili (Hawaiian guitar duet). Victor 17710, matrix B-15527-1, recorded 18 December 1914. Public domain (US sound recording published before 1923). Library of Congress, National Jukebox. https://www.loc.gov/item/jukebox-11881/ (file via https://archive.org/details/loc-jukebox-11881-honolulu-march)"},
+    {"file": "medley-of-hornpipes.m4a", "bpm": 86, "start": 0, "credit": "\"Medley of Hornpipes\" (Rights of Man; Liverpool; Fisher's Hornpipe), John J. Kimmel (accordion, with piano). Columbia A1977, matrix 46263-2, recorded 11 December 1915. Public domain (US sound recording published before 1923). Library of Congress, National Jukebox. https://www.loc.gov/item/jukebox-652831/ (file via https://archive.org/details/loc-jukebox-652831-medley-of-hornpipes)"},
+    {"file": "hula-medley.m4a", "bpm": 129, "start": 0, "credit": "\"Hula Medley\", Pale K. Lua and David K. Kaili (Hawaiian guitar duet). Victor 17774, matrix B-15576-1, recorded 7 January 1915. Public domain (US sound recording published before 1923). Library of Congress, National Jukebox. https://www.loc.gov/item/jukebox-12036/ (file via https://archive.org/details/loc-jukebox-12036-hula-medley)"},
+    {"file": "wailana-waltz.m4a", "bpm": 136, "start": 0, "rare": true, "credit": "\"Wailana Waltz (Drowsy Waters)\" by Jack Ailau, played by Pale K. Lua and David K. Kaili (Hawaiian guitar duet). Victor 17767, matrix B-15583-2, recorded 12 January 1915, issued June 1915. Public domain (US sound recording published before 1923). Library of Congress, National Jukebox. https://www.loc.gov/item/jukebox-12047/ (file via https://archive.org/details/loc-jukebox-12047-wailana-waltz)"}
+  ]
 }

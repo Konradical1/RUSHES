@@ -18,7 +18,7 @@ const CUT_OFF = /[—–-]\s*$/; // how the writer marks an interrupted line (th
 // Whole frames a shot gets, counted from the start of the reel so rounding never adds up and cuts stay on their planned times.
 export const frameCount = (t0, dur) => Math.round((t0 + dur) * FPS) - Math.round(t0 * FPS);
 
-const X264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20'];
+export const X264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20'];
 export function encoder() {
   const pick = process.env.RUSHES_VENC || (process.platform === 'darwin' ? 'h264_videotoolbox' : 'libx264');
   if (pick === 'h264_videotoolbox') return ['-c:v', pick, '-b:v', '8M'];

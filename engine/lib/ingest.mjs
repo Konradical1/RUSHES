@@ -135,24 +135,29 @@ export const peaks = (series, min, n = 3, gap = 1.5) => series.filter(([, v]) =>
 // ponytail: tracks by box position only, so two faces that cross swap tracks. Faces smaller than 6% of the picture are skipped (their landmarks are noise).
 const SCALE = [0.08, 0.06, 0.03, 0.3, 0.5];
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : 0; };
-export function expressionPeaks(samples) {
+// The tracks themselves: one list of {t, cx, cy, v (the numbers after the box), i (the sample's index), box} per face (lib/cast.mjs uses them too).
+export function faceTracks(samples) {
   const tracks = [];
-  for (const { t, f } of samples) {
+  samples.forEach(({ t, f }, i) => {
     const taken = new Set();
     for (const face of f.filter(x => x[3] >= 0.06)) {
       const [x, y, w, h] = face, cx = x + w / 2, cy = y + h / 2;
       let tr = tracks.find(k => !taken.has(k) && t - k.at(-1).t <= 1 && Math.hypot(k.at(-1).cx - cx, k.at(-1).cy - cy) < 0.2);
       if (!tr) tracks.push(tr = []);
       taken.add(tr);
-      tr.push({ t, cx, cy, v: face.slice(4) });
+      tr.push({ t, cx, cy, v: face.slice(4), i, box: face.slice(0, 4) });
     }
-  }
-  const scored = tracks.filter(k => k.length >= 6).flatMap(k => {
+  });
+  return tracks;
+}
+export const expressionPeaks = samples => peaks(expressionScores(samples), 3);
+// [second, score] for every sample of every face followed long enough; lib/score.mjs uses the highest as a free funny signal.
+export function expressionScores(samples) {
+  return faceTracks(samples).filter(k => k.length >= 6).flatMap(k => {
     const mid = SCALE.map((_, j) => median(k.map(s => s.v[j])));
     const spread = SCALE.map((m, j) => Math.max(m, 1.48 * median(k.map(s => Math.abs(s.v[j] - mid[j])))));
     return k.map(s => [s.t, Math.hypot(...s.v.map((v, j) => Math.min(4, Math.abs(v - mid[j]) / spread[j])))]);
   });
-  return peaks(scored, 3);
 }
 
 // Sound labels worth telling the describer about (Apple's built-in sound classifier has about 300; everything else is dropped).
@@ -234,7 +239,9 @@ async function senseClip(item, base) {
     const files = (await readdir(dir)).sort().map(f => path.join(dir, f));
     const samples = lines(await exec(tool, ['faces', ...files], { timeout: 180_000, maxBuffer: 1 << 26 })).map((o, i) => ({ t: +(at[i] ?? i / fps).toFixed(2), f: o.faces }));
     item.faces = samples.map(s => ({ t: s.t, boxes: s.f.map(x => x.slice(0, 4)) }));
-    item.marks.faces = expressionPeaks(samples);
+    const scored = expressionScores(samples);
+    item.marks.faces = peaks(scored, 3);
+    item.marks.peak = +scored.reduce((m, s) => Math.max(m, s[1]), 0).toFixed(2); // how strongly the most changing face changed
     if (item.hasAudio) item.sounds = soundSpans(lines(await exec(tool, ['sound', wav], { timeout: 120_000, maxBuffer: 1 << 24 })));
   } catch { /* no faces or labels this time */ }
   if (item.sounds?.some(s => VOICE.test(s.label.replace(/ /g, '_')))) {
@@ -243,7 +250,7 @@ async function senseClip(item, base) {
     item.marks.speech = item.heard?.[0]?.t0 ?? null;
   } else if (item.sounds) item.heard = [];
 }
-const lines = r => r.stdout.trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
+export const lines = r => r.stdout.trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
 
 // MIRROR CHECK. Front cameras and some apps save footage flipped left to right, so every sign in it reads backwards.
 // Text recognition on the device (Apple Vision here, the same call the phone makes) only reads words that face the right way,
@@ -253,7 +260,7 @@ const lines = r => r.stdout.trim().split('\n').filter(Boolean).map(l => JSON.par
 const run = promisify(execFile), exec = (cmd, args, o) => run(cmd, args, { env: childEnv(), ...o }); // these read files from other people's phones too: no keys
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const built = {};
-const swiftTool = name => (built[name] ??= (async () => {
+export const swiftTool = name => (built[name] ??= (async () => {
   if (process.platform !== 'darwin') return null;
   const bin = path.join(ROOT, 'cache', name), src = path.join(ROOT, 'tools', `${name}.swift`);
   try { if ((await stat(bin)).mtimeMs >= (await stat(src)).mtimeMs) return bin; } catch { /* not built yet */ }

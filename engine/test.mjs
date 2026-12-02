@@ -609,6 +609,9 @@ assert.equal(+chatNeed(['no way', 'you will fall']).toFixed(3), +(0.15 + 0.25 + 
   // a clip with its own music: as the payoff the bed fades out under it and it plays; anywhere else it is turned down to 0.1
   const tuned = timeline(plan([B('They gather.', 'p1'), B('One of them plays.', 'v9'), B('It holds.', 'p3'), { say: '', text: '', hold: 3, shots: [{ item: 'v9', start: 10 }] }]), pRoll, [V(1.5), V(1.5), V(1), null], nat, null);
   assert.deepEqual([tuned.music.at(-1), tuned.shots[1].vol, tuned.shots.at(-1).vol], [{ t0: tuned.shots.at(-1).t0, t1: tuned.total, gain: 0, fade: 1 }, 0.1, 1]);
+  // a silent hook with its own music stays up and the bed ducks under it (the editor never mutes music that is the point of the clip)
+  const tunedHook = timeline(plan([{ say: '', text: '', hold: 2, shots: [{ item: 'v9', start: 0 }] }, B('One of them plays.', 'p1'), B('It holds.', 'p3')]), pRoll, [null, V(1.5), V(1)], nat, null);
+  assert.deepEqual([tunedHook.shots[0].vol, tunedHook.music[0]], [1, { t0: 0, t1: tunedHook.shots[0].dur, gain: 0.3 }]);
   // every text in the report: when it was up, for how long, and what it needed ('spoken' when the line reads it)
   const shown = pace(split, nat).texts.find(x => x.kind === 'chat');
   assert.deepEqual([shown.at, shown.up, shown.need], [+chatAt.t0.toFixed(2), +chatAt.dur.toFixed(2), +need.toFixed(2)]);

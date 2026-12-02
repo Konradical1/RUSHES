@@ -257,16 +257,17 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
     if (spoken && (tail >= 2 || tune(last)) && it.hasAudio) last.loudAt = Math.max(0, spoken.t0 + spoken.dur - last.t0);
   }
   t += tail;
-  // Sound staging. Music ducks under the hook clip's own sound, and stops dead for about a second when the payoff starts. A payoff with its
-  // own music has the bed fade out under it instead; a clip with music anywhere else plays at 0.1 under the bed.
-  const music = [];
-  if (n > 1 && !vo[0] && heard(shots[0]) && !tune(shots[0])) music.push({ t0: 0, t1: shots[0].dur, gain: 0.3 });
+  // Sound staging. Music ducks under a silent hook clip's own sound (its own music too: that is the point of the clip), and stops dead for
+  // about a second when the payoff starts. A payoff with its own music has the bed fade out under it instead; a clip with music anywhere
+  // else (under the narrator, or in the middle) plays at 0.1 under the bed.
+  const music = [], silentHook = s => s.hook && !vo[0];
+  if (n > 1 && !vo[0] && heard(shots[0])) music.push({ t0: 0, t1: shots[0].dur, gain: 0.3 });
   if (n > 1 && tune(last)) music.push({ t0: payoffAt, t1: t, gain: 0, fade: 1 });
   else {
     if (look.musicStop && n > 1 && heard(last)) music.push({ t0: payoffAt, t1: payoffAt + snap(1, 0.8), gain: 0 });
     if (last.loudAt != null) music.push({ t0: last.t0 + last.loudAt, t1: t, gain: 0.4 });
   }
-  for (const s of shots) if (tune(s) && !(s === last && n > 1)) s.vol = Math.min(s.vol ?? look.clipVol, 0.1);
+  for (const s of shots) if (tune(s) && !(s === last && n > 1) && !silentHook(s)) s.vol = Math.min(s.vol ?? look.clipVol, 0.1);
   // A riser: one bar of rising noise that ends exactly on the cut into the payoff.
   const rise = look.riser && riser && n > 2 && payoffAt - shots[0].dur >= 1 ? { t1: payoffAt, dur: Math.min(Math.max(unit * 4 || 1.6, 1), 2, payoffAt - shots[0].dur) } : null;
   // Overload: on top of the written cues, an effect roughly every second, cycling through everything the style owns.

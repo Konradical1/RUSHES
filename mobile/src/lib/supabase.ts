@@ -1,7 +1,7 @@
 // The one Supabase client. The session lives in AsyncStorage, so a relaunch stays signed in. Config comes from
 // mobile/.env (see .env.example); the anon key is public by design, the rows are guarded by RLS.
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createClient, processLock } from '@supabase/supabase-js';
+import { createClient } from '@supabase/supabase-js';
 import { AppState } from 'react-native';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -11,7 +11,7 @@ const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 export const configured = !!url && !!key;
 
 export const supabase = createClient(url || 'http://localhost', key || 'unset', {
-  auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false, lock: processLock },
+  auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false },
 });
 
 // The client cannot tell when a phone app is in front, so it is told: refresh tokens only while the app is open.

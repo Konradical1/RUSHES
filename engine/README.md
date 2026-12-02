@@ -117,7 +117,7 @@ Example lines in an outline go in quotes inside brackets (`("Tensions rise.")`) 
 ```
 A layer may instead be `tint('dim', { t0, t1 })`: a full-screen flash, dim, grey or vignette done by ffmpeg under every layer.
 
-`lib/dress.mjs` has the pieces, on `@napi-rs/canvas` (fonts: `TikTok Sans` and `League Gothic`, and every other font file in `assets/fonts/` under its own family name, each with its `<Family>-OFL.txt`: `Courier Prime` 400 and 700, `IBM Plex Sans Condensed` 500 and 600, `Passion One` 700 and 900, `Jost` any weight from 100 to 900 (one variable file), `Kaushan Script`, `Lilita One`, `Barlow Condensed` 600 and 700, `Londrina Solid` 900; a weight a family lacks gets its nearest): `text(str, st)` (textCanvas options plus `color: [top, bottom]` for a gradient and `shear` for a lean), `shear(canvas, k)`, `panel({ w, h, color, radius, border, borderColor })`, `bar({ w, h, from, to, frames, color, low, back, border, skew })` (a draining health bar, `{ frames }`), `counter({ from, to, frames, st, format })`, `typewriter(str, st, { cps })` (one line), `lowerThird({ title, sub, color, w })`, `stamp(str, { color, size, angle, rough })` (slams in), `plate(str, st, { fill, radius, tab, tabW })`, `inked(canvas, { seed, offset, dropout })`, `tint(kind, { t0, t1, amount })`, `stagger(parts, gap)`, `crowded(layers)`, `plainCard(card)`, and `createCanvas`, `loadImage`, `W`, `H`, `SAFE` (the area the apps leave clear: x 160-920, y 290-1250). The helpers that animate return `{ frames }` or `{ image, enter }`, so a layer is `{ ...stamp('CASE CLOSED'), x, y, t0, t1 }`.
+`lib/dress.mjs` has the pieces, on `@napi-rs/canvas` (fonts: `TikTok Sans` and `League Gothic`, and every other font file in `assets/fonts/` under its own family name, each with its `<Family>-OFL.txt`: `Courier Prime` 400 and 700, `IBM Plex Sans Condensed` 500 and 600, `Passion One` 700 and 900, `Jost` any weight from 100 to 900 (one variable file), `Kaushan Script`, `Lilita One`, `Barlow Condensed` 600 and 700, `Londrina Solid` 900; a weight a family lacks gets its nearest): `text(str, st)` (textCanvas options plus `color: [top, bottom]` for a gradient and `shear` for a lean), `shear(canvas, k)`, `panel({ w, h, color, radius, border, borderColor })`, `bar({ w, h, from, to, frames, color, low, back, border, skew })` (a draining health bar, `{ frames }`), `counter({ from, to, frames, st, format })` (18 frames by default), `typewriter(str, st, { cps })` (one line), `lowerThird({ title, sub, color, w })`, `stamp(str, { color, size, angle, rough })` (slams in), `plate(str, st, { fill, radius, tab, tabW })`, `inked(canvas, { seed, offset, dropout })`, `tint(kind, { t0, t1, amount })`, `stagger(parts, gap)`, `crowded(layers)`, `plainCard(card)`, and `createCanvas`, `loadImage`, `W`, `H`, `SAFE` (the area the apps leave clear: x 160-920, y 290-1250). The helpers that animate return `{ frames }` or `{ image, enter }`, so a layer is `{ ...stamp('CASE CLOSED'), x, y, t0, t1 }`.
 
 ### Motion and the kit
 
@@ -128,6 +128,50 @@ One thing moves at a time: `stagger(parts)` starts the parts of one graphic 2 fr
 `node tools/motion-demo.mjs` renders every entrance and exit with its name, a staggered graphic, then the tints, to `out/motion-demo.mp4` (free, about 8 s).
 
 The first version (`packs/`) won a blind contest between four joke formulas and still came out quirky and hard to follow on real viewing. It is kept for reference only.
+
+## Pacing
+
+Fast eyes, slow words: the picture may change every 2 to 4 s, the words come one stream at a time, and every text the story needs is up long enough to be read, with no other sentence spoken over it. `timeline()` in `lib/render.mjs` builds each beat to these rules and repairs what it can; `pace()` in `lib/pace.mjs` checks the finished reel, and the report says what is left. Nothing is fixed silently.
+
+| constant | value | what |
+|---|---|---|
+| `ENTER`, `GLANCE`, `DWELL` (`lib/text.mjs`) | 0.2, 0.5, 0.3 s | a text lands, is found, and stays after its last word is read |
+| `CPS`, `CPS_CAPS` | 15, 13 | characters read a second (capitals and display faces slower) |
+| `GLANCE_MIN` | 1.2 s | the least any text is up |
+| `SHOT_MIN`, `STILL_MIN` | 1.6, 1.2 s | a shot under a line or text; a silent photo (a music-led reel's plain photos may still flash by at 0.4) |
+| `PRE_PAYOFF`, `POST_PAYOFF` | 0.5, 1.2 s | quiet before the payoff's line, and after its last word |
+| `TALK_MAX` | 0.70 | the most of the reel the narrator talks (the karaoke and overload meme styles get 1) |
+| `REEL` (`lib/pace.mjs`) | 12 to 40 s | a finished reel; there is no target in between |
+| `GAP_MAX` | 0.9 s | the most air the talk repair puts between two lines |
+
+`readTime(text, { caps, typed })` is 0.2 + 0.5 + characters / 15 (13 in capitals) + 0.3, never under 1.2 s; typed text counts from its last letter. `glanceable(text)`: 16 characters and 3 words at most. `reads(line, text)`: 75 % of the text's words are in the line (a number word counts as its digit), so the voice reads it to the viewer and it needs no time of its own.
+
+A beat lasts the longest of its line with its breaths, the reading time of what it shows (a chat, a card's text, its label, its caption) and its picture's minimum (one shot per 1.6 s under a line; the rest are dropped). A silent beat keeps its `hold`, snapped to the music. A chat or card alone on screen stays its reading time and at most 1 s more. A wordless montage keeps every picture, 1.2 s each. The voice waits for a chat, a silent card's text and a required label that are too long to glance at, unless the line reads them out.
+
+A chat is a beat of its own: at most 2 bubbles and 80 characters ending on the last, or only the line the narrator quotes, each bubble landing once the one before it is read. An old plan with a chat among other shots is split (`ownBeats()`): the line stays with the part it reads (the chat when it quotes it, else the footage) and the other part is silent.
+
+The payoff gets 0.5 s of quiet before its line and at least 1.2 s after its last word, its clip playing on. When the narrator talks for more than the share, the gaps between lines open up to 0.9 s rather than any word going. Over 40 s the montage goes first, then silent holds come down to their minimum, then the least funny middle beat (never the hook, the set-up, a chat, a card, the payoff or the beat before it). Under 12 s the payoff plays on as long as its clip lasts. Reading time and the payoff's pauses are never cut. A clip with music in it (`clip_music: 'live'` or a `music` sound label) as the payoff has the bed fade out under it over 1 s; anywhere else it plays at 0.1 under the bed.
+
+Checks: before any voice, `planPace()` adds P1 to P5 to `lint()` (more middle beats than the roll carries, a long label under a line that says something else, more shots than the line has time for, a middle beat that is not a set-up, turn or montage), so the writer gets one rewrite. After the dress, `pace(tl, look)` runs T1 to T10: text up shorter than its reading time, a chat or card read while another line is spoken, a shot too short to take in, too much text at once, the talk share, the payoff's pauses, more than 4 impacts in one second (what lands within 2 frames of something else is one), the length, a line over `look.wpsMax` words a second (4.5) and a card left up much longer than it takes to read. The report has `pace_breaks` (also printed), `talk_share` and `texts`: every text with when it came (`at`), how long it was up (`up`) and what it needed (`need`, seconds or `spoken`).
+
+What a genre can use:
+
+| want | write |
+|---|---|
+| a silent beat that holds | `hold: 3` on the beat |
+| a silent card | `{ say: '', card: { kind: 'time', text: 'Two hours later' }, shots: [] }`: up its reading time in capitals, at least 1.5 s |
+| black | a silent card whose `drawCard` paints black (there is no black gap of its own) |
+| a montage | `role: 'montage'` on a silent beat of several shots (a silent beat of several pictures is one anyway) |
+| a label the voice waits for | `look.labelRead: 'required'` |
+| HUD furniture (bars, counters, clocks, tags) | `read: 'chrome'` on the layer: no reading time, not an impact |
+| text the story needs | `read: 'required'` on the layer: no other line may be spoken while it is read |
+| letters drawn one at a time without spaces | `Object.assign(canvas, { says: ['THE NEXT DAY'] })` (every canvas otherwise remembers what `fillText` drew on it, and passes it on when drawn onto another) |
+| another talk share | `look.talkMax: 0.6` (1 for none) |
+| a lower words-a-second cap | `look.wpsMax: 3` |
+| a say on the sound | `mix(tl, plan) { tl.shots.at(-1).vol = 1; }` on the style: after the timeline, before the cut |
+| a slower narrator | `voice: { speed: 0.9 }` reaches the local voice, ElevenLabs (0.7 to 1.2) and Fish when its own config sets no speed |
+
+`drawCard(card, ctx)` and `dress(ctx)` get the plan as the timeline cut it, so `ctx.plan.beats[s.b]` is a shot's own beat with chats split off. A style's `target` no longer trims a plan: the reel runs as long as its reading needs, from 12 to 40 s.
 
 ## Music
 

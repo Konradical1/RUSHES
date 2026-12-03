@@ -44,7 +44,7 @@
   "scripts": {
     "start": "expo start",
     "ios": "expo run:ios",
-    "test": "node --test src/lib/ src/components/making/ src/components/game/",
+    "test": "node --test src/lib/ src/components/making/ src/components/game/ src/components/style/",
     "typecheck": "tsc --noEmit"
   },
   "private": true

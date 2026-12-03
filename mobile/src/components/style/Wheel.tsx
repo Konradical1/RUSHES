@@ -1,12 +1,13 @@
 // The style pick's wheel: the style names in big lowercase words on a vertical, snapping wheel. The centred line is the
-// pick. The orange dot rides it as its bullet and hops to each new one; on "surprise me." the wink joins it, so the two
-// make the logo. Everything that follows the scroll runs on the UI thread, read from `pos` (the scroll in lines).
+// pick. The orange dot rides it as its bullet and hops to each new one (dot.ts: in a quick swipe it chases instead); on
+// "surprise me." the wink joins it, so the two make the logo. Everything that follows the scroll runs on the UI
+// thread, read from `pos` (the scroll in lines).
 import { Image } from 'expo-image';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, Text as RNText, StyleSheet, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import Animated, {
-  Easing, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useDerivedValue,
-  useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming, type SharedValue,
+  Easing, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useFrameCallback,
+  useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming, type FrameInfo, type SharedValue,
   type WithTimingConfig,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -14,51 +15,21 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { LOGO } from '@/components/brand-data';
 import { Caps, Glow } from '@/components/film';
+import { frameDt } from '@/components/game/parts';
 import { Text } from '@/components/ui';
 import type { Genre } from '@/data/types';
 import { select } from '@/lib/feedback';
 import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, fonts, motion, space, type, useTheme } from '@/theme';
+import { rest, shift, step, type Dot, type Geo } from './dot';
 
 /** Where the centred line sits, as a share of the wheel's height: above the middle, nearer the thumb, with room under it for the style's line. */
 export const CENTRE = 0.41;
 const FONT = 40; // a name's size before Dynamic Type
 const NOTHING = 'nothing picked: RUSHES chooses from your day.';
 
-// ---------- the dot's hop ----------
-
-const ARC = 200; // ms in the air
-const HOP_MS = ARC + 300; // and the landing, settled long before this
 const FACE_OUT = { duration: 150, easing: motion.ease };
 // On its own: a worklet that reads `motion` copies all of it, and its CSS easing cannot be copied.
 const OBJECT = motion.object;
-
-type Geo = { C: number; P: number; push: number; up: number; nudge: number; lift: number };
-
-/** How far a line `d` lines off the centre is moved off its place: the ones under it make room for the style's line. */
-function shift(d: number, g: Geo) {
-  'worklet';
-  return d > 0 ? g.push * Math.min(d, 1) : -g.up * Math.min(-d, 1);
-}
-
-/**
- * The dot, `ms` into a hop from `from` to line `i` with the wheel at `p`: its centre's height and its squash. In the
- * air it arcs over and stretches; then it lands squashed and rounds out with one small overshoot (the mock's numbers).
- * The line it lands on can still be moving, so it is aimed at wherever that line is now.
- */
-function pose(p: number, i: number, from: number, ms: number, g: Geo) {
-  'worklet';
-  const d = i - p;
-  const target = g.C + d * g.P + shift(d, g) + g.nudge;
-  if (ms < ARC) {
-    const u = ms / ARC;
-    const k = Math.sin(Math.PI * u);
-    const e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
-    return { y: from + (target - from) * e - g.lift * k, sx: 1 - 0.1 * k, sy: 1 + 0.16 * k };
-  }
-  const tau = (ms - ARC) / 1000;
-  const k = ms >= HOP_MS ? 0 : 0.3 * Math.exp(-tau * 14) * Math.cos(tau * 30);
-  return { y: target, sx: 1 + 0.8 * k, sy: 1 - k };
-}
 
 // ---------- the wink ----------
 
@@ -75,7 +46,7 @@ const EYE: Step[] = [[2745, 0], [225, 1, SPRING], [180, 1], [180, 0, motion.ease
  * The logo in two parts, `dot` pt tall: the dot, which hops and squashes, and the wink, shown while `whole` is 1. It
  * winks only while `on` (surprise me. is centred): on a style's line the wink is hidden, so its loop is stopped.
  */
-function Mascot({ dot, at, whole, on }: { dot: number; at: SharedValue<{ y: number; sx: number; sy: number }>; whole: SharedValue<number>; on: boolean }) {
+function Mascot({ dot, at, whole, on }: { dot: number; at: SharedValue<Dot>; whole: SharedValue<number>; on: boolean }) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
   const wink = useSharedValue(1);
@@ -141,9 +112,6 @@ export function Wheel({ genres, pos, height, at, onCentre }: WheelProps) {
   const reduced = useReducedMotion();
   const list = useAnimatedRef<Animated.ScrollView>();
   const last = useRef(at);
-  const idx = useSharedValue(at); // the line the dot is on, set with the hop so the two always agree
-  const from = useSharedValue(0);
-  const t = useSharedValue(HOP_MS); // ms into the dot's hop; HOP_MS at rest
   const whole = useSharedValue(at === 0 ? 1 : 0);
 
   const lines = [{ id: '', name: 'surprise me', color: colors.accent }, ...genres.map((g) => ({ id: g.id, name: g.name.toLowerCase(), color: g.color }))];
@@ -202,17 +170,23 @@ export function Wheel({ genres, pos, height, at, onCentre }: WheelProps) {
     () => Math.min(count - 1, Math.max(0, Math.round(pos.get()))),
     (i, was) => {
       if (was === null || i === was) return;
-      if (!reduced) {
-        from.set(pose(pos.get(), idx.get(), from.get(), t.get(), g).y); // from wherever it is now, mid-hop too
-        t.set(0);
-        t.set(withTiming(HOP_MS, { duration: HOP_MS, easing: Easing.linear }));
-      }
-      idx.set(i);
       whole.set(reduced ? withTiming(i === 0 ? 1 : 0, FACE_OUT) : i === 0 ? withSpring(1, OBJECT) : withTiming(0, FACE_OUT));
       scheduleOnRN(centred, i);
     },
   );
-  const dotAt = useDerivedValue(() => pose(pos.get(), idx.get(), from.get(), t.get(), g));
+  // The dot is stepped every frame from the scroll, never restarted, so a quick swipe cannot jerk it (see dot.ts).
+  const [start] = useState(() => rest(at, g, count));
+  const dotAt = useSharedValue(start);
+  const tick = useCallback(
+    (f: FrameInfo) => {
+      'worklet';
+      const was = dotAt.get();
+      const now = step(was, pos.get(), frameDt(f.timeSincePreviousFrame), g, count, reduced);
+      if (now !== was) dotAt.set(now);
+    },
+    [g, count, reduced],
+  );
+  useFrameCallback(tick);
   // The style's line shows only while the wheel rests on a line, so its words change out of sight.
   const settled = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - 5 * Math.abs(pos.get() - Math.round(pos.get()))) }));
 

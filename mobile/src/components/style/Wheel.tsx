@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, Text as RNText, StyleSheet, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import Animated, {
   Easing, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useFrameCallback,
-  useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming, type FrameInfo, type SharedValue,
+  useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming, type FrameInfo,
+  type SharedValue,
   type WithTimingConfig,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -28,6 +29,8 @@ const FONT = 40; // a name's size before Dynamic Type
 const NOTHING = 'nothing picked: RUSHES chooses from your day.';
 
 const FACE_OUT = { duration: 150, easing: motion.ease };
+const LINE_WAIT = 250; // ms at rest on a name before its line of words shows
+const LINE_IN = { duration: 180, easing: motion.ease };
 // On its own: a worklet that reads `motion` copies all of it, and its CSS easing cannot be copied.
 const OBJECT = motion.object;
 
@@ -187,8 +190,21 @@ export function Wheel({ genres, pos, height, at, onCentre }: WheelProps) {
     [g, count, reduced],
   );
   useFrameCallback(tick);
-  // The style's line shows only while the wheel rests on a line, so its words change out of sight.
-  const settled = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - 5 * Math.abs(pos.get() - Math.round(pos.get()))) }));
+  // The style's line waits until the wheel has rested on a name for a moment, then fades in: shown at once, it
+  // flashed up under every name a swipe passed and crowded the wheel. It goes as soon as the wheel moves off.
+  const shown = useSharedValue(0);
+  useAnimatedReaction(
+    () => {
+      const off = Math.abs(pos.get() - Math.round(pos.get()));
+      return off < 0.02 ? 1 : off > 0.2 ? -1 : 0; // resting, well off, or between (where it only dims)
+    },
+    (state, was) => {
+      if (state === was) return;
+      if (state === 1 && shown.get() === 0) shown.set(withDelay(LINE_WAIT, withTiming(1, LINE_IN)));
+      else if (state === -1) shown.set(0);
+    },
+  );
+  const settled = useAnimatedStyle(() => ({ opacity: shown.get() * Math.max(0, 1 - 5 * Math.abs(pos.get() - Math.round(pos.get()))) }));
 
   const genre = at > 0 ? genres[at - 1] : undefined;
   const line = at === 0 ? NOTHING : (genre?.line ?? '');

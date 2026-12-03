@@ -1,8 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
+import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Grain } from '@/components/film';
@@ -13,21 +13,43 @@ import { CONSENT, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
 import { MAX_ITEMS } from '@/lib/make';
 import { pickItems } from '@/lib/rules';
-import { FIXED_MAX_SCALE, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
+import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 const TOP = 48;
+const BUTTON = 56; // the main button's height
 
 /**
  * Pick a style, before every make: the style names as a wheel of big words, the centred one picked, its picture dimmed
  * behind. It always opens on "surprise me." with nothing picked, which lets the server choose ('auto'). The button
  * starts the make (asking for AI consent first if it was skipped) and hands over to the making screen without waiting.
- * Params: kind 'daily' (default) or 'remake'.
+ * It opens as Home turning into it: the stack dissolves Home away in a quarter of a second, and meanwhile this
+ * screen's button starts where Home's "Make my reel" was and springs out to its full width, as the title and the
+ * wheel settle up to size.
+ * Params: kind 'daily' (default) or 'remake'; from "x,y,width,height", the button on Home that opened it.
  */
 export default function StyleScreen() {
-  const params = useLocalSearchParams<{ kind?: string }>();
+  const params = useLocalSearchParams<{ kind?: string; from?: string }>();
   const kind = params.kind === 'remake' ? 'remake' : 'daily';
   const { genres, roll, me, setMe, makeReel } = useStore();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const reduced = useReducedMotion();
+  const foot = insets.bottom || space.xl;
+  // Where the button starts, off its own place: Home's button, or nowhere (a remake, a deep link, Reduce Motion).
+  const [x = space.side, y = height - foot - BUTTON, w = width - 2 * space.side] = reduced ? [] : (params.from?.split(',').map(Number) ?? []);
+  const enter = useSharedValue(reduced ? 1 : 0);
+  useEffect(() => {
+    enter.set(withSpring(1, motion.snap));
+  }, []);
+  const grow = useAnimatedStyle(() => {
+    const e = 1 - enter.get();
+    return {
+      marginLeft: e * (x - space.side),
+      marginRight: e * (width - space.side - x - w),
+      transform: [{ translateY: e * (y - (height - foot - BUTTON)) }],
+    };
+  });
+  const settle = useAnimatedStyle(() => ({ transform: [{ scale: 0.94 + 0.06 * enter.get() }] }));
   const pos = useSharedValue(0); // the wheel's scroll, in lines
   const [at, setAt] = useState(0); // the centred line: 0 is surprise me
   const [area, setArea] = useState<{ y: number; height: number } | null>(null);
@@ -81,6 +103,7 @@ export default function StyleScreen() {
     <OnVideo>
       <View style={s.page}>
         <Backdrop genres={genres} pos={pos} y={area && area.y + Math.round(area.height * CENTRE)} />
+        <Animated.View style={[s.body, settle]}>
         <View style={[s.top, { marginTop: insets.top }]}>
           <Close />
           {kind === 'remake' ? (
@@ -107,7 +130,8 @@ export default function StyleScreen() {
         >
           {area && <Wheel genres={genres} pos={pos} height={area.height} at={at} onCentre={setAt} />}
         </View>
-        <View style={[s.foot, { paddingBottom: insets.bottom || space.xl }]}>
+        </Animated.View>
+        <Animated.View style={[s.foot, { paddingBottom: foot }, grow]}>
           <Button
             title={picked ? `Go with ${picked.name}` : 'Surprise me'}
             onPress={me.aiConsentAt ? go : ask}
@@ -115,7 +139,7 @@ export default function StyleScreen() {
             disabled={!clips}
             accessibilityHint={picked ? 'Starts making your reel in this style' : 'RUSHES picks the style and starts making your reel'}
           />
-        </View>
+        </Animated.View>
         <Grain />
         {kind === 'daily' && <Review open={reviewing} onClose={() => setReviewing(false)} />}
       </View>
@@ -137,6 +161,7 @@ function Close() {
 
 const s = StyleSheet.create({
   page: { flex: 1, overflow: 'hidden', backgroundColor: videoChrome.bg },
+  body: { flex: 1 },
   top: { height: TOP, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.side },
   close: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   review: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.s },

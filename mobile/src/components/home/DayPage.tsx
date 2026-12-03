@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useIsFocused } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   AccessibilityInfo, FlatList, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance,
 } from 'react-native';
@@ -111,6 +111,13 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
   const viewer = height - insets.top - TOP - space.xs - strip - cast - BUTTON - insets.bottom - 4 * space.l;
   const glow = width * 1.2;
   const early = isEarly(clock.to);
+  // The style pick opens by growing its button out of this one, so it is told where this one is on the screen.
+  const action = useRef<ComponentRef<typeof View>>(null);
+  const pick = () => {
+    const r = action.current?.getBoundingClientRect();
+    const from = r && [r.x, r.y, r.width - BUTTON - space.m, r.height].map(Math.round).join(',');
+    router.navigate({ pathname: '/style', params: from ? { from } : {} });
+  };
 
   return (
     <View style={[s.page, { height, backgroundColor: colors.bg, paddingTop: insets.top }]}>
@@ -131,7 +138,7 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
         <Ahead height={strip} making={making} awake={awake} onClock={setClock} />
       </Roll>
       {making ? <MakingNote height={cast} /> : <Friends height={cast} friendsBelow={friendsBelow} />}
-      <View style={s.action}>
+      <View ref={action} style={s.action}>
         {/* navigate, not push: a second tap before the next screen is up finds it there instead of opening another. */}
         {making ? (
           <Button
@@ -150,7 +157,7 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
         ) : (
           <Button
             title={early ? 'Make it early' : 'Make my reel'}
-            onPress={() => router.navigate('/style')}
+            onPress={pick}
             disabled={!roll.items.length}
             accessibilityHint="Pick a style first"
             style={s.grow}

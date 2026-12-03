@@ -97,7 +97,9 @@ function firstFrame(video: number | string) {
         }
       });
     })
-      .then(() => player.generateThumbnailsAsync(0, { maxWidth: 360 }))
+      // Home's big picture is about 1000 px wide on a 3x phone. ponytail: one full-size frame per video, kept for the
+      // session (about 8 MB each); make a small one for thumbnails too if a day of many videos shows up in memory.
+      .then(() => player.generateThumbnailsAsync(0, { maxWidth: 1080 }))
       .then(([t]) => t ?? null, () => null)
       .finally(() => player.release());
     frames.set(video, frame);

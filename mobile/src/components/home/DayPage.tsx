@@ -1,25 +1,27 @@
 import { Image } from 'expo-image';
 import { router, useIsFocused } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  AccessibilityInfo, ActionSheetIOS, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View,
+  AccessibilityInfo, FlatList, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance,
 } from 'react-native';
 import Animated, {
-  interpolate, LayoutAnimationConfig, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming,
+  LayoutAnimationConfig, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring,
 } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Line } from 'react-native-svg';
+import { scheduleOnRN } from 'react-native-worklets';
 
-import { Caps, Glow, Grain, Poster, Shade, Streak, StyleTag } from '@/components/film';
+import { ClipImage } from '@/components/ClipImage';
+import { Caps, Glow, Grain, Shade, Streak, StyleTag } from '@/components/film';
 import { Wordmark } from '@/components/brand';
 import { Action, shareReel, type Insets } from '@/components/home/ReelPage';
-import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
+import { ReelVideo } from '@/components/ReelVideo';
 import { Avatar, BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
-import { CONSENT, reelTime, useReels, useStore } from '@/data/store';
+import { reelTime, useReels, useStore } from '@/data/store';
 import type { Job, Reel, RollItem } from '@/data/types';
-import { land, pop, stamp, tap } from '@/lib/feedback';
-import { MAX_ITEMS } from '@/lib/make';
-import { isoDate, pickItems } from '@/lib/rules';
+import { land, stamp, tap } from '@/lib/feedback';
+import { useMaking } from '@/lib/making';
+import { isoDate } from '@/lib/rules';
 import { defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, type, useTheme, videoChrome } from '@/theme';
 
 type Props = {
@@ -49,7 +51,7 @@ export function useDay() {
 // Dev tools (Profile > dev > Home shows): the time of day each choice moves the clock to, in minutes.
 const DEV_CLOCK = { countdown: 15 * 60, hour: 20 * 60 + 40, ready: 21 * 60 + 30 };
 
-/** Page 1 of Home: your day (the roll, the countdown, Make my reel), the reel being made, or your reel once it exists. */
+/** Page 1 of Home: your day (the big picture, the timeline to 9 pm, Make my reel), the reel being made, or your reel once it exists. */
 export function DayPage(props: Props) {
   const { reel, making } = useDay();
   return reel && !making ? <MyReel reel={reel} {...props} /> : <Day {...props} making={making} />;
@@ -68,66 +70,97 @@ const clockOf = (now: number): Clock => {
 /** Before 9 pm: the 9 pm being counted to is today's. */
 const isEarly = (to: number) => new Date(to).getDate() === new Date(clockNow()).getDate();
 
+// The strip: thumbnails 36 x 64 standing on the day's line, 44 pt apart so each is a whole touch target. The one in
+// the big picture stands RAISE up in an orange outline RING out. The line runs along their feet to the dot at now.
+const THUMB = { w: 36, h: 64 };
+const PITCH = 44;
+const EDGE = (PITCH - THUMB.w) / 2; // a thumbnail's own margin: the strip is moved out by it so the first lines up with the page
+const RAISE = 6;
+const RING = 3;
+const DOT = 12;
+const DIGITS = 28;
+/** The strip's right side: the countdown at 28 pt with the hours showing, and a little air. */
+const COLUMN = Math.ceil(Countdown.width('00:00:00', DIGITS)) + 4;
+/** Tall enough for a thumbnail standing up in its outline, and for three lines of words and their gap over the dot (while making). */
+const stripHeight = (scale: number) =>
+  Math.max(RING + RAISE + THUMB.h + 1 + DOT / 2, Math.ceil(3 * type.subhead.lineHeight * scale) + space.xs + DOT + space.s);
+/** 9 PM as this phone writes times ("21" where the day has 24 hours). */
+const NINE = new Date(2000, 0, 1, 21).toLocaleTimeString(undefined, { hour: 'numeric' });
+
 /**
- * The countdown, glowing, over today's poster: today's photos and videos as a fanned stack with the newest in front,
- * then Make my reel. While a reel is being made, the countdown and the button give way to how far it has got. Every
- * height here is worked out from the window, so the page fits an iPhone SE and the stack grows with a taller phone.
+ * Your day as a timeline: the big picture (today's photos and videos, one at a time), the strip of them under it
+ * running up to the dot at now, a dashed line on to 9 pm with the countdown sitting on it, then Make my reel. While a
+ * reel is being made, the countdown gives way to how far it has got. Every height is worked out from the window, and
+ * the picture takes what the rest leaves, so the page fits an iPhone SE and the picture grows with a taller phone.
  */
-function Day({ height, insets, friendsBelow, making }: Props & { making: boolean }) {
+function Day({ height, insets, active, friendsBelow, making }: Props & { making: boolean }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const { roll } = useStore();
   const reduced = useReducedMotion();
+  const focused = useIsFocused();
+  // On screen: the page in front and Home not under another tab or screen. The slow loops pause otherwise.
+  const awake = active && focused;
   // Told by the Hero, which ticks; this page re-renders only when one of the two changes.
   const [clock, setClock] = useState(() => clockOf(clockNow()));
-  const [reviewing, setReviewing] = useState(false);
 
   const scale = Math.min(fontScale, FIXED_MAX_SCALE);
   const inner = width - 2 * space.side;
-  const label = type.subhead.lineHeight * scale + space.xs;
-  // The digits fill the width, so they are taller once the hours are gone. The page is laid out for the day; in the
-  // last hour the digits grow down over the top of the stack's box and the stack gives way (see Stack).
-  const digits = Countdown.height(inner / Countdown.width('00:00:00', 1));
-  const squeeze = clock.hour && !making ? Countdown.height(inner / Countdown.width('00:00', 1)) - digits : 0;
+  const strip = stripHeight(scale);
   const cast = Math.max(44, 2 * type.subhead.lineHeight * scale);
-  const stack = height - insets.top - TOP - label - digits - cast - BUTTON - insets.bottom - 5 * space.l;
-  const glow = width * 1.5;
+  const viewer = height - insets.top - TOP - space.xs - strip - cast - BUTTON - insets.bottom - 4 * space.l;
+  const glow = width * 1.2;
   const early = isEarly(clock.to);
 
   return (
     <View style={[s.page, { height, backgroundColor: colors.bg, paddingTop: insets.top }]}>
-      {/* Behind everything, centred on the digits. In the last hour it breathes. */}
+      {/* Behind everything, centred on the countdown. In the last hour it breathes. */}
       <Animated.View
         pointerEvents="none"
-        style={[s.glow, { left: (width - glow) / 2, top: insets.top + TOP + space.l + label + digits / 2 - glow / 2 }, clock.hour && !making && !reduced && breathe]}
+        style={[
+          s.glow,
+          { left: width - space.side - COLUMN / 2 - glow / 2, top: insets.top + TOP + space.xs + viewer + space.l + strip / 2 - glow / 2 },
+          clock.hour && !making && !reduced && breathe,
+          !awake && paused,
+        ]}
       >
         <Glow size={glow} />
       </Animated.View>
       <TopBar />
-      {making ? <Making height={label + digits} /> : <Hero width={inner} height={label + digits} onClock={setClock} />}
-      <Stack box={stack} squeeze={squeeze} early={early} />
+      <Roll w={inner} h={viewer} strip={strip}>
+        <Ahead height={strip} making={making} awake={awake} onClock={setClock} />
+      </Roll>
       {making ? <MakingNote height={cast} /> : <Friends height={cast} friendsBelow={friendsBelow} />}
       <View style={s.action}>
+        {/* navigate, not push: a second tap before the next screen is up finds it there instead of opening another. */}
         {making ? (
-          <Button title="Making your reel" onPress={() => {}} disabled />
+          <Button
+            title="See how it's going"
+            onPress={() => router.navigate('/making')}
+            accessibilityHint="Shows how far your reel has got"
+            style={s.grow}
+          />
         ) : roll.access === 'none' ? (
-          <Button title="Open Settings" onPress={() => Linking.openSettings()} accessibilityHint="Lets RUSHES see your photos" />
+          <Button title="Open Settings" onPress={() => Linking.openSettings()} accessibilityHint="Lets RUSHES see your photos" style={s.grow} />
         ) : roll.access === 'undetermined' ? (
-          <Button title="Allow photos" onPress={roll.askAccess} accessibilityHint="Lets RUSHES see today's photos and videos" />
+          <Button title="Allow photos" onPress={roll.askAccess} accessibilityHint="Lets RUSHES see today's photos and videos" style={s.grow} />
         ) : roll.access === 'limited' && !roll.items.length ? (
           // With limited access nothing new shows up until it is picked, so an empty day needs the picker, not the camera.
-          <Button title="Pick today's photos" onPress={roll.pickMore} />
+          <Button title="Pick today's photos" onPress={roll.pickMore} style={s.grow} />
         ) : (
           <Button
             title={early ? 'Make it early' : 'Make my reel'}
-            onPress={() => setReviewing(true)}
+            onPress={() => router.navigate('/style')}
             disabled={!roll.items.length}
-            accessibilityHint="Shows what goes into it first"
+            accessibilityHint="Pick a style first"
+            style={s.grow}
           />
         )}
+        <Press onPress={() => router.navigate('/camera')} accessibilityLabel="Open camera" accessibilityHint="Film something for today's reel" style={s.add}>
+          <SymbolView name="plus" size={26} weight="bold" tintColor={videoChrome.onAccent} />
+        </Press>
       </View>
       <Grain />
-      <Review open={reviewing} onClose={() => setReviewing(false)} />
     </View>
   );
 }
@@ -140,6 +173,10 @@ const breathe = {
   animationDirection: 'alternate',
   animationIterationCount: 'infinite',
 } as const;
+// The dot at now: a slow breath, two seconds in and two out.
+const breatheDot = { ...breathe, animationName: { from: { opacity: 0.75, transform: [{ scale: 0.82 }] }, to: { opacity: 1, transform: [{ scale: 1.12 }] } }, animationDuration: 2000 } as const;
+// Out of sight (another tab, a screen over Home, friends' reels below) a loop holds where it is instead of running unseen.
+const paused = { animationPlayState: 'paused' } as const;
 
 /** The wordmark (or, over your reel, what it is), the streak, and your avatar, which opens Profile. */
 function TopBar({ words }: { words?: string[] }) {
@@ -151,7 +188,7 @@ function TopBar({ words }: { words?: string[] }) {
       {words ? <BigWords words={words} variant="displaySmall" /> : <Wordmark width={124} launch />}
       <View style={s.topRight}>
         {you.streak > 0 && <Streak days={you.streak} />}
-        <Press onPress={() => router.push('/profile')} accessibilityLabel="Profile" style={s.hit}>
+        <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
           <Avatar user={you} size={36} />
         </Press>
       </View>
@@ -159,80 +196,284 @@ function TopBar({ words }: { words?: string[] }) {
   );
 }
 
-// When the hours group goes (or comes back) the digits change size. The new ones start at the old size and grow.
-const RESIZE = { duration: motion.screenMs, easing: motion.ease };
-const HOUR_TO_DAY = Countdown.width('00:00', 1) / Countdown.width('00:00:00', 1);
-function grow() {
-  'worklet';
-  return { initialValues: { transform: [{ scale: HOUR_TO_DAY }] }, animations: { transform: [{ scale: withTiming(1, RESIZE) }] } };
+const timeOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const idOf = (clip: RollItem) => clip.id;
+const what = (clip: RollItem) => `${clip.kind === 'video' ? 'video' : 'photo'}, ${timeOf(clip.at)}`;
+const dayName = () => new Date(clockNow()).toLocaleDateString(undefined, { weekday: 'long' }).toLowerCase();
+
+/**
+ * Today's photos and videos twice over: the big picture, paged sideways and opening on the newest, and the strip
+ * under it, oldest first, where a tap brings one up. `children` is the strip's right side, which ticks on its own.
+ */
+function Roll({ w, h, strip, children }: { w: number; h: number; strip: number; children: ReactNode }) {
+  const { colors } = useTheme();
+  const { roll } = useStore();
+  const clips = roll.items;
+  const focused = useIsFocused();
+  const reduced = useReducedMotion();
+  // What is shown trails the store while Home is out of sight, so a clip shot in the camera lands when you are back to see it.
+  const [shown, setShown] = useState(clips);
+  const [page, setPage] = useState(clips.length - 1);
+  const list = useRef<FlatList<RollItem>>(null);
+  const thumbs = useRef<ScrollViewInstance>(null);
+  const seen = useSharedValue(page); // the page last told to JS, so a scroll crosses threads only when it changes
+  const count = useRef(shown.length);
+  const placed = useRef(false);
+  const at = Math.max(0, Math.min(page, shown.length - 1));
+  const current = shown[at];
+
+  useEffect(() => {
+    // The store hands out a new list with every change of its own (a poll, a like), so only other clips count.
+    if (!focused || (clips.length === shown.length && clips.every((c, i) => c.id === shown[i].id))) return;
+    if (clips.length > shown.length) land();
+    setShown(clips);
+  }, [focused, clips]);
+  // A new clip: the picture slides on to it. From none, the list is new and already opens on the newest. One left
+  // out while you were away (the review sheet) can leave the picture past the end: it cuts to the last.
+  useEffect(() => {
+    const was = count.current;
+    const last = shown.length - 1;
+    count.current = shown.length;
+    if (shown.length > was && was) list.current?.scrollToIndex({ index: last, animated: !reduced });
+    else if (shown.length > was) {
+      seen.set(last);
+      setPage(last);
+    } else if (page > last && last >= 0) list.current?.scrollToIndex({ index: last, animated: false });
+  }, [shown.length]);
+
+  const onScroll = useAnimatedScrollHandler((e) => {
+    const i = Math.round(e.contentOffset.x / w);
+    if (i === seen.get()) return;
+    seen.set(i);
+    scheduleOnRN(setPage, i);
+  });
+  // Content cuts: a tap on the strip changes the picture at once; only the thumbnail moves.
+  const go = useCallback((i: number) => list.current?.scrollToIndex({ index: Math.max(0, Math.min(i, count.current - 1)), animated: false }), []);
+
+  // The strip keeps the current one in the middle, as far as its ends allow.
+  const stripW = w - COLUMN - space.m + EDGE;
+  const centre = (i: number) => Math.max(0, Math.min(i * PITCH + PITCH / 2 - stripW / 2, shown.length * PITCH - stripW));
+  const [start] = useState(() => centre(at));
+  useEffect(() => {
+    thumbs.current?.scrollTo({ x: centre(at), animated: placed.current && !reduced });
+    placed.current = true;
+  }, [at, shown.length]);
+
+  const renderPage = useCallback(({ item }: { item: RollItem }) => <Picture item={item} w={w} h={h} />, [w, h]);
+  const layout = useCallback((_: unknown, i: number) => ({ length: w, offset: w * i, index: i }), [w]);
+  const tally = `${shown.length} ${shown.length === 1 ? 'clip' : 'clips'} so far`;
+  const line = strip - DOT / 2; // the middle of the day's line
+
+  return (
+    <>
+      <View style={[s.viewer, { width: w, height: h }]}>
+        {current ? (
+          // One element for VoiceOver: swipe up or down for the next or the last picture.
+          <View
+            accessible
+            accessibilityRole="adjustable"
+            accessibilityLabel={`Today, ${dayName()}. ${tally}.`}
+            accessibilityValue={{ text: `${what(current)}, ${at + 1} of ${shown.length}` }}
+            accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+            onAccessibilityAction={(e) => go(at + (e.nativeEvent.actionName === 'increment' ? 1 : -1))}
+            style={StyleSheet.absoluteFill}
+          >
+            <Animated.FlatList
+              ref={list}
+              data={shown}
+              keyExtractor={idOf}
+              renderItem={renderPage}
+              getItemLayout={layout}
+              initialScrollIndex={shown.length - 1}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onScroll={onScroll}
+              scrollEventThrottle={16}
+              initialNumToRender={1}
+              maxToRenderPerBatch={2}
+              windowSize={3}
+            />
+            <Printed w={w} time={timeOf(current.at)} count={tally} />
+          </View>
+        ) : (
+          <>
+            <Waiting w={w} h={h} />
+            <Printed w={w} />
+          </>
+        )}
+        <View pointerEvents="none" style={s.edge} />
+      </View>
+      <View style={[s.strip, { height: strip }]}>
+        <View style={[s.past, { top: line - 1, width: w - COLUMN + DOT / 2, backgroundColor: colors.textMuted }]} />
+        {/* ponytail: every thumbnail is drawn (no windowing); fine for a day's clips, a FlatList if days run to hundreds. */}
+        <ScrollView
+          ref={thumbs}
+          horizontal
+          contentOffset={{ x: start, y: 0 }}
+          alwaysBounceHorizontal={false}
+          showsHorizontalScrollIndicator={false}
+          style={[s.thumbs, { width: stripW }]}
+        >
+          {shown.map((clip, i) => (
+            <Thumb key={clip.id} item={clip} index={i} on={i === at} top={line - 1 - THUMB.h} onPick={go} />
+          ))}
+        </ScrollView>
+        {children}
+      </View>
+    </>
+  );
 }
-function shrink() {
-  'worklet';
-  return { initialValues: { transform: [{ scale: 1 / HOUR_TO_DAY }] }, animations: { transform: [{ scale: withTiming(1, RESIZE) }] } };
+
+/** One page of the big picture: a photo, or a video's first frame. */
+const Picture = memo(function Picture({ item, w, h }: { item: RollItem; w: number; h: number }) {
+  return <ClipImage item={item} style={{ width: w, height: h }} />;
+});
+
+/** No clips yet: the frame waits for its first picture, lit from behind, with what to do about it. */
+function Waiting({ w, h }: { w: number; h: number }) {
+  const { roll } = useStore();
+  const size = Math.max(w, h) * 1.3;
+  const words =
+    roll.access === 'none' ? "RUSHES can't see your photos.\nturn it on in Settings."
+    : roll.access === 'undetermined' ? "your reel is made from\ntoday's photos and videos."
+    : "your day starts here.\nfilm what you're doing.";
+  return (
+    <OnVideo>
+      <Glow size={size} style={[s.art, { left: (w - size) / 2, top: h * 0.35 - size / 2 }]} />
+      <Text variant="subhead" style={s.waiting} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{words}</Text>
+    </OnVideo>
+  );
+}
+
+/** What is printed along the bottom of the picture: the day as the title, and under it the picture's time and how many so far. */
+function Printed({ w, time, count }: { w: number; time?: string; count?: string }) {
+  const { fontScale } = useWindowDimensions();
+  const day = dayName();
+  const pad = space.l;
+  // As big as the picture allows, and a long day ("wednesday.") still fits on one line at any text size: the
+  // title grows with Dynamic Type up to DISPLAY_MAX_SCALE, so it is set that much smaller to start with.
+  const title = Math.min(w * 0.13, (w - 2 * pad) / (0.57 * (day.length + 0.6))) / Math.min(fontScale, DISPLAY_MAX_SCALE);
+  return (
+    <OnVideo>
+      <Shade height="46%" />
+      <View pointerEvents="none" style={[s.printed, { left: pad, right: pad, bottom: pad }]}>
+        <BigWords words={[`${day}.`]} size={title} />
+        {!!count && (
+          <View style={s.credits}>
+            <Caps size={16} maxFontSizeMultiplier={1}>{time}</Caps>
+            <Caps size={16} maxFontSizeMultiplier={1}>{count}</Caps>
+          </View>
+        )}
+      </View>
+    </OnVideo>
+  );
+}
+
+/** One clip in the strip, standing on the day's line. The one in the big picture springs up in an orange outline. */
+const Thumb = memo(function Thumb({ item, index, on, top, onPick }: { item: RollItem; index: number; on: boolean; top: number; onPick: (i: number) => void }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const up = useSharedValue(on ? 1 : 0);
+  useEffect(() => {
+    up.set(reduced ? +on : withSpring(+on, motion.object));
+  }, [up, on, reduced]);
+  const lift = useAnimatedStyle(() => ({ transform: [{ translateY: -RAISE * up.get() }] }));
+  const ring = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, up.get())) }));
+  return (
+    <Press
+      onPress={() => onPick(index)}
+      accessibilityLabel={what(item)}
+      accessibilityHint="Shows it in the big picture"
+      accessibilityState={{ selected: on }}
+      style={[s.thumbHit, { paddingTop: top }]}
+    >
+      <Animated.View style={lift}>
+        <View style={s.thumb}>
+          <ClipImage item={item} style={StyleSheet.absoluteFill} />
+        </View>
+        <Animated.View style={[s.ring, { borderColor: colors.accent }, ring]} />
+      </Animated.View>
+    </Press>
+  );
+});
+
+/**
+ * The strip's right side: the dot at now and the dashed line on to 9 pm, with the countdown sitting over it, so the
+ * time left reads as the distance left. While a reel is being made, how far it has got sits there instead.
+ */
+function Ahead({ height, making, awake, onClock }: { height: number; making: boolean; awake: boolean; onClock: (clock: Clock) => void }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  return (
+    <View style={[s.column, { height }]}>
+      <View style={s.over}>{making ? <Progress /> : <Hero onClock={onClock} />}</View>
+      <View style={s.line} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Animated.View style={[s.now, { backgroundColor: colors.accent }, !reduced && breatheDot, !awake && paused]} />
+        <Svg height={2} style={s.grow}>
+          <Line x1={1} y1={1} x2="100%" y2={1} stroke={colors.textMuted} strokeWidth={2} strokeLinecap="round" strokeDasharray="3 6" />
+        </Svg>
+        <Caps size={15} color="textMuted" maxFontSizeMultiplier={1}>{NINE}</Caps>
+        <View style={[s.end, { backgroundColor: colors.text }]} />
+      </View>
+    </View>
+  );
 }
 
 /** The small line and the countdown to 9 pm. The one part of the page that follows the clock. */
-function Hero({ width, height, onClock }: { width: number; height: number; onClock: (clock: Clock) => void }) {
+function Hero({ onClock }: { onClock: (clock: Clock) => void }) {
   const now = useNow();
   const { roll } = useStore();
   const { to, hour } = clockOf(now);
   useEffect(() => onClock({ to, hour }), [to, hour]);
-
+  const today = new Date(to).getDate() === new Date(now).getDate();
+  // After 9 with clips the whole line ("tonight's is ready. tomorrow's in") is too long to sit over the dashes, so
+  // it shows the short one and VoiceOver says all of it.
+  const said = today ? 'your reel in' : roll.items.length ? "tonight's is ready. tomorrow's in" : "tomorrow's reel in";
   return (
-    // As tall as the day's digits: the last hour's bigger ones hang out of the bottom of it, over the stack's box.
-    <View style={[s.hero, { height }]}>
-      <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-        {new Date(to).getDate() === new Date(now).getDate() ? 'your reel in' : roll.items.length ? "tonight's is ready. tomorrow's in" : "tomorrow's reel in"}
+    <>
+      <Text
+        variant="subhead" color="textMuted" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}
+        accessibilityLabel={said}
+      >
+        {today ? said : "tomorrow's reel in"}
       </Text>
-      <LayoutAnimationConfig skipEntering>
-        <Animated.View key={hour ? 'hour' : 'day'} entering={hour ? grow : shrink} style={s.digits}>
-          {/* The old digits leave with their view, at once: the seconds digit must not roll out on its own. */}
-          <LayoutAnimationConfig skipExiting>
-            <Countdown to={to} width={width} />
-          </LayoutAnimationConfig>
-        </Animated.View>
-      </LayoutAnimationConfig>
-    </View>
+      <Countdown to={to} width={COLUMN} size={DIGITS} />
+    </>
   );
 }
 
-// What the Dell is doing, in plain words. The worker's stages: download, ingest, the engine's (describe to render),
-// then upload. An unknown one (a new engine step) reads as "working on it."
-const STAGES: Record<string, string> = {
-  download: 'looking at your day.', ingest: 'looking at your day.', describe: 'looking at your day.',
-  story: 'writing it.', voice: 'recording the voice.', cut: 'cutting it together.', render: 'cutting it together.', upload: 'almost there.',
-};
-function stageWords(job: Job | null) {
-  if (job?.status === 'uploading') return job.total ? `sending ${job.sent} of ${job.total}.` : 'getting your clips.';
-  if (job?.status === 'queued') return 'waiting its turn.';
-  if (job?.status === 'done') return 'almost there.';
-  return STAGES[job?.stage ?? ''] ?? 'working on it.';
-}
-
-/** In the countdown's place while a reel is being made: how far it has got. */
-function Making({ height }: { height: number }) {
-  const { job } = useStore();
-  const words = stageWords(job);
-  useEffect(() => AccessibilityInfo.announceForAccessibility(`Making your reel: ${words}`), [words]);
+/** In the countdown's place while a reel is being made: the step it is on, paced as the making screen paces it. */
+function Progress() {
+  const { words } = useMaking();
+  const focused = useIsFocused();
+  // Said only while Home is in front: under the making screen, that screen says each step itself.
+  useEffect(() => {
+    if (focused) AccessibilityInfo.announceForAccessibility(`Making your reel: ${words}`);
+  }, [words]);
   return (
-    <View style={[s.hero, { height }]}>
-      <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>making your reel</Text>
-      <BigWords words={words.split(' ')} variant="displaySmall" />
-    </View>
+    <>
+      <Text variant="subhead" color="textMuted" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+        making your reel
+      </Text>
+      <Text variant="subhead" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+        {words}
+      </Text>
+    </>
   );
 }
 
-/** Under the stack while a reel is being made: whether you can leave, and what was left out and why. */
+/** Under the strip while a reel is being made: whether you can leave, and what was left out and why. */
 function MakingNote({ height }: { height: number }) {
   const { job } = useStore();
+  const { note } = useMaking(); // the making screen's own words: keep the app open while sending, then you can leave
   const { cloud, big } = job?.skipped ?? { cloud: 0, big: 0 };
   const why = [cloud && `${cloud} only in iCloud`, big && `${big} too big`].filter(Boolean).join(', ');
   return (
     <View style={[s.cast, { height }]}>
       <View style={s.grow}>
         <Text variant="subhead" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-          {/* Uploads stop with the app; once queued the Dell works on it whether the app is open or not. */}
-          {job?.status === 'uploading' ? 'keep RUSHES open while your clips send.' : 'this takes a few minutes. you can leave the app.'}
+          {note}
         </Text>
         {!!why && (
           <Text variant="subhead" color="textMuted" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
@@ -241,142 +482,6 @@ function MakingNote({ height }: { height: number }) {
         )}
       </View>
     </View>
-  );
-}
-
-// Where a poster sits by depth in the stack: 0 is the front, -1 is a new clip on its way in. x is in poster widths.
-const DEPTH = [-1, 0, 1, 2, 3];
-const FAN_X = [0, 0, -0.3, 0.33, -0.54];
-const FAN_TILT = [-6, 1.5, -5, 6, -7];
-const FAN_SCALE = [1.14, 1, 0.94, 0.9, 0.86];
-const LAND = motion.object;
-// In the last hour the stack moves down and shrinks by what the bigger digits take, with its bottom edge staying put.
-const giveWay = { transitionProperty: 'transform', transitionTimingFunction: motion.easeCss } as const;
-
-/** Today's poster: the four newest photos and videos fanned out, the newest in front with the day and the count, and the camera button. */
-function Stack({ box, squeeze, early }: { box: number; squeeze: number; early: boolean }) {
-  const { width } = useWindowDimensions();
-  const { me, roll } = useStore();
-  const clips = roll.items;
-  const reels = useReels();
-  const focused = useIsFocused();
-  const reduced = useReducedMotion();
-  // What is shown trails the store while Home is out of sight, so a clip shot in the camera lands when you are back to see it.
-  const [shown, setShown] = useState(clips);
-  const [old] = useState(() => new Set(clips.map((c) => c.id))); // here from the start: these make no entrance
-  useEffect(() => {
-    if (!focused || clips === shown) return;
-    if (clips.length > shown.length) land();
-    setShown(clips);
-  }, [focused, clips]);
-
-  const h = Math.min(box - 2 * space.m, (width * 0.7 * 16) / 9);
-  const w = (h * 9) / 16;
-  const left = (width - w) / 2;
-  const top = (box - h) / 2;
-  const front = shown.slice(-4).reverse();
-  const today = isoDate(new Date());
-  const past = reels.filter((r) => r.userId === me.id && r.day !== today && r.posterUrl).slice(0, 2);
-  const waiting =
-    roll.access === 'none' ? "RUSHES can't see your photos.\nturn it on in Settings."
-    : roll.access === 'undetermined' ? "your reel is made from\ntoday's photos and videos."
-    : "your day starts here.\nfilm what you're doing.";
-
-  return (
-    <Animated.View
-      style={[
-        s.stack,
-        giveWay,
-        { height: box, transform: [{ translateY: squeeze / 2 }, { scale: 1 - squeeze / box }], transitionDuration: reduced ? 0 : motion.screenMs },
-      ]}
-    >
-      {front.map((clip, depth) => (
-        <Card key={clip.id} clip={clip} depth={depth} enter={!old.has(clip.id)} w={w} style={{ left, top }}>
-          {depth === 0 && <Printed w={w} count={shown.length} early={early} />}
-        </Card>
-      ))}
-      {/* Nothing yet today: the poster is printed and waiting for its picture, on top of your last two reels. */}
-      {front.length === 0 &&
-        past.map((r, i) => (
-          <Poster
-            key={r.id}
-            source={r.posterUrl}
-            style={[s.card, s.past, { left, top, width: w, transform: [{ translateX: FAN_X[i + 2] * w }, { rotate: `${reduced ? 0 : FAN_TILT[i + 2]}deg` }, { scale: FAN_SCALE[i + 2] }] }]}
-          />
-        ))}
-      {front.length === 0 && (
-        <Poster tilt={1.5} style={[s.card, { left, top, width: w }]}>
-          <Glow size={w * 2.2} style={s.art} />
-          <Text variant="subhead" style={s.waiting} maxFontSizeMultiplier={1}>{waiting}</Text>
-          <Printed w={w} count={0} early={early} />
-        </Poster>
-      )}
-      <Press
-        onPress={() => router.navigate('/camera')}
-        accessibilityLabel="Open camera"
-        accessibilityHint="Film something for today's reel"
-        style={[s.add, { left: left + w - 38, top: top + h - 56 - h * 0.06 }]}
-      >
-        <SymbolView name="plus" size={26} weight="bold" tintColor={videoChrome.onAccent} />
-      </Press>
-    </Animated.View>
-  );
-}
-
-const timeOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-
-/** One photo or video in the stack. It springs to wherever its depth puts it, so a new one pushes the others back. */
-function Card({ clip, depth, enter, w, style, children }: { clip: RollItem; depth: number; enter: boolean; w: number; style: { left: number; top: number }; children: ReactNode }) {
-  const reduced = useReducedMotion();
-  const video = clip.kind === 'video';
-  const frame = useFirstFrame(video ? clip.uri : null);
-  const at = useSharedValue(enter ? -1 : depth);
-  useEffect(() => {
-    at.set(withSpring(depth, LAND));
-  }, [at, depth]);
-  const placed = useAnimatedStyle(() => ({
-    opacity: interpolate(at.get(), [-1, -0.7], [0, 1], 'clamp'),
-    transform: [
-      { translateX: interpolate(at.get(), DEPTH, FAN_X) * w },
-      { translateY: interpolate(at.get(), [-1, 0], [w * 0.4, 0], 'clamp') },
-      { rotate: `${reduced ? 0 : interpolate(at.get(), DEPTH, FAN_TILT)}deg` },
-      { scale: interpolate(at.get(), DEPTH, FAN_SCALE) },
-    ],
-  }));
-  return (
-    // Drawn once into a bitmap with a clear margin, so the tilted edges come out smooth and a moving card costs nothing.
-    <Animated.View shouldRasterizeIOS style={[s.card, s.margin, style, { zIndex: 4 - depth }, placed]}>
-      <Poster style={{ width: w }} accessibilityLabel={`${depth === 0 ? 'Newest today: ' : ''}${video ? 'video' : 'photo'}, ${timeOf(clip.at)}`}>
-        <Image source={video ? (frame ?? null) : clip.uri} style={StyleSheet.absoluteFill} contentFit="cover" />
-        {children}
-      </Poster>
-    </Animated.View>
-  );
-}
-
-/** What is printed on the front poster: when the reel is ready, the day as the title, and how many so far. */
-function Printed({ w, count, early }: { w: number; count: number; early: boolean }) {
-  const day = new Date().toLocaleDateString(undefined, { weekday: 'long' }).toLowerCase();
-  const { fontScale } = useWindowDimensions();
-  const pad = Math.round(w * 0.07);
-  // As big as the poster allows, and a long day ("wednesday.") still fits on one line at any text size: the
-  // title grows with Dynamic Type up to DISPLAY_MAX_SCALE, so it is set that much smaller to start with.
-  const title = Math.min(w * 0.21, (w - 2 * pad) / (0.57 * (day.length + 0.6))) / Math.min(fontScale, DISPLAY_MAX_SCALE);
-  return (
-    <>
-      <Shade from="top" height="20%" />
-      <Shade />
-      <View style={[s.topLine, { top: pad }]}>
-        <Caps size={15} color="bulb">{early ? 'ready at 9' : 'ready to make'}</Caps>
-      </View>
-      <View style={[s.printed, { left: pad, right: pad, bottom: pad }]}>
-        <BigWords words={[`${day}.`]} size={title} />
-        {/* Clear of the camera button, which sits on the poster's bottom right corner. */}
-        <Caps size={15} numberOfLines={2} maxFontSizeMultiplier={1} style={s.credits}>
-          {count === 0 ? 'no clips yet' : `${count} ${count === 1 ? 'clip' : 'clips'} so far`}
-        </Caps>
-      </View>
-    </>
   );
 }
 
@@ -433,86 +538,11 @@ function Friends({ height, friendsBelow }: { height: number; friendsBelow: boole
   );
 }
 
-// ---------- the review sheet ----------
-
-/**
- * Before anything uploads: what goes into the reel (up to MAX_ITEMS, picked the way make.ts picks them), each one
- * removable, and how many were left out and why. Make it closes the sheet and starts the make.
- */
-function Review({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { roll, makeReel, me, setMe } = useStore();
-  const { colors } = useTheme();
-  const { width } = useWindowDimensions();
-  const { bottom } = useSafeAreaInsets();
-  const picked = pickItems(roll.items, MAX_ITEMS);
-  const over = roll.items.length - picked.length;
-  const w = (width - 2 * space.side - 2 * space.s) / 3;
-  const make = () => {
-    onClose();
-    makeReel('daily');
-  };
-  // Consent skipped in onboarding is asked for here, in the same words, before anything leaves the phone.
-  const ask = () =>
-    Alert.alert('One thing first', CONSENT, [
-      { text: 'Not now', style: 'cancel' },
-      { text: 'I agree', onPress: async () => (await setMe({ aiConsentAt: new Date().toISOString() })) && make() },
-    ]);
-  return (
-    <Modal visible={open} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={onClose}>
-      <View style={[s.grow, { backgroundColor: colors.bg }]}>
-        <ScrollView contentContainerStyle={s.sheet}>
-          <BigWords words={['your', 'day.']} variant="displayMedium" />
-          <Text color="textMuted">
-            {picked.length
-              ? `${picked.length} ${picked.length === 1 ? 'goes' : 'go'} into your reel. tap × to leave one out. nothing is sent until you tap Make my reel.`
-              : 'no photos or videos left in it. film something, then come back.'}
-          </Text>
-          <View style={s.grid}>
-            {picked.map((item) => (
-              <Thumb key={item.id} item={item} w={w} onRemove={() => roll.removeFromRoll(item.id)} />
-            ))}
-          </View>
-          {over > 0 && <Text color="textMuted">{`${over} more left out: a reel takes ${MAX_ITEMS} at most, spread across your day.`}</Text>}
-          <Text color="textMuted">photos only in iCloud and videos over 150 MB are skipped. a reel sends 1.5 GB at most.</Text>
-          {roll.access === 'limited' && (
-            <View style={s.limited}>
-              <Text color="textMuted">RUSHES only sees the photos you picked.</Text>
-              <Button variant="quiet" title="Pick more photos" onPress={roll.pickMore} style={s.quietStart} />
-            </View>
-          )}
-        </ScrollView>
-        <View style={[s.sheetFoot, { paddingBottom: bottom + space.s }]}>
-          <Button title="Make my reel" onPress={me.aiConsentAt ? make : ask} disabled={!picked.length} />
-          <Button variant="quiet" title="Not yet" onPress={onClose} />
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-/** One item in the review sheet, with its × in the corner. */
-function Thumb({ item, w, onRemove }: { item: RollItem; w: number; onRemove: () => void }) {
-  const video = item.kind === 'video';
-  const frame = useFirstFrame(video ? item.uri : null);
-  const what = `${video ? 'video' : 'photo'} from ${timeOf(item.at)}`;
-  return (
-    <View style={{ width: w }}>
-      <Poster style={{ width: w }} accessibilityLabel={what}>
-        <Image source={video ? (frame ?? null) : item.uri} style={StyleSheet.absoluteFill} contentFit="cover" />
-      </Poster>
-      <Press onPress={onRemove} accessibilityLabel={`Leave out the ${what}`} style={s.remove}>
-        <View style={s.removeDot}>
-          <SymbolView name="xmark" size={12} weight="bold" tintColor={videoChrome.text} />
-        </View>
-      </Press>
-    </View>
-  );
-}
-
 // ---------- your reel ----------
 
 // The stamp is on the reel in the frame Post is pressed, a little large, and settles like something with weight.
 const STAMP_FROM = 1.35;
+const LAND = motion.object;
 function stampIn() {
   'worklet';
   return { initialValues: { transform: [{ scale: STAMP_FROM }] }, animations: { transform: [{ scale: withSpring(1, LAND) }] } };
@@ -520,21 +550,10 @@ function stampIn() {
 
 /** Your reel of today, full screen, with Remake, Save or share, and Post. Posting stamps it at once. */
 function MyReel({ reel, height, insets, near, active, muted, onToggleMute, friendsBelow }: Props & { reel: Reel }) {
-  const { genres, makeReel, postReel } = useStore();
+  const { postReel } = useStore();
   const reduced = useReducedMotion();
   const posted = reel.postedAt !== null;
 
-  const remake = () => {
-    if (!genres.length) return Alert.alert('Styles are still loading', 'Try again in a moment.');
-    ActionSheetIOS.showActionSheetWithOptions(
-      { title: 'Remake in another style', message: 'You can remake it twice a day.', options: [...genres.map((g) => g.name), 'Cancel'], cancelButtonIndex: genres.length },
-      (i) => {
-        if (i >= genres.length) return;
-        pop();
-        makeReel('remake', genres[i].id);
-      },
-    );
-  };
   const post = () => {
     stamp();
     AccessibilityInfo.announceForAccessibility('Posted');
@@ -596,7 +615,13 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute, frien
             </LayoutAnimationConfig>
           </View>
           <View style={s.mine}>
-            <Button variant="quiet" title="Remake" onPress={remake} accessibilityHint="Makes it again in another style" style={s.remake} />
+            <Button
+              variant="quiet"
+              title="Remake"
+              onPress={() => router.navigate({ pathname: '/style', params: { kind: 'remake' } })}
+              accessibilityHint="Makes it again in another style"
+              style={s.remake}
+            />
             {posted ? (
               <View style={s.posted}>
                 <Text variant="subhead" style={[s.onVideo, s.right]} numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
@@ -622,35 +647,36 @@ const s = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: TOP },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: space.s },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  hero: { marginTop: space.l, gap: space.xs },
-  digits: { alignSelf: 'flex-start', transformOrigin: 'left top' },
-  stack: { marginTop: space.l, marginHorizontal: -space.side },
-  card: { position: 'absolute' },
-  margin: { padding: 2, margin: -2 },
-  art: { position: 'absolute', alignSelf: 'center', top: '-12%' },
-  past: { opacity: 0.5 },
-  // In the band between the line across the top and the title block, on the smallest poster too.
-  waiting: { position: 'absolute', left: space.m, right: space.m, top: '20%', textAlign: 'center', color: `${videoChrome.text}CC` },
-  topLine: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-  printed: { position: 'absolute', gap: space.xs },
-  credits: { paddingRight: 28 },
+  // The big picture. The hairline is the poster's edge, drawn over the picture.
+  viewer: { marginTop: space.xs, borderRadius: radius.card, overflow: 'hidden', backgroundColor: videoChrome.surface },
+  edge: { ...StyleSheet.absoluteFill, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(246,239,228,0.32)' },
+  art: { position: 'absolute' },
+  // Clear of the printed day at the bottom, on the smallest picture too.
+  waiting: { position: 'absolute', left: space.l, right: space.l, top: '24%', textAlign: 'center', color: `${videoChrome.text}CC` },
+  printed: { position: 'absolute', gap: space.s },
+  credits: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.m },
+  strip: { marginTop: space.l, flexDirection: 'row' },
+  // The day so far: a quiet line along the thumbnails' feet, up to the dot.
+  past: { position: 'absolute', left: 0, height: 2, borderRadius: 1, opacity: 0.5 },
+  thumbs: { marginLeft: -EDGE, marginRight: space.m },
+  thumbHit: { width: PITCH, alignItems: 'center' },
+  thumb: { width: THUMB.w, height: THUMB.h, borderRadius: 5, overflow: 'hidden', backgroundColor: videoChrome.surface },
+  ring: { position: 'absolute', top: -RING, left: -RING, right: -RING, bottom: -RING, borderRadius: 5 + RING, borderWidth: 2 },
+  column: { width: COLUMN },
+  over: { position: 'absolute', left: 0, right: 0, bottom: DOT + space.s, gap: space.xs },
+  line: { position: 'absolute', left: 0, right: 0, bottom: 0, height: DOT, flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  now: { width: DOT, height: DOT, borderRadius: DOT / 2 },
+  end: { width: 2, height: DOT, borderRadius: 1 },
   follow: { transformOrigin: 'left' },
   add: {
-    position: 'absolute', zIndex: 5, width: 56, height: 56, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center',
+    width: BUTTON, height: BUTTON, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center',
     backgroundColor: videoChrome.accent, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 10, shadowOffset: { width: 0, height: 6 },
   },
   cast: { flexDirection: 'row', alignItems: 'center', gap: space.m, marginTop: space.l },
   faces: { flexDirection: 'row' },
   face: { borderRadius: radius.pill, borderWidth: 2 },
   overlap: { marginLeft: -12 },
-  action: { marginTop: space.l, height: BUTTON },
-  sheet: { paddingHorizontal: space.side, paddingTop: space.xxl, paddingBottom: space.l, gap: space.m },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
-  remove: { position: 'absolute', top: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  removeDot: { width: 26, height: 26, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: `${videoChrome.bg}B3` },
-  limited: { gap: space.xs },
-  quietStart: { alignSelf: 'flex-start', marginLeft: -space.m },
-  sheetFoot: { paddingHorizontal: space.side, paddingTop: space.s, gap: space.xs },
+  action: { marginTop: space.l, height: BUTTON, flexDirection: 'row', alignItems: 'center', gap: space.m },
   loading: { position: 'absolute', top: '48%', left: 0, right: 0, textAlign: 'center' },
   side: { marginRight: -space.m },
   mineTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.s },

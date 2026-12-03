@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -22,9 +22,9 @@ const BUTTON = 56; // the main button's height
  * Pick a style, before every make: the style names as a wheel of big words, the centred one picked, its picture dimmed
  * behind. It always opens on "surprise me." with nothing picked, which lets the server choose ('auto'). The button
  * starts the make (asking for AI consent first if it was skipped) and hands over to the making screen without waiting.
- * It opens as Home turning into it: the stack dissolves Home away in a quarter of a second, and meanwhile this
- * screen's button starts where Home's "Make my reel" was and springs out to its full width, as the title and the
- * wheel settle up to size.
+ * It opens as Home turning into it. The stack dissolves Home into this screen in 180 ms while the title and the
+ * wheel settle up to size. Through the dissolve this screen's button sits exactly on Home's "Make my reel", so the
+ * two read as one button whose words change; when the dissolve is done it springs down and out to its full width.
  * Params: kind 'daily' (default) or 'remake'; from "x,y,width,height", the button on Home that opened it.
  */
 export default function StyleScreen() {
@@ -37,22 +37,43 @@ export default function StyleScreen() {
   const foot = insets.bottom || space.xl;
   // Where the button starts, off its own place: Home's button, or nowhere (a remake, a deep link, Reduce Motion).
   const [x = space.side, y = height - foot - BUTTON, w = width - 2 * space.side] = reduced ? [] : (params.from?.split(',').map(Number) ?? []);
+  const [area, setArea] = useState<{ y: number; height: number } | null>(null);
   const enter = useSharedValue(reduced ? 1 : 0);
+  // Nothing starts before the wheel is up and drawn: building it holds the screen for a few frames, and a spring
+  // started before that is over by the time it can be seen.
+  // The button moves only when the stack says the dissolve is over: any sooner and Home's button, still fading
+  // out, shows beside it as a second one.
+  const navigation = useNavigation();
+  const out = useSharedValue(reduced ? 1 : 0);
   useEffect(() => {
-    enter.set(withSpring(1, motion.snap));
-  }, []);
+    const start = () => out.set(withSpring(1, motion.snap));
+    const off = navigation.addListener('transitionEnd' as never, start);
+    const late = setTimeout(start, 600); // never told (opened by a link, no transition): grow anyway
+    return () => {
+      off();
+      clearTimeout(late);
+    };
+  }, [navigation]);
+  const up = !!area;
+  useEffect(() => {
+    if (!up) return;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        enter.set(withSpring(1, motion.snap));
+      }),
+    );
+  }, [up]);
   const grow = useAnimatedStyle(() => {
-    const e = 1 - enter.get();
+    const e = 1 - out.get();
     return {
       marginLeft: e * (x - space.side),
       marginRight: e * (width - space.side - x - w),
       transform: [{ translateY: e * (y - (height - foot - BUTTON)) }],
     };
   });
-  const settle = useAnimatedStyle(() => ({ transform: [{ scale: 0.94 + 0.06 * enter.get() }] }));
+  const settle = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, enter.get())), transform: [{ scale: 0.94 + 0.06 * enter.get() }] }));
   const pos = useSharedValue(0); // the wheel's scroll, in lines
   const [at, setAt] = useState(0); // the centred line: 0 is surprise me
-  const [area, setArea] = useState<{ y: number; height: number } | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const gone = useRef(false);
   const asking = useRef(false);

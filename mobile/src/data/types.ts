@@ -58,4 +58,5 @@ export type Job = {
   skipped: { cloud: number; big: number }; // left out: only in iCloud, or too big (over 150 MB, or past the reel's 1.5 GB)
   error: string | null; // a plain reason when it failed
   reelId: string | null; // when done
+  expectMs?: number; // dev tools only: how long a scripted make (devMake) says the server's part takes
 };

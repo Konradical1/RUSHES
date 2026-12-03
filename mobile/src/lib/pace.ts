@@ -1,0 +1,146 @@
+// How the making screen paces its steps. Pure, so `node --test` can check it.
+//
+// The phone knows the upload count exactly. After that the server says little: today it reports stage 'ingest' for
+// the whole run and the rest (describe to render, then upload) in a burst at the very end. So the server's part is
+// estimated: its five scenes share the expected time (less the upload at the end) evenly, and the estimate is the
+// median of the last runs this phone watched, so it follows a server that gets slower or faster. What the server does
+// report is a floor (a scene can be pulled forward by it) and a ceiling ('almost' waits for the upload stage, 'ready'
+// for done). The scene on screen walks toward that one step at a time and never back, so a fast reel still shows every
+// step, briefly, and a slow one holds on cutting until the truth moves on.
+import type { Job } from '@/data/types';
+
+export type Scene = 'sending' | 'listening' | 'looking' | 'writing' | 'recording' | 'cutting' | 'almost' | 'ready' | 'failed';
+/** The seven steps, in the server's real order (it listens before it looks). */
+export const STEPS = ['sending', 'listening', 'looking', 'writing', 'recording', 'cutting', 'almost'] as const satisfies readonly Scene[];
+/** The five the estimate spreads the server's time over. */
+export const SERVER = ['listening', 'looking', 'writing', 'recording', 'cutting'] as const satisfies readonly Scene[];
+const ORDER: readonly Scene[] = [...STEPS, 'ready'];
+
+/** The least time a scene stays up before the next one, so each can be read. */
+export const DWELL = 3000;
+/** Shorter when the truth is two or more scenes ahead (a reported stage pulled it forward). */
+export const CATCH_UP = 2000;
+/** Once the reel is done, the scenes still to show share about this long, each between FLASH_MIN and FLASH_MAX. */
+export const FINISH_MS = 5000;
+export const FLASH_MIN = 700;
+export const FLASH_MAX = 1200;
+/** The server's part with no history yet, and the bounds on any estimate. */
+export const EXPECT_MS = 120_000;
+export const EXPECT_MIN = 30_000;
+export const EXPECT_MAX = 300_000;
+/** The worker's last stage (the upload 'almost' covers), left out of the five's shares so they come out even. A guess: today it takes about 3 s. */
+export const ALMOST_MS = 3000;
+/** The making screen's hand-off from Home's countdown (HANDOFF_PLAY in components/making/rig.ts). Sending's dwell starts after it. */
+export const HANDOFF_MS = 2450;
+
+/** The scene each worker stage proves has been reached. An unknown stage (a new engine step) proves nothing. */
+export const STAGE_FLOOR: Record<string, Scene> = {
+  download: 'listening', ingest: 'listening', describe: 'looking', story: 'writing', voice: 'recording',
+  cut: 'cutting', render: 'cutting', upload: 'almost',
+};
+
+/**
+ * What is on screen: the scene, since when, when 'running' was first seen (the estimate runs from there), when the five
+ * server scenes' shares start (then too, or later if the screen was still on sending), and once the job is done the
+ * time each remaining scene gets (fixed then, so the steps flash by evenly).
+ */
+export type Pace = { scene: Scene; since: number; runAt: number | null; from: number | null; flash: number | null };
+
+const rank = (s: Scene) => ORDER.indexOf(s);
+const later = (a: Scene, b: Scene) => (rank(a) >= rank(b) ? a : b);
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/** Where the truth and the estimate say the display should be now. */
+export function target(job: Job, runAt: number | null, from: number | null, now: number, expectMs: number): Scene {
+  switch (job.status) {
+    case 'failed':
+    case 'canceled':
+      return 'failed';
+    case 'done':
+      return 'ready';
+    case 'uploading':
+      return 'sending';
+    case 'queued':
+      return 'listening'; // waiting its turn: the estimate has not started
+  }
+  // Running: what is left of the estimate (less the upload at the end) is shared evenly by the five from when their
+  // shares start, and the time since then picks one, never past 'cutting' on time alone.
+  const begun = from ?? now;
+  const slice = Math.max(1, ((runAt ?? begun) + expectMs - Math.min(ALMOST_MS, expectMs / 2) - begun) / SERVER.length);
+  const timed = SERVER[Math.min(SERVER.length - 1, Math.floor(Math.max(0, now - begun) / slice))];
+  return later(timed, STAGE_FLOOR[job.stage ?? ''] ?? 'listening');
+}
+
+/**
+ * The next pace: one scene toward the target once the current one has had its dwell, never backward. Returns the
+ * same object when nothing changed, so a caller can skip a render.
+ */
+export function advance(pace: Pace, job: Job, now: number, expectMs: number): Pace {
+  const runAt = pace.runAt ?? (job.status === 'running' ? now : null);
+  // A fast upload can leave the screen on sending (its dwell, the hand-off) after the run has begun: listening's share
+  // starts when it shows, so it is not the one cut short.
+  const from = pace.from ?? (runAt !== null && pace.scene !== 'sending' ? now : null);
+  const goal = target(job, runAt, from, now, expectMs);
+  // Counted from the scene on screen when done is first seen: it and every one after it, up to ready.
+  const flash = pace.flash ?? (job.status === 'done' ? clamp(FINISH_MS / (rank('ready') - rank(pace.scene)), FLASH_MIN, FLASH_MAX) : null);
+  let { scene, since } = pace;
+  if (goal === 'failed' && scene !== 'failed') {
+    scene = 'failed';
+    since = now;
+  } else if (scene !== 'failed' && rank(goal) > rank(scene)) {
+    const dwell = flash ?? (rank(goal) - rank(scene) >= 2 ? CATCH_UP : DWELL);
+    if (now - since >= dwell) {
+      scene = ORDER[rank(scene) + 1];
+      since = now;
+    }
+  }
+  if (scene === pace.scene && runAt === pace.runAt && from === pace.from && flash === pace.flash) return pace;
+  return { scene, since, runAt, from, flash };
+}
+
+/**
+ * Where a screen that opens now begins: at the target, without replaying steps nobody watched. `fresh` only when the
+ * make has only just started (still uploading, nothing sent), so the screen can play the hand-off; sending's dwell
+ * then counts from the hand-off's end, so a fast upload still gets its full time on screen.
+ */
+export function start(job: Job, now: number, expectMs: number): { pace: Pace; fresh: boolean } {
+  const runAt = job.status === 'running' ? now : null;
+  const fresh = job.status === 'uploading' && job.sent === 0;
+  return {
+    pace: { scene: target(job, runAt, runAt, now, expectMs), since: fresh ? now + HANDOFF_MS : now, runAt, from: runAt, flash: null },
+    fresh,
+  };
+}
+
+/** How long the server's part is expected to take: the median of the last five runs, within bounds. A dev job's own wins. */
+export function expect(history: readonly number[], job?: Job | null): number {
+  if (job?.expectMs) return job.expectMs;
+  const last = history.slice(-5).sort((a, b) => a - b);
+  if (!last.length) return EXPECT_MS;
+  const mid = Math.floor(last.length / 2);
+  const median = last.length % 2 ? last[mid] : (last[mid - 1] + last[mid]) / 2;
+  return clamp(median, EXPECT_MIN, EXPECT_MAX);
+}
+
+const WORDS: Record<Scene, string> = {
+  sending: 'getting your clips.', listening: 'listening to what was said.', looking: 'looking at your day.',
+  writing: 'writing the script.', recording: 'recording the voice.', cutting: 'cutting it together.', almost: 'almost there.',
+  ready: 'your reel is ready.', failed: 'this reel could not be made. try again.',
+};
+
+/** The line for a scene, in the app's voice. Sending counts the real uploads; failed gives the job's own reason. */
+export function words(scene: Scene, job: Job | null): string {
+  if (scene === 'sending' && job?.total) return `sending ${job.sent} of ${job.total}.`;
+  if (scene === 'listening' && job?.status === 'queued') return 'waiting its turn.';
+  if (scene === 'failed' && job?.error) return job.error;
+  return WORDS[scene];
+}
+
+/** The small line under it: uploads stop with the app, but once they are up the server carries on without it. */
+export function note(scene: Scene, job: Job | null): string {
+  if (scene === 'ready' || scene === 'failed' || !job) return '';
+  return job.status === 'uploading' ? 'keep RUSHES open while your clips send.' : 'takes a few minutes. you can leave the app.';
+}
+
+/** 1 to 7 for the steps; ready and failed report 7. */
+export const stepOf = (scene: Scene) => Math.min(STEPS.length, rank(scene) + 1 || STEPS.length);

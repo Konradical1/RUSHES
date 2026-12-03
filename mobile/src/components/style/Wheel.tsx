@@ -29,6 +29,8 @@ const NOTHING = 'nothing picked: RUSHES chooses from your day.';
 const ARC = 200; // ms in the air
 const HOP_MS = ARC + 300; // and the landing, settled long before this
 const FACE_OUT = { duration: 150, easing: motion.ease };
+// On its own: a worklet that reads `motion` copies all of it, and its CSS easing cannot be copied.
+const OBJECT = motion.object;
 
 type Geo = { C: number; P: number; push: number; up: number; nudge: number; lift: number };
 
@@ -206,7 +208,7 @@ export function Wheel({ genres, pos, height, at, onCentre }: WheelProps) {
         t.set(withTiming(HOP_MS, { duration: HOP_MS, easing: Easing.linear }));
       }
       idx.set(i);
-      whole.set(reduced ? withTiming(i === 0 ? 1 : 0, FACE_OUT) : i === 0 ? withSpring(1, motion.object) : withTiming(0, FACE_OUT));
+      whole.set(reduced ? withTiming(i === 0 ? 1 : 0, FACE_OUT) : i === 0 ? withSpring(1, OBJECT) : withTiming(0, FACE_OUT));
       scheduleOnRN(centred, i);
     },
   );

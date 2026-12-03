@@ -15,11 +15,12 @@ type ReelVideoProps = {
   muted?: boolean; // default true
   poster?: ImageProps['source']; // a frame of the video (a reel's `poster`), shown until the first frame and when loading fails
   posterColor?: string; // the ground under the poster, or instead of one
+  failed?: string | null; // said over the poster when it can't load; null leaves the poster alone
   accessibilityLabel?: string;
 };
 
 /** One looping reel filling its parent, always cover-fit, no native controls. Pauses in the background and off-screen. */
-export function ReelVideo({ source, active, muted = true, poster, posterColor = videoChrome.surface, accessibilityLabel }: ReelVideoProps) {
+export function ReelVideo({ source, active, muted = true, poster, posterColor = videoChrome.surface, failed = "This reel didn't load.", accessibilityLabel }: ReelVideoProps) {
   const player = useVideoPlayer(source, (p) => {
     p.loop = true;
     p.muted = muted;
@@ -67,9 +68,9 @@ export function ReelVideo({ source, active, muted = true, poster, posterColor = 
       {(!firstFrame || status === 'error') && (
         <View style={[StyleSheet.absoluteFill, s.poster, { backgroundColor: posterColor }]}>
           {poster != null && <Image source={poster} style={StyleSheet.absoluteFill} contentFit="cover" />}
-          {status === 'error' && (
+          {status === 'error' && !!failed && (
             <Text variant="subhead" style={s.failed}>
-              This reel didn't load.
+              {failed}
             </Text>
           )}
         </View>

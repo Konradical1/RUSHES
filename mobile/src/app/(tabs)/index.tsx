@@ -5,14 +5,15 @@ import Animated, { useReducedMotion, withSpring, withTiming } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
-import { Streak } from '@/components/film';
+import { Grain, Streak } from '@/components/film';
 import { Glass } from '@/components/Glass';
 import { DayPage, useDay } from '@/components/home/DayPage';
+import { PullMascot, usePull } from '@/components/Pull';
 import { Problem, ReelPage } from '@/components/home/ReelPage';
 import { Countdown, Press } from '@/components/ui';
 import { useReels, useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
-import { motion, OnVideo, radius, space, statusBar, videoChrome } from '@/theme';
+import { motion, OnVideo, radius, space, statusBar, useTheme, videoChrome } from '@/theme';
 
 type Page = 'day' | Reel;
 
@@ -23,7 +24,9 @@ const VIEWABLE = { itemVisiblePercentThreshold: 60 };
 
 /** Home: a vertical pager, one window-tall page per flick. Page 1 is your day, then friends' posted reels, newest first. */
 export default function Home() {
-  const { me, user } = useStore();
+  const { me, user, refresh } = useStore();
+  const { colors } = useTheme();
+  const pulling = usePull(refresh);
   const reels = useReels();
   const { reel: mine, making } = useDay();
   const { height, fontScale } = useWindowDimensions();
@@ -46,7 +49,8 @@ export default function Home() {
   // useReels() is newest day first. The server only sends friends' reels once they are posted; the postedAt check
   // is for yours.
   const pages: Page[] = ['day', ...reels.filter((r) => r.userId !== me.id && r.postedAt !== null)];
-  const onVideo = index > 0 || (!!mine && !making);
+  const reelOnTop = !!mine && !making; // page 1 is your reel, not your day
+  const onVideo = index > 0 || reelOnTop;
   const toggleMute = () => setMuted((m) => !m);
 
   // The status bar belongs to the root stack's (tabs) screen: light over video. The other tabs set their own
@@ -71,7 +75,14 @@ export default function Home() {
       </SafeAreaView>
       {/* A text size change while the app is open left the pager unable to scroll until relaunch (iOS 27
           simulator, native tabs). Remounting it on that change, on the same page, keeps it working. */}
-      <FlatList
+      {/* What a pull shows behind page 1 when that is your day, in the day's colour and grain: the screen itself is ink, for the
+          reels. All of it when there is nothing below the day, the top half when a pull at the far end shows reels' ink. */}
+      {!reelOnTop && (
+        <View style={[s.behind, pages.length > 1 && s.behindTop, { backgroundColor: colors.bg }]}>
+          <Grain />
+        </View>
+      )}
+      <Animated.FlatList
         key={fontScale}
         initialScrollIndex={mount.index}
         ref={list}
@@ -87,7 +98,7 @@ export default function Home() {
         }}
         getItemLayout={(_, i) => ({ length: height, offset: height * i, index: i })}
         pagingEnabled
-        bounces={false} // a pull past the cream day page in light mode showed the ink screen behind it
+        onScroll={pulling.onScroll} // pull down on page 1 to refresh
         showsVerticalScrollIndicator={false}
         scrollsToTop={false}
         viewabilityConfig={VIEWABLE}
@@ -97,8 +108,9 @@ export default function Home() {
         }}
         initialNumToRender={2}
         windowSize={3}
-        style={{ height }}
+        style={[{ height }, pulling.held]}
       />
+      <PullMascot {...pulling} top={insets.top} ink={reelOnTop ? videoChrome.text : colors.text} />
       {index > 0 && (
         <Animated.View entering={reduced ? undefined : pillIn} exiting={reduced ? undefined : pillOut} pointerEvents="box-none" style={[s.pillRow, { top: insets.top + space.xs }]}>
           <DayPill streak={user(me.id)?.streak ?? 0} onPress={() => list.current?.scrollToOffset({ offset: 0, animated: !reduced })} />
@@ -145,6 +157,8 @@ function DayPill({ streak, onPress }: { streak: number; onPress: () => void }) {
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: videoChrome.bg },
   grow: { flex: 1 },
+  behind: { ...StyleSheet.absoluteFill },
+  behindTop: { bottom: '50%' },
   pillRow: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   pill: {
     flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44,

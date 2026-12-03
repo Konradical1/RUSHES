@@ -3,10 +3,13 @@ import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, Share, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { Caps, Glow, Grain, Poster, Streak, StyleTag } from '@/components/film';
 import { Chip, ErrorLine, Heading, useStackedRows } from '@/components/friends/pieces';
+import { PullMascot, usePull } from '@/components/Pull';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
 import { useReels, useStore, type Store } from '@/data/store';
 import type { User } from '@/data/types';
@@ -29,7 +32,9 @@ const SEARCH_WAIT = 300; // ms after the last key before the server is asked
 export default function Friends() {
   const { colors } = useTheme();
   const { width, height } = useWindowDimensions();
-  const { me, error, loaded, genres, friends, requests, suggestions, acceptRequest, ignoreRequest, sendRequest, searchUsers } = useStore();
+  const { me, error, loaded, genres, friends, requests, suggestions, acceptRequest, ignoreRequest, sendRequest, searchUsers, refresh } = useStore();
+  const pulling = usePull(refresh);
+  const safe = useSafeAreaInsets();
   const reels = useReels();
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<Found[] | null>(null); // null while the server is being asked
@@ -92,7 +97,13 @@ export default function Friends() {
   return (
     <View style={[s.root, { backgroundColor: colors.bg }]}>
       <SafeAreaView edges={{ top: true, bottom: true }}>
-        <ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
+        <Animated.ScrollView
+          onScroll={pulling.onScroll}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          style={pulling.held}
+          contentContainerStyle={s.content}
+        >
           <View style={s.pad}>
             <BigWords words={['friends.']} variant="displayMedium" />
             <View style={[s.search, { backgroundColor: colors.surface, borderColor: colors.line }]}>
@@ -222,7 +233,7 @@ export default function Friends() {
               ))}
             </View>
           )}
-        </ScrollView>
+        </Animated.ScrollView>
         {/* The list fades out above the button instead of stopping at a hard edge. The bottom safe area includes the tab bar. */}
         <View style={s.bar}>
           <LinearGradient colors={[`${colors.bg}00`, colors.bg]} pointerEvents="none" style={s.fade} />
@@ -230,6 +241,8 @@ export default function Friends() {
         </View>
       </SafeAreaView>
       <Grain />
+      {/* Pull down to refresh: the logo, in the gap the pull opens under the status bar. */}
+      <PullMascot {...pulling} top={safe.top} />
     </View>
   );
 }

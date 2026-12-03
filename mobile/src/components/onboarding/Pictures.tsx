@@ -88,7 +88,7 @@ export function Opening({ onStart }: { onStart: () => void }) {
   }, [sound]);
 
   // Laid out from the start, so the wordmark is already where the launch lands it.
-  const late = [s.late, { opacity: open ? 1 : 0 }];
+  const late = [lateFade, { opacity: open ? 1 : 0 }];
 
   return (
     <OnVideo>
@@ -246,6 +246,9 @@ export function Credit({ name, height, source }: { name: string; height: number;
   );
 }
 
+// A CSS transition: outside StyleSheet.create, whose types do not know Reanimated's transition props.
+const lateFade = { transitionProperty: 'opacity', transitionDuration: motion.screenMs } as const;
+
 const s = StyleSheet.create({
   stage: { flex: 1 },
   centre: { flex: 1, alignItems: 'center', justifyContent: 'center' },
@@ -254,7 +257,6 @@ const s = StyleSheet.create({
   ink: { backgroundColor: videoChrome.bg },
   room: { flex: 1, paddingHorizontal: space.side },
   foot: { flex: 1, alignItems: 'flex-start', justifyContent: 'flex-end', paddingBottom: space.xl },
-  late: { transitionProperty: 'opacity', transitionDuration: motion.screenMs },
   line: { marginTop: space.m },
   speaker: { position: 'absolute', width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   speakerDisc: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,17,15,0.6)' },

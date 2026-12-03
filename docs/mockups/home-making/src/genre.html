@@ -1,0 +1,469 @@
+<article class="concept" data-concept="S1">
+  <header class="concept-head">
+    <p class="caps num">B1</p>
+    <h3 class="big">posters<i>.</i></h3>
+    <p>One style at a time, as a big poster. It opens on the surprise card; swipe to a style and that style is picked, so the button always says what will happen.</p>
+    <p><b>How it moves:</b> behind the surprise card three posters shuffle on a slow loop and the wink opens and shuts. The centred poster slowly pushes in like a preview and the glow takes its colour. Swipe, drag, click a side poster or use the arrow keys.</p>
+  </header>
+  <div class="phone" tabindex="0" aria-label="Style pick, posters: swipe sideways through the styles">
+    <div class="s-glows" aria-hidden="true"></div>
+    <div class="s-top"><button class="s-close" aria-label="Close"><svg><use href="#i-x"/></svg></button><button class="s-review"><b>5 clips</b><u>review</u></button></div>
+    <p class="big s-title">pick a style<i>.</i></p>
+    <div class="s-row" tabindex="0" role="listbox" aria-label="Styles"></div>
+    <div class="s-under"><p class="big s-name"></p><p class="caps s-tag"></p><div class="s-ticks" aria-hidden="true"></div></div>
+    <div class="s-foot"><p class="s-hint">nothing picked: rushes chooses from your day.</p><button class="btn s-go"><span class="s-label">Surprise me</span></button></div>
+    <div class="s-note" role="status">next: <b>the making screen</b></div>
+    <div class="grain"></div>
+  </div>
+</article>
+
+<article class="concept" data-concept="S2">
+  <header class="concept-head">
+    <p class="caps num">B2</p>
+    <h3 class="big">the wall<i>.</i></h3>
+    <p>Every style on one screen, three across, so you see them all before you pick. Nothing is picked until you tap a tile.</p>
+    <p><b>How it moves:</b> tap a tile to pick it, tap it again to clear. With nothing picked, Surprise me sends a ring hopping across the tiles that fades out before it lands, so the pick stays secret. The wall scrolls inside the phone; arrow keys move the pick.</p>
+  </header>
+  <div class="phone" tabindex="0" aria-label="Style pick, the wall: tap a style to pick it">
+    <div class="s-top"><button class="s-close" aria-label="Close"><svg><use href="#i-x"/></svg></button><button class="s-review"><b>5 clips</b><u>review</u></button></div>
+    <p class="big s-title">pick a style<i>.</i></p>
+    <div class="s-grid" tabindex="0" aria-label="Styles"><div class="s-tiles"></div></div>
+    <div class="shade top s-topfade"></div>
+    <div class="shade s-fade"></div>
+    <div class="s-floor"></div>
+    <div class="s-foot"><p class="s-hint">nothing picked: rushes chooses from your day.</p><button class="btn s-go"><span class="s-gologo"></span><span class="s-label">Surprise me</span></button></div>
+    <div class="s-note" role="status">next: <b>the making screen</b></div>
+    <div class="grain"></div>
+  </div>
+</article>
+
+<article class="concept" data-concept="S3">
+  <header class="concept-head">
+    <p class="caps num">B3</p>
+    <h3 class="big">big words<i>.</i></h3>
+    <p>The app's own big words and the dot, as a wheel of style names. The centred name is the pick, and its picture fills the screen behind it, dimmed.</p>
+    <p><b>How it moves:</b> scroll, drag or use the up and down keys; the dot rides the lines, hops to the next one and squashes when it lands. On surprise me the wink joins it. Click any line to centre it.</p>
+  </header>
+  <div class="phone" tabindex="0" aria-label="Style pick, big words: scroll the wheel of styles">
+    <div class="s-bg" aria-hidden="true"></div>
+    <div class="s-top"><button class="s-close" aria-label="Close"><svg><use href="#i-x"/></svg></button><button class="s-review"><b>5 clips</b><u>review</u></button></div>
+    <p class="big s-title">pick a style<i>.</i></p>
+    <div class="s-wheel" tabindex="0" role="listbox" aria-label="Styles"></div>
+    <div class="s-mascot s-winks"></div>
+    <p class="s-one"></p>
+    <div class="s-foot"><button class="btn s-go"><span class="s-label">Surprise me</span></button></div>
+    <div class="s-note" role="status">next: <b>the making screen</b></div>
+    <div class="grain"></div>
+  </div>
+</article>
+
+<style>
+/* ---------- style pick (part "genre", prefix s-) ---------- */
+/* shared chrome */
+.s-top { position: absolute; z-index: 20; top: var(--safe-top); left: var(--side); right: var(--side); height: 48px; display: flex; align-items: center; justify-content: space-between; }
+.s-close { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(246,239,228,.08); color: var(--text); cursor: pointer; transition: transform .08s, background .2s var(--ease); }
+.s-close:hover { background: rgba(246,239,228,.14); }
+.s-close:active { transform: scale(.94); }
+.s-close svg { width: 20px; height: 20px; }
+.s-review { height: 44px; padding: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: center; gap: 8px; font: 600 15px/1 var(--body); color: var(--muted); }
+.s-review b { color: var(--text); font-weight: 600; }
+.s-review u { text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.s-review:hover u { color: var(--text); }
+.s-title { position: absolute; z-index: 20; top: 110px; left: var(--side); font-size: 36px; pointer-events: none; }
+.s-foot { position: absolute; z-index: 30; left: var(--side); right: var(--side); bottom: 24px; display: flex; flex-direction: column; gap: 14px; }
+.s-hint { margin: 0; text-align: center; font-size: 14px; line-height: 20px; color: var(--muted); }
+.s-go .s-label { display: inline-block; white-space: nowrap; }
+/* New words rise in. A transition, not a keyframe: the shell pauses keyframes in a phone that is off screen, which would hold them invisible. */
+.s-label, .s-hint, .s-name { transition: opacity .24s var(--ease), transform .24s var(--ease); }
+.s-swap { opacity: 0; transform: translateY(6px); transition: none; }
+.s-note { position: absolute; z-index: 85; left: 50%; top: 50%; padding: 13px 20px; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), 0 18px 40px rgba(0,0,0,.5); font-size: 15px; line-height: 20px; color: var(--muted); white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, -50%) scale(.94); transition: opacity .2s var(--ease), transform .28s var(--spring); }
+.s-note b { color: var(--text); font-weight: 600; }
+.s-note.is-on { opacity: 1; transform: translate(-50%, -50%); }
+[data-concept^="S"] .s-row:focus-visible, [data-concept^="S"] .s-grid:focus-visible, [data-concept^="S"] .s-wheel:focus-visible { outline-offset: -3px; }
+
+/* the sheet that shows what goes in */
+.s-sheet { position: absolute; inset: 0; z-index: 75; pointer-events: none; }
+.s-sheet.is-open { pointer-events: auto; }
+.s-scrim { position: absolute; inset: 0; background: rgba(8,6,5,.62); opacity: 0; transition: opacity .28s var(--ease); }
+.s-panel { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 10px 20px 14px; border-radius: 38px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; transform: translateY(calc(100% + 12px)); transition: transform .3s var(--ease); }
+.s-sheet.is-open .s-scrim { opacity: 1; }
+.s-sheet.is-open .s-panel { transform: none; }
+.s-grab { align-self: center; width: 36px; height: 5px; border-radius: 3px; background: var(--line); margin-bottom: 18px; }
+.s-panel .big { font-size: 28px; }
+.s-sub { margin: 8px 0 18px; font-size: 14px; line-height: 20px; color: var(--muted); }
+.s-clips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 0 0 18px; }
+.s-clips figure { margin: 0; display: flex; flex-direction: column; gap: 7px; }
+.s-clips .poster { box-shadow: inset 0 0 0 1px rgba(246,239,228,.16); }
+.s-clips figcaption { font-size: 13px; color: var(--muted); text-align: center; }
+.s-panel .btn.quiet { box-shadow: inset 0 0 0 1px var(--line); }
+
+/* the logo as two parts, so the dot and the wink can move apart. Size it with --h (its height). */
+.s-logo { position: relative; display: block; flex: none; width: calc(var(--h) * 2.3); height: var(--h); color: var(--text); }
+.s-dot { position: absolute; left: 0; top: 0; width: var(--h); height: var(--h); border-radius: 50%; background: var(--accent); }
+.s-face { position: absolute; inset: 0; transform-origin: 40% 50%; }
+.s-wink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform-origin: 76% 42%; }
+.s-wink path { fill: none; stroke: currentColor; stroke-width: 23; stroke-linecap: round; }
+.s-eye { position: absolute; left: 60.8%; top: 10%; width: 31.3%; height: 72%; border-radius: 50%; background: currentColor; transform: scale(0); }
+.s-logo.s-ink { color: var(--on-accent); }
+.s-logo.s-ink .s-dot { background: var(--on-accent); }
+/* The wink opens into a second dot for a beat, then shuts again. */
+.s-winks .s-wink { animation: s-shut var(--wink, 4.5s) var(--wink-delay, 0s) infinite; }
+.s-winks .s-eye { animation: s-open var(--wink, 4.5s) var(--wink-delay, 0s) infinite; }
+@keyframes s-shut { 0%, 60% { transform: none; opacity: 1; animation-timing-function: var(--ease); } 63%, 72% { transform: scale(.4); opacity: 0; animation-timing-function: var(--spring); } 77%, 100% { transform: none; opacity: 1; } }
+@keyframes s-open { 0%, 61% { transform: scale(0); animation-timing-function: var(--spring); } 66%, 70% { transform: scale(1); animation-timing-function: var(--ease); } 74%, 100% { transform: scale(0); } }
+@keyframes s-push { from { transform: none; } to { transform: scale(1.1); } }
+
+/* ---- B1 posters ---- */
+.s-glows { position: absolute; inset: 0; pointer-events: none; }
+.s-glows .glow { left: -100px; top: 77px; opacity: 0; transition: opacity .6s var(--ease); }
+.s-glows .glow[style] { background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 38%, transparent), color-mix(in srgb, var(--c) 11%, transparent) 55%, transparent); }
+.s-glows .glow.is-on { opacity: .9; }
+.s-row { position: absolute; z-index: 5; top: 150px; left: 0; right: 0; height: 420px; display: flex; gap: 14px; padding: 22px 76px 0; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x pan-y; }
+.s-row::-webkit-scrollbar { display: none; }
+.s-row.is-drag { cursor: grabbing; }
+.s-card { flex: none; width: 208px; height: 370px; scroll-snap-align: center; scroll-snap-stop: always; cursor: pointer; }
+.s-card.is-center { cursor: default; }
+.s-card > .poster { width: 100%; }
+.s-pic { position: absolute; inset: 0; background: center / cover no-repeat; }
+.s-card.is-center .s-pic { animation: s-push 6s cubic-bezier(.45,0,.55,1) infinite alternate; }
+.s-flat { background: color-mix(in srgb, var(--c) 16%, var(--surface)); }
+.s-flatname { position: absolute; left: 16px; bottom: 14px; width: min-content; font-size: 64px; line-height: .9; color: var(--c); }
+.s-surprise > .poster { background: var(--surface); }
+.s-deck { position: absolute; left: 50%; top: 40%; width: 0; height: 0; transform-style: preserve-3d; }
+.s-mini { position: absolute; left: -40px; top: -71px; width: 80px; background: #2A2420 center / cover no-repeat; animation: s-riffle 9s infinite; }
+.s-mini::after { content: ''; position: absolute; inset: 0; background: rgba(33,28,25,.38); }
+.s-mini:nth-child(2) { animation-delay: -3s; }
+.s-mini:nth-child(3) { animation-delay: -6s; }
+/* One card slips out of the front, tucks in at the back, and the others step forward: one riffle every 3 s. */
+@keyframes s-riffle {
+  0%, 4% { transform: translate3d(0, 0, 30px) rotate(-3deg); animation-timing-function: var(--ease); }
+  12% { transform: translate3d(54px, -18px, 30px) rotate(10deg); animation-timing-function: linear; }
+  12.5% { transform: translate3d(54px, -18px, 0) rotate(10deg); animation-timing-function: var(--ease); }
+  22%, 37.3% { transform: translate3d(-7px, -12px, 0) rotate(-9deg); animation-timing-function: var(--ease); }
+  45.3%, 70.6% { transform: translate3d(7px, -7px, 15px) rotate(5deg); animation-timing-function: var(--ease); }
+  78.6%, 100% { transform: translate3d(0, 0, 30px) rotate(-3deg); }
+}
+.s-surprise .s-logo { position: absolute; left: 50%; top: 58%; --h: 56px; transform: translate(-50%, -50%); --wink: 9s; --wink-delay: -.4s; }
+.s-print { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 22px; color: var(--text); }
+.s-under { position: absolute; z-index: 10; top: 558px; left: var(--side); right: var(--side); display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.s-name { font-size: 36px; white-space: nowrap; }
+.s-tag { margin-top: 10px; font-size: 15px; color: var(--muted); }
+.s-ticks { display: flex; align-items: center; gap: 6px; height: 14px; margin-top: 12px; }
+.s-ticks span { width: 2px; height: 8px; border-radius: 1px; background: var(--text); opacity: .28; transition: transform .25s var(--ease), opacity .25s var(--ease); }
+.s-ticks span.is-on { opacity: 1; transform: scaleY(1.6); }
+
+/* ---- B2 the wall ---- */
+.s-grid { position: absolute; z-index: 5; top: 156px; left: 0; right: 0; bottom: 0; padding: 10px var(--side) 150px; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; touch-action: pan-y; }
+.s-grid::-webkit-scrollbar { display: none; }
+.s-tiles { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.s-tile { position: relative; display: block; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text); text-align: left; cursor: pointer; transition: transform .3s var(--spring), opacity .3s var(--ease); }
+.s-tile .poster { display: block; width: 100%; }
+.s-tile .s-pic { display: block; }
+.s-tile .shade { height: 50%; }
+.s-tile::after { content: ''; position: absolute; inset: 0; border-radius: 8px; box-shadow: inset 0 0 0 3px var(--c); opacity: 0; transition: opacity .2s var(--ease); pointer-events: none; }
+.s-tile.is-picked { transform: scale(1.03); }
+.s-tile.is-picked::after { opacity: 1; }
+.s-tile.is-picked .s-pic { animation: s-push 6s cubic-bezier(.45,0,.55,1) infinite alternate; }
+.s-tiles.has-pick .s-tile:not(.is-picked) { opacity: .5; }
+.s-tname { position: absolute; left: 9px; right: 8px; bottom: 9px; font-size: 17px; line-height: 1.02; }
+.s-cdot { display: inline-block; width: 7px; height: 7px; margin: 0 5px .12em 0; border-radius: 50%; background: var(--c); vertical-align: middle; }
+.s-tile.s-flat .s-tname { font-size: 26px; line-height: .92; color: var(--c); }
+.s-tile.s-flat .s-cdot { display: block; width: 8px; height: 8px; margin: 0 0 8px; }
+.s-hop { position: absolute; left: 0; top: 0; border-radius: 8px; box-shadow: inset 0 0 0 3px var(--accent); opacity: 0; pointer-events: none; transition: transform .12s var(--ease), opacity .2s var(--ease); }
+.s-topfade { z-index: 6; inset: 156px 0 auto 0; height: 20px; }
+.s-fade { z-index: 25; inset: 520px 0 auto 0; height: 130px; }
+.s-floor { position: absolute; z-index: 25; left: 0; right: 0; top: 650px; bottom: 0; background: var(--bg); }
+.s-gologo { display: flex; margin-left: -4px; }
+.s-gologo .s-logo { --h: 13px; }
+.s-has-pick .s-gologo { display: none; }
+
+/* ---- B3 big words ---- */
+.s-bg { position: absolute; inset: 0; pointer-events: none; }
+.s-layer { position: absolute; inset: 0; background: center / cover no-repeat; opacity: 0; transition: opacity .5s var(--ease); }
+.s-layer.is-on { opacity: .28; }
+.s-layer.s-tint { background: var(--c); }
+.s-layer.s-tint.is-on { opacity: .1; }
+.s-bg .glow { left: -250px; top: 90px; opacity: 0; transition: opacity .5s var(--ease); }
+.s-bg .glow.is-on { opacity: .5; }
+.s-wheel { position: absolute; z-index: 5; top: 150px; bottom: 96px; left: 0; right: 0; padding: 190px 0 284px; scroll-padding-bottom: 94px; overflow-x: hidden; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; touch-action: pan-y; }
+.s-wheel::-webkit-scrollbar { display: none; }
+.s-wheel.is-drag { cursor: grabbing; }
+/* The line is the snap target and never moves; only its word does (a transformed snap area would shift the snap points). */
+.s-line { height: 60px; display: flex; align-items: center; padding-left: 52px; scroll-snap-align: center; cursor: pointer; }
+.s-line.s-first { padding-left: 80px; }
+.s-word { display: inline-block; font-size: 38px; white-space: nowrap; transform-origin: 0 50%; }
+.s-mascot { position: absolute; z-index: 7; left: var(--side); top: 0; pointer-events: none; }
+.s-mascot .s-logo { --h: 18px; }
+.s-mascot .s-face { opacity: 0; transform: translateX(-6px) scale(.5); transition: opacity .15s var(--ease), transform .15s var(--ease); }
+.s-mascot.is-whole .s-face { opacity: 1; transform: none; transition: opacity .2s var(--ease), transform .3s var(--spring); }
+.s-one { position: absolute; z-index: 6; left: 52px; right: var(--side); top: 394px; margin: 0; font-size: 14px; line-height: 20px; color: rgba(246,239,228,.8); transition: opacity .2s var(--ease); }
+.s-one.s-under-first { left: 80px; }
+.s-one.is-moving { opacity: 0; transition-duration: .08s; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-concept="S1"] .s-mini { animation: none !important; }
+  [data-concept="S1"] .s-mini:nth-child(1) { transform: translate3d(-7px, -12px, 0) rotate(-9deg); }
+  [data-concept="S1"] .s-mini:nth-child(2) { transform: translate3d(7px, -7px, 15px) rotate(5deg); }
+  [data-concept="S1"] .s-mini:nth-child(3) { transform: translate3d(0, 0, 30px) rotate(-3deg); }
+}
+</style>
+
+<script>
+(() => {
+  const R = window.RUSHES;
+  // The app finds its styles in data; nothing below assumes ten. A style without a picture shows as a colour card.
+  const STYLES = [
+    { id: 'nature', name: 'Nature doc', line: 'a calm british man studies you.', c: '#7FC46B', pic: 'dog' },
+    { id: 'roast', name: 'Roast', line: 'your day, judged.', c: '#FF5A4D', pic: 'court' },
+    { id: 'recap', name: 'Recap', line: 'captions and a song. no talking.', c: '#FF8A3D', pic: 'skate', music: true },
+    { id: 'tiktokvoice', name: 'TikTok voice', line: 'that one voice reads your day.', c: '#5CB8FF', pic: 'lunch' },
+    { id: 'truecrime', name: 'True crime', line: 'a serious voice. a very small case.', c: '#9FB3C8', pic: 'train' },
+    { id: 'mission', name: 'Mission', line: 'your day as a game job.', c: '#6BD6A8', pic: 'desk' },
+    { id: 'oneline', name: 'One line', line: "one sentence. that's the reel.", c: '#F6EFE4', pic: 'icecream', music: true },
+    { id: 'reality', name: 'Previously on', line: 'last time, on your life.', c: '#FF7AB6', pic: 'pancakes' },
+    { id: 'fight', name: 'Fight night', line: 'you vs. whatever happened.', c: '#E8C15A' },
+    { id: 'timecards', name: 'Time cards', line: 'a few moments later.', c: '#5FD4D0', music: true },
+  ];
+  const CLIPS = [['room', '7:05 AM'], ['pancakes', '7:42 AM'], ['train', '8:20 AM'], ['lunch', '12:14 PM'], ['skate', '2:48 PM']];
+  const NOTHING = 'nothing picked: rushes chooses from your day.';
+  // Screenshot hooks: ?freeze=S1:roast,S2:hop,S3:note (a style id, or note, review; S2 also hop and scroll).
+  const freeze = {};
+  (R.param('freeze') || '').split(',').forEach((f) => { const [id, state] = f.split(':'); if (state) freeze[id] = state; });
+  const byId = (id) => STYLES.findIndex((s) => s.id === id);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const bg = (s) => `background-image:url(assets/${s.pic}.jpg)`;
+  const smooth = R.reduced ? 'auto' : 'smooth';
+  const logo = (cls = '') => `<span class="s-logo ${cls}" aria-hidden="true"><span class="s-dot"></span><span class="s-face"><svg class="s-wink" viewBox="0 0 230 100"><path d="M133.3 55.9A54.2 54.2 0 0 1 218.4 53.7"/></svg><span class="s-eye"></span></span></span>`;
+  const word = (s) => `${s ? s.name : 'surprise me'}<i style="color:${s ? s.c : 'var(--accent)'}">.</i>`;
+  const rise = (el) => { el.classList.add('s-swap'); void el.offsetWidth; el.classList.remove('s-swap'); };
+
+  // Mouse drag for desktop (touch and trackpads scroll natively). release(projected position, start position).
+  function drag(sc, axis, release) {
+    const pos = (e) => (axis === 'x' ? e.clientX : e.clientY);
+    const prop = axis === 'x' ? 'scrollLeft' : 'scrollTop';
+    let d = null, eat = false, snapBack = 0;
+    sc.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button === 0) d = { p: pos(e), s: sc[prop], last: pos(e), t: e.timeStamp, v: 0, moved: false }; });
+    sc.addEventListener('pointermove', (e) => {
+      if (!d) return;
+      const dp = pos(e) - d.p;
+      if (!d.moved) {
+        if (Math.abs(dp) < 6) return;
+        d.moved = true; sc.setPointerCapture(e.pointerId); sc.classList.add('is-drag');
+        clearTimeout(snapBack); sc.style.scrollSnapType = 'none';
+      }
+      d.v = (pos(e) - d.last) / Math.max(1, e.timeStamp - d.t); d.last = pos(e); d.t = e.timeStamp;
+      sc[prop] = d.s - dp;
+    });
+    const end = () => {
+      if (!d) return;
+      if (d.moved) {
+        eat = true; sc.classList.remove('is-drag');
+        if (release) release(sc[prop] - d.v * 180, d.s);
+        snapBack = setTimeout(() => { sc.style.scrollSnapType = ''; }, 500);
+      }
+      d = null;
+    };
+    sc.addEventListener('pointerup', end);
+    sc.addEventListener('pointercancel', end);
+    sc.addEventListener('click', (e) => { if (eat) { e.stopPropagation(); e.preventDefault(); eat = false; } }, true);
+    sc.addEventListener('pointerdown', () => { eat = false; }, true);
+  }
+
+  // The chrome all three share: close, review sheet, the one button and its line, and the "next" note.
+  function screen(id) {
+    const phone = document.querySelector(`[data-concept="${id}"] .phone`);
+    const q = (sel) => phone.querySelector(sel);
+    const label = q('.s-label'), hint = q('.s-hint'), note = q('.s-note'), where = note.querySelector('b');
+    const me = { phone, q, pick: null, busy: false, reset() {}, beforeGo: (pick, done) => done() };
+    const swap = (el, text) => { if (!el || el.textContent === text) return; el.textContent = text; rise(el); };
+    me.set = (s) => { me.pick = s; swap(label, s ? `Go with ${s.name}` : 'Surprise me'); swap(hint, s ? s.line : NOTHING); phone.classList.toggle('s-has-pick', !!s); };
+    me.note = (text, hold) => {
+      me.busy = true; where.textContent = text; note.classList.add('is-on');
+      if (hold) return;
+      setTimeout(() => { note.classList.remove('is-on'); setTimeout(() => { me.busy = false; me.reset(); }, 260); }, 1600);
+    };
+    q('.s-go').addEventListener('click', () => { if (me.busy) return; me.busy = true; me.beforeGo(me.pick, () => me.note('the making screen')); });
+    q('.s-close').addEventListener('click', () => { if (!me.busy) me.note('home'); });
+
+    phone.insertAdjacentHTML('beforeend', `<div class="s-sheet" inert><div class="s-scrim"></div><div class="s-panel" role="dialog" aria-label="What goes in"><span class="s-grab"></span><p class="big">what goes in<i>.</i></p><p class="s-sub">today's ${CLIPS.length} clips, oldest first.</p><div class="s-clips">${CLIPS.map(([p, t]) => `<figure><div class="poster" style="background-image:url(assets/${p}.jpg)"></div><figcaption class="caps">${t}</figcaption></figure>`).join('')}</div><button class="btn quiet s-done">Done</button></div></div>`);
+    const sheet = q('.s-sheet');
+    me.open = () => { sheet.inert = false; sheet.classList.add('is-open'); q('.s-done').focus({ preventScroll: true }); };
+    const shut = () => { if (!sheet.classList.contains('is-open')) return; sheet.classList.remove('is-open'); sheet.inert = true; phone.focus({ preventScroll: true }); };
+    q('.s-review').addEventListener('click', me.open);
+    q('.s-scrim').addEventListener('click', shut);
+    q('.s-done').addEventListener('click', shut);
+    phone.addEventListener('keydown', (e) => { if (e.key === 'Escape') shut(); });
+    me.keys = (map) => phone.addEventListener('keydown', (e) => {
+      if (me.busy || sheet.classList.contains('is-open') || !(e.key in map)) return;
+      e.preventDefault(); map[e.key]();
+    });
+    me.frozen = (state) => { if (state === 'note') me.note('the making screen', true); else if (state === 'review') me.open(); };
+    return me;
+  }
+
+  // ---------- B1 posters: centred is picked ----------
+  {
+    const me = screen('S1');
+    const row = me.q('.s-row'), glows = me.q('.s-glows'), ticks = me.q('.s-ticks'), name = me.q('.s-name'), tag = me.q('.s-tag');
+    const minis = ['dog', 'court', 'icecream'].map((p) => `<div class="poster s-mini" style="background-image:url(assets/${p}.jpg)"></div>`).join('');
+    row.innerHTML = `<div class="s-card s-surprise" role="option" aria-label="Surprise me"><div class="poster"><div class="s-deck">${minis}</div>${logo('s-winks')}<p class="caps s-print">surprise me<span class="stop">.</span></p></div></div>`
+      + STYLES.map((s) => `<div class="s-card" role="option" aria-label="${s.name}">${s.pic
+        ? `<div class="poster"><div class="s-pic" style="${bg(s)}"></div></div>`
+        : `<div class="poster s-flat" style="--c:${s.c}"><p class="caps s-flatname">${s.name}</p></div>`}</div>`).join('');
+    glows.innerHTML = '<div class="glow"></div>' + STYLES.map((s) => `<div class="glow" style="--c:${s.c}"></div>`).join('');
+    ticks.innerHTML = '<span></span>'.repeat(STYLES.length + 1);
+    const cards = [...row.children];
+    const step = () => cards[1].offsetLeft - cards[0].offsetLeft;
+    let idx = -1, raf = 0;
+    const choose = (i) => {
+      cards.forEach((c, j) => { c.classList.toggle('is-center', j === i); c.setAttribute('aria-selected', j === i); });
+      [...glows.children].forEach((g, j) => g.classList.toggle('is-on', j === i));
+      [...ticks.children].forEach((t, j) => t.classList.toggle('is-on', j === i));
+      const s = i ? STYLES[i - 1] : null;
+      // The surprise card prints its own name, so under it the row says what surprise means instead.
+      name.innerHTML = s ? word(s) : 'kept secret<i>.</i>'; rise(name);
+      tag.textContent = s ? (s.music ? 'music only' : 'voiced') : `any of ${STYLES.length}`;
+      me.set(s); idx = i;
+    };
+    const paint = () => {
+      raf = 0;
+      const st = step(), x = row.scrollLeft;
+      cards.forEach((c, i) => { const a = Math.min(1, Math.abs(i * st - x) / st); c.style.transform = `scale(${1 - a * 0.1})`; c.style.opacity = 1 - a * 0.5; });
+      const i = clamp(Math.round(x / st), 0, cards.length - 1);
+      if (i !== idx) choose(i);
+    };
+    const go = (i) => row.scrollTo({ left: clamp(i, 0, cards.length - 1) * step(), behavior: smooth });
+    row.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(paint); }, { passive: true });
+    row.addEventListener('click', (e) => { const c = e.target.closest('.s-card'); if (c && !me.busy) go(cards.indexOf(c)); });
+    drag(row, 'x', (p, start) => { const st = step(), s0 = Math.round(start / st); go(clamp(Math.round(p / st), s0 - 1, s0 + 1)); });
+    me.keys({ ArrowLeft: () => go(idx - 1), ArrowRight: () => go(idx + 1) });
+    me.reset = () => go(0);
+    const f = freeze.S1;
+    if (byId(f) >= 0) row.scrollLeft = (byId(f) + 1) * step(); else me.frozen(f);
+    paint();
+  }
+
+  // ---------- B2 the wall: tap to pick, tap again to clear ----------
+  {
+    const me = screen('S2');
+    const grid = me.q('.s-grid'), wall = me.q('.s-tiles');
+    me.q('.s-gologo').innerHTML = logo('s-ink s-winks');
+    wall.innerHTML = STYLES.map((s) => `<button class="s-tile${s.pic ? '' : ' s-flat'}" style="--c:${s.c}" aria-pressed="false"><span class="poster${s.pic ? '' : ' s-flat'}">${s.pic ? `<span class="s-pic" style="${bg(s)}"></span><span class="shade"></span>` : ''}<span class="caps s-tname"><span class="s-cdot"></span>${s.name}</span></span></button>`).join('') + '<span class="s-hop"></span>';
+    const tiles = [...wall.querySelectorAll('.s-tile')], hop = wall.querySelector('.s-hop');
+    let cur = -1;
+    const pick = (i) => {
+      tiles.forEach((t, j) => { t.classList.toggle('is-picked', j === i); t.setAttribute('aria-pressed', j === i); });
+      wall.classList.toggle('has-pick', i >= 0); cur = i; me.set(i >= 0 ? STYLES[i] : null);
+    };
+    const reveal = (t) => {
+      const top = wall.offsetTop + t.offsetTop, room = grid.clientHeight - 150;
+      if (top - 8 < grid.scrollTop) grid.scrollTo({ top: top - 8, behavior: smooth });
+      else if (top + t.offsetHeight > grid.scrollTop + room) grid.scrollTo({ top: top + t.offsetHeight - room, behavior: smooth });
+    };
+    wall.addEventListener('click', (e) => { const t = e.target.closest('.s-tile'); if (t && !me.busy) { const i = tiles.indexOf(t); pick(i === cur ? -1 : i); } });
+    const move = (by) => { const i = clamp(cur < 0 ? 0 : cur + by, 0, tiles.length - 1); pick(i); reveal(tiles[i]); };
+    me.keys({ ArrowRight: () => move(1), ArrowLeft: () => move(-1), ArrowDown: () => move(3), ArrowUp: () => move(-3) });
+    drag(grid, 'y');
+    const ringOn = (t, instant) => {
+      hop.style.transition = instant ? 'none' : '';
+      hop.style.width = `${t.offsetWidth}px`; hop.style.height = `${t.offsetHeight}px`;
+      hop.style.transform = `translate(${t.offsetLeft}px, ${t.offsetTop}px)`;
+    };
+    // Surprise: a ring hops across the tiles you can see and fades out mid-hop, so it never lands on one.
+    me.beforeGo = (picked, done) => {
+      if (picked || R.reduced) return done();
+      const seen = tiles.filter((t) => { const y = wall.offsetTop + t.offsetTop - grid.scrollTop; return y > -30 && y + t.offsetHeight < grid.clientHeight - 90; });
+      const seq = [];
+      for (let k = 0, last = -1; k < 9; k++) { let j; do { j = Math.floor(Math.random() * seen.length); } while (seen.length > 1 && j === last); seq.push(seen[j]); last = j; }
+      const gaps = [80, 80, 85, 95, 110, 130, 155, 185];
+      ringOn(seq[0], true); void hop.offsetWidth; hop.style.transition = ''; hop.style.opacity = 1;
+      let k = 1, at = 0;
+      const next = () => {
+        ringOn(seq[k]);
+        if (k === seq.length - 1) { hop.style.opacity = 0; setTimeout(done, 260); return; }
+        at = gaps[k - 1]; k++; setTimeout(next, at);
+      };
+      setTimeout(next, gaps[0]);
+    };
+    me.reset = () => { pick(-1); grid.scrollTo({ top: 0, behavior: smooth }); };
+    const f = freeze.S2;
+    if (byId(f) >= 0) { pick(byId(f)); reveal(tiles[byId(f)]); }
+    else if (f === 'hop') { ringOn(tiles[4], true); hop.style.opacity = 1; }
+    else if (f === 'scroll') grid.scrollTop = 220;
+    else me.frozen(f);
+  }
+
+  // ---------- B3 big words: a wheel, the dot rides it ----------
+  {
+    const me = screen('S3');
+    const wheel = me.q('.s-wheel'), back = me.q('.s-bg'), one = me.q('.s-one'), mascot = me.q('.s-mascot');
+    const items = [null, ...STYLES];
+    wheel.innerHTML = items.map((s, i) => `<div class="s-line${i ? '' : ' s-first'}" role="option" aria-selected="false"><span class="big s-word">${word(s)}</span></div>`).join('');
+    back.innerHTML = '<div class="glow"></div>' + STYLES.map((s) => (s.pic ? `<div class="s-layer" style="${bg(s)}"></div>` : `<div class="s-layer s-tint" style="--c:${s.c}"></div>`)).join('');
+    mascot.innerHTML = logo();
+    const dot = mascot.querySelector('.s-dot');
+    const lines = [...wheel.children], layers = [...back.children], P = 60, NUDGE = 3, HALF = 9;
+    // The centre line sits above the middle (scroll-padding-bottom), nearer the thumb.
+    const C = wheel.offsetTop + (wheel.clientHeight - parseFloat(getComputedStyle(wheel).scrollPaddingBottom)) / 2;
+    // Lines below the centre sit lower, to leave room for the style's one line (two lines at most).
+    const push = (d) => (d > 0 ? 40 * Math.min(d, 1) : -4 * Math.min(-d, 1));
+    const lineY = (i) => { const d = (i * P - wheel.scrollTop) / P; return C + d * P + push(d) + NUDGE; };
+    let idx = -1, hop = null, dotY = 0, clock = 0, raf = 0, still = 0;
+    const place = (y, sx = 1, sy = 1) => { dotY = y; mascot.style.transform = `translate3d(0, ${(y - HALF).toFixed(2)}px, 0)`; dot.style.transform = `scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`; };
+    const choose = (i) => {
+      lines.forEach((l, j) => l.setAttribute('aria-selected', j === i));
+      layers.forEach((l, j) => l.classList.toggle('is-on', j === i));
+      mascot.classList.toggle('is-whole', i === 0);
+      const s = items[i];
+      one.textContent = s ? s.line : NOTHING; one.classList.toggle('s-under-first', i === 0);
+      me.set(s);
+      if (idx >= 0 && !R.reduced && R.live(me.phone)) hop = { from: dotY, t0: clock };
+      idx = i;
+    };
+    const paint = () => {
+      raf = 0;
+      const s = wheel.scrollTop;
+      lines.forEach((el, i) => {
+        const d = (i * P - s) / P, a = Math.abs(d);
+        el.firstChild.style.transform = `translateY(${push(d).toFixed(2)}px) scale(${(1 - Math.min(a, 2) * 0.08).toFixed(3)})`;
+        el.style.opacity = a < 1 ? 1 - a * 0.62 : Math.max(0.03, 0.38 * 0.45 ** (a - 1));
+      });
+      const i = clamp(Math.round(s / P), 0, lines.length - 1);
+      if (i !== idx) choose(i);
+      if (R.reduced || !hop) place(lineY(idx));
+    };
+    // The hop: an arc to the new line, stretched in the air, then a squash with one small overshoot.
+    R.loop(me.phone, (dt, t) => {
+      clock = t;
+      if (!hop) return place(lineY(idx));
+      const target = lineY(idx), u = (t - hop.t0) / 0.26;
+      if (u < 1) {
+        const k = Math.sin(Math.PI * u), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+        place(hop.from + (target - hop.from) * e - 20 * k, 1 - 0.1 * k, 1 + 0.16 * k);
+      } else {
+        const tau = t - hop.t0 - 0.26, k = 0.3 * Math.exp(-tau * 14) * Math.cos(tau * 30);
+        place(target, 1 + k * 0.8, 1 - k);
+        if (tau > 0.45) hop = null;
+      }
+    });
+    const to = (i) => wheel.scrollTo({ top: clamp(i, 0, lines.length - 1) * P, behavior: smooth });
+    wheel.addEventListener('scroll', () => {
+      if (!raf) raf = requestAnimationFrame(paint);
+      one.classList.add('is-moving'); clearTimeout(still);
+      still = setTimeout(() => one.classList.remove('is-moving'), 140);
+    }, { passive: true });
+    wheel.addEventListener('click', (e) => { const l = e.target.closest('.s-line'); if (l && !me.busy) to(lines.indexOf(l)); });
+    drag(wheel, 'y', (p) => to(Math.round(p / P)));
+    me.keys({ ArrowUp: () => to(idx - 1), ArrowDown: () => to(idx + 1) });
+    me.reset = () => to(0);
+    // A long name steps its size down until it fits beside the dot.
+    document.fonts.ready.then(() => lines.forEach((l) => {
+      const w = l.firstChild.offsetWidth, room = 360 - 20 - parseFloat(getComputedStyle(l).paddingLeft);
+      if (w > room) l.firstChild.style.fontSize = `${(38 * room / w).toFixed(1)}px`;
+    }));
+    const f = freeze.S3;
+    paint();
+    if (byId(f) >= 0) wheel.scrollTop = (byId(f) + 1) * P; else me.frozen(f);
+  }
+})();
+</script>

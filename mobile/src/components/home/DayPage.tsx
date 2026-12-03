@@ -1,12 +1,13 @@
 import { Image } from 'expo-image';
 import { router, useIsFocused } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { memo, useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
-  AccessibilityInfo, FlatList, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance,
+  AccessibilityInfo, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance,
 } from 'react-native';
 import Animated, {
-  LayoutAnimationConfig, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring,
+  Extrapolation, interpolate, LayoutAnimationConfig, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring,
+  type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -15,11 +16,11 @@ import { ClipImage } from '@/components/ClipImage';
 import { Caps, Glow, Grain, Shade, Streak, StyleTag } from '@/components/film';
 import { Wordmark } from '@/components/brand';
 import { Action, shareReel, type Insets } from '@/components/home/ReelPage';
-import { ReelVideo } from '@/components/ReelVideo';
+import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
 import { Avatar, BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
 import { reelTime, useReels, useStore } from '@/data/store';
 import type { Job, Reel, RollItem } from '@/data/types';
-import { land, stamp, tap } from '@/lib/feedback';
+import { land, select, stamp, tap } from '@/lib/feedback';
 import { useMaking } from '@/lib/making';
 import { isoDate } from '@/lib/rules';
 import { defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, type, useTheme, videoChrome } from '@/theme';
@@ -69,6 +70,19 @@ const clockOf = (now: number): Clock => {
 };
 /** Before 9 pm: the 9 pm being counted to is today's. */
 const isEarly = (to: number) => new Date(to).getDate() === new Date(clockNow()).getDate();
+
+// The big picture is a deck of cards. The one in front is CARD of the window wide; its neighbours stand behind it,
+// smaller and darker, each showing a strip beside it. A swipe of STEP of the window brings the next one forward:
+// the two cards swing apart by SWING of that swipe on the way, so the one leaving follows the finger before it tucks in.
+const CARD = 0.72;
+const STEP = 0.5;
+const SWING = 0.3;
+const SIDE_SCALE = 0.84;
+const SIDE_DIM = 0.4;
+/** Cards drawn either side of the one in front; the rest of the day keeps its place in the row, empty. */
+const AROUND = 2;
+/** How long a swipe rests on a video before it plays, so cards flying past start nothing. */
+const REST_MS = 250;
 
 // The strip: thumbnails 36 x 64 standing on the day's line, 44 pt apart so each is a whole touch target. The one in
 // the big picture stands RAISE up in an orange outline RING out. The line runs along their feet to the dot at now.
@@ -134,7 +148,7 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
         <Glow size={glow} />
       </Animated.View>
       <TopBar />
-      <Roll w={inner} h={viewer} strip={strip}>
+      <Roll w={inner} h={viewer} strip={strip} awake={awake}>
         <Ahead height={strip} making={making} awake={awake} onClock={setClock} />
       </Roll>
       {making ? <MakingNote height={cast} /> : <Friends height={cast} friendsBelow={friendsBelow} />}
@@ -209,11 +223,13 @@ const what = (clip: RollItem) => `${clip.kind === 'video' ? 'video' : 'photo'}, 
 const dayName = () => new Date(clockNow()).toLocaleDateString(undefined, { weekday: 'long' }).toLowerCase();
 
 /**
- * Today's photos and videos twice over: the big picture, paged sideways and opening on the newest, and the strip
- * under it, oldest first, where a tap brings one up. `children` is the strip's right side, which ticks on its own.
+ * Today's photos and videos twice over: the big picture, a row of cards swiped sideways across the whole screen and
+ * opening on the newest, and the strip under it, oldest first, where a tap brings one up. The card in front plays if
+ * it is a video. `children` is the strip's right side, which ticks on its own.
  */
-function Roll({ w, h, strip, children }: { w: number; h: number; strip: number; children: ReactNode }) {
+function Roll({ w, h, strip, awake, children }: { w: number; h: number; strip: number; awake: boolean; children: ReactNode }) {
   const { colors } = useTheme();
+  const { width } = useWindowDimensions();
   const { roll } = useStore();
   const clips = roll.items;
   const focused = useIsFocused();
@@ -221,13 +237,30 @@ function Roll({ w, h, strip, children }: { w: number; h: number; strip: number; 
   // What is shown trails the store while Home is out of sight, so a clip shot in the camera lands when you are back to see it.
   const [shown, setShown] = useState(clips);
   const [page, setPage] = useState(clips.length - 1);
-  const list = useRef<FlatList<RollItem>>(null);
+  const deck = useRef<ScrollViewInstance>(null);
   const thumbs = useRef<ScrollViewInstance>(null);
+  const card = Math.round(width * CARD);
+  const step = Math.round(width * STEP);
+  const rest = width / 2 - space.m - (card * SIDE_SCALE) / 2; // how far off centre a neighbour stands: its far edge a margin in from the screen's
+  const x = useSharedValue(Math.max(0, page) * step); // how far the row is scrolled: every card places itself by it
   const seen = useSharedValue(page); // the page last told to JS, so a scroll crosses threads only when it changes
+  const swiping = useSharedValue(false); // a finger moved the row (not a tap on the strip): each card passing ticks
   const count = useRef(shown.length);
   const placed = useRef(false);
-  const at = Math.max(0, Math.min(page, shown.length - 1));
+  const last = shown.length - 1;
+  const at = Math.max(0, Math.min(page, last));
   const current = shown[at];
+
+  const [rested, setRested] = useState(at);
+  useEffect(() => {
+    const t = setTimeout(() => setRested(at), REST_MS);
+    return () => clearTimeout(t);
+  }, [at]);
+
+  const show = useCallback((i: number, animated: boolean) => {
+    swiping.set(false);
+    deck.current?.scrollTo({ x: Math.max(0, Math.min(i, count.current - 1)) * step, animated });
+  }, [step]);
 
   useEffect(() => {
     // The store hands out a new list with every change of its own (a poll, a like), so only other clips count.
@@ -235,45 +268,61 @@ function Roll({ w, h, strip, children }: { w: number; h: number; strip: number; 
     if (clips.length > shown.length) land();
     setShown(clips);
   }, [focused, clips]);
-  // A new clip: the picture slides on to it. From none, the list is new and already opens on the newest. One left
-  // out while you were away (the review sheet) can leave the picture past the end: it cuts to the last.
+  // A new clip: the row slides on to it. From none, the row is new and already opens on the newest. One left
+  // out while you were away (the review sheet) can leave the row past the end: it cuts to the last.
   useEffect(() => {
     const was = count.current;
-    const last = shown.length - 1;
     count.current = shown.length;
-    if (shown.length > was && was) list.current?.scrollToIndex({ index: last, animated: !reduced });
+    if (shown.length > was && was) show(last, !reduced);
     else if (shown.length > was) {
       seen.set(last);
+      x.set(last * step);
       setPage(last);
-    } else if (page > last && last >= 0) list.current?.scrollToIndex({ index: last, animated: false });
+    } else if (page > last && last >= 0) show(last, false);
   }, [shown.length]);
 
-  const onScroll = useAnimatedScrollHandler((e) => {
-    const i = Math.round(e.contentOffset.x / w);
-    if (i === seen.get()) return;
-    seen.set(i);
-    scheduleOnRN(setPage, i);
+  const onScroll = useAnimatedScrollHandler({
+    onBeginDrag: () => {
+      swiping.set(true);
+    },
+    onMomentumEnd: () => {
+      swiping.set(false);
+    },
+    onScroll: (e) => {
+      x.set(e.contentOffset.x);
+      const i = Math.max(0, Math.min(Math.round(e.contentOffset.x / step), last));
+      if (i === seen.get()) return;
+      seen.set(i);
+      scheduleOnRN(setPage, i);
+      if (swiping.get()) scheduleOnRN(select);
+    },
   });
-  // Content cuts: a tap on the strip changes the picture at once; only the thumbnail moves.
-  const go = useCallback((i: number) => list.current?.scrollToIndex({ index: Math.max(0, Math.min(i, count.current - 1)), animated: false }), []);
+  // A tap on the strip: the row slides to a card that is already drawn, and cuts to one further off.
+  const go = useCallback((i: number) => show(i, !reduced && Math.abs(i - seen.get()) <= AROUND), [show, reduced]);
+  // A tap on a card behind brings it forward.
+  const pick = useCallback((i: number) => {
+    if (i === seen.get()) return;
+    select();
+    show(i, !reduced);
+  }, [show, reduced]);
+  // Where the row opens: on the newest. Worked out once per row, because a new value here would move it mid-swipe.
+  const start = useMemo(() => ({ x: Math.max(0, count.current - 1, last) * step, y: 0 }), [!current, step]);
 
   // The strip keeps the current one in the middle, as far as its ends allow.
   const stripW = w - COLUMN - space.m + EDGE;
   const centre = (i: number) => Math.max(0, Math.min(i * PITCH + PITCH / 2 - stripW / 2, shown.length * PITCH - stripW));
-  const [start] = useState(() => centre(at));
+  const [stripStart] = useState(() => centre(at));
   useEffect(() => {
     thumbs.current?.scrollTo({ x: centre(at), animated: placed.current && !reduced });
     placed.current = true;
   }, [at, shown.length]);
 
-  const renderPage = useCallback(({ item }: { item: RollItem }) => <Picture item={item} w={w} h={h} />, [w, h]);
-  const layout = useCallback((_: unknown, i: number) => ({ length: w, offset: w * i, index: i }), [w]);
   const tally = `${shown.length} ${shown.length === 1 ? 'clip' : 'clips'} so far`;
   const line = strip - DOT / 2; // the middle of the day's line
 
   return (
     <>
-      <View style={[s.viewer, { width: w, height: h }]}>
+      <View style={[s.deck, { height: h }]}>
         {current ? (
           // One element for VoiceOver: swipe up or down for the next or the last picture.
           <View
@@ -285,31 +334,39 @@ function Roll({ w, h, strip, children }: { w: number; h: number; strip: number; 
             onAccessibilityAction={(e) => go(at + (e.nativeEvent.actionName === 'increment' ? 1 : -1))}
             style={StyleSheet.absoluteFill}
           >
-            <Animated.FlatList
-              ref={list}
-              data={shown}
-              keyExtractor={idOf}
-              renderItem={renderPage}
-              getItemLayout={layout}
-              initialScrollIndex={shown.length - 1}
+            <Animated.ScrollView
+              ref={deck}
               horizontal
-              pagingEnabled
+              contentOffset={start}
+              snapToInterval={step}
+              decelerationRate="fast"
               showsHorizontalScrollIndicator={false}
               onScroll={onScroll}
-              scrollEventThrottle={16}
-              initialNumToRender={1}
-              maxToRenderPerBatch={2}
-              windowSize={3}
-            />
-            <Printed w={w} time={timeOf(current.at)} count={tally} />
+              style={s.row}
+              contentContainerStyle={{ paddingHorizontal: (width - step) / 2 }}
+            >
+              {/* ponytail: one view per clip, the far ones empty; fine for a day's clips, a FlatList if days run to hundreds. */}
+              {shown.map((clip, i) =>
+                Math.abs(i - at) > AROUND ? (
+                  <View key={clip.id} style={{ width: step }} />
+                ) : (
+                  <Card
+                    key={clip.id} item={clip} index={i} x={x} step={step} rest={rest} w={card} h={h} tally={tally} onPick={pick}
+                    playing={awake && !reduced && i === at && i === rested}
+                  />
+                ),
+              )}
+            </Animated.ScrollView>
           </View>
         ) : (
-          <>
-            <Waiting w={w} h={h} />
-            <Printed w={w} />
-          </>
+          <View style={[s.lift, s.lone, { width: card, height: h }]}>
+            <View style={s.card}>
+              <Waiting w={card} h={h} />
+              <Printed w={card} />
+              <View pointerEvents="none" style={s.edge} />
+            </View>
+          </View>
         )}
-        <View pointerEvents="none" style={s.edge} />
       </View>
       <View style={[s.strip, { height: strip }]}>
         <View style={[s.past, { top: line - 1, width: w - COLUMN + DOT / 2, backgroundColor: colors.textMuted }]} />
@@ -317,7 +374,7 @@ function Roll({ w, h, strip, children }: { w: number; h: number; strip: number; 
         <ScrollView
           ref={thumbs}
           horizontal
-          contentOffset={{ x: start, y: 0 }}
+          contentOffset={{ x: stripStart, y: 0 }}
           alwaysBounceHorizontal={false}
           showsHorizontalScrollIndicator={false}
           style={[s.thumbs, { width: stripW }]}
@@ -332,10 +389,54 @@ function Roll({ w, h, strip, children }: { w: number; h: number; strip: number; 
   );
 }
 
-/** One page of the big picture: a photo, or a video's first frame. */
-const Picture = memo(function Picture({ item, w, h }: { item: RollItem; w: number; h: number }) {
-  return <ClipImage item={item} style={{ width: w, height: h }} />;
+type CardProps = {
+  item: RollItem; index: number; x: SharedValue<number>; step: number; rest: number; w: number; h: number; tally: string; playing: boolean;
+  onPick: (i: number) => void;
+};
+
+/**
+ * One card of the big picture. Its place in the deck (0 in front, 1 the neighbour on the right, -1 on the left) sets
+ * where it stands, its size, its shade, which card is on top, and whether its words show. The row scrolls under the
+ * finger and each card moves itself back to its place in the deck; from 2 on it waits unseen behind its neighbour.
+ * In front, a video plays without sound over its first frame.
+ */
+const Card = memo(function Card({ item, index, x, step, rest, w, h, tally, playing, onPick }: CardProps) {
+  const place = useAnimatedStyle(() => {
+    const p = index - x.get() / step;
+    const d = Math.abs(p);
+    const out = d < 1 ? rest * d + SWING * step * Math.sin(Math.PI * d) : rest;
+    return {
+      zIndex: d < 0.5 ? 2 : d < 1.5 ? 1 : 0,
+      transform: [
+        { translateX: Math.sign(p) * out - p * step },
+        { scale: interpolate(d, [0, 1, 2], [1, SIDE_SCALE, SIDE_SCALE * 0.9], Extrapolation.CLAMP) },
+      ],
+    };
+  });
+  const dim = useAnimatedStyle(() => ({ opacity: interpolate(Math.abs(index - x.get() / step), [0, 1], [0, SIDE_DIM], Extrapolation.CLAMP) }));
+  const words = useAnimatedStyle(() => ({ opacity: interpolate(Math.abs(index - x.get() / step), [0, 0.5], [1, 0], Extrapolation.CLAMP) }));
+  return (
+    <Animated.View style={[{ width: step, height: h }, place]}>
+      <Pressable onPress={() => onPick(index)} style={[s.lift, { width: w, height: h, marginHorizontal: (step - w) / 2 }]}>
+        <View style={s.card}>
+          <ClipImage item={item} style={StyleSheet.absoluteFill} />
+          {playing && item.kind === 'video' && <Playing uri={item.uri} />}
+          <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, words]}>
+            <Printed w={w} time={timeOf(item.at)} count={tally} />
+          </Animated.View>
+          <Animated.View pointerEvents="none" style={[s.dim, dim]} />
+          <View pointerEvents="none" style={s.edge} />
+        </View>
+      </Pressable>
+    </Animated.View>
+  );
 });
+
+/** The video of the card in front, looping without sound. Its first frame holds until it plays, and if it can't. */
+function Playing({ uri }: { uri: string }) {
+  const frame = useFirstFrame(uri);
+  return <ReelVideo source={uri} poster={frame ?? undefined} active failed={null} />;
+}
 
 /** No clips yet: the frame waits for its first picture, lit from behind, with what to do about it. */
 function Waiting({ w, h }: { w: number; h: number }) {
@@ -654,8 +755,17 @@ const s = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: TOP },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: space.s },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  // The big picture. The hairline is the poster's edge, drawn over the picture.
-  viewer: { marginTop: space.xs, borderRadius: radius.card, overflow: 'hidden', backgroundColor: videoChrome.surface },
+  // The big picture: a row of cards as wide as the screen, out past the page's margins.
+  deck: { marginTop: space.xs, marginHorizontal: -space.side },
+  row: { overflow: 'visible' }, // a card's shadow falls below the row
+  lone: { alignSelf: 'center' },
+  // A card: its shadow, then the picture clipped to its corners. The hairline is the poster's edge, drawn over the picture.
+  lift: {
+    borderRadius: radius.card, backgroundColor: videoChrome.surface,
+    shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 14, shadowOffset: { width: 0, height: 8 },
+  },
+  card: { flex: 1, borderRadius: radius.card, overflow: 'hidden' },
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: '#000' },
   edge: { ...StyleSheet.absoluteFill, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(246,239,228,0.32)' },
   art: { position: 'absolute' },
   // Clear of the printed day at the bottom, on the smallest picture too.

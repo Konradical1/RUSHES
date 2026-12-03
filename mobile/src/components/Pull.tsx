@@ -1,0 +1,171 @@
+// Pull to refresh, done by the logo. Pull down and the dot grows while the wink is drawn; at the mark it pops and
+// the phone knocks. Let go there and the page holds open while the dot and the wink play leapfrog (the dot hops over
+// the wink, the wink ducks and slides under) until the new things are in; then they land as the logo and the page closes.
+import { useCallback, useEffect, useRef } from 'react';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
+import Animated, {
+  Easing, Extrapolation, interpolate, useAnimatedProps, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue,
+  withDelay, withRepeat, withSequence, withSpring, withTiming, type SharedValue,
+} from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
+import { scheduleOnRN } from 'react-native-worklets';
+
+import { LOGO } from '@/components/brand-data';
+import { land, select, tap } from '@/lib/feedback';
+import { motion, useTheme } from '@/theme';
+
+/** Pulled this far, letting go refreshes. */
+const MARK = 76;
+/** How far the page stays open while it refreshes. */
+const HOLD = 64;
+/** The logo's height. */
+const SIZE = 30;
+/** One hop over the wink, and the least the leapfrog is shown: there and back, however quick the server was. */
+const HOP_MS = 460;
+const LEAST_MS = 2 * HOP_MS;
+const LAND_MS = 220;
+
+const K = SIZE / LOGO.h; // pt per unit of the artwork
+const WINK = { x: 121.8, w: 108.2, length: 100 }; // the wink's box in the artwork, and a dash a little longer than its stroke
+const DOT_GO = (LOGO.w - LOGO.h) * K; // the dot's way to the far side
+const WINK_GO = WINK.x * K; // and the wink's way back under it
+const LEAP = SIZE * 0.95;
+
+// Plain values out here: a worklet copies what it closes over, and `motion` as a whole does not copy.
+const OBJECT = motion.object;
+const SETTLE = { duration: motion.screenMs, easing: motion.ease };
+const HOP = { duration: HOP_MS, easing: Easing.inOut(Easing.quad) };
+const LANDING = { duration: LAND_MS, easing: motion.ease };
+const POP = { duration: 90 };
+
+export type Pulling = {
+  pull: SharedValue<number>; // how far the page is pulled past its top
+  hold: SharedValue<number>; // how far it is held open while refreshing
+  busy: SharedValue<boolean>; // refreshing
+  hop: SharedValue<number>; // 0 the logo, 1 its mirror image: the dot has hopped over the wink
+  pop: SharedValue<number>; // the logo's size as it reaches the mark
+};
+
+/**
+ * Pull to refresh for one scroll view. Give `onScroll` and `held` (as a style) to an Animated.ScrollView or
+ * Animated.FlatList, and the whole result to a <PullMascot> drawn over it. `refresh` is awaited.
+ */
+export function usePull(refresh: () => Promise<unknown>) {
+  const reduced = useReducedMotion();
+  const pull = useSharedValue(0);
+  const hold = useSharedValue(0);
+  const busy = useSharedValue(false);
+  const hop = useSharedValue(0);
+  const pop = useSharedValue(1);
+  const armed = useSharedValue(false);
+  const dragging = useSharedValue(false);
+  const latest = useRef(refresh);
+  useEffect(() => {
+    latest.current = refresh;
+  });
+
+  const run = useCallback(async () => {
+    tap();
+    AccessibilityInfo.announceForAccessibility('Refreshing');
+    await Promise.all([latest.current().catch(() => {}), new Promise((done) => setTimeout(done, LEAST_MS))]);
+    // They land as the logo, then the page closes and the wink is undrawn on the way.
+    hop.set(withTiming(0, LANDING));
+    hold.set(withDelay(LAND_MS, withTiming(0, SETTLE)));
+    setTimeout(() => {
+      tap();
+      busy.set(false);
+    }, LAND_MS);
+  }, []);
+
+  const onScroll = useAnimatedScrollHandler({
+    onBeginDrag: () => {
+      dragging.set(true);
+    },
+    onScroll: (e) => {
+      const y = Math.max(0, -e.contentOffset.y - e.contentInset.top);
+      pull.set(y);
+      // Only a finger arms it: a hard flick to the top bounces past the mark too.
+      const now = dragging.get() && !busy.get() && y >= MARK;
+      if (now === armed.get()) return;
+      armed.set(now);
+      if (!dragging.get()) return;
+      if (now) pop.set(withSequence(withTiming(1.2, POP), withSpring(1, OBJECT)));
+      scheduleOnRN(now ? land : select);
+    },
+    onEndDrag: () => {
+      dragging.set(false);
+      if (!armed.get()) return;
+      armed.set(false);
+      busy.set(true);
+      hold.set(withTiming(HOLD, SETTLE));
+      if (!reduced) hop.set(withRepeat(withTiming(1, HOP), -1, true));
+      scheduleOnRN(run);
+    },
+  });
+  const held = useAnimatedStyle(() => ({ transform: [{ translateY: hold.get() }] }));
+
+  return { onScroll, held, pull, hold, busy, hop, pop };
+}
+
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+/**
+ * The logo in the gap a pull opens, `top` pt down the screen (the scroll view's top, or the safe area's where the
+ * page runs under the status bar). Nothing shows until the page is pulled. `ink` is the wink's colour.
+ */
+export function PullMascot({ pull, hold, busy, hop, pop, top, ink }: Pulling & { top: number; ink?: string }) {
+  const { colors } = useTheme();
+  const logo = useAnimatedStyle(() => {
+    const gap = pull.get() + hold.get();
+    return {
+      opacity: interpolate(gap, [12, 40], [0, 1], Extrapolation.CLAMP),
+      transform: [{ translateY: gap / 2 - SIZE / 2 }, { scale: (0.55 + 0.45 * Math.min(1, gap / MARK)) * pop.get() }],
+    };
+  });
+  const dot = useAnimatedStyle(() => {
+    const t = hop.get();
+    const near = Math.min(t, 1 - t); // how close it is to the ground it left or lands on
+    const squash = interpolate(near, [0, 0.04, 0.16], [0, 0.2, 0], Extrapolation.CLAMP);
+    // Pulled past the mark, it stretches after the finger.
+    const tug = busy.get() ? 0 : interpolate(pull.get(), [MARK, 2.5 * MARK], [0, 0.22], Extrapolation.CLAMP);
+    return {
+      transform: [
+        { translateX: DOT_GO * t },
+        { translateY: -LEAP * Math.sin(Math.PI * t) + (squash * SIZE) / 2 },
+        { scaleX: 1 + squash - tug / 2 },
+        { scaleY: 1 - squash + tug },
+      ],
+    };
+  });
+  // The wink ducks as the dot goes over, and slides under it to the other side.
+  const wink = useAnimatedStyle(() => ({
+    transform: [{ translateX: -WINK_GO * hop.get() }, { scaleY: 1 - 0.4 * Math.sin(Math.PI * hop.get()) }],
+  }));
+  const drawn = useAnimatedProps(() => ({
+    strokeDashoffset: WINK.length * (1 - (busy.get() ? 1 : Math.min(1, (pull.get() + hold.get()) / MARK))),
+  }));
+
+  return (
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[s.row, { top }]}>
+      <Animated.View style={[s.logo, logo]}>
+        <Animated.View style={[s.wink, wink]}>
+          <Svg width={WINK.w * K} height={SIZE} viewBox={`${WINK.x} 0 ${WINK.w} ${LOGO.h}`}>
+            <AnimatedPath
+              d={LOGO.wink} fill="none" stroke={ink ?? colors.text} strokeWidth={LOGO.winkWidth} strokeLinecap="round"
+              strokeDasharray={WINK.length} animatedProps={drawn}
+            />
+          </Svg>
+        </Animated.View>
+        <Animated.View style={[s.dot, { backgroundColor: colors.accent }, dot]} />
+      </Animated.View>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  row: { position: 'absolute', left: 0, right: 0, height: 0, alignItems: 'center' },
+  logo: { width: LOGO.w * K, height: SIZE },
+  dot: { position: 'absolute', left: 0, top: 0, width: SIZE, height: SIZE, borderRadius: SIZE / 2 },
+  // It ducks towards its own feet: the stroke ends two thirds of the way down the logo.
+  wink: { position: 'absolute', left: WINK.x * K, top: 0, transformOrigin: '50% 67%' },
+});

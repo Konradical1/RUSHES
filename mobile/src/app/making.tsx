@@ -1,0 +1,234 @@
+import { router, useIsFocused } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { LayoutAnimationConfig, useReducedMotion, withTiming } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Glow, Grain } from '@/components/film';
+import type { Act } from '@/components/making/rig';
+import { Stage, STAGE } from '@/components/making/Stage';
+import { BigWords, Button, Press, Text } from '@/components/ui';
+import { useStore } from '@/data/store';
+import { leave, useMaking } from '@/lib/making';
+import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme } from '@/theme';
+
+/**
+ * Making your reel: the dot and the wink act out each step on a stage of their own, and the big words under them say
+ * which step it is. Opens from the style pick (playing the hand-off from Home's countdown) or from Home part-way
+ * through. Down leaves it making in the background; "Play while you wait" opens a game; once ready, Watch it goes
+ * back to Home, which then shows the reel.
+ */
+/** Dark whatever the system scheme: the theme is read inside OnVideo. */
+export default function MakingScreen() {
+  return (
+    <OnVideo>
+      <Making />
+    </OnVideo>
+  );
+}
+
+function Making() {
+  const m = useMaking();
+  const { job } = useStore();
+  const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
+  const focused = useIsFocused();
+  const [box, setBox] = useState<{ y: number; width: number; height: number } | null>(null);
+  const [act, setAct] = useState<Act>(() => (m.fresh ? 'handoff' : m.scene));
+  const gone = useRef(false); // on the way out
+  const reached = useRef(m.step); // the last step before a failure, for the rail
+
+  const handoff = act === 'handoff';
+  const words = handoff ? 'making your reel.' : m.words;
+  const step = handoff ? 0 : m.ready ? m.of + 1 : m.failed ? reached.current : m.step;
+
+  useEffect(() => {
+    if (!m.failed && !m.ready) reached.current = m.step;
+  }, [m.step, m.failed, m.ready]);
+
+  // One way out, however fast the buttons are pressed: a second back would pop the screen under this one too. A
+  // finished make is done with on the way (leave() does nothing while it is still being made).
+  const out = (go: () => void) => {
+    if (gone.current) return;
+    gone.current = true;
+    leave();
+    go();
+  };
+
+  // Nothing being made (opened late, or the make was already left): straight back. Only while on top: under the
+  // game, the game's own Watch it has left the make and is already taking everything back to Home.
+  useEffect(() => {
+    if (!m.active && focused) out(() => router.back());
+  }, [m.active, focused]);
+  // However this screen goes (a swipe too).
+  useEffect(() => () => leave(), []);
+
+  // Each new step, said for VoiceOver: the stage itself is a picture. Under the game too, whose step row says nothing
+  // until the end; the end it says itself, so not twice.
+  const said = useRef(false);
+  useEffect(() => {
+    if (said.current && (focused || !(m.ready || m.failed))) AccessibilityInfo.announceForAccessibility(words);
+    said.current = true;
+  }, [handoff ? 'handoff' : m.scene]);
+
+  const done = (to: 'home' | 'style') =>
+    out(() => (to === 'style' ? router.replace({ pathname: '/style', params: { kind: job?.kind === 'remake' ? 'remake' : 'daily' } }) : router.dismissTo('/')));
+  const down = () => out(() => router.back());
+
+  // The stage fills the room between the down button and the words, as wide as the page's margins allow.
+  const k = box ? Math.min((width - 2 * space.side) / STAGE.w, box.height / STAGE.h) : 0;
+  const glow = 1.75 * STAGE.w * k;
+
+  return (
+    <>
+      <View style={[s.page, { backgroundColor: colors.bg }]}>
+        {/* Centred on the stage; brighter once the reel is ready. */}
+        {box && (
+          <Animated.View
+            pointerEvents="none"
+            style={[fade, { left: (width - glow) / 2, top: box.y + box.height / 2 - glow / 2, opacity: m.ready ? 0.55 : 0.3, transitionDuration: reduced ? 0 : 600 }]}
+          >
+            <Glow size={glow} />
+          </Animated.View>
+        )}
+        <View style={[s.top, { paddingTop: insets.top + space.xs }]}>
+          <Press
+            onPress={down}
+            accessibilityLabel={m.ready || m.failed ? 'Back to Home' : 'Keep making it in the background'}
+            accessibilityHint={m.ready || m.failed ? undefined : 'Your reel keeps being made while you do something else'}
+            style={[s.down, { backgroundColor: `${colors.text}14` }]}
+          >
+            <SymbolView name="chevron.down" size={20} weight="semibold" tintColor={colors.text} />
+          </Press>
+        </View>
+        <View style={s.grow} onLayout={(e) => setBox(e.nativeEvent.layout)}>
+          {box && k > 0 && (
+            <View style={[s.stage, { left: (box.width - STAGE.w * k) / 2, top: (box.height - STAGE.h * k) / 2 }]}>
+              <Stage k={k} scene={m.scene} fresh={m.fresh} sent={m.sent} total={m.total} focused={focused} onAct={setAct} />
+            </View>
+          )}
+        </View>
+        <View style={[s.foot, { paddingBottom: insets.bottom + space.s }]}>
+          <Rail step={step} of={m.of} breathe={!m.failed && !reduced && focused} />
+          <Words text={words} />
+          <View style={s.tail}>
+            <LayoutAnimationConfig skipEntering>
+              {m.ready ? (
+                <Animated.View key="ready" entering={rise} style={s.end}>
+                  <Button title="Watch it" onPress={() => done('home')} accessibilityHint="Shows your reel on Home" />
+                </Animated.View>
+              ) : m.failed ? (
+                <Animated.View key="failed" entering={rise} style={s.end}>
+                  <Button title="Try again" onPress={() => done('style')} accessibilityHint="Pick a style and make it again" />
+                  <Button variant="quiet" title="Back to Home" onPress={() => done('home')} />
+                </Animated.View>
+              ) : (
+                <View key="making" style={s.more}>
+                  <Animated.View key={m.note} entering={rise}>
+                    <Text variant="caption" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{m.note}</Text>
+                  </Animated.View>
+                  {/* navigate, not push: a second tap before the game is up finds it there instead of opening another. */}
+                  <Press
+                    onPress={() => router.navigate('/game')}
+                    accessibilityLabel="Play while you wait"
+                    accessibilityHint="Opens a small game. Your reel keeps being made"
+                    style={[s.pill, { borderColor: colors.line }]}
+                  >
+                    <Text variant="subhead" style={s.pillLabel} maxFontSizeMultiplier={FIXED_MAX_SCALE}>Play while you wait</Text>
+                  </Press>
+                </View>
+              )}
+            </LayoutAnimationConfig>
+          </View>
+        </View>
+        <Grain />
+      </View>
+    </>
+  );
+}
+
+// The new line cuts in and rises: the old one is gone at once, so two never sit over each other.
+const RISE = { duration: motion.swapMs, easing: motion.ease };
+function rise() {
+  'worklet';
+  return {
+    initialValues: { opacity: 0, transform: [{ translateY: 10 }] },
+    animations: { opacity: withTiming(1, RISE), transform: [{ translateY: withTiming(0, RISE) }] },
+  };
+}
+
+/** Two lines as even as the words allow, the shorter first line winning a tie ("listening to / what was said."). A long reason just wraps. */
+function split(text: string): string[][] {
+  const w = text.split(' ');
+  if (text.length > 30 || w.length < 2) return [w];
+  let at = 1;
+  let longest = Infinity;
+  for (let i = 1; i < w.length; i++) {
+    const n = Math.max(w.slice(0, i).join(' ').length, w.slice(i).join(' ').length);
+    if (n < longest) {
+      longest = n;
+      at = i;
+    }
+  }
+  return [w.slice(0, at), w.slice(at)];
+}
+
+/** The step's words, big. One header for VoiceOver however many lines it takes. */
+function Words({ text }: { text: string }) {
+  return (
+    <View accessible accessibilityRole="header" accessibilityLabel={text}>
+      <LayoutAnimationConfig skipEntering>
+        <Animated.View key={text} entering={rise}>
+          {split(text).map((line, i) => <BigWords key={i} words={line} variant="displaySmall" />)}
+        </Animated.View>
+      </LayoutAnimationConfig>
+    </View>
+  );
+}
+
+/** Seven marks: done is a cream dot, the step on now an orange one, breathing; still to do, a ring. Past `of`: all done. */
+function Rail({ step, of, breathe }: { step: number; of: number; breathe: boolean }) {
+  const { colors } = useTheme();
+  const label = step === 0 ? 'starting' : step > of ? `all ${of} steps done` : `step ${step} of ${of}`;
+  return (
+    <View accessible accessibilityLabel={label} style={s.rail}>
+      {Array.from({ length: of }, (_, i) =>
+        i + 1 < step ? <View key={i} style={[s.mark, { backgroundColor: colors.text }]} />
+        : i + 1 === step ? <Animated.View key={i} style={[s.mark, { backgroundColor: colors.accent }, breathe && breatheStyle]} />
+        : <View key={i} style={[s.mark, s.todo, { borderColor: `${colors.text}52` }]} />,
+      )}
+    </View>
+  );
+}
+
+const MARK = 8;
+
+// CSS-style, because nothing per frame drives them (Reanimated's transitions and keyframes, as DayPage does).
+const fade = { position: 'absolute', transitionProperty: 'opacity', transitionTimingFunction: motion.easeCss } as const;
+const breatheStyle = {
+  animationName: { from: { transform: [{ scale: 1 }] }, to: { transform: [{ scale: 1.5 }] } },
+  animationDuration: 1300,
+  animationTimingFunction: 'ease-in-out',
+  animationDirection: 'alternate',
+  animationIterationCount: 'infinite',
+} as const;
+
+const s = StyleSheet.create({
+  page: { flex: 1, overflow: 'hidden' },
+  top: { paddingHorizontal: space.side },
+  down: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  grow: { flex: 1 },
+  stage: { position: 'absolute' },
+  foot: { paddingHorizontal: space.side },
+  rail: { flexDirection: 'row', gap: 10, marginBottom: 18 },
+  mark: { width: MARK, height: MARK, borderRadius: MARK / 2 },
+  todo: { borderWidth: 1.5 },
+  tail: { minHeight: 104, marginTop: space.m },
+  more: { flex: 1, justifyContent: 'space-between', alignItems: 'flex-start', gap: space.s },
+  end: { flex: 1, justifyContent: 'flex-end', gap: space.xs },
+  pill: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, borderRadius: radius.pill, borderWidth: 1 },
+  pillLabel: { fontWeight: '600' },
+});

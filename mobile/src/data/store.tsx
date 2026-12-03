@@ -41,6 +41,7 @@
  *   removeClip(id)           roll.removeFromRoll(id)
  *   job                      the reel being made (Job in types.ts), or null; stays after it ends until the next make
  *   makeReel(kind, genre?)   'first' uses the last 7 days, 'daily' and 'remake' today's roll; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
+ *   devMake(run)             dev tools: a pretend make on timers, no network ('normal', 'instant', 'slow', 'fail'); false while a real one runs
  *   postReel(id)             shows your reel to your friends
  *   toggleLike(reelId)       likes or unlikes
  *   addComment(reelId, text) collapses whitespace, trims, caps at COMMENT_MAX; false (and posts nothing) when empty
@@ -128,11 +129,37 @@ export type Store = {
   removeClip: (id: string) => void;
   job: Job | null;
   makeReel: (kind: Job['kind'], genre?: Style) => Promise<void>;
+  devMake: (run: DevRun) => boolean;
   postReel: (reelId: string) => Promise<boolean>;
   toggleLike: (reelId: string) => void;
   addComment: (reelId: string, text: string) => boolean;
   refresh: () => Promise<void>;
 };
+
+/**
+ * Dev tools: a pretend make, so the making screen can be seen and timed without the server. Each sends 5 clips 1.2 s
+ * apart and waits its turn for 2 s. 'normal' then runs 40 s, as long as it says it will, with the stages in a burst at
+ * the end as the worker reports them today; 'instant' is done 2 s into the run; 'slow' says 40 s and takes 100;
+ * 'fail' fails 15 s in.
+ */
+export type DevRun = 'normal' | 'instant' | 'slow' | 'fail';
+const DEV_RUNNING = 8000;
+function devScript(run: DevRun): [at: number, patch: Partial<Job>][] {
+  const start: [number, Partial<Job>][] = [
+    ...[1, 2, 3, 4, 5].map((sent): [number, Partial<Job>] => [sent * 1200, { sent }]),
+    [6000, { status: 'queued' }],
+    [DEV_RUNNING, { status: 'running', stage: 'ingest' }],
+  ];
+  if (run === 'fail') return [...start, [15_000, { status: 'failed', error: 'this reel could not be made. try again.' }]];
+  if (run === 'instant') return [...start, [10_000, { status: 'done' }]];
+  const done = DEV_RUNNING + (run === 'slow' ? 100_000 : 40_000);
+  return [
+    ...start,
+    ...['describe', 'story', 'voice', 'cut', 'render'].map((stage, i): [number, Partial<Job>] => [done - 5000 + i * 400, { stage }]),
+    [done - 3000, { stage: 'upload' }],
+    [done, { status: 'done' }],
+  ];
+}
 
 /** Tonight's 21:00 if it is still ahead, otherwise tomorrow's, in epoch ms. Every countdown runs to it. */
 export function reelTime(now: number): number {
@@ -211,6 +238,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const uidRef = useRef(''); // the signed-in user right now, for async work that outlives a sign out
   const making = useRef(false);
   const following = useRef<string | null>(null);
+  const devTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const appleCode = useRef<string | null>(null); // a Sign in with Apple code waiting for the profile to exist (it lasts 5 minutes)
   // Names of people met in suggestions and search, who are not in `people`: blocking one keeps a name for the blocked list.
   const strangers = useRef<Record<string, Omit<Person, 'id'>>>({});
@@ -680,6 +708,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       } finally {
         making.current = false;
       }
+    },
+    devMake: (run) => {
+      if (making.current || following.current) return false; // a real reel is on its way: leave it be
+      devTimers.current.forEach(clearTimeout);
+      // Only ever the dev job: a real make started since has its own id (null at first) and is left alone.
+      const dev = (patch: Partial<Job>) => setJob((j) => (j?.id === 'dev' ? { ...j, ...patch } : j));
+      // reelId stays null, so the end fetches nothing.
+      setJob({ id: 'dev', kind: 'daily', status: 'uploading', stage: null, sent: 0, total: 5, skipped: { cloud: 0, big: 0 }, error: null, reelId: null, expectMs: 40_000 });
+      devTimers.current = devScript(run).map(([at, patch]) => setTimeout(() => dev(patch), at));
+      return true;
     },
     postReel: (id) => {
       const at = Date.now();

@@ -241,7 +241,7 @@ export default function CameraScreen() {
                   {`clip ${clips.length + 1}`}
                 </Caps>
                 <View style={s.controls}>
-                  <Animated.View style={[s.side, s.fade, { opacity: recording ? 0 : 1, pointerEvents: recording ? 'none' : 'auto' }]}>
+                  <Animated.View style={[s.side, fade, { opacity: recording ? 0 : 1, pointerEvents: recording ? 'none' : 'auto' }]}>
                     <ClipStack
                       clips={clips}
                       width={STACK_W}
@@ -288,6 +288,9 @@ export default function CameraScreen() {
   );
 }
 
+// A CSS transition: outside StyleSheet.create, whose types do not know Reanimated's transition props.
+const fade = { transitionProperty: 'opacity', transitionDuration: motion.swapMs } as const;
+
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: videoChrome.bg },
   chrome: { flex: 1, justifyContent: 'space-between' },
@@ -300,7 +303,6 @@ const s = StyleSheet.create({
   bottom: { alignItems: 'center', gap: space.m, paddingBottom: space.xl },
   controls: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xxl },
   side: { width: SIDE, minHeight: SIDE, alignItems: 'center', justifyContent: 'center' },
-  fade: { transitionProperty: 'opacity', transitionDuration: motion.swapMs },
   ask: { flexGrow: 1 },
   fan: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: space.m },
   waiting: { position: 'absolute' },

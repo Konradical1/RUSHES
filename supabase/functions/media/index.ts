@@ -3,9 +3,14 @@
 //                                        item order. Content-Type (by ext) and Content-Length (items[n].bytes) are signed:
 //                                        send exactly `headers`.
 //   POST /media/urls {reel_ids}       -> {[reel_id]: {video, poster}}: GETs for the reels the caller can read.
+//   POST /media/photo-upload {bytes}  -> {url, headers}: one PUT of the caller's profile picture (a JPEG, at most 1 MB)
+//                                        to photos/{uid}.jpg. Send exactly `headers`, then call set_photo(true).
+//   POST /media/photo-remove          -> {removed: true}: deletes that object and clears profiles.photo_at.
+//   POST /media/photo-urls {user_ids} -> {[user_id]: {url, at}}: GETs for the pictures of the profiles the caller can
+//                                        read (not blocked) that have one; `at` is photo_at, to cache by.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 
-import { presign } from '../_shared/s3.ts';
+import { presign, remove } from '../_shared/s3.ts';
 
 const TYPES: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', heif: 'image/heif', webp: 'image/webp',
@@ -55,6 +60,32 @@ Deno.serve(async (req) => {
       const out: Record<string, { video: string; poster: string }> = {};
       await Promise.all(reels.map(async (r) => {
         out[r.id] = { video: await presign('GET', r.video_key, 3600), poster: await presign('GET', r.poster_key, 3600) };
+      }));
+      return json(out);
+    }
+
+    if (route === 'photo-upload') {
+      // The app sends a 512 px JPEG of about 100 KB; 1 MB leaves room without letting the bucket fill with originals.
+      if (!Number.isInteger(body.bytes) || body.bytes < 1 || body.bytes > 1_048_576) return json({ error: 'bad_photo' }, 400);
+      const headers = { 'content-length': String(body.bytes), 'content-type': 'image/jpeg' };
+      return json({ url: await presign('PUT', `photos/${user.id}.jpg`, 600, headers), headers });
+    }
+
+    if (route === 'photo-remove') {
+      await remove(`photos/${user.id}.jpg`);
+      const { error } = await db.rpc('set_photo', { has: false });
+      if (error) throw error;
+      return json({ removed: true });
+    }
+
+    if (route === 'photo-urls') {
+      const ids = Array.isArray(body.user_ids) ? body.user_ids.filter(isId).slice(0, 200) : [];
+      if (!ids.length) return json({});
+      const { data: rows, error } = await db.from('profiles').select('id, photo_at').in('id', ids).not('photo_at', 'is', null);
+      if (error) throw error;
+      const out: Record<string, { url: string; at: string }> = {};
+      await Promise.all(rows.map(async (p) => {
+        out[p.id] = { url: await presign('GET', `photos/${p.id}.jpg`, 3600), at: p.photo_at };
       }));
       return json(out);
     }

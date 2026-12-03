@@ -202,7 +202,7 @@ const paused = { animationPlayState: 'paused' } as const;
 function TopBar({ words }: { words?: string[] }) {
   const { me, user } = useStore();
   // Your card arrives with your profile; until then your name and the default colour stand in.
-  const you = user(me.id) ?? { username: me.username, color: defaultChannel, streak: 0 };
+  const you = user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel, streak: 0 };
   return (
     <View style={s.top}>
       {words ? <BigWords words={words} variant="displaySmall" /> : <Wordmark width={124} launch />}

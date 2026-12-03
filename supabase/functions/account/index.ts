@@ -2,8 +2,8 @@
 //   POST /account/apple-code {code}  trades a Sign in with Apple code for a refresh token and keeps it, so /delete can
 //                                    revoke it. Call it after create_profile (the token lives in profile_private); the
 //                                    code lasts 5 minutes. Without the four APPLE_* secrets it does nothing.
-//   POST /account/delete             revokes that token, deletes the caller's objects under raw/{uid}/ and reels/{uid}/,
-//                                    then the auth user; every row goes with it (on delete cascade).
+//   POST /account/delete             revokes that token, deletes the caller's objects under raw/{uid}/, reels/{uid}/ and
+//                                    photos/{uid}.jpg, then the auth user; every row goes with it (on delete cascade).
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { importPKCS8, SignJWT } from 'npm:jose@6.2.17';
 
@@ -87,6 +87,7 @@ Deno.serve(async (req) => {
           next = page.next;
         } while (next);
       }
+      await remove(`photos/${user.id}.jpg`);
       const { error } = await admin.auth.admin.deleteUser(user.id);
       if (error) throw error;
       return json({ deleted: true });

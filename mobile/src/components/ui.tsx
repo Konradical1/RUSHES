@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   AppState, Pressable, Text as RNText, StyleSheet, useWindowDimensions, View,
@@ -8,7 +9,7 @@ import Animated, {
   withTiming, type EntryAnimationsValues, type ExitAnimationsValues, type WithTimingConfig,
 } from 'react-native-reanimated';
 
-import { reelTime } from '@/data/store';
+import { reelTime, usePhoto } from '@/data/store';
 import type { User } from '@/data/types';
 import { tap } from '@/lib/feedback';
 import { formatCountdown } from '@/lib/time';
@@ -137,8 +138,12 @@ export function Button({ title, onPress, variant = 'main', disabled = false, acc
 
 // ---------- Avatar ----------
 
-/** Coloured circle with the first letter of the username. Decorative: label the control around it. */
-export function Avatar({ user, size = 40 }: { user: Pick<User, 'username' | 'color'>; size?: number }) {
+/**
+ * Their profile picture in a circle; with none (or while it loads) a coloured circle with the first letter of the
+ * username. Decorative: label the control around it.
+ */
+export function Avatar({ user, size = 40 }: { user: Pick<User, 'id' | 'username' | 'color'>; size?: number }) {
+  const photo = usePhoto(user.id);
   const letter = user.username.match(/[\p{L}\p{N}]/u)?.[0]?.toLowerCase() ?? '?';
   const fs = size * 0.48;
   return (
@@ -151,6 +156,14 @@ export function Avatar({ user, size = 40 }: { user: Pick<User, 'username' | 'col
       <RNText allowFontScaling={false} style={[displayType(fs), { marginTop: 0, marginBottom: fs * 0.06, letterSpacing: 0, color: light.text }]}>
         {letter}
       </RNText>
+      {photo && (
+        <Image
+          source={{ uri: photo.url, cacheKey: `photo-${user.id}-${photo.at}` }}
+          contentFit="cover"
+          transition={150}
+          style={[StyleSheet.absoluteFill, { borderRadius: size / 2 }]}
+        />
+      )}
     </View>
   );
 }

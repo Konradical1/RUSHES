@@ -1,23 +1,26 @@
 import { Host, Picker, Text as SwiftText } from '@expo/ui/swift-ui';
 import { pickerStyle, tag, tint } from '@expo/ui/swift-ui/modifiers';
+import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Children, useEffect, useState, type ReactNode } from 'react';
-import { Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ClipPoster } from '@/components/camera/Clips';
 import { Caps, Grain, Poster, Shade } from '@/components/film';
 import { Chip, ErrorLine, Heading, NameAndStreak, ReelsWall, useStackedRows } from '@/components/friends/pieces';
-import { Avatar, Text } from '@/components/ui';
-import { useReels, useStore, type DevRun } from '@/data/store';
+import { Avatar, Press, Text } from '@/components/ui';
+import { usePhoto, useReels, useStore, type DevRun } from '@/data/store';
 import type { Me } from '@/data/types';
 import * as feedback from '@/lib/feedback';
 import { askNotifications } from '@/lib/notify';
 import { isoDate } from '@/lib/rules';
-import { OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
+import { defaultChannel, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 const FRAME_GAP = 6;
+const PHOTO = 88; // your picture at the top, in pt
+const PICK: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 };
 // Dev tools: on in dev builds, and in a release build made with EXPO_PUBLIC_DEV_TOOLS=1 (Konrad's phone).
 const DEV_TOOLS = __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1';
 const PAGES = ['What it is', 'Age', 'Sign in', 'Username', 'Last 7 days', 'Style', 'Consent', 'First reel'];
@@ -103,6 +106,7 @@ export default function Profile() {
     <>
     <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={s.content}>
       <View style={s.pad}>
+        <PhotoButton />
         <NameAndStreak name={me.username} streak={user(me.id)?.streak ?? 0} />
         <ErrorLine style={s.error} />
 
@@ -278,6 +282,72 @@ export default function Profile() {
   );
 }
 
+/**
+ * Your picture, first thing on Profile, with a small orange badge (a plus with none yet, a pencil once there is one).
+ * Tap it to choose one from Photos (cropped square), take one, or remove it. Home's avatar opens this page, so a
+ * picture is two taps from anywhere.
+ */
+function PhotoButton() {
+  const { me, user, setPhoto } = useStore();
+  const { colors } = useTheme();
+  const has = !!usePhoto(me.id);
+  const [busy, setBusy] = useState(false);
+
+  const use = async (pick: () => Promise<ImagePicker.ImagePickerResult | null>) => {
+    try {
+      const got = await pick();
+      if (!got || got.canceled || !got.assets[0]) return;
+      setBusy(true);
+      await setPhoto(got.assets[0].uri); // a failure lands in the error line above the reels
+    } catch {
+      Alert.alert("That didn't open", 'Try again, or pick a picture from Photos.'); // e.g. no camera on the simulator
+    } finally {
+      setBusy(false);
+    }
+  };
+  const takeOne = async () => {
+    const { granted, canAskAgain } = await ImagePicker.requestCameraPermissionsAsync();
+    if (granted) return ImagePicker.launchCameraAsync({ ...PICK, cameraType: ImagePicker.CameraType.front });
+    if (!canAskAgain) {
+      Alert.alert('Camera is off for RUSHES', 'Turn it on in Settings to take a picture.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Open Settings', onPress: () => Linking.openSettings() },
+      ]);
+    }
+    return null;
+  };
+  const press = () => {
+    const options = ['Choose from Photos', 'Take a picture', ...(has ? ['Remove picture'] : []), 'Cancel'];
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title: 'Profile picture', options, cancelButtonIndex: options.length - 1, destructiveButtonIndex: has ? 2 : undefined },
+      (i) => {
+        if (i === 0) use(() => ImagePicker.launchImageLibraryAsync(PICK));
+        else if (i === 1) use(takeOne);
+        else if (i === 2 && has) {
+          setBusy(true);
+          setPhoto(null).finally(() => setBusy(false));
+        }
+      },
+    );
+  };
+
+  return (
+    <Press
+      onPress={press}
+      disabled={busy}
+      accessibilityLabel={has ? 'Profile picture' : 'Add a profile picture'}
+      accessibilityHint={has ? 'Change or remove your picture' : 'Choose one from Photos or take one'}
+      style={s.photo}
+    >
+      <Avatar user={{ id: me.id, username: me.username, color: user(me.id)?.color ?? defaultChannel }} size={PHOTO} />
+      {busy && <ActivityIndicator color="white" style={[StyleSheet.absoluteFill, s.photoBusy]} />}
+      <View style={[s.badge, { backgroundColor: colors.accent, borderColor: colors.bg }]}>
+        <SymbolView name={has ? 'pencil' : 'plus'} size={14} weight="bold" tintColor={colors.onAccent} />
+      </View>
+    </Press>
+  );
+}
+
 /** A native-looking grouped list: a heading, then rows on a card with hairlines between. */
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const { colors } = useTheme();
@@ -345,6 +415,12 @@ function Row({ label, lead, chevron, destructive, onPress, hint, children }: Row
 const s = StyleSheet.create({
   content: { paddingBottom: space.xxl },
   pad: { paddingHorizontal: space.side },
+  photo: { alignSelf: 'flex-start', marginTop: space.l },
+  photoBusy: { borderRadius: PHOTO / 2, backgroundColor: 'rgba(0,0,0,0.35)' },
+  badge: {
+    position: 'absolute', right: -2, bottom: -2, width: 30, height: 30, borderRadius: 15, borderWidth: 3,
+    alignItems: 'center', justifyContent: 'center',
+  },
   error: { marginTop: space.l },
   week: { flexDirection: 'row', gap: FRAME_GAP },
   dayName: { position: 'absolute', left: space.xs, bottom: space.xs },

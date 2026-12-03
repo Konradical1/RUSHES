@@ -4,10 +4,10 @@ import { ActionSheetIOS, Alert, ScrollView, StyleSheet, View } from 'react-nativ
 
 import { Grain } from '@/components/film';
 import { ErrorLine, NameAndStreak, ReelsWall } from '@/components/friends/pieces';
-import { BigWords, Button, Text } from '@/components/ui';
+import { Avatar, BigWords, Button, Text } from '@/components/ui';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
-import { space, useTheme } from '@/theme';
+import { defaultChannel, space, useTheme } from '@/theme';
 
 const REASONS = ['Bullying or harassment', 'Nudity or sexual content', 'Violence or threats', 'Hate', 'Spam or a fake account', 'Something else'];
 
@@ -102,6 +102,9 @@ export default function UserPage() {
             <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="Report or block" onPress={more} />
           </Stack.Toolbar>
         )}
+        <View style={s.photo}>
+          <Avatar user={{ id, username: name, color: u?.color ?? defaultChannel }} size={88} />
+        </View>
         <NameAndStreak name={name} streak={u?.streak ?? 0} />
         <ErrorLine style={s.error} />
         {action && <View style={s.action}>{action}</View>}
@@ -122,6 +125,7 @@ export default function UserPage() {
 
 const s = StyleSheet.create({
   content: { paddingHorizontal: space.side, paddingBottom: space.xxl },
+  photo: { marginTop: space.l },
   error: { marginTop: space.l },
   action: { marginTop: space.l, alignItems: 'flex-start' },
   quiet: { paddingHorizontal: 0 },

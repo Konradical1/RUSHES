@@ -12,6 +12,8 @@
  *   devSignIn?(email, pw)    __DEV__ builds only (undefined otherwise): password sign-in for a seeded test account
  *   signOut()                signs out; this phone forgets your onboarding and goes back to page 1 (the age card)
  *   deleteAccount()          deletes your account, rows and media on the server, then signs out; false when it failed
+ *   setPhoto(uri | null)     your profile picture: a square photo from the picker (made 512 px and uploaded), or null to
+ *                            remove it; false when it failed. Everyone's pictures: usePhoto(id), which <Avatar> reads
  *   me                       you (Me in types.ts): this phone's onboarding state merged with your server profile
  *   setMe(patch)             merges and saves; style, likedStyles, termsAt, aiConsentAt also go to the server. Resolves false
  *                            (and puts them back) when the server refused. Never pass a birthday for someone under 13
@@ -58,6 +60,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import * as AppleAuthentication from 'expo-apple-authentication';
+import { File } from 'expo-file-system';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { addListener } from 'expo-media-library';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -95,6 +99,7 @@ export type Store = {
   devSignIn?: (email: string, password: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<boolean>;
+  setPhoto: (uri: string | null) => Promise<boolean>;
   me: Me;
   setMe: (patch: Partial<Omit<Me, 'id'>>) => Promise<boolean>;
   hasProfile: boolean | null;
@@ -187,6 +192,7 @@ const PLAIN: Record<string, string> = {
   bad_username: 'Only a to z, 0 to 9, dots and underscores, 3 to 20.',
   under_13: 'RUSHES is for people 13 and older.',
   blocked_word: "That has a word we don't allow. Try other words.", // a comment or a username
+  bad_photo: 'That picture is too big. Try another.',
   bad_genre: 'That style is not available any more. Pick another in Profile.',
   'Network request failed': "No connection. Try again when you're online.",
 };
@@ -212,7 +218,11 @@ const toReel = (r: any, comments: Comment[]): Reel =>
     likes: r.like_count ?? 0, likedByMe: !!r.liked_by_me, comments,
   });
 
+/** A profile picture: a link (presigned, or the local file just picked) and when it went up, which is its cache key. */
+type Photo = { url: string; at: string };
+
 const StoreContext = createContext<Store | null>(null);
+const PhotosContext = createContext<Record<string, Photo>>({});
 const ReelsContext = createContext<Reel[]>([]);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -234,6 +244,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [week, setWeek] = useState<RollItem[]>([]);
   const [access, setAccess] = useState<roll.Access>('undetermined');
   const [job, setJob] = useState<Job | null>(null);
+  const [photos, setPhotos] = useState<Record<string, Photo>>({});
+  const photosAsked = useRef(new Map<string, number>()); // when each person's picture was last asked for
 
   const uid = session?.user.id ?? '';
   const uidRef = useRef(''); // the signed-in user right now, for async work that outlives a sign out
@@ -265,6 +277,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const updateReel = (reelId: string, change: (r: Reel) => Reel) => setReels((rs) => rs.map((r) => (r.id === reelId ? change(r) : r)));
 
   // ---------- loading ----------
+
+  /** Picture links for these people, skipping anyone asked about in the last 50 minutes. A failure only leaves letters. */
+  async function loadPhotos(ids: string[]) {
+    const id = uidRef.current;
+    const want = [...new Set(ids)].filter((u) => !(Date.now() - (photosAsked.current.get(u) ?? 0) < URL_MAX_AGE)).slice(0, 200);
+    if (!id || !want.length) return;
+    want.forEach((u) => photosAsked.current.set(u, Date.now()));
+    try {
+      const got = await call<Record<string, Photo>>('media/photo-urls', { user_ids: want });
+      if (uidRef.current !== id) return;
+      setPhotos((p) => {
+        const next = { ...p };
+        for (const u of want) {
+          if (got?.[u]) next[u] = got[u];
+          else delete next[u]; // they took theirs down, or blocked you
+        }
+        return next;
+      });
+    } catch (e) {
+      want.forEach((u) => photosAsked.current.delete(u));
+      if (__DEV__) console.warn(e);
+    }
+  }
 
   async function loadRoll() {
     const a = await roll.getAccess();
@@ -350,6 +385,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setReels(reelRows.map((r) => toReel(r, byReel.get(r.id) ?? [])));
     setLoaded(true);
     if (running) follow(running);
+    loadPhotos([id, ...friends, ...(inc ?? []).map((u: User) => u.id), ...strangers, ...(sug ?? []).map((u: Person) => u.id)]);
 
     // Then the video links, in one batch, for reels without a fresh one.
     const stale = reelRows.map((r) => r.id).filter((r) => !(Date.now() - (links.get(r)?.at ?? 0) < URL_MAX_AGE));
@@ -431,6 +467,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       links.clear();
       strangers.current = {};
       appleCode.current = null;
+      photosAsked.current.clear();
+      setPhotos({});
       setPeople({});
       setFriendIds([]);
       setSentIds([]);
@@ -584,6 +622,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setLocal((l) => ({ ...fresh, under13Lock: l.under13Lock }));
       return true;
     },
+    setPhoto: async (uri) => {
+      if (!uid) return false;
+      try {
+        if (uri) {
+          const small = await ImageManipulator.manipulate(uri).resize({ width: 512 }).renderAsync();
+          const saved = await small.saveAsync({ format: SaveFormat.JPEG, compress: 0.8 });
+          const file = new File(saved.uri);
+          const { url, headers } = await call<{ url: string; headers: Record<string, string> }>('media/photo-upload', { bytes: file.size });
+          const res = await file.upload(url, { httpMethod: 'PUT', headers, sessionType: 'foreground' });
+          if (res.status < 200 || res.status >= 300) throw new Error(`Your picture didn't upload (${res.status}). Try again.`);
+          const { data: at, error: refused } = await supabase.rpc('set_photo', { has: true });
+          if (refused) throw refused;
+          setPhotos((p) => ({ ...p, [uid]: { url: saved.uri, at } })); // the file on the phone until the next link
+        } else {
+          await call('media/photo-remove', {});
+          setPhotos(({ [uid]: _, ...rest }) => rest);
+        }
+        photosAsked.current.set(uid, Date.now());
+        return true;
+      } catch (e) {
+        fail(e);
+        return false;
+      }
+    },
 
     me,
     setMe: (patch) => {
@@ -637,6 +699,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const { data, error: refused } = await supabase.rpc('search_users', { q: text });
       if (refused) fail(refused);
       seen(data ?? []);
+      loadPhotos((data ?? []).map((u: Person) => u.id));
       return data ?? [];
     },
     sendRequest: (id) => {
@@ -756,7 +819,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   return (
     <StoreContext.Provider value={store}>
-      <ReelsProvider all={reels} blockedIds={blockedIds} reported={local.reported}>{children}</ReelsProvider>
+      <PhotosContext.Provider value={photos}>
+        <ReelsProvider all={reels} blockedIds={blockedIds} reported={local.reported}>{children}</ReelsProvider>
+      </PhotosContext.Provider>
     </StoreContext.Provider>
   );
 }
@@ -771,6 +836,9 @@ function ReelsProvider({ all, blockedIds, reported, children }: { all: Reel[]; b
       : all;
   return <ReelsContext.Provider value={reels}>{children}</ReelsContext.Provider>;
 }
+
+/** Someone's profile picture, or undefined (no picture, not loaded yet, or blocked either way). */
+export const usePhoto = (id: string): Photo | undefined => useContext(PhotosContext)[id];
 
 /** Your reels and friends' posted ones, newest day first, without blocked users' or reported ones. */
 export const useReels = () => useContext(ReelsContext);

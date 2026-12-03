@@ -26,7 +26,8 @@
  *   acceptRequest(id)        becomes friends
  *   ignoreRequest(id)        turns it down
  *   suggestions              people you may know: { id, username, color, mutuals } (0 mutuals = new here)
- *   searchUsers(q)           usernames starting with q (20 at most), each with how they relate to you
+ *   searchUsers(q)           usernames with q anywhere or a near miss (20 at most), likeliest-known first, each with how
+ *                            they relate to you and mutual friends
  *   sendRequest(id)          asks them; if they had already asked you, you are friends at once
  *   removeFriend(id)         unfriends
  *   blocked                  people you blocked
@@ -107,7 +108,7 @@ export type Store = {
   acceptRequest: (userId: string) => void;
   ignoreRequest: (userId: string) => void;
   suggestions: (Person & { mutuals: number })[];
-  searchUsers: (q: string) => Promise<(Person & { relation: Relation })[]>;
+  searchUsers: (q: string) => Promise<(Person & { relation: Relation; mutuals: number })[]>;
   sendRequest: (userId: string) => void;
   removeFriend: (userId: string) => void;
   blocked: User[];

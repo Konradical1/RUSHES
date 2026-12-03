@@ -27,7 +27,7 @@ const nudge = (username: string) => `hey ${username}, film a bit of your day? it
 
 const GAP = space.m;
 const FADE = space.xxl;
-const SEARCH_WAIT = 300; // ms after the last key before the server is asked
+const SEARCH_WAIT = 200; // ms after the last key before the server is asked
 
 export default function Friends() {
   const { colors } = useTheme();
@@ -37,15 +37,15 @@ export default function Friends() {
   const safe = useSafeAreaInsets();
   const reels = useReels();
   const [query, setQuery] = useState('');
-  const [found, setFound] = useState<Found[] | null>(null); // null while the server is being asked
+  // The last answer and the words it was for: it stays up while the next words are asked, so the list never blanks.
+  const [found, setFound] = useState<{ q: string; list: Found[] } | null>(null);
   const [changed, setChanged] = useState<Record<string, Relation>>({}); // what you did to a search result here
 
   const q = query.trim();
   useEffect(() => {
     if (!q) return;
     let stale = false;
-    setFound(null);
-    const wait = setTimeout(() => searchUsers(q).then((list) => !stale && setFound(list)), SEARCH_WAIT);
+    const wait = setTimeout(() => searchUsers(q).then((list) => !stale && setFound({ q, list })), SEARCH_WAIT);
     return () => {
       stale = true;
       clearTimeout(wait);
@@ -127,11 +127,11 @@ export default function Friends() {
 
             {q ? (
               // Searching: anyone on RUSHES, with what you can do about each.
-              found === null ? (
+              !found || (!found.list.length && found.q !== q) ? (
                 <Text color="textMuted" style={s.empty}>looking…</Text>
-              ) : found.length ? (
-                found.map((p) => (
-                  <PersonRow key={p.id} person={p} relation={changed[p.id] ?? p.relation}>
+              ) : found.list.length ? (
+                found.list.map((p) => (
+                  <PersonRow key={p.id} person={p} relation={changed[p.id] ?? p.relation} line={mutualLine(p.mutuals)}>
                     {relationChip(p)}
                   </PersonRow>
                 ))
@@ -227,7 +227,7 @@ export default function Friends() {
 
               {suggestions.length > 0 && <Heading count={suggestions.length}>people you may know</Heading>}
               {suggestions.map((p) => (
-                <PersonRow key={p.id} person={p} relation="none" line={p.mutuals ? `${p.mutuals} mutual ${p.mutuals === 1 ? 'friend' : 'friends'}` : 'new here'}>
+                <PersonRow key={p.id} person={p} relation="none" line={mutualLine(p.mutuals) ?? 'new here'}>
                   <Chip title="Add" accessibilityLabel={`Add ${p.username} as a friend`} onPress={() => sendRequest(p.id)} />
                 </PersonRow>
               ))}
@@ -262,6 +262,8 @@ function ShelfPoster({ person, label, children }: { person: User; label: string;
     </Press>
   );
 }
+
+const mutualLine = (n: number) => (n ? `${n} mutual ${n === 1 ? 'friend' : 'friends'}` : undefined);
 
 type PersonRowProps = { person: Person; relation: Relation; line?: string; children: ReactNode };
 

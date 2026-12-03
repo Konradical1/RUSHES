@@ -7,6 +7,7 @@ import { before, test } from 'node:test';
 
 import { PGlite } from '@electric-sql/pglite';
 import { citext } from '@electric-sql/pglite/contrib/citext';
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 
 // Test-only stand-ins for what a Supabase project already has: the API roles, auth.users, auth.uid() read from the
 // session. New projects give the API roles no table rights by default, so the migrations must grant them.
@@ -24,7 +25,7 @@ alter default privileges in schema public grant all on functions to anon, authen
 set search_path = public, extensions;
 `;
 
-const db = new PGlite({ extensions: { citext } });
+const db = new PGlite({ extensions: { citext, pg_trgm } });
 const U = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f'].map((k) => [k, crypto.randomUUID()]));
 
 /** As the owner (setup and peeking). */
@@ -176,6 +177,20 @@ test('suggest_friends: friend of a friend first, never blocked or pending', asyn
   assert.equal(ids[0], U.d); // via b
   assert.ok(ids.includes(U.c)); // a stranger fills in after
   for (const k of ['a', 'b', 'e', 'f']) assert.ok(!ids.includes(U[k]), `${k} suggested`);
+});
+
+test('search_users: matches anywhere or with a typo, and people you likely know come first', async () => {
+  const found = async (who, text) => (await q(U[who], 'select username, relation, mutuals from search_users($1)', [text]));
+  // Same fit for all: the friend, then the one asking, then a friend of a friend, then a stranger. e is blocked.
+  assert.deepEqual(
+    (await found('a', 'user.')).map((r) => [r.username, r.mutuals]),
+    [['user.b', 0], ['user.f', 0], ['user.d', 1], ['user.c', 0]],
+  );
+  assert.equal((await found('a', '@User.C'))[0].username, 'user.c'); // "@" and capitals are ignored; the exact name beats a friend's near one
+  assert.deepEqual((await found('a', 'er.c')).map((r) => r.username), ['user.c']); // in the middle
+  assert.ok((await found('a', 'usr.d')).some((r) => r.username === 'user.d')); // a typo
+  assert.deepEqual(await found('a', 'zzzz'), []);
+  assert.deepEqual(await found('a', '  '), []);
 });
 
 test('the word filter refuses a listed word, whole words only', async () => {

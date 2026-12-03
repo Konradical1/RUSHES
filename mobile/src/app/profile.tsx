@@ -10,7 +10,7 @@ import { ClipPoster } from '@/components/camera/Clips';
 import { Caps, Grain, Poster, Shade } from '@/components/film';
 import { Chip, ErrorLine, Heading, NameAndStreak, ReelsWall, useStackedRows } from '@/components/friends/pieces';
 import { Avatar, Text } from '@/components/ui';
-import { useReels, useStore } from '@/data/store';
+import { useReels, useStore, type DevRun } from '@/data/store';
 import type { Me } from '@/data/types';
 import * as feedback from '@/lib/feedback';
 import { askNotifications } from '@/lib/notify';
@@ -26,7 +26,7 @@ export default function Profile() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
   const { width } = useWindowDimensions();
-  const { me, setMe, user, clips, genres, loaded, error, blocked, unblock, signOut, deleteAccount } = useStore();
+  const { me, setMe, user, clips, genres, loaded, error, blocked, unblock, signOut, deleteAccount, devMake } = useStore();
   const reels = useReels();
   const [notif, setNotif] = useState<Notifications.NotificationPermissionsStatus | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -62,6 +62,9 @@ export default function Profile() {
     await askNotifications().catch(() => {}); // a refusal is an answer too; the row shows it
     setNotif(await Notifications.getPermissionsAsync());
   };
+
+  const pretend = (run: DevRun) =>
+    devMake(run) ? router.push('/making') : Alert.alert('A reel is being made', 'Try again once it is done.');
 
   const confirmSignOut = () =>
     Alert.alert('Sign out?', 'Your reels stay in your account for when you sign back in.', [
@@ -232,6 +235,30 @@ export default function Profile() {
                 {me.devHome ?? 'real'}
               </Text>
             </Row>
+            <Row
+              label="Making screen…"
+              chevron
+              onPress={() =>
+                Alert.alert('Making screen', 'A pretend reel on a timer, so the steps can be watched. Nothing is sent.', [
+                  { text: 'Normal (40 s)', onPress: () => pretend('normal') },
+                  { text: 'Instant (done at once)', onPress: () => pretend('instant') },
+                  { text: 'Slow (100 s, says 40)', onPress: () => pretend('slow') },
+                  { text: 'Fails (15 s in)', onPress: () => pretend('fail') },
+                  { text: 'Cancel', style: 'cancel' as const },
+                ])
+              }
+            />
+            <Row
+              label="Play a game…"
+              chevron
+              onPress={() =>
+                Alert.alert('Play a game', undefined, [
+                  { text: 'Cut it', onPress: () => router.push({ pathname: '/game', params: { which: 'cut' } }) },
+                  { text: 'Keep rolling', onPress: () => router.push({ pathname: '/game', params: { which: 'roll' } }) },
+                  { text: 'Cancel', style: 'cancel' as const },
+                ])
+              }
+            />
           </Group>
         )}
 

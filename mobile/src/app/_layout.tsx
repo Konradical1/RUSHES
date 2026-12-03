@@ -8,7 +8,7 @@ import { Launch } from '@/components/brand';
 import { StoreProvider, useStore } from '@/data/store';
 import '@/lib/feedback'; // the sound players are made as the app starts, so the first sound is not late
 import { scheduleWeek } from '@/lib/notify';
-import { fonts, useTheme, videoChrome } from '@/theme';
+import { fonts, statusBar, useTheme, videoChrome } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -43,6 +43,7 @@ function App({ fontsReady }: { fontsReady: boolean }) {
     if (inApp) scheduleWeek().catch(() => {});
   }, [inApp]);
 
+  const onDark = { ...statusBar('light'), contentStyle: { backgroundColor: videoChrome.bg } };
   const base = isDark ? DarkTheme : DefaultTheme;
   const navTheme = {
     ...base,
@@ -73,6 +74,12 @@ function App({ fontsReady }: { fontsReady: boolean }) {
                   name="reel/[id]"
                   options={{ headerShown: true, headerTransparent: true, title: '', headerTintColor: videoChrome.text }}
                 />
+                {/* Making a reel: pick a style, watch it being made, play while you wait. Dark whatever the system
+                    scheme. Style and the game come up from the bottom and close with their own button, so a drag in
+                    a list or a game never dismisses them; swiping back from making just leaves it running. */}
+                <Stack.Screen name="style" options={{ ...onDark, animation: 'slide_from_bottom', gestureEnabled: false }} />
+                <Stack.Screen name="making" options={{ ...onDark, animation: 'fade', gestureEnabled: true }} />
+                <Stack.Screen name="game" options={{ ...onDark, animation: 'slide_from_bottom', gestureEnabled: false }} />
                 <Stack.Screen
                   name="comments/[reelId]"
                   options={{

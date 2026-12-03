@@ -74,15 +74,14 @@ const isEarly = (to: number) => new Date(to).getDate() === new Date(clockNow()).
 // The big picture is a deck of cards. The one in front is CARD of the window wide; its neighbours stand behind it,
 // smaller and darker, each showing a strip beside it. A swipe of STEP of the window brings the next one forward:
 // the two cards swing apart by SWING of that swipe on the way, so the one leaving follows the finger before it tucks in.
+// A swipe moves one card however hard it is flicked; only a drag of more than STEP, most of the screen, carries a second.
 const CARD = 0.72;
-const STEP = 0.5;
-const SWING = 0.3;
+const STEP = 0.62;
+const SWING = 0.22;
 const SIDE_SCALE = 0.84;
 const SIDE_DIM = 0.4;
 /** Cards drawn either side of the one in front; the rest of the day keeps its place in the row, empty. */
 const AROUND = 2;
-/** How long a swipe rests on a video before it plays, so cards flying past start nothing. */
-const REST_MS = 250;
 
 // The strip: thumbnails 36 x 64 standing on the day's line, 44 pt apart so each is a whole touch target. The one in
 // the big picture stands RAISE up in an orange outline RING out. The line runs along their feet to the dot at now.
@@ -251,12 +250,6 @@ function Roll({ w, h, strip, awake, children }: { w: number; h: number; strip: n
   const at = Math.max(0, Math.min(page, last));
   const current = shown[at];
 
-  const [rested, setRested] = useState(at);
-  useEffect(() => {
-    const t = setTimeout(() => setRested(at), REST_MS);
-    return () => clearTimeout(t);
-  }, [at]);
-
   const show = useCallback((i: number, animated: boolean) => {
     swiping.set(false);
     deck.current?.scrollTo({ x: Math.max(0, Math.min(i, count.current - 1)) * step, animated });
@@ -339,6 +332,7 @@ function Roll({ w, h, strip, awake, children }: { w: number; h: number; strip: n
               horizontal
               contentOffset={start}
               snapToInterval={step}
+              disableIntervalMomentum // a flick stops on the next card instead of flying on
               decelerationRate="fast"
               showsHorizontalScrollIndicator={false}
               onScroll={onScroll}
@@ -352,7 +346,9 @@ function Roll({ w, h, strip, awake, children }: { w: number; h: number; strip: n
                 ) : (
                   <Card
                     key={clip.id} item={clip} index={i} x={x} step={step} rest={rest} w={card} h={h} tally={tally} onPick={pick}
-                    playing={awake && !reduced && i === at && i === rested}
+                    // A video is loaded while it is still a neighbour and plays the moment it is more than half way to the front.
+                    loaded={!reduced && Math.abs(i - at) <= 1}
+                    playing={awake && i === at}
                   />
                 ),
               )}
@@ -390,7 +386,7 @@ function Roll({ w, h, strip, awake, children }: { w: number; h: number; strip: n
 }
 
 type CardProps = {
-  item: RollItem; index: number; x: SharedValue<number>; step: number; rest: number; w: number; h: number; tally: string; playing: boolean;
+  item: RollItem; index: number; x: SharedValue<number>; step: number; rest: number; w: number; h: number; tally: string; loaded: boolean; playing: boolean;
   onPick: (i: number) => void;
 };
 
@@ -398,9 +394,9 @@ type CardProps = {
  * One card of the big picture. Its place in the deck (0 in front, 1 the neighbour on the right, -1 on the left) sets
  * where it stands, its size, its shade, which card is on top, and whether its words show. The row scrolls under the
  * finger and each card moves itself back to its place in the deck; from 2 on it waits unseen behind its neighbour.
- * In front, a video plays without sound over its first frame.
+ * In front, a video plays without sound; it is loaded and waiting on its first frame from when it is a neighbour.
  */
-const Card = memo(function Card({ item, index, x, step, rest, w, h, tally, playing, onPick }: CardProps) {
+const Card = memo(function Card({ item, index, x, step, rest, w, h, tally, loaded, playing, onPick }: CardProps) {
   const place = useAnimatedStyle(() => {
     const p = index - x.get() / step;
     const d = Math.abs(p);
@@ -420,7 +416,7 @@ const Card = memo(function Card({ item, index, x, step, rest, w, h, tally, playi
       <Pressable onPress={() => onPick(index)} style={[s.lift, { width: w, height: h, marginHorizontal: (step - w) / 2 }]}>
         <View style={s.card}>
           <ClipImage item={item} style={StyleSheet.absoluteFill} />
-          {playing && item.kind === 'video' && <Playing uri={item.uri} />}
+          {loaded && item.kind === 'video' && <Playing uri={item.uri} active={playing} />}
           <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, words]}>
             <Printed w={w} time={timeOf(item.at)} count={tally} />
           </Animated.View>
@@ -432,10 +428,10 @@ const Card = memo(function Card({ item, index, x, step, rest, w, h, tally, playi
   );
 });
 
-/** The video of the card in front, looping without sound. Its first frame holds until it plays, and if it can't. */
-function Playing({ uri }: { uri: string }) {
+/** A card's video, looping without sound while `active`. Its first frame holds until it plays, and if it can't. */
+function Playing({ uri, active }: { uri: string; active: boolean }) {
   const frame = useFirstFrame(uri);
-  return <ReelVideo source={uri} poster={frame ?? undefined} active failed={null} />;
+  return <ReelVideo source={uri} poster={frame ?? undefined} active={active} failed={null} />;
 }
 
 /** No clips yet: the frame waits for its first picture, lit from behind, with what to do about it. */

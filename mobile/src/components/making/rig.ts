@@ -122,6 +122,46 @@ const ringU = (d: number, gap: number) => {
   return (d / 2 + gap) / 42.7;
 };
 
+// Worklets are not hoisted on the UI thread: anything a worklet calls is defined above it in this file.
+/** The hop from one pose to the next, p 0 to 1: squash, fly, land with one small overshoot. */
+export function blend(F: Pose, G: Pose, p: number): Pose {
+  'worklet';
+  const f = F.dot;
+  const g = G.dot;
+  const play = g.play >= f.play ? lerp(f.play, g.play, seg(p, 0.75, 1)) : lerp(f.play, g.play, seg(p, 0, 0.25));
+  let dot: DotPose;
+  if (f.o < 0.05 || g.o < 0.05) { // appears at, or leaves from, its spot
+    const inn = g.o >= 0.05;
+    const a = inn ? seg(p, 0.3, 1) : 1 - seg(p, 0, 0.5);
+    const src = inn ? g : f;
+    dot = { ...src, d: src.d * (inn ? lerp(0.3, 1, SPRING(a)) : lerp(0.6, 1, a)), o: src.o * (inn ? clamp(a * 3) : a), play };
+  } else if (p < 0.2) {
+    const sy = f.sy * (1 - 0.22 * EASE(p / 0.2));
+    dot = { ...f, sy, sx: vol(sy), y: f.y + (f.d * (f.sy - sy)) / 2, play };
+  } else if (p < 0.78) {
+    const a = seg(p, 0.2, 0.78);
+    const e = INOUT(a);
+    const s = Math.sin(Math.PI * a);
+    const dist = Math.hypot(g.x - f.x, g.y - f.y);
+    const sy = 1 + 0.14 * s;
+    dot = { ...g, x: lerp(f.x, g.x, e), y: lerp(f.y, g.y, e) - (24 + 0.32 * dist) * s, d: lerp(f.d, g.d, e), r: lerp(f.r, g.r, e), sy, sx: vol(sy), play };
+  } else {
+    const sy = g.sy * lerp(0.8, 1, SPRING(seg(p, 0.78, 1)));
+    dot = { ...g, sy, sx: g.sx * vol(sy), y: g.y + (g.d * (g.sy - sy)) / 2, play };
+  }
+  const a = F.wink;
+  const b = G.wink;
+  const e = INOUT(seg(p, 0.08, 0.92));
+  const dr = wrap(b.r - a.r + 180, 360) - 180;
+  return {
+    dot,
+    wink: {
+      x: lerp(a.x, b.x, e), y: lerp(a.y, b.y, e), u: lerp(a.u, b.u, e), r: a.r + dr * e, o: lerp(a.o, b.o, e),
+      open: a.open * (1 - e), sweep: lerp(a.sweep, b.sweep, e), flat: lerp(a.flat, b.flat, e),
+    },
+  };
+}
+
 // ---------- hand-off: Home's countdown folds into the dot, the wink draws in and winks ----------
 
 export const HX = 105.4; // where the logo's dot will sit
@@ -676,43 +716,4 @@ export function keyOf(act: Act, x: Ctx) {
     case 'ready': return 2;
     default: return 0;
   }
-}
-
-/** The hop from one pose to the next, p 0 to 1: squash, fly, land with one small overshoot. */
-export function blend(F: Pose, G: Pose, p: number): Pose {
-  'worklet';
-  const f = F.dot;
-  const g = G.dot;
-  const play = g.play >= f.play ? lerp(f.play, g.play, seg(p, 0.75, 1)) : lerp(f.play, g.play, seg(p, 0, 0.25));
-  let dot: DotPose;
-  if (f.o < 0.05 || g.o < 0.05) { // appears at, or leaves from, its spot
-    const inn = g.o >= 0.05;
-    const a = inn ? seg(p, 0.3, 1) : 1 - seg(p, 0, 0.5);
-    const src = inn ? g : f;
-    dot = { ...src, d: src.d * (inn ? lerp(0.3, 1, SPRING(a)) : lerp(0.6, 1, a)), o: src.o * (inn ? clamp(a * 3) : a), play };
-  } else if (p < 0.2) {
-    const sy = f.sy * (1 - 0.22 * EASE(p / 0.2));
-    dot = { ...f, sy, sx: vol(sy), y: f.y + (f.d * (f.sy - sy)) / 2, play };
-  } else if (p < 0.78) {
-    const a = seg(p, 0.2, 0.78);
-    const e = INOUT(a);
-    const s = Math.sin(Math.PI * a);
-    const dist = Math.hypot(g.x - f.x, g.y - f.y);
-    const sy = 1 + 0.14 * s;
-    dot = { ...g, x: lerp(f.x, g.x, e), y: lerp(f.y, g.y, e) - (24 + 0.32 * dist) * s, d: lerp(f.d, g.d, e), r: lerp(f.r, g.r, e), sy, sx: vol(sy), play };
-  } else {
-    const sy = g.sy * lerp(0.8, 1, SPRING(seg(p, 0.78, 1)));
-    dot = { ...g, sy, sx: g.sx * vol(sy), y: g.y + (g.d * (g.sy - sy)) / 2, play };
-  }
-  const a = F.wink;
-  const b = G.wink;
-  const e = INOUT(seg(p, 0.08, 0.92));
-  const dr = wrap(b.r - a.r + 180, 360) - 180;
-  return {
-    dot,
-    wink: {
-      x: lerp(a.x, b.x, e), y: lerp(a.y, b.y, e), u: lerp(a.u, b.u, e), r: a.r + dr * e, o: lerp(a.o, b.o, e),
-      open: a.open * (1 - e), sweep: lerp(a.sweep, b.sweep, e), flat: lerp(a.flat, b.flat, e),
-    },
-  };
 }

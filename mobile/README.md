@@ -11,7 +11,7 @@ Expo SDK 58, Expo Router with native tabs, TypeScript. Routes live in `src/app`.
 
 Everything: Sign in with Apple and Google (plus a password sign-in in dev builds for the seeded test accounts),
 profiles, friends, reels, likes, comments, reports and blocks are Supabase rows (`src/data/store.tsx`). The roll is
-the camera roll (`src/lib/roll.ts`). Making a reel creates a job, uploads up to 12 items to the bucket and waits for
+the camera roll (`src/lib/roll.ts`). Making a reel creates a job, uploads up to 24 items (12 of the day, 4 more for each missed day since your last reel) to the bucket and waits for
 the worker (`src/lib/make.ts`). The 9 pm and daytime reminders are local notifications (`src/lib/notify.ts`).
 
 ## Setup

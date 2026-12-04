@@ -14,8 +14,6 @@ import { BigWords } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
 import { land, tap } from '@/lib/feedback';
-import { MAX_ITEMS } from '@/lib/make';
-import { pickItems } from '@/lib/rules';
 import { motion, radius, useTheme } from '@/theme';
 import { CLEAN, cut, cutGeo, FAINT, newCut, place, stepCut, WORDS, type Cut, type CutGeo, type Word } from './cut';
 import { ease, FADE, frameDt, Hint, overshoot, Score, Still, useBest, type GameProps } from './parts';
@@ -36,7 +34,7 @@ export function CutIt({ running, top, bottom }: GameProps) {
   const { width } = useWindowDimensions();
   const reduced = useReducedMotion();
   const { roll } = useStore();
-  const [items] = useState(() => pickItems(roll.items, MAX_ITEMS)); // fixed for the game: each slot keeps its picture
+  const [items] = useState(() => roll.picked); // fixed for the game: each slot keeps its picture
   const geo = useMemo(() => cutGeo(width, items.length), [width, items.length]);
   const [start] = useState(() => newCut(geo));
   const g = useSharedValue(start);

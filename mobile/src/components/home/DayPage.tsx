@@ -37,13 +37,12 @@ type Props = {
 
 const MAKING: Job['status'][] = ['uploading', 'queued', 'running'];
 
-/** Your reel of today (the daily one), and whether a reel is being made. Home reads it too, for the status bar. */
+/** Your reel of today (the daily one; of me.devDay when dev tools set one), and whether a reel is being made. Home reads it too, for the status bar. */
 export function useDay() {
-  const { me, job } = useStore();
+  const { me, job, roll } = useStore();
   const reels = useReels();
-  const today = isoDate(new Date());
   useEffect(() => setDevClock(me.devHome ? DEV_CLOCK[me.devHome] : null), [me.devHome]);
-  const reel = me.devHome ? undefined : reels.find((r) => r.userId === me.id && r.day === today && r.kind === 'daily');
+  const reel = me.devHome ? undefined : reels.find((r) => r.userId === me.id && r.day === roll.day && r.kind === 'daily');
   // A finished job whose reel the store is still fetching counts as making, so the make button doesn't flash back.
   const making = !!job && (MAKING.includes(job.status) || (job.status === 'done' && !!job.reelId && !reels.some((r) => r.id === job.reelId)));
   return { reel, making };
@@ -310,7 +309,8 @@ function Roll({ w, h, strip, awake, children }: { w: number; h: number; strip: n
     placed.current = true;
   }, [at, shown.length]);
 
-  const tally = `${shown.length} ${shown.length === 1 ? 'clip' : 'clips'} so far`;
+  // Missed days' clips are in here too (roll.items): then it says over how many days.
+  const tally = `${shown.length} ${shown.length === 1 ? 'clip' : 'clips'} ${roll.days > 1 ? `over ${roll.days} days` : 'so far'}`;
   const line = strip - DOT / 2; // the middle of the day's line
 
   return (

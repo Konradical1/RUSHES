@@ -1,4 +1,4 @@
-// Making a reel: read up to MAX_ITEMS from the roll through the app's Photos module (iCloud included), create the job,
+// Making a reel: read the reel's items from the roll through the app's Photos module (iCloud included), create the job,
 // upload every item to its presigned URL, queue it, then poll every 2 s until the Dell worker has finished it. The
 // server enforces every limit; this only stays inside them. Once the job exists, the phone's report of what became of
 // each item it considered goes to jobs.phone, whether the make worked or not.
@@ -7,12 +7,10 @@ import { AppState } from 'react-native';
 
 import Photos from '../../modules/photos';
 import type { Job, RollItem } from '@/data/types';
-import { isoDate, pickItems } from './rules';
+import { DAY_ITEMS, pickItems } from './rules';
 import { entry, handed, phoneReport, presetsFor, rejected, type ReportItem } from './sending';
 import { call, supabase } from './supabase';
 
-// ponytail: a copy of settings.max_items, which only the service role reads (create_job raises too_many_items past it); read it through an RPC if it starts changing
-export const MAX_ITEMS = 12;
 const MAX_BYTES = 150 * 1024 * 1024; // the media function signs nothing bigger
 // All of a job's items together. Mirrors the worker's MAX_BYTES in engine/worker/lib.mjs, which only refuses a bigger
 // job after the whole upload, so the phone keeps to it while picking.
@@ -70,11 +68,12 @@ async function prepare(item: RollItem, left: number, network: boolean): Promise<
 type Update = (job: Job) => void;
 
 /**
- * Makes a reel of `kind` in `genre` ('auto' lets the worker choose) from `items` (oldest first). Reports every change
+ * Makes the reel of `day` (YYYY-MM-DD), of `kind` and in `genre` ('auto' lets the worker choose), from `items` (oldest
+ * first): the week for a first reel, which takes 12 of it; for a daily or a remake exactly what goes in. Reports every change
  * through `onUpdate` and resolves with the job once it is done, failed or canceled. Throws when a step fails before
  * the job is queued; the unqueued job is then left behind in 'uploading', which the worker never picks up.
  */
-export async function make(kind: Job['kind'], genre: string, items: RollItem[], onUpdate: Update, stopped: () => boolean): Promise<Job> {
+export async function make(kind: Job['kind'], genre: string, items: RollItem[], day: string, onUpdate: Update, stopped: () => boolean): Promise<Job> {
   let job: Job = { id: null, kind, status: 'uploading', stage: null, sent: 0, total: 0, skipped: { cloud: 0, big: 0, failed: 0 }, position: null, error: null, reelId: null };
   const set = (patch: Partial<Job>) => onUpdate((job = { ...job, ...patch }));
   set({});
@@ -96,15 +95,16 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
   }
   try {
     // Pick, read, and pick again from what is left to stand in for anything skipped, until there are enough. Only the
-    // first reel refills, from the week: a daily or a remake sends at most what the review sheet showed (the same
-    // pickItems of the day), because the sheet promises nothing else leaves the phone.
-    let pool = kind === 'first' ? items : pickItems(items, MAX_ITEMS);
+    // first reel refills, from the week: a daily or a remake sends at most what the review sheet showed (the store's
+    // roll.picked, which `items` then is), because the sheet promises nothing else leaves the phone.
+    const max = kind === 'first' ? DAY_ITEMS : items.length;
+    let pool = items;
     let left = MAX_JOB_BYTES;
     // ponytail: once one item could not come off iCloud (offline or too slow), the rest of this make stays off the
     // network, so a bad connection costs one stall and not one per item.
     let network = true;
-    while (ready.length < MAX_ITEMS && pool.length) {
-      const batch = pickItems(pool, MAX_ITEMS - ready.length);
+    while (ready.length < max && pool.length) {
+      const batch = pickItems(pool, max - ready.length);
       pool = pool.filter((i) => !batch.includes(i));
       for (const item of batch) {
         const before = away;
@@ -135,7 +135,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     ready.sort((a, b) => a.item.at - b.item.at);
 
     const { data: row, error } = await supabase.rpc('create_job', {
-      day: isoDate(new Date()),
+      day,
       kind,
       genre,
       items: ready.map((r, i) => ({ n: i + 1, ext: r.ext, kind: r.item.kind, taken_at: new Date(r.item.at).toISOString(), bytes: r.file.size })),
@@ -147,7 +147,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     // every link (each good for 10 minutes); what failed, such as a link that expired while waiting its turn, goes
     // again in the next round, once the app is in front (iOS holds back a transfer started in the background). An item
     // already up is never sent twice. Two rounds in a row that send nothing end the make.
-    // ponytail: the function signs every item on each call (12 at most); ask for one n if that ever shows up
+    // ponytail: the function signs every item on each call (24 at most); ask for one n if that ever shows up
     let problem = '';
     for (let idle = 0; job.sent < ready.length; ) {
       if (idle === 2) throw new Error(`${problem} Try again.`);

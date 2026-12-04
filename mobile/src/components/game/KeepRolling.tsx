@@ -16,8 +16,6 @@ import { ClipImage } from '@/components/ClipImage';
 import { useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
 import { tap } from '@/lib/feedback';
-import { MAX_ITEMS } from '@/lib/make';
-import { pickItems } from '@/lib/rules';
 import { radius, useTheme } from '@/theme';
 import { FADE, frameDt, Hint, Score, useBest, type GameProps } from './parts';
 import {
@@ -31,7 +29,7 @@ export function KeepRolling({ running, top, bottom }: GameProps) {
   const { width } = useWindowDimensions();
   const reduced = useReducedMotion();
   const { roll } = useStore();
-  const [items] = useState(() => pickItems(roll.items, MAX_ITEMS)); // fixed for the game: each view keeps its picture
+  const [items] = useState(() => roll.picked); // fixed for the game: each view keeps its picture
   const geo = useMemo(() => rollGeo(width, items.length), [width, items.length]);
   const [start] = useState(() => newRoll(geo));
   const g = useSharedValue(start);

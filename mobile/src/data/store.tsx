@@ -2,7 +2,8 @@
  * The one app state, backed by Supabase: useStore() for everything but the reels, useReels() for those.
  *
  * Store members (useStore()), one line each:
- *   ready                    false until this phone's saved state, the session and (signed in) your profile are read; the splash waits on it
+ *   ready                    false until this phone's saved state, the session and (signed in, not yet onboarded here) your profile
+ *                            are read; the splash waits on it
  *   error                    the last thing that failed, in plain words, for the one error banner; null when all is well
  *   clearError()             hides it
  *   session                  the Supabase session; null when signed out
@@ -442,12 +443,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       .catch(() => {}) // unreadable storage: start fresh rather than crash
       .finally(() => {
         if (!configured) return setBooted(true);
+        let heard = false;
         const { data } = supabase.auth.onAuthStateChange((_event, s) => {
           // Nothing awaited in here: supabase-js holds a lock while this runs.
+          heard = true;
           setSession(s);
           setBooted(true);
         });
         unsubscribe = () => data.subscription.unsubscribe();
+        // The first auth event waits on a network refresh when the token is old (any open after an hour away), so the
+        // app opens on the stored session meanwhile; the event replaces it, and a refused token signs out then.
+        AsyncStorage.getItem(supabase.auth['storageKey'])
+          .then((raw) => {
+            const stored = raw ? (JSON.parse(raw) as Session) : null;
+            if (!heard && stored?.user?.id) {
+              setSession(stored);
+              setBooted(true);
+            }
+          })
+          .catch(() => {});
       });
     loadRoll().catch(fail);
     return () => unsubscribe();
@@ -480,13 +494,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setReady(true);
       return;
     }
+    // Through onboarding on this phone last time: the app shows now on what was saved, and the profile and the rest
+    // load side by side. Otherwise the profile decides where onboarding goes first.
+    const known = local.onboarded && !!local.username;
+    if (known) {
+      setReady(true);
+      loadRest(uid).catch(fail);
+    }
     loadProfile(uid)
       .catch((e) => {
         setHasProfile((h) => h ?? false); // unreadable (offline): the username page shows, and says why if it fails too
         fail(e);
       })
       .finally(() => setReady(true))
-      .then(() => loadRest(uid))
+      .then(() => (known ? undefined : loadRest(uid)))
       .catch(fail);
     scheduleWeek().catch(fail);
   }, [uid, booted]);

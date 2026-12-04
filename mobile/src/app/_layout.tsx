@@ -1,7 +1,7 @@
 import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Launch } from '@/components/brand';
@@ -31,12 +31,15 @@ function App({ fontsReady }: { fontsReady: boolean }) {
   const { ready, me, session } = useStore();
   const { colors, isDark } = useTheme();
   const shown = ready && fontsReady;
+  // The app is mounted under the splash screen: only then does the splash go and Launch play, or its first half
+  // would run while the screens are still being built and never be seen.
+  const [built, setBuilt] = useState(false);
   // Signed in, with a profile, through onboarding, and not locked by an under-13 answer.
   const inApp = me.onboarded && !!session && !!me.username && !me.under13Lock;
 
   useEffect(() => {
-    if (shown) SplashScreen.hideAsync();
-  }, [shown]);
+    if (built) SplashScreen.hideAsync();
+  }, [built]);
 
   // The week of nudges, as soon as there is an app to nudge into (it does nothing without permission).
   useEffect(() => {
@@ -54,7 +57,7 @@ function App({ fontsReady }: { fontsReady: boolean }) {
   return (
     <>
       {shown && (
-        <GestureHandlerRootView style={{ flex: 1 }}>
+        <GestureHandlerRootView style={{ flex: 1 }} onLayout={() => setBuilt(true)}>
           <ThemeProvider value={navTheme}>
             {/* Screen titles use the display face, like the Friends tab's large title. On Liquid Glass the title takes its
                 colour from headerTintColor (system white or black without it); it also tints the header buttons. */}
@@ -104,7 +107,7 @@ function App({ fontsReady }: { fontsReady: boolean }) {
           </ThemeProvider>
         </GestureHandlerRootView>
       )}
-      <Launch start={shown} />
+      <Launch start={built} />
     </>
   );
 }

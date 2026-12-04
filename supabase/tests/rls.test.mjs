@@ -74,6 +74,10 @@ before(async () => {
   bPosted = await reel('b', true, 3);
 });
 
+test('the daily cap is $25 (the later tests change it and put it back)', async () => {
+  assert.equal((await sql(`select value from settings where key = 'daily_usd_cap'`))[0].value, 25);
+});
+
 test('a posted reel: a friend can read it, a stranger cannot', async () => {
   assert.equal(await count('a', 'select 1 from reels where id = $1', [bPosted]), 1);
   assert.equal(await count('c', 'select 1 from reels where id = $1', [bPosted]), 0);
@@ -129,7 +133,7 @@ test('create_job: no_consent, too_many_items, bad_items, user_limit, daily_cap',
 
   await sql(`update settings set value = '0.01' where key = 'daily_usd_cap'`);
   await assert.rejects(job('c', 'first'), /daily_cap/);
-  await sql(`update settings set value = '10' where key = 'daily_usd_cap'`);
+  await sql(`update settings set value = '25' where key = 'daily_usd_cap'`);
 });
 
 test('claim_job hands a job out once and takes back a stale one; finish_job keeps posted_at', async () => {
@@ -247,7 +251,7 @@ test('create_job: an upload in progress counts toward the daily cap; retrying an
   const [retry] = await job('e'); // the app quit mid-upload: e's own unfinished one is canceled before the sum
   assert.equal(retry.status, 'uploading');
   assert.equal((await sql('select status from jobs where id = $1', [first.id]))[0].status, 'canceled');
-  await limits(0.035, 0.06, 10);
+  await limits(0.035, 0.06, 25);
 });
 
 test('create_profile refuses a listed word anywhere inside a username', async () => {
@@ -266,4 +270,69 @@ test('a user writes only the profile_private columns the app writes, and never t
   await q(U.c, `update profile_private set style = 'recap', liked_styles = '{recap}', terms_at = now(), ai_consent_at = now()
                 where id = $1`, [U.c]);
   assert.equal((await sql('select style from profile_private where id = $1', [U.c]))[0].style, 'recap');
+});
+
+test('job_phone_report: the owner writes it in any status, up to 32 kB; nobody else reads or writes it', async () => {
+  for (const fn of ['public.job_phone_report(uuid,jsonb)', 'public.job_position(uuid)']) {
+    const [g] = await sql(`select has_function_privilege('anon', $1, 'execute') as anon,
+                                  has_function_privilege('authenticated', $1, 'execute') as signed_in`, [fn]);
+    assert.deepEqual(g, { anon: false, signed_in: true }, fn);
+  }
+  const [{ id }] = await sql(`select id from jobs where user_id = $1 and status = 'done'`, [U.a]); // the claim test's job
+  const send = (who, report) => q(U[who], 'select job_phone_report($1, $2::jsonb)', [id, JSON.stringify(report)]);
+  const report = {
+    v: 1, app: '1.0 (7)', total_ms: 4200, error: null,
+    items: [{ kind: 'video', ext: 'mov', seconds: 61.5, w: 3840, h: 2160, bytes_in: 400e6, outcome: 'big', why: 'over_150mb', export: null, upload_ms: null }],
+  };
+  await send('a', report);
+  assert.deepEqual((await q(U.a, 'select phone from jobs where id = $1', [id]))[0].phone, report);
+
+  await assert.rejects(send('c', report), /not_found/);
+  assert.equal(await count('c', 'select phone from jobs where id = $1', [id]), 0);
+  // {"pad": "..."} prints as 11 characters around the pad: 32757 x's is exactly 32 kB.
+  for (const bad of [[report], 'text', null, { pad: 'x'.repeat(32758) }]) await assert.rejects(send('a', bad), /bad_report/);
+  await assert.rejects(q(U.a, 'select job_phone_report($1, null)', [id]), /bad_report/);
+  await send('a', { pad: 'x'.repeat(32757) });
+
+  // jobs has no write policy: a direct update matches no row the app may write.
+  await q(U.a, `update jobs set phone = '{"v": 0}' where id = $1`, [id]);
+  assert.equal((await sql('select phone from jobs where id = $1', [id]))[0].phone.pad.length, 32757);
+});
+
+test('job_position follows claim_job; two claims never take the same job; finish_job keeps the report as sent', async () => {
+  // The earlier tests leave nothing queued.
+  const queued = [];
+  for (const [who, kind] of [['f', 'daily'], ['d', 'daily'], ['f', 'first']]) {
+    const [j] = await job(who, kind);
+    await q(U[who], 'select queue_job($1)', [j.id]);
+    queued.push([who, j.id]);
+  }
+  // PGlite's clock ticks in whole milliseconds, so quick jobs can share a created_at anyway. Give all three the same
+  // one: the id tie-break then decides, and job_position must count it the way claim_job hands out. Uuids sort as text.
+  await sql('update jobs set created_at = now() where id = any($1::uuid[])', [queued.map(([, id]) => id)]);
+  queued.sort((x, y) => (x[1] < y[1] ? -1 : 1));
+  const pos = async ([who, id]) => (await q(U[who], 'select job_position($1) as n', [id]))[0].n;
+  assert.deepEqual([await pos(queued[0]), await pos(queued[1]), await pos(queued[2])], [0, 1, 2]);
+  await assert.rejects(pos(['c', queued[0][1]]), /not_found/);
+  const [{ id: uploading }] = await sql(`select id from jobs where user_id = $1 and status = 'uploading'`, [U.e]);
+  assert.equal(await pos(['e', uploading]), 0);
+
+  // ponytail: PGlite has one connection, so these two run one after the other; the skip locked in claim_job is what
+  // keeps real simultaneous claims apart.
+  const claim = async (w) => (await q('service', `select * from claim_job($1)`, [w]))[0].id;
+  assert.deepEqual(await Promise.all([claim('w1'), claim('w2')]), [queued[0][1], queued[1][1]]);
+  assert.deepEqual([await pos(queued[0]), await pos(queued[2])], [0, 0]); // running, and next
+
+  // A stale second try is failed, not handed out again; the next queued job goes instead.
+  await sql(`update jobs set attempts = 2, claimed_at = now() - interval '11 minutes' where id = $1`, [queued[0][1]]);
+  assert.equal(await claim('w1'), queued[2][1]);
+  assert.deepEqual(await sql('select status, error from jobs where id = $1', [queued[0][1]]), [{ status: 'failed', error: 'timed out' }]);
+
+  const report = {
+    items: [{ n: 1, kind: 'video', ext: 'mov', codec: 'hevc', w: 3840, h: 2160, fps: 60, seconds: 61.5, bytes: 140e6, hdr: true, audio: true, used: false, why: 'too long' }],
+    stages: { download_ms: 900, render_ms: 30000, upload_ms: 400 },
+    something_new: [1],
+  };
+  await q('service', `select finish_job($1, false, null, 'render failed', 0.05, $2::jsonb)`, [queued[1][1], JSON.stringify(report)]);
+  assert.deepEqual((await sql('select report from jobs where id = $1', [queued[1][1]]))[0].report, report);
 });

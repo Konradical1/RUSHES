@@ -18,6 +18,9 @@ const MAX_JOB_BYTES = 1.5e9;
 const MIN_CLIP_BYTES = 5e6; // less room than this left in the job would cut a clip to nothing: it is 'big' instead
 const STALL_MS = 60_000; // Photos making no progress on one item (a download or an export) for this long: 'cloud'
 const POLL_MS = 2000;
+// Items got ready at once. ponytail: three, a guess that keeps the phone's video encoder and an iCloud download busy
+// without starving either; the phone's report has each export's ms to tune it by.
+const PREPARING = 3;
 
 type Ready = { item: RollItem; file: File; ext: string; entry: ReportItem };
 
@@ -106,12 +109,18 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     while (ready.length < max && pool.length) {
       const batch = pickItems(pool, max - ready.length);
       pool = pool.filter((i) => !batch.includes(i));
-      for (const item of batch) {
+      set({ ready: { done: ready.length, of: max } });
+      const one = async (item: RollItem) => {
         const before = away;
         let got = await prepare(item, left, network);
         if (!got.ready && away !== before && (got.entry.outcome === 'failed' || got.entry.outcome === 'cloud')) {
           await active();
           got = await prepare(item, left, network);
+        }
+        // Several are got ready at once, each told the room there was when it began: one that no longer fits is left out.
+        if (got.ready && got.ready.file.size > left) {
+          got.ready.file.delete();
+          got = { entry: { ...got.entry, outcome: 'big' } };
         }
         considered.push(got.entry);
         const { outcome } = got.entry;
@@ -122,8 +131,13 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
         if (got.ready) {
           ready.push(got.ready);
           left -= got.ready.file.size;
+          set({ ready: { done: ready.length, of: max } });
         }
-      }
+      };
+      const line = [...batch];
+      await Promise.all(Array.from({ length: PREPARING }, async () => {
+        for (let item = line.shift(); item; item = line.shift()) await one(item);
+      }));
     }
     if (!ready.length) {
       throw new Error(

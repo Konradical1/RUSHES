@@ -177,6 +177,7 @@ test('words and notes', () => {
   assert.equal(words('sending', { ...fresh, sent: 3, total: 5 }), 'sending 3 of 5.');
   // Before create_job there are no items yet: the phone is still getting them ready, and an export stops with the app.
   assert.equal(words('sending', { ...fresh, total: 0 }), 'getting your clips ready.');
+  assert.equal(words('sending', { ...fresh, total: 0, ready: { done: 3, of: 20 } }), '3 of 20 clips ready.'); // so a long export never looks stuck
   assert.equal(note('sending', { ...fresh, total: 0 }), 'long videos take a while. keep RUSHES open.');
   assert.equal(words('cutting', fresh), 'cutting it together.');
   assert.equal(words('ready', fresh), 'your reel is ready.');

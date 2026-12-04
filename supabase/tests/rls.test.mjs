@@ -136,12 +136,16 @@ test('create_job: no_consent, too_many_items, bad_items, user_limit, daily_cap',
   await sql(`update settings set value = '25' where key = 'daily_usd_cap'`);
 });
 
-test('create_job: a day before yesterday is bad_day, except for a dev account, which nobody makes themselves', async () => {
+test('create_job: a dev account goes six days back and has no per-day limit, and nobody makes themselves one', async () => {
   const on = (back) => q(U.c, `select * from create_job(private.today(auth.uid()) - $1::int, 'daily', 'auto', $2::jsonb)`, [back, JSON.stringify(items(24))]);
   await assert.rejects(on(2), /bad_day/);
   await assert.rejects(q(U.c, 'update profile_private set dev = true where id = $1', [U.c]), /permission denied/);
   await sql('update profile_private set dev = true where id = $1', [U.c]);
   assert.equal((await on(6))[0].status, 'uploading');
+  // No per-day limit for a dev account: a day that already has its reel is made again, as often as wanted.
+  await sql(`update jobs set status = 'done' where user_id = $1 and status = 'uploading'`, [U.c]);
+  assert.equal((await on(6))[0].status, 'uploading');
+  assert.equal((await on(0))[0].status, 'uploading'); // today's is 'done' from the test above: user_limit for anyone else
   await assert.rejects(on(7), /bad_day/);
   await assert.rejects(on(-1), /bad_day/);
   await sql('update profile_private set dev = false where id = $1', [U.c]);

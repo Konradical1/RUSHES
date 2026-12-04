@@ -54,6 +54,7 @@ export type Job = {
   kind: 'daily' | 'first' | 'remake';
   status: 'uploading' | 'queued' | 'running' | 'done' | 'failed' | 'canceled';
   stage: string | null; // what the engine is doing, while running
+  ready?: { done: number; of: number }; // while the phone gets the items ready, before `total` is known: how many are, of how many
   sent: number; // items uploaded so far, of `total`
   total: number;
   // Left out: in iCloud and did not download (offline or too slow), too big (no room left in the reel's 1.5 GB), or

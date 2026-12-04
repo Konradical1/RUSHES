@@ -22,7 +22,7 @@ import { reelTime, useReels, useStore } from '@/data/store';
 import type { Job, Reel, RollItem } from '@/data/types';
 import { land, select, stamp, tap } from '@/lib/feedback';
 import { useMaking } from '@/lib/making';
-import { isoDate } from '@/lib/rules';
+import { dayStart } from '@/lib/rules';
 import { defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, type, useTheme, videoChrome } from '@/theme';
 
 type Props = {
@@ -218,7 +218,8 @@ function TopBar({ words }: { words?: string[] }) {
 const timeOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const idOf = (clip: RollItem) => clip.id;
 const what = (clip: RollItem) => `${clip.kind === 'video' ? 'video' : 'photo'}, ${timeOf(clip.at)}`;
-const dayName = () => new Date(clockNow()).toLocaleDateString(undefined, { weekday: 'long' }).toLowerCase();
+// The day the roll is of: today, or the dev tools' Reel day.
+const dayName = (day: string) => new Date(dayStart(day)).toLocaleDateString(undefined, { weekday: 'long' }).toLowerCase();
 
 /**
  * Today's photos and videos twice over: the big picture, a row of cards swiped sideways across the whole screen and
@@ -321,7 +322,7 @@ function Roll({ w, h, strip, awake, children }: { w: number; h: number; strip: n
           <View
             accessible
             accessibilityRole="adjustable"
-            accessibilityLabel={`Today, ${dayName()}. ${tally}.`}
+            accessibilityLabel={`Today, ${dayName(roll.day)}. ${tally}.`}
             accessibilityValue={{ text: `${what(current)}, ${at + 1} of ${shown.length}` }}
             accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
             onAccessibilityAction={(e) => go(at + (e.nativeEvent.actionName === 'increment' ? 1 : -1))}
@@ -453,7 +454,7 @@ function Waiting({ w, h }: { w: number; h: number }) {
 /** What is printed along the bottom of the picture: the day as the title, and under it the picture's time and how many so far. */
 function Printed({ w, time, count }: { w: number; time?: string; count?: string }) {
   const { fontScale } = useWindowDimensions();
-  const day = dayName();
+  const day = dayName(useStore().roll.day);
   const pad = space.l;
   // As big as the picture allows, and a long day ("wednesday.") still fits on one line at any text size: the
   // title grows with Dynamic Type up to DISPLAY_MAX_SCALE, so it is set that much smaller to start with.

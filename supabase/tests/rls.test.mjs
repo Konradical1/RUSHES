@@ -74,8 +74,9 @@ before(async () => {
   bPosted = await reel('b', true, 3);
 });
 
-test('the daily cap is $25 (the later tests change it and put it back)', async () => {
-  assert.equal((await sql(`select value from settings where key = 'daily_usd_cap'`))[0].value, 25);
+test('the daily cap is $7 and an item is estimated at 2 cents (the later tests change them and put them back)', async () => {
+  assert.equal((await sql(`select value from settings where key = 'daily_usd_cap'`))[0].value, 7);
+  assert.equal((await sql(`select value from settings where key = 'est_usd_per_item'`))[0].value, 0.02);
 });
 
 test('a posted reel: a friend can read it, a stranger cannot', async () => {
@@ -133,7 +134,7 @@ test('create_job: no_consent, too_many_items, bad_items, user_limit, daily_cap',
 
   await sql(`update settings set value = '0.01' where key = 'daily_usd_cap'`);
   await assert.rejects(job('c', 'first'), /daily_cap/);
-  await sql(`update settings set value = '25' where key = 'daily_usd_cap'`);
+  await sql(`update settings set value = '7' where key = 'daily_usd_cap'`);
 });
 
 test('claim_job hands a job out once and takes back a stale one; finish_job keeps posted_at', async () => {
@@ -251,7 +252,7 @@ test('create_job: an upload in progress counts toward the daily cap; retrying an
   const [retry] = await job('e'); // the app quit mid-upload: e's own unfinished one is canceled before the sum
   assert.equal(retry.status, 'uploading');
   assert.equal((await sql('select status from jobs where id = $1', [first.id]))[0].status, 'canceled');
-  await limits(0.035, 0.06, 25);
+  await limits(0.02, 0.06, 7);
 });
 
 test('create_profile refuses a listed word anywhere inside a username', async () => {

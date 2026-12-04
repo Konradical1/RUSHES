@@ -18,6 +18,8 @@ module.exports = {
     ios: {
       bundleIdentifier: 'com.konradfischer.rushes',
       appleTeamId: 'QH96BJ4G7W', // Kyle Fischer's team, where the App ID and Sign in with Apple live
+      // App Store Connect refuses a build number it has seen: set a new one for every upload.
+      buildNumber: process.env.RUSHES_BUILD ?? '1',
       supportsTablet: false,
       usesAppleSignIn: true,
       icon: { light: './assets/images/icon.png', dark: './assets/images/icon-dark.png' },

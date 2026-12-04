@@ -90,7 +90,8 @@ async function readImage(file, item, ext, head) {
 // Measured on a roll with an answer key: at 640 pixels every model invented the words on a menu board it could not read
 // (a bagel shop became a donut shop); from 1024 up they read it. A photo with text in it is sent at 1568 so small print can be read.
 // The old way (one frame a second, up to 24, all at 1568) cost about 5 cents an item and still missed anything shorter than a second.
-const LONG = 1024, READ = 1568;
+// Text does not change within a clip, so only BIG of a clip's frames stay at 1024: the rest go at 512, a quarter of the price (thin).
+const LONG = 1024, READ = 1568, SMALL = 512, BIG = 3;
 const fit = (n, flip) => `scale='min(${n},iw)':'min(${n},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2${flip ? ',hflip' : ''}`;
 async function shoot(item, base, times, flip = false) {
   if (item.kind === 'photo') {
@@ -318,6 +319,23 @@ export function blurRects(item) {
   return names.every(n => out.some(r => r.name === n)) ? out.map(({ name, ...r }) => r) : null;
 }
 
+// Which of a clip's frames stay large: the BIG most detailed ones (the largest files: a sharp frame full of things compresses worst, a
+// blurred swing of the camera best), at least a second apart so they are not three views of one instant. The others become 512 px copies.
+// Measured 2026-12-04 on nine clips against the footage: with two large frames the notes held (no new wrong claim) at 2.0 cents a clip
+// against 2.9, and lost one sign that was in neither large frame, which is why there are three.
+export const bigFrames = (frames, sizes, n = BIG) => sizes.map((s, i) => [s, i]).sort((a, b) => b[0] - a[0])
+  .reduce((big, [, i]) => (big.length < n && big.every(j => Math.abs(frames[j].t - frames[i].t) >= 1) ? [...big, i] : big), []);
+async function thin(item) {
+  if (item.frames.length <= BIG) return void (item.frames = item.frames.map(f => ({ ...f, big: true })));
+  const big = bigFrames(item.frames, await Promise.all(item.frames.map(async f => (await stat(f.file)).size)));
+  item.frames = await Promise.all(item.frames.map(async (f, i) => {
+    if (big.includes(i)) return { ...f, big: true };
+    const small = f.file.replace(/\.jpg$/, '-s.jpg');
+    await still(f.file, fit(SMALL), small, 2);
+    return { ...f, small }; // file stays the full-size frame: the censor, the cast list and the genres draw from it
+  }));
+}
+
 async function grab(item, dir) {
   const base = path.join(dir, item.id);
   if (item.kind === 'video') {
@@ -341,6 +359,7 @@ async function grab(item, dir) {
       if (item.mirrored) item.frames = flipped; // the AI (and nobody else) sees it the right way round
     } catch { /* no verdict */ }
   }
+  if (item.kind === 'video') await thin(item); // after the mirror check, which reads the frames at full size
   // The frame is already upright (rotation applied), so its shape is the true shape.
   const v = (await probe(item.frames[0].file)).streams[0];
   item.aspect = +(v.width / v.height).toFixed(3);
@@ -419,6 +438,9 @@ export async function ingest(folder, workDir) {
       const head = await readHead(file, st.size);
       const item = { name, file, kind, hash: fingerprint(head, st.size), epoch: st.mtimeMs, taken: null, origin: 'saved', place: null, lens: null };
       await (kind === 'video' ? readVideo(file, item) : readImage(file, item, ext, head));
+      // In a notes folder that belongs to one person (RUSHES_NOTES, set by the worker) a clip's notes are filed by when it was taken (the
+      // worker dates each file so) and how long it is: the phone exports a clip anew for every reel, so a remake's bytes are not the same.
+      if (kind === 'video' && process.env.RUSHES_NOTES) item.key = createHash('sha1').update(`${Math.round(st.mtimeMs / 1000)}|${item.dur.toFixed(1)}`).digest('hex').slice(0, 16);
       return item;
     } catch (e) {
       skipped.push({ name, why: e.code === 'ENOENT' ? 'file is missing' : e.message.split('\n')[0] });

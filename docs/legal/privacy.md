@@ -48,7 +48,7 @@ Before your first reel the app asks you to agree to this. If you don't, no reel 
 
 ## how long we keep it
 
-- The photos and videos you upload for a reel are deleted once the reel is made.
+- The photos and videos you upload for a reel are deleted once the reel is made. Written notes on what they show and what is said in them are kept on our own computer for up to a day, so making the reel again does not study them twice, and are then deleted.
 - Your reels are kept until you delete your account.
 - Everything else is kept while you have an account.
 - Our providers keep short technical logs, such as IP addresses, for a limited time to run and protect the service. Copies in their routine backups expire on their own schedule.

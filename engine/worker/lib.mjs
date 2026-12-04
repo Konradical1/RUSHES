@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, rmdir, stat, utimes } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { styles } from '../lib/styles.mjs';
 import { probe, pool } from '../lib/ff.mjs';
@@ -77,7 +77,7 @@ export function parseReport(json) {
 // files by the worker's NN.ext and its reasons can hold server paths (an ffmpeg error), so only the item number n and a short code leave.
 const WHY = [
   [/not a photo or video/, 'not_media'], [/missing|not a file/, 'missing'], [/empty file/, 'empty'], [/too small/, 'too_small'],
-  [/not a readable/, 'unreadable'], [/no video track/, 'no_video_track'], [/too short/, 'too_short'], [/could not be decoded/, 'undecodable'], [/duplicate of/, 'duplicate'],
+  [/not a readable/, 'unreadable'], [/no video track/, 'no_video_track'], [/too short/, 'too_short'], [/could not be decoded/, 'undecodable'], [/duplicate of/, 'duplicate'], [/outranked/, 'outranked'],
   [/undescribed/, 'undescribed'], [/sensitive/, 'sensitive'], // a run where describe left everything out names each item in its error line
 ];
 export const whyCode = s => WHY.find(([re]) => re.test(String(s)))?.[1] ?? 'other';
@@ -168,7 +168,7 @@ const shared = { jobs: 0, since: 0, cleaning: null, gpu: false };
 // would outlive the user's account, so the files written while jobs run are deleted. Jobs running together share these folders, and one
 // job's render may read a line another job just spoke (cache/tts is keyed by voice and text), so nothing goes while any job runs: the
 // last job to finish deletes every file written since the first job of that stretch started. Older ones stay (the owner's own notes,
-// the Dell's demo roll). A second try pays for describe again.
+// the Dell's demo roll). A job's notes are not in cache/desc any more: they are in the person's own folder (dropNotes, below).
 // ponytail: a queue that never empties keeps these files until it does; give the engine a cache folder per job if that ever happens.
 const dropCache = (engine, since) => Promise.allSettled(['desc', 'tts'].map(async d => {
   const c = path.join(engine, 'cache', d);
@@ -177,6 +177,25 @@ const dropCache = (engine, since) => Promise.allSettled(['desc', 'tts'].map(asyn
     if ((await stat(p).catch(() => null))?.mtimeMs >= since) await rm(p, { force: true }).catch(() => {});
   }
 }));
+
+// A REMAKE DOES NOT PAY FOR THE NOTES AGAIN. The notes on a roll are most of what a reel costs, and a remake sends the same day's roll.
+// So each person's notes go in a folder of their own (cache/notes/<user id>, RUSHES_NOTES for the engine) and stay NOTES_KEEP_MS, long
+// enough for the day's remakes; dropNotes deletes older ones after every job and once an hour. They hold what the photos and videos
+// show and what was said in them, never the files themselves, and never leave this machine.
+// ponytail: deleting the account does not reach this folder, so a deleted account's notes last up to a day; delete the folder from
+// the account deletion if that day is too long.
+const NOTES_KEEP_MS = 24 * 3600_000;
+const notesDir = (engine, userId) => path.join(engine, 'cache', 'notes', /^[0-9a-f-]{36}$/i.test(userId ?? '') ? userId : 'none');
+export async function dropNotes(engine, before = Date.now() - NOTES_KEEP_MS) {
+  const root = path.join(engine, 'cache', 'notes');
+  for (const u of await readdir(root).catch(() => [])) {
+    const d = path.join(root, u);
+    for (const f of await readdir(d).catch(() => [])) {
+      if ((await stat(path.join(d, f)).catch(() => null))?.mtimeMs < before) await rm(path.join(d, f), { force: true }).catch(() => {});
+    }
+    await rmdir(d).catch(() => {}); // goes only when empty
+  }
+}
 
 // One job, start to end. deps: { db (service-role supabase client), s3 { get, put, del }, run, engine (folder), signal, venc (RUSHES_VENC) }.
 // Returns the job's log line. Throws only when Supabase cannot be told the outcome; the 10-minute reclaim covers that.
@@ -244,7 +263,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     ts = Date.now();
     try {
       await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent.data ?? [] }), {
-        cwd: engine, signal, timeout: 300_000, env: venc === 'h264_nvenc' && !gpu ? { ...process.env, RUSHES_VENC: 'libx264' } : undefined,
+        cwd: engine, signal, timeout: 300_000, env: { ...process.env, RUSHES_NOTES: notesDir(engine, job.user_id), ...(venc === 'h264_nvenc' && !gpu ? { RUSHES_VENC: 'libx264' } : {}) },
         onLine: l => { const s = stageFromLine(l); if (s && s !== stage) setStage(stage = s); },
       });
     } finally {
@@ -283,9 +302,9 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     }
     const error = userSafeError(e);
     // A failed engine run has still paid for what it got through, and the daily cap only sees jobs.usd.
-    // ponytail: 0.035 per item + 0.06 mirror settings est_usd_per_item and est_usd_story; this overcounts an early
+    // ponytail: 0.02 per item + 0.06 mirror settings est_usd_per_item and est_usd_story; this overcounts an early
     // failure, the safe side for the cap. Read the real settings if they change.
-    const usd = report?.usd ?? (ran ? items.length * 0.035 + 0.06 : null);
+    const usd = report?.usd ?? (ran ? items.length * 0.02 + 0.06 : null);
     await finish({ ok: false, reel: null, error, usd, report: await reportOf(e) });
     // The raw clips stay for the second try and go once the job has failed for good.
     const { data } = await db.from('jobs').select('status').eq('id', job.id).maybeSingle();
@@ -302,7 +321,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
       rm(dir, { recursive: true, force: true }),
       Object.hasOwn(styles, genre) && rm(path.join(engine, 'work', `${job.id}-${genre}`), { recursive: true, force: true }),
       readdir(outDir).then(fs => Promise.all(fs.filter(f => f.startsWith(`${job.id}-`)).map(f => rm(path.join(outDir, f), { force: true })))),
-      cleaning,
+      cleaning, dropNotes(engine),
     ]);
   }
 }
@@ -331,5 +350,7 @@ export async function serve({ jobs = 1, worker, signal, log = console.log, ...de
       await delay(fails ? backoff(fails) : 5000, null, { signal }).catch(() => {});
     }
   };
-  await Promise.all(Array.from({ length: jobs }, slot));
+  dropNotes(deps.engine);
+  const sweep = setInterval(() => dropNotes(deps.engine), 3600_000); // a quiet queue still lets the day's notes go
+  try { await Promise.all(Array.from({ length: jobs }, slot)); } finally { clearInterval(sweep); }
 }

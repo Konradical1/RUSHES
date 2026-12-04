@@ -2,17 +2,17 @@
 import './test-senses.mjs';
 import './test-senses2.mjs';
 import assert from 'node:assert/strict';
-import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip, examplesOf, facts } from './lib/ai.mjs';
+import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip, examplesOf, facts, shortlist, noteFile } from './lib/ai.mjs';
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf, tintFilters } from './lib/render.mjs';
 import { pool, childEnv } from './lib/ff.mjs';
 import { textCanvas, groupWords, sentences, shareTime, fitter, clearOf, readTime, glanceable, reads, saysOf, PRE_PAYOFF, POST_PAYOFF, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
 import { bar, counter, typewriter, plainCard, stamp, chatThread, chatLines, chatNeed, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded } from './lib/dress.mjs';
 import os from 'node:os';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { ttsKey, fishOf, truncated, noCues, elevenPace } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
 import { observed, placeCard } from './lib/genres/nature.mjs';
-import { labelPlaces, mirrorVerdict, duplicates, looksApart } from './lib/ingest.mjs';
+import { labelPlaces, mirrorVerdict, duplicates, looksApart, bigFrames } from './lib/ingest.mjs';
 import { pickBed, soundFile } from './lib/sounds.mjs';
 import { planPace, pace, REEL } from './lib/pace.mjs';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -238,6 +238,13 @@ assert.deepEqual([scrub.summary, scrub.people, scrub.details, scrub.cannot_tell,
 assert.deepEqual([enforce({ people: "The left person's blond hair hangs over the right person's shoulder." }).people, enforce({ people: "The person's cap says 'YOUR COACH' in white." }).people], ['', "The person's cap says 'YOUR COACH' in white."]);
 assert.deepEqual([mirrorVerdict(11, 38), mirrorVerdict(23, 6), mirrorVerdict(5, 0)], [true, false, null]);
 
+// bigFrames: the most detailed frames stay large, a second apart; a frame next to a chosen one is passed over for the next biggest.
+{
+  const fr = [0, 0.5, 2, 2.4, 5, 8].map(t => ({ t }));
+  assert.deepEqual(bigFrames(fr, [10, 90, 80, 100, 20, 70]), [3, 1, 5], '2.0 s is within a second of 2.4 s, so 8 s is taken instead');
+  assert.deepEqual(bigFrames([{ t: 0 }, { t: 0.4 }, { t: 0.8 }, { t: 1.2 }], [1, 2, 3, 4]), [3, 0], 'a short clip has room for fewer');
+}
+
 // duplicates: the same file twice, and a burst of camera photos that look the same. Anything else is kept.
 {
   const shot = (name, epoch, look, over = {}) => ({ name, hash: name, kind: 'photo', origin: 'camera', taken: '2026-12-04T10:00', epoch, look, ...over });
@@ -254,6 +261,28 @@ assert.deepEqual([mirrorVerdict(11, 38), mirrorVerdict(23, 6), mirrorVerdict(5, 
   ];
   assert.deepEqual(duplicates(roll).map(d => `${d.item.name}=${d.of.name}`), ['a2=a1', 'a3=a1', 'copy=b1', 'v2=v1']);
   assert.deepEqual(duplicates([...roll].reverse()).map(d => d.item.name), ['a2', 'a3', 'copy', 'v2'], 'the order the files were read in does not matter');
+}
+// shortlist: a big roll is ranked once and its best ten are studied; items with notes already are kept and never ranked; a small roll,
+// a roll whose notes are already there (a remake) and a ranking that fails cost no call.
+{
+  const cacheDir = await mkdtemp(path.join(os.tmpdir(), 'rushes-notes-'));
+  const roll = Array.from({ length: 14 }, (_, k) => ({ id: `c${k}`, hash: `h${k}`, epoch: k }));
+  let asked = null;
+  const rank = async its => { asked = its.map(i => i.id); return new Map(its.map(i => [i.id, Number(i.id.slice(1))])); }; // a later item scores higher
+  assert.equal((await shortlist(roll.slice(0, 12), { cacheDir, rank })).keep.length, 12);
+  assert.equal(asked, null, 'twelve items are not worth a ranking');
+  for (const k of [0, 1]) await writeFile(noteFile(cacheDir, roll[k]), '{}');
+  roll[1].key = 'clip-by-date'; // a clip in the worker's notes folder is filed under its key, so these notes are not its notes
+  let got = await shortlist(roll, { cacheDir, rank });
+  assert.deepEqual(asked, roll.slice(1).map(i => i.id), 'only items without notes are ranked');
+  assert.deepEqual(got.keep.map(i => i.id), ['c0', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11', 'c12', 'c13'], 'the one with notes and the nine best, in roll order');
+  assert.deepEqual(got.rest.map(i => i.id), ['c4', 'c3', 'c2', 'c1'], 'the others, best first');
+  asked = null;
+  for (const it of roll.slice(2, 11)) await writeFile(noteFile(cacheDir, it), '{}');
+  got = await shortlist(roll, { cacheDir, rank });
+  assert.deepEqual([asked, got.keep.length, got.rest.length], [null, 10, 4], 'a remake studies what its reel studied and ranks nothing');
+  assert.equal((await shortlist(roll, { cacheDir, fresh: true, rank: async () => { throw new Error('busy'); } })).keep.length, 14, 'no ranking: nothing is left out');
+  await rm(cacheDir, { recursive: true, force: true });
 }
 // notes: a face filter stays a fact, what it does to the face goes; a main subject lost to the filter falls back to the summary
 const filt = enforce({ main_subject: 'A person wearing a face filter that turns them into a giant-eyed alien face hops on one foot.', summary: 'Someone in an oversized red jacket sits.', details: ['The eyes look huge, likely from the filter', 'A squished-face filter is on'] });

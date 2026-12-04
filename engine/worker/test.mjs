@@ -181,7 +181,7 @@ test('handleJob fails with a safe message and keeps the raw clips until the job 
     const fin = db.calls.find(c => c.rpc === 'finish_job').args;
     assert.deepEqual({ ok: fin.ok, reel: fin.reel, error: fin.error }, { ok: false, reel: null, error: 'this reel could not be made. try again.' });
     assert.equal(res.error, fin.error);
-    assert.equal(fin.usd.toFixed(2), '0.13'); // the engine ran and failed: 2 items x 0.035 + 0.06 still counts against the daily cap
+    assert.equal(fin.usd.toFixed(2), '0.10'); // the engine ran and failed: 2 items x 0.02 + 0.06 still counts against the daily cap
     assert.equal(log.del.length, status === 'failed' ? 2 : 0);
     await gone(path.join(engine, 'worker', 'jobs', JOB.id));
   }
@@ -233,6 +233,22 @@ test('handleJob deletes the cache files written during the job and keeps older o
   await handleJob({ ...JOB, genre: 'recap' }, { db, s3, run, engine });
   assert.deepEqual(await readdir(desc), ['owner-v6.json']);
   assert.deepEqual(await readdir(tts), []);
+});
+
+test('handleJob gives the engine the person\'s own notes folder, keeps the day\'s notes for a remake and deletes older ones', async t => {
+  const engine = await tmpEngine(t), user = '33333333-3333-4333-8333-333333333333';
+  const mine = path.join(engine, 'cache', 'notes', user), other = path.join(engine, 'cache', 'notes', JOB2);
+  await mkdir(mine, { recursive: true }); await mkdir(other);
+  const old = new Date(Date.now() - 25 * 3600_000);
+  for (const f of [path.join(mine, 'old.json'), path.join(other, 'old.json')]) { await writeFile(f, '{}'); await utimes(f, old, old); }
+  const fake = fakeRun(engine);
+  const run = async (cmd, args, opts) => {
+    if (cmd === process.execPath) await writeFile(path.join(opts.env.RUSHES_NOTES, 'today.json'), '{}');
+    return fake.run(cmd, args, opts);
+  };
+  await handleJob({ ...JOB, user_id: user, genre: 'recap' }, { db: fakeDb({ genres: [{ id: 'recap' }] }), s3: fakeS3().s3, run, engine });
+  assert.deepEqual(await readdir(path.join(engine, 'cache', 'notes')), [user]); // someone else's day-old notes go too, and their empty folder
+  assert.deepEqual(await readdir(mine), ['today.json']);
 });
 
 test('handleJob takes not_running from finish_job (a lost reply, then a retry) as finished', async t => {

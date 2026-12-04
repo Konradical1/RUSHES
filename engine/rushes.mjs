@@ -21,7 +21,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { timer, ffmpeg } from './lib/ff.mjs';
 import { ingest } from './lib/ingest.mjs';
-import { describe, story, spend, facts, MODELS } from './lib/ai.mjs';
+import { describe, shortlist, SHORTLIST, story, spend, facts, MODELS } from './lib/ai.mjs';
 import { beatOf } from './lib/beat.mjs';
 import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, fishOf, voiceUse, voiceUsd } from './lib/voice.mjs';
 import { timeline, cut, render } from './lib/render.mjs';
@@ -160,7 +160,17 @@ if (inRoll > 60) items = Array.from({ length: 60 }, (_, k) => items[Math.round((
 // roll, or the same person's next day under the same name, gets another track, and this roll rendered again keeps its own.
 if (!bed && !flag('music')) { const b = pickBed(beds[style.bed], `${name}|${items.length}|${items.at(-1).hash}`, f => existsSync(music(f))); if (b) bed = { ...b, file: music(b.file) }; }
 
-const { cached } = await describe(items, { cacheDir: path.join(here, 'cache', 'desc'), fresh: has('fresh') });
+// Only the best items of a big roll are studied (THE SHORTLIST in lib/ai.mjs); the others are listed in skipped as outranked.
+// A saved plan names its items, so nothing is left out for one.
+const notes = { cacheDir: process.env.RUSHES_NOTES || path.join(here, 'cache', 'desc'), fresh: has('fresh') };
+const short = flag('plan') ? { keep: items, rest: [] } : await shortlist(items, notes);
+let { cached } = await describe(short.keep, notes);
+// Where some turned out sensitive or could not be described, the next best are studied until SHORTLIST are usable (a remake finds
+// those notes too, so it studies nothing).
+const more = short.rest.splice(0, Math.max(0, SHORTLIST - short.keep.filter(i => i.desc && !i.desc.sensitive).length));
+if (more.length) cached += (await describe(more, notes)).cached;
+for (const it of short.rest) skipped.push({ name: it.name, why: 'outranked: the roll has better items' });
+items = items.filter(it => !short.rest.includes(it));
 // A rude gesture is censored, not dropped, when the phone can find the hand (lib/censor.mjs); then the roll's notes are finished in code:
 // names bleeped out of what was heard, songs laid over saved clips found, and one funny score per item (lib/score.mjs).
 await findHands(items, work);

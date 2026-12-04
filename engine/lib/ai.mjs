@@ -302,13 +302,14 @@ If you are genuinely unsure, keep the flag.`;
 const Flag = z.object({ sensitive: z.boolean(), why: z.string() });
 
 // The describer is Sonnet. RUSHES_DESCRIBE_MODEL=haiku (or the `model` option) switches it; such notes are cached apart (…-v6-haiku.json).
-export async function describe(items, { cacheDir, fresh = false, model = MODELS[process.env.RUSHES_DESCRIBE_MODEL] ?? MODELS.sonnet } = {}) {
+const DESCRIBER = () => MODELS[process.env.RUSHES_DESCRIBE_MODEL] ?? MODELS.sonnet;
+export const noteFile = (cacheDir, it, model = DESCRIBER()) => path.join(cacheDir, `${it.key ?? it.hash}-${DESC_VERSION}${model === MODELS.sonnet ? '' : `-${Object.keys(MODELS).find(k => MODELS[k] === model) ?? 'other'}`}.json`);
+export async function describe(items, { cacheDir, fresh = false, model = DESCRIBER() } = {}) {
   await mkdir(cacheDir, { recursive: true });
-  const tag = model === MODELS.sonnet ? '' : `-${Object.keys(MODELS).find(k => MODELS[k] === model) ?? 'other'}`;
   let cached = 0;
   const todo = [];
   const one = call => async it => {
-    const file = path.join(cacheDir, `${it.hash}-${DESC_VERSION}${tag}.json`);
+    const file = noteFile(cacheDir, it, model);
     // Code's own fields: what the phone heard, word for word, and its sound labels. A fresh measurement wins over the cached one; when its
     // words are not the ones the notes were made from, the names said in them are unknown (null: lib/score.mjs finishNotes guesses them).
     const full = d => enforce(d.sensitive ? d : { ...d, heard: it.heard ?? d.heard ?? [], sounds: it.sounds ?? d.sounds ?? [], ...('heard' in d && it.heard?.length && JSON.stringify(it.heard) !== JSON.stringify(d.heard) ? { heard_names: null } : {}) });
@@ -328,12 +329,12 @@ export async function describe(items, { cacheDir, fresh = false, model = MODELS[
     }
     try {
       const head = it.kind === 'video'
-        ? `VIDEO, ${it.dur.toFixed(1)} seconds long. ${it.frames.length} frames follow in time order.`
+        ? `VIDEO, ${it.dur.toFixed(1)} seconds long. ${it.frames.length} frames follow in time order.${it.frames.some(f => !f.big) ? ' The frames marked large are sharp enough to read text in. The others are small copies that show what happens: text seen only in a small frame goes in unreadable_text, never in visible_text.' : ''}`
         : 'STILL IMAGE.';
       const content = [{ type: 'text', text: `${mirrorLine(it)} ${head} ${fileFacts(it)}${senseLines(it)}` }];
       for (const f of it.frames) {
-        if (it.kind === 'video') content.push({ type: 'text', text: `Frame at ${f.t.toFixed(1)}s:` });
-        content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await readFile(f.file)).toString('base64') } });
+        if (it.kind === 'video') content.push({ type: 'text', text: `Frame at ${f.t.toFixed(1)}s${f.big && it.frames.some(x => !x.big) ? ' (large)' : ''}:` });
+        content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await readFile(f.small ?? f.file)).toString('base64') } });
       }
       let d = enforce((await ask('describe', { model, system: DESCRIBE, cache: true, content, schema: Desc, effort: 'low', think: false, max_tokens: 4000 })).data);
       if (d.sensitive) {
@@ -412,6 +413,60 @@ export const hourOf = taken => {
 const whenOf = taken => `${DAY[new Date(taken).getDay()].slice(0, 3)}, about ${hourOf(taken)}`;
 const MAX_ITEMS = 24; // the writer reads the most interesting items; a bigger roll costs more to write and reads no better
 const SPINE = { thin: 2, short: 3, full: 4 }; // the most items a reel tells its story with, by roll size (brief, lint)
+
+// ---------- shortlist ----------
+
+// THE SHORTLIST. A reel shows about six items, but the describer is paid for every item it studies (one to three cents each): on a tester's
+// 20-item roll 15 were described and never shown. So a roll of more than SHORTLIST_OVER items is ranked first, in ONE cheap call: the
+// ranker sees every item small (one picture of a photo, up to four frames of a clip, 384 px, with what the phone measured about the clip)
+// and scores it 0 to 10, and only the SHORTLIST best are described. The rest never reach the writer.
+// An item whose notes are already in the cache costs nothing and is always kept, and when the cache holds a full shortlist nothing is
+// ranked at all: that is a remake, which must tell its story from the same items as the reel it replaces.
+// Sonnet ranks, for about a cent a roll. Haiku does it for a fifteenth of that (RUSHES_PICK_MODEL=haiku) and picks little better than
+// chance: of the items a test roll's saved reels showed, Sonnet's ten held 89%, Haiku's ten 72%, and any ten of the fifteen 67%.
+// ponytail: the ranker sees 384 px and no notes, so it can pass over an item whose joke is in small print. Raise SHORTLIST if good
+// items turn out to be left behind.
+export const SHORTLIST = 10, SHORTLIST_OVER = 12;
+const Pick = z.object({ items: z.array(z.object({ id: z.string(), score: z.number() })) });
+const PICK = `You choose material for a short funny recap reel of one person's day, made from their phone's camera roll. You are shown every item of the roll once, small: one picture of a photo, or a few frames of a video in time order, with what the phone measured about a video (its length, sound labels, a speech transcript). The reel shows about six items and is played to the people who are in it. Another model then studies the items you rate highest in full, so you only decide which are worth studying.
+
+Score every item from 0 to 10 for how much the reel needs it:
+- 8 to 10: something happens that would make the people in it laugh. A fall, a stunt, a dare, a prank, a face pulled at the camera, a big reaction, people laughing or shouting in the sound labels.
+- 5 to 7: people doing something together, or a clear moment of the day that the funny items need to make sense (where they were, who was there, what came just before or after).
+- 2 to 4: ordinary. A plain photo of a place, food, an object, a person standing still, scenery.
+- 0 to 1: nothing to show. A blurred or dark frame, a document, a receipt, a settings screen, a near copy of another item (score the better one of the two normally).
+A video with laughter, shouting, cheering or a bang in its sound labels is rarely below 6. A screenshot of a chat scores by how funny its messages are when you can read them, and 3 when you cannot. Use the whole scale: the reel needs a clear order, so do not give most items the same score.
+Give every id exactly once.`;
+// { keep, rest }: the items to describe, in roll order, and the others, best first (to fall back on when a kept one turns out sensitive).
+export async function shortlist(items, { cacheDir, fresh = false, keep = SHORTLIST, over = SHORTLIST_OVER, model = MODELS[process.env.RUSHES_PICK_MODEL] ?? MODELS.sonnet, rank = rankRoll } = {}) {
+  if (items.length <= over) return { keep: items, rest: [] };
+  const known = fresh ? [] : (await Promise.all(items.map(it => readFile(noteFile(cacheDir, it)).then(() => it, () => null)))).filter(Boolean);
+  if (known.length >= keep) return { keep: known, rest: items.filter(it => !known.includes(it)) };
+  let scores;
+  try { scores = await rank(items.filter(it => !known.includes(it)), model); } catch (e) {
+    console.log(`shortlist: the roll could not be ranked (${String(e.message).split('\n')[0]}), so every item is described`);
+    return { keep: items, rest: [] };
+  }
+  const ranked = items.filter(it => !known.includes(it)).map(it => ({ it, v: scores.get(it.id) ?? 5 })).sort((a, b) => b.v - a.v || a.it.epoch - b.it.epoch).map(r => r.it);
+  const chosen = new Set([...known, ...ranked.slice(0, keep - known.length)]);
+  return { keep: items.filter(it => chosen.has(it)), rest: ranked.filter(it => !chosen.has(it)) };
+}
+async function rankRoll(items, model) {
+  const content = [];
+  for (const it of items) {
+    const n = it.kind === 'video' ? Math.min(4, it.frames.length) : 1; // a clip's frames spread over its length
+    const fr = Array.from({ length: n }, (_, k) => it.frames[Math.round(k * (it.frames.length - 1) / Math.max(1, n - 1))]);
+    content.push({ type: 'text', text: `ITEM ${it.id}: ${it.kind === 'video' ? `a video, ${it.dur.toFixed(1)} s, frames at ${fr.map(f => `${f.t.toFixed(1)} s`).join(', ')}.${senseLines(it).replace('WHAT THE PHONE HEARD AND SAW\n', '')}` : 'a photo.'}` });
+    for (const f of fr) {
+      const small = f.file.replace(/\.jpg$/, '-p.jpg');
+      await still(f.file, "scale='min(384,iw)':'min(384,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", small, 5);
+      content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await readFile(small)).toString('base64') } });
+    }
+  }
+  content.push({ type: 'text', text: `Score these ${items.length} items: ${items.map(it => it.id).join(', ')}.` });
+  const { data } = await ask('shortlist', { model, system: PICK, content, schema: Pick, effort: 'low', think: false, max_tokens: 3000 });
+  return new Map(data.items.map(x => [x.id, Math.max(0, Math.min(10, Number(x.score) || 0))]));
+}
 
 // Simple counts about the roll. Variants in styles.mjs can require them with `needs`, e.g. { clips: 2 }.
 export function facts(usable) {
@@ -950,7 +1005,9 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       await still(fr.file, "scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", small, 5);
       pictures.push({ type: 'text', text: `Picture of ${it.id}:` }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await readFile(small)).toString('base64') } });
     }
-    const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text + extra }], schema: planSchema(style), effort: eff, max_tokens: 32000 });
+    // The pictures and the brief are cached too: more than half of all reels get a rewrite, which then reads them at a tenth of the price
+    // (a quarter more on the first draft, so about 0.7 cents a reel saved on average).
+    const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: eff, max_tokens: 32000 });
     const first = await write('', effort);
     let plan = repair(first.data, usable, b.limits);
     // A genre may add its own rule check (style.lint), run with the engine's every time.

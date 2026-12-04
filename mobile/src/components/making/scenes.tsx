@@ -1,7 +1,7 @@
 // Each scene's own pieces on the making stage (the cards, the meter, the page, the strip), placed every frame from
 // the stage's clock. Positions are the mock's stage units times k, the stage's pt per unit. The dot and the wink are
 // drawn by the stage over all of this.
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Text as RNText, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedProps, useAnimatedStyle, useDerivedValue, type SharedValue } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -12,7 +12,7 @@ import type { RollItem } from '@/data/types';
 import { displayLine, fonts, useTheme } from '@/theme';
 import {
   barLevel, buildWriting, BX, clamp, CW, cutPiece, cutStrip, EASE, headX, HX, HY, IN, INOUT, keyOf, lerp, lookCard,
-  NOT_YET, PX, PY, seg, sendCard, SPRING, TRIM, voice, wrap, type Act, type Writing as Script,
+  NOT_YET, pageAt, PX, PY, recCentre, seg, sendCard, SPRING, stackLevel, TRIM, voice, wrap, type Act, type Writing as Script,
 } from './rig';
 
 /** The stage's clock: seconds into the scene on screen, where the leaving one stopped, seconds on screen in all, and the hop. */
@@ -113,18 +113,18 @@ function ColonDot({ x, y, k, st, color }: { x: number; y: number; k: number; st:
   return <Animated.View style={[s.abs, { left: x * k - d / 2, top: y * k - d / 2, width: d, height: d, borderRadius: d / 2, backgroundColor: color }, moving]} />;
 }
 
-// ---------- sending: the day's clips as a stack, one leaving for each upload ----------
+// ---------- sending: the day's clips as a stack, one leaving every beat and going back under for another turn ----------
 
 type SendingProps = { k: number; clock: Clock; launches: SharedValue<number[]>; shift: SharedValue<number>; count: number; clips: RollItem[] };
 
-/** Up to five cards on the stack at a time: as each one leaves, the next clip joins the bottom. */
+/** Up to five cards on the stack at a time: as each one leaves, the next clip joins the bottom, and round again. */
 export function Sending({ count, clips, ...rest }: SendingProps) {
   return <>{Array.from({ length: count }, (_, i) => <SendCard key={i} i={i} count={count} item={clips[i]} {...rest} />)}</>;
 }
 
 function SendCard({ i, k, clock, launches, shift, count, item }: Omit<SendingProps, 'clips'> & { i: number; item?: RollItem }) {
   const moving = useAnimatedStyle(() => {
-    const level = Math.min(count, shift.get() + 5) - 1 - i;
+    const level = stackLevel(i, shift.get(), count);
     const c = sendCard(i, clock.T.get(), launches.get()[i] ?? NOT_YET, level);
     return { opacity: c.o, transform: [{ translateX: (c.x - CW / 2) * k }, { translateY: (c.y - 51.5) * k }, { rotate: `${c.r}deg` }] };
   });
@@ -172,56 +172,85 @@ function Bar({ i, x, k, st }: { i: number; x: number; k: number; st: SharedValue
   );
 }
 
-// ---------- writing: three lines on a ruled page ----------
+// ---------- writing: three lines on a ruled page, a different script each page ----------
 
-const SCRIPT = [['ok', 'so', 'it', 'starts', 'with', 'pancakes'], ['then', 'a', 'bus', 'train'], ['nobody', 'knows', 'why']];
+/**
+ * The scripts it writes, a page each, taking turns: what a day's script might say, not the real one (the server only
+ * says what it wrote once the reel is done). `strike`: the word (line, word) written after crossing out the one before.
+ */
+const SCRIPTS: { lines: string[][]; strike: [number, number] }[] = [
+  { lines: [['ok', 'so', 'it', 'starts', 'with', 'pancakes'], ['then', 'a', 'bus', 'train'], ['nobody', 'knows', 'why']], strike: [1, 3] },
+  { lines: [['coffee', 'first', 'obviously'], ['then', 'the', 'beach', 'park'], ['worth', 'every', 'step']], strike: [1, 3] },
+  { lines: [['you', 'woke', 'up', 'late', 'again'], ['ran', 'walked', 'to', 'the', 'train'], ['made', 'it', 'anyway']], strike: [1, 1] },
+  { lines: [['golden', 'hour', 'hit', 'different'], ['you', 'cried', 'laughed', 'so', 'hard'], ['best', 'day', 'yet']], strike: [1, 2] },
+  { lines: [['big', 'plans', 'today'], ['then', 'pizza', 'tacos', 'happened'], ['no', 'regrets']], strike: [1, 2] },
+];
 const LINE_TOP = [19, 69, 119];
 const RULES = [45, 95, 145, 195, 245, 295, 345];
-const BUS = 8; // "bus", counted through the script
 const SPACE = 0.22; // Nunito Black's word space, in em (as BigWords spaces its words)
 
-/** The pen's path is built from where the words really fall, so it is measured once the page is laid out. */
-export function Writing({ k, clock, wr }: { k: number; clock: Clock; wr: SharedValue<Script | null> }) {
-  const { colors } = useTheme();
-  const boxes = useRef<([number, number] | null)[][]>(SCRIPT.map((line) => line.map(() => null)));
-  const st = useDerivedValue(() => {
-    const w = wr.get();
-    if (!w) return -1; // not measured yet: nothing written
-    return wrap(clock.reduced ? w.key : clock.cur.get() === 'writing' ? clock.t.get() : clock.oldT.get(), w.loop);
+/** The pen's paths are built from where the words really fall, so they are measured once the pages are laid out. */
+export function Writing({ k, clock, wr }: { k: number; clock: Clock; wr: SharedValue<Script[] | null> }) {
+  // A different first page each time the screen opens.
+  const [order] = useState(() => {
+    const at = Math.floor(Math.random() * SCRIPTS.length);
+    return [...SCRIPTS.slice(at), ...SCRIPTS.slice(0, at)];
   });
-  const sheet = useAnimatedStyle(() => {
+  const boxes = useRef(order.map((sc) => sc.lines.map((line) => line.map((): [number, number] | null => null))));
+  // Which page is on and how far into it, round and round them all.
+  const at = useDerivedValue(() => {
     const w = wr.get();
-    return { transform: [{ translateY: w ? -150 * INOUT(seg(st.get(), w.slide[0], w.slide[1])) * k : 0 }] };
+    if (!w) return { i: 0, t: -1 }; // not measured yet: nothing written
+    return pageAt(clock.reduced ? w[0].key : clock.cur.get() === 'writing' ? clock.t.get() : clock.oldT.get(), w);
   });
 
-  const measured = (l: number, j: number, x: number, width: number) => {
-    boxes.current[l][j] = [x, width];
-    if (boxes.current.some((line) => line.some((b) => !b))) return;
-    const lines = boxes.current.map((line, i) => {
+  const measured = (p: number, l: number, j: number, x: number, width: number) => {
+    boxes.current[p][l][j] = [x, width];
+    if (boxes.current.some((page) => page.some((line) => line.some((b) => !b)))) return;
+    wr.set(boxes.current.map((page, i) => buildWriting(page.map((line, li) => {
       const words = line.map((b): [number, number] => [PX + 6 + b![0] / k, PX + 6 + (b![0] + b![1]) / k]);
-      return { base: PY + LINE_TOP[i] + 17, words, stop: words[words.length - 1][1] + 6 };
-    });
-    wr.set(buildWriting(lines));
+      return { base: PY + LINE_TOP[li] + 17, words, stop: words[words.length - 1][1] + 6 };
+    }), order[i].strike)));
   };
 
+  return (
+    <View style={[s.abs, s.clip, { left: PX * k, top: PY * k, width: 288 * k, height: 172 * k }]}>
+      {order.map((sc, p) => <Page key={p} p={p} k={k} at={at} wr={wr} script={sc} onWidth={measured} />)}
+    </View>
+  );
+}
+
+type PageProps = {
+  p: number; k: number; at: SharedValue<{ i: number; t: number }>; wr: SharedValue<Script[] | null>;
+  script: (typeof SCRIPTS)[number]; onWidth: (p: number, l: number, j: number, x: number, w: number) => void;
+};
+
+/** One script on its own ruled sheet, shown while it is the page being written. */
+function Page({ p, k, at, wr, script, onWidth }: PageProps) {
+  const { colors } = useTheme();
+  const page = useDerivedValue(() => wr.get()?.[p] ?? null);
+  const st = useDerivedValue(() => (at.get().i === p ? at.get().t : -1));
+  const sheet = useAnimatedStyle(() => {
+    const w = page.get();
+    return { opacity: at.get().i === p ? 1 : 0, transform: [{ translateY: w ? -150 * INOUT(seg(st.get(), w.slide[0], w.slide[1])) * k : 0 }] };
+  });
+  const struck = script.lines.slice(0, script.strike[0]).reduce((n, line) => n + line.length, 0) + script.strike[1] - 1;
   const text = { fontFamily: fonts.display, fontSize: 16 * k, lineHeight: 24 * k, letterSpacing: 0, color: colors.text } as const;
   let n = 0;
   return (
-    <View style={[s.abs, s.clip, { left: PX * k, top: PY * k, width: 288 * k, height: 172 * k }]}>
-      <Animated.View style={[s.abs, { width: 288 * k, height: 400 * k }, sheet]}>
-        {RULES.map((y) => <View key={y} style={[s.abs, { top: y * k, width: 288 * k, height: 1, backgroundColor: colors.line }]} />)}
-        {SCRIPT.map((line, l) => (
-          <Line key={l} l={l} k={k} st={st} wr={wr}>
-            {line.map((word, j) => (
-              <Word key={j} at={n++} k={k} st={st} wr={wr} first={j === 0} onWidth={(x, w) => measured(l, j, x, w)}>
-                <RNText allowFontScaling={false} style={text}>{word}</RNText>
-              </Word>
-            ))}
-            <Stop l={l} k={k} st={st} wr={wr} color={colors.accent} />
-          </Line>
-        ))}
-      </Animated.View>
-    </View>
+    <Animated.View style={[s.abs, { width: 288 * k, height: 400 * k }, sheet]}>
+      {RULES.map((y) => <View key={y} style={[s.abs, { top: y * k, width: 288 * k, height: 1, backgroundColor: colors.line }]} />)}
+      {script.lines.map((line, l) => (
+        <Line key={l} l={l} k={k} st={st} wr={page}>
+          {line.map((word, j) => (
+            <Word key={j} at={n} struck={n++ === struck} k={k} st={st} wr={page} first={j === 0} onWidth={(x, w) => onWidth(p, l, j, x, w)}>
+              <RNText allowFontScaling={false} style={text}>{word}</RNText>
+            </Word>
+          ))}
+          <Stop l={l} k={k} st={st} wr={page} color={colors.accent} />
+        </Line>
+      ))}
+    </Animated.View>
   );
 }
 
@@ -237,14 +266,14 @@ function Line({ l, k, st, wr, children }: Moving & { l: number; children: ReactN
   return <Animated.View style={[s.abs, s.row, { left: 6 * k, top: LINE_TOP[l] * k }, moving]}>{children}</Animated.View>;
 }
 
-/** A word appears as the pen passes; "bus" is crossed out and fades back. */
-function Word({ at, k, st, wr, first, onWidth, children }: Moving & { at: number; first: boolean; onWidth: (x: number, w: number) => void; children: ReactNode }) {
+/** A word appears as the pen passes; the struck one is crossed out and fades back. */
+function Word({ at, struck, k, st, wr, first, onWidth, children }: Moving & { at: number; struck: boolean; first: boolean; onWidth: (x: number, w: number) => void; children: ReactNode }) {
   const { colors } = useTheme();
   const moving = useAnimatedStyle(() => {
     const w = wr.get();
     const t = st.get();
     const a = w ? seg(t, w.words[at], w.words[at] + 0.14) : 0;
-    const crossed = w && at === BUS ? 1 - 0.55 * seg(t, w.strikeAt + 0.2, w.strikeAt + 0.36) : 1;
+    const crossed = w && struck ? 1 - 0.55 * seg(t, w.strikeAt + 0.2, w.strikeAt + 0.36) : 1;
     return { opacity: a * crossed, transform: [{ translateY: 3 * (1 - EASE(a)) * k }] };
   });
   const strike = useAnimatedStyle(() => {
@@ -257,7 +286,7 @@ function Word({ at, k, st, wr, first, onWidth, children }: Moving & { at: number
       style={[!first && { marginLeft: SPACE * 16 * k }, moving]}
     >
       {children}
-      {at === BUS && (
+      {struck && (
         <Animated.View
           style={[s.abs, s.strike, { left: -2 * k, right: -2 * k, top: 12 * k, height: 2.5 * k, borderRadius: 2 * k, backgroundColor: colors.text }, strike]}
         />
@@ -307,10 +336,11 @@ function Wave({ i, side, st, color }: { i: number; side: number; st: SharedValue
     const t = st.get();
     const p = wrap(t + (i % 3) / 3, 1);
     const g = 1 + 0.9 * p;
-    const x = (160 + 49.2 * g * side).toFixed(2);
+    const c = recCentre(t);
+    const x = (c.x + 49.2 * g * side).toFixed(2);
     const r = (58 * g).toFixed(2);
     return {
-      d: `M${x} ${(150 - 30.7 * g).toFixed(2)}A${r} ${r} 0 0 ${side > 0 ? 1 : 0} ${x} ${(150 + 30.7 * g).toFixed(2)}`,
+      d: `M${x} ${(c.y - 30.7 * g).toFixed(2)}A${r} ${r} 0 0 ${side > 0 ? 1 : 0} ${x} ${(c.y + 30.7 * g).toFixed(2)}`,
       strokeOpacity: 0.8 * (1 - p) ** 1.4 * voice(t, 0.45),
     };
   });

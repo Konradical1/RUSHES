@@ -2,6 +2,7 @@
 // agree on the step), fed from the store's job and ticked every 250 ms while one of them is up and the reel is on its
 // way. The rules are in pace.ts; this only keeps the state and the history of how long the server took.
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router } from 'expo-router';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { useStore } from '@/data/store';
@@ -96,6 +97,12 @@ export function leave() {
   emit();
 }
 
+/** Watch it: the reel just made, full screen and out loud, with Home under it. A dev make has no reel: Home. */
+export function watchReel(reelId: string | null) {
+  router.dismissTo('/');
+  if (reelId) router.push({ pathname: '/reel/[id]', params: { id: reelId, sound: '1' } });
+}
+
 export type Making = {
   active: boolean; // a reel is being made, or has just ended and not been left
   scene: Scene; // what to show now: paced, never skips a step, never ahead of the truth
@@ -108,6 +115,7 @@ export type Making = {
   ready: boolean;
   failed: boolean;
   error: string | null; // the job's plain reason when it failed
+  reelId: string | null; // the reel, once made
   sent: number; // real uploads so far, of total
   total: number;
   leave: () => void;
@@ -143,6 +151,7 @@ export function useMaking(): Making {
     ready: scene === 'ready',
     failed: scene === 'failed',
     error: job?.error ?? null,
+    reelId: job?.reelId ?? null,
     sent: job?.sent ?? 0,
     total: job?.total ?? 0,
     leave,

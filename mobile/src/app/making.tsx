@@ -2,22 +2,22 @@ import { router, useIsFocused } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { LayoutAnimationConfig, useReducedMotion, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn, LayoutAnimationConfig, useReducedMotion, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Glow, Grain } from '@/components/film';
-import type { Act } from '@/components/making/rig';
+import { READY_DOT, type Act } from '@/components/making/rig';
 import { Stage, STAGE } from '@/components/making/Stage';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
-import { leave, useMaking } from '@/lib/making';
-import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme } from '@/theme';
+import { leave, useMaking, watchReel } from '@/lib/making';
+import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, velvet } from '@/theme';
 
 /**
  * Making your reel: the dot and the wink act out each step on a stage of their own, and the big words under them say
- * which step it is. Opens from the style pick (playing the hand-off from Home's countdown) or from Home part-way
- * through. Down leaves it making in the background; "Play while you wait" opens a game; once ready, Watch it goes
- * back to Home, which then shows the reel.
+ * which step it is, over light that drifts slowly behind. Opens from the style pick (playing the hand-off from Home's
+ * countdown) or from Home part-way through. Down leaves it making in the background; "Play while you wait" opens a
+ * game; once ready, Watch it (or the dot, now a play button) plays the reel full screen with sound.
  */
 /** Dark whatever the system scheme: the theme is read inside OnVideo. */
 export default function MakingScreen() {
@@ -74,8 +74,11 @@ function Making() {
     said.current = true;
   }, [handoff ? 'handoff' : m.scene]);
 
-  const done = (to: 'home' | 'style') =>
-    out(() => (to === 'style' ? router.replace({ pathname: '/style', params: { kind: job?.kind === 'remake' ? 'remake' : 'daily' } }) : router.dismissTo('/')));
+  const done = (to: 'home' | 'style' | 'watch') =>
+    out(() =>
+      to === 'style' ? router.replace({ pathname: '/style', params: { kind: job?.kind === 'remake' ? 'remake' : 'daily' } })
+      : to === 'watch' ? watchReel(m.reelId)
+      : router.dismissTo('/'));
   const down = () => out(() => router.back());
 
   // The stage fills the room between the down button and the words, as wide as the page's margins allow.
@@ -85,13 +88,22 @@ function Making() {
   return (
     <>
       <View style={[s.page, { backgroundColor: colors.bg }]}>
-        {/* Centred on the stage; brighter once the reel is ready. */}
+        {/* Centred on the stage, breathing; brighter once the reel is ready. Two more drift slowly round the edges. */}
         {box && (
-          <Animated.View
-            pointerEvents="none"
-            style={[fade, { left: (width - glow) / 2, top: box.y + box.height / 2 - glow / 2, opacity: m.ready ? 0.55 : 0.3, transitionDuration: reduced ? 0 : 600 }]}
-          >
-            <Glow size={glow} />
+          <Animated.View entering={reduced ? undefined : FadeIn.duration(1600)} pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <Animated.View
+              style={[fade, { left: (width - glow) / 2, top: box.y + box.height / 2 - glow / 2, opacity: m.ready ? 0.55 : 0.3, transitionDuration: reduced ? 0 : 600 }]}
+            >
+              <Animated.View style={!reduced && [drift(DRIFT[0], 9000), { animationPlayState: focused ? 'running' : 'paused' }]}>
+                <Glow size={glow} />
+              </Animated.View>
+            </Animated.View>
+            <Animated.View style={[s.abs, { left: -0.45 * glow, top: box.y - 0.55 * glow, opacity: 0.22 }, !reduced && drift(DRIFT[1], 23000), { animationPlayState: focused ? 'running' : 'paused' }]}>
+              <Glow size={1.2 * glow} color={velvet} />
+            </Animated.View>
+            <Animated.View style={[s.abs, { left: width - 0.6 * glow, top: box.y + box.height - 0.35 * glow, opacity: 0.18 }, !reduced && drift(DRIFT[2], 29000), { animationPlayState: focused ? 'running' : 'paused' }]}>
+              <Glow size={glow} color={colors.bulb} />
+            </Animated.View>
           </Animated.View>
         )}
         <View style={[s.top, { paddingTop: insets.top + space.xs }]}>
@@ -107,7 +119,15 @@ function Making() {
         <View style={s.grow} onLayout={(e) => setBox(e.nativeEvent.layout)}>
           {box && k > 0 && (
             <View style={[s.stage, { left: (box.width - STAGE.w * k) / 2, top: (box.height - STAGE.h * k) / 2 }]}>
-              <Stage k={k} scene={m.scene} fresh={m.fresh} sent={m.sent} total={m.total} focused={focused} onAct={setAct} />
+              <Stage k={k} scene={m.scene} fresh={m.fresh} total={m.total} focused={focused} onAct={setAct} />
+              {/* Once ready, the dot is a play button. */}
+              {m.ready && (
+                <Press
+                  onPress={() => done('watch')}
+                  accessibilityLabel="Play your reel"
+                  style={[s.abs, { left: (READY_DOT.x - READY_DOT.d / 2) * k, top: (READY_DOT.y - READY_DOT.d / 2) * k, width: READY_DOT.d * k, height: READY_DOT.d * k, borderRadius: (READY_DOT.d / 2) * k }]}
+                />
+              )}
             </View>
           )}
         </View>
@@ -118,7 +138,7 @@ function Making() {
             <LayoutAnimationConfig skipEntering>
               {m.ready ? (
                 <Animated.View key="ready" entering={rise} style={s.end}>
-                  <Button title="Watch it" onPress={() => done('home')} accessibilityHint="Shows your reel on Home" />
+                  <Button title="Watch it" onPress={() => done('watch')} accessibilityHint="Plays your reel" />
                 </Animated.View>
               ) : m.failed ? (
                 <Animated.View key="failed" entering={rise} style={s.end}>
@@ -216,6 +236,16 @@ const MARK = 8;
 
 // CSS-style, because nothing per frame drives them (Reanimated's transitions and keyframes, as DayPage does).
 const fade = { position: 'absolute', transitionProperty: 'opacity', transitionTimingFunction: motion.easeCss } as const;
+/** A glow's slow wander: out to `to` (dx, dy in pt, scale) and back, over `ms` each way. */
+type Drift = [number, number, number];
+const DRIFT: Drift[] = [[0, -10, 1.12], [70, 50, 1.25], [-60, -70, 1.15]];
+const drift = ([dx, dy, sc]: Drift, ms: number) => ({
+  animationName: { from: { transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] }, to: { transform: [{ translateX: dx }, { translateY: dy }, { scale: sc }] } },
+  animationDuration: ms,
+  animationTimingFunction: 'ease-in-out',
+  animationDirection: 'alternate',
+  animationIterationCount: 'infinite',
+}) as const;
 const breatheStyle = {
   animationName: { from: { transform: [{ scale: 1 }] }, to: { transform: [{ scale: 1.5 }] } },
   animationDuration: 1300,
@@ -226,6 +256,7 @@ const breatheStyle = {
 
 const s = StyleSheet.create({
   page: { flex: 1, overflow: 'hidden' },
+  abs: { position: 'absolute' },
   top: { paddingHorizontal: space.side },
   down: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   grow: { flex: 1 },

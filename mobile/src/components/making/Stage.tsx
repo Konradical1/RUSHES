@@ -1,7 +1,7 @@
 // The making screen's stage: the dot and the wink acting out the step useMaking() says, on the mock's 320 x 380 stage
 // scaled by k. One clock on the UI thread drives it, the way Launch is driven from one t: each frame it moves the
-// scene's time on, hops the dot to a new scene when the step changes (about 450 ms), and sends a card off for each
-// upload. Which scene shows, and for how long, is never decided here: only how it looks while it shows.
+// scene's time on, hops the dot to a new scene when the step changes (about 450 ms), and while sending, sends a card
+// off the stack every SEND_EVERY seconds, round and round (the words say the real count). Which scene shows, and for how long, is never decided here: only how it looks while it shows.
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
@@ -19,7 +19,7 @@ import type { Scene } from '@/lib/pace';
 import { pickItems } from '@/lib/rules';
 import { useTheme } from '@/theme';
 import {
-  blend, clamp, HANDOFF_PLAY, idleAt, keyOf, LONG_AGO, NOT_YET, poseOf, sentShift, SP, type Act, type Pose, type Writing as Script,
+  blend, clamp, HANDOFF_PLAY, idleAt, keyOf, LONG_AGO, NOT_YET, poseOf, SEND_EVERY, sentShift, type Act, type Pose, type Writing as Script,
 } from './rig';
 import { Cutting, Group, Handoff, Listening, Looking, Recording, Sending, Writing, type Clock } from './scenes';
 
@@ -40,13 +40,12 @@ type Props = {
   k: number; // pt per stage unit
   scene: Scene; // useMaking().scene
   fresh: boolean; // play the hand-off first
-  sent: number;
   total: number;
   focused: boolean; // the clock stops while the screen is covered
   onAct: (act: Act) => void; // the scene the dot has gone to (the hand-off ending, each step)
 };
 
-export function Stage({ k, scene, fresh, sent, total, focused, onAct }: Props) {
+export function Stage({ k, scene, fresh, total, focused, onAct }: Props) {
   const reduced = useReducedMotion();
   const { roll } = useStore();
   // Today's clips, the way the make picks them: the sending stack goes through them all, five at a time; the belt and
@@ -69,22 +68,17 @@ export function Stage({ k, scene, fresh, sent, total, focused, onAct }: Props) {
   const from = useSharedValue<Pose | null>(null); // the pose a hop leaves from
   const want = useSharedValue<Act>(scene);
   const stamp = useSharedValue(0);
-  // Sending: a card leaves for each upload. Those sent before the screen opened are already gone.
-  // ponytail: counted once per mount; a second make started while this screen stays open would start with the first's
-  // cards gone. Every way to start one (Try again, the style pick) replaces this screen, so none does today.
-  const sentNow = useSharedValue(sent);
-  const launched = useSharedValue(fresh ? 0 : sent);
+  // Sending: a card leaves every SEND_EVERY seconds and goes back under the stack for another turn, so a slow upload
+  // (or a clip still being exported) never looks stuck.
+  const launched = useSharedValue(0);
   const last = useSharedValue(LONG_AGO);
   const idle = useSharedValue(0); // seconds into the idle when the latest card went
-  const launches = useSharedValue<number[]>(Array.from({ length: MAX_ITEMS }, (_, i) => (!fresh && i < sent ? LONG_AGO : NOT_YET)));
-  const wr = useSharedValue<Script | null>(null); // the script's pen path, once the words are measured
+  const launches = useSharedValue<number[]>(Array.from({ length: MAX_ITEMS }, () => NOT_YET));
+  const wr = useSharedValue<Script[] | null>(null); // the scripts' pen paths, once the words are measured
 
   useEffect(() => {
     want.set(scene);
   }, [scene]);
-  useEffect(() => {
-    sentNow.set(sent);
-  }, [sent]);
 
   const pose = useDerivedValue(() => {
     const c = cur.get();
@@ -93,7 +87,7 @@ export function Stage({ k, scene, fresh, sent, total, focused, onAct }: Props) {
     const f = from.get();
     return hop.get() < 1 && f ? blend(f, p, hop.get()) : p;
   });
-  const shift = useDerivedValue(() => sentShift(T.get(), launches.get()));
+  const shift = useDerivedValue(() => sentShift(T.get(), last.get(), launched.get()));
 
   const switched = (to: Act, was: Act) => {
     setShown({ cur: to, old: reduced ? null : was });
@@ -133,14 +127,14 @@ export function Stage({ k, scene, fresh, sent, total, focused, onAct }: Props) {
       t.set(t.get() + dt);
       T.set(T.get() + dt);
     }
-    // One card off the stack per upload, a beat apart, once the stack is on screen (a burst of uploads queues up).
+    // The next card off the stack, once the stack is on screen. Reduce Motion: the stack stays put.
     const n = launched.get();
-    if (c === 'sending' && n < sentNow.get() && n < MAX_ITEMS && T.get() >= last.get() + SP) {
-      const at = reduced ? LONG_AGO : T.get();
-      idle.set(idleAt(T.get(), last.get())); // the beat starts from the breath the dot is in, not from rest
+    if (c === 'sending' && !reduced && T.get() >= last.get() + SEND_EVERY) {
+      const at = T.get();
+      idle.set(idleAt(at, last.get())); // the beat starts from the breath the dot is in, not from rest
       launches.modify((a) => {
         'worklet';
-        a[n] = at;
+        a[n % count] = at;
         return a;
       });
       last.set(at);

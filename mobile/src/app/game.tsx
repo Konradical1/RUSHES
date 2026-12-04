@@ -12,7 +12,7 @@ import { CutIt } from '@/components/game/CutIt';
 import { KeepRolling } from '@/components/game/KeepRolling';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { success } from '@/lib/feedback';
-import { useMaking, type Making } from '@/lib/making';
+import { useMaking, watchReel, type Making } from '@/lib/making';
 import { FIXED_MAX_SCALE, motion, OnVideo, space, useTheme } from '@/theme';
 
 type Game = 'cut' | 'roll';
@@ -65,7 +65,7 @@ function Play({ game }: { game: Game }) {
 
   const watch = () => {
     m.leave();
-    router.dismissTo('/');
+    watchReel(m.reelId);
   };
 
   return (
@@ -209,7 +209,7 @@ function Panel({ failed, words, below, onWatch, onKeep }: PanelProps) {
             <BigWords words={['your', 'reel']} size={44} />
             <BigWords words={['is', 'ready.']} size={44} />
           </View>
-          <Button title="Watch it" onPress={onWatch} accessibilityHint="Shows your reel on Home" />
+          <Button title="Watch it" onPress={onWatch} accessibilityHint="Plays your reel" />
           <Button variant="quiet" title="Keep playing" onPress={onKeep} />
         </>
       )}

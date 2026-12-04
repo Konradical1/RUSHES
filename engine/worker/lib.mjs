@@ -77,7 +77,7 @@ export function parseReport(json) {
 // files by the worker's NN.ext and its reasons can hold server paths (an ffmpeg error), so only the item number n and a short code leave.
 const WHY = [
   [/not a photo or video/, 'not_media'], [/missing|not a file/, 'missing'], [/empty file/, 'empty'], [/too small/, 'too_small'],
-  [/not a readable/, 'unreadable'], [/no video track/, 'no_video_track'], [/too short/, 'too_short'], [/could not be decoded/, 'undecodable'],
+  [/not a readable/, 'unreadable'], [/no video track/, 'no_video_track'], [/too short/, 'too_short'], [/could not be decoded/, 'undecodable'], [/duplicate of/, 'duplicate'],
   [/undescribed/, 'undescribed'], [/sensitive/, 'sensitive'], // a run where describe left everything out names each item in its error line
 ];
 export const whyCode = s => WHY.find(([re]) => re.test(String(s)))?.[1] ?? 'other';

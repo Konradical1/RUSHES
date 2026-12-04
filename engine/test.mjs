@@ -12,7 +12,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { ttsKey, fishOf, truncated, noCues, elevenPace } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
 import { observed, placeCard } from './lib/genres/nature.mjs';
-import { labelPlaces, mirrorVerdict } from './lib/ingest.mjs';
+import { labelPlaces, mirrorVerdict, duplicates, looksApart } from './lib/ingest.mjs';
 import { pickBed, soundFile } from './lib/sounds.mjs';
 import { planPace, pace, REEL } from './lib/pace.mjs';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -237,6 +237,24 @@ const scrub = enforce({ summary: 'A curly-haired guy films himself. He grins at 
 assert.deepEqual([scrub.summary, scrub.people, scrub.details, scrub.cannot_tell, scrub.moments[0].what], ['They grins at the poster reading "TAKE US TO YOUR NEXT GATHERING".', '', ['Their shirt says "ANDERSON"'], [], 'person waves']);
 assert.deepEqual([enforce({ people: "The left person's blond hair hangs over the right person's shoulder." }).people, enforce({ people: "The person's cap says 'YOUR COACH' in white." }).people], ['', "The person's cap says 'YOUR COACH' in white."]);
 assert.deepEqual([mirrorVerdict(11, 38), mirrorVerdict(23, 6), mirrorVerdict(5, 0)], [true, false, null]);
+
+// duplicates: the same file twice, and a burst of camera photos that look the same. Anything else is kept.
+{
+  const shot = (name, epoch, look, over = {}) => ({ name, hash: name, kind: 'photo', origin: 'camera', taken: '2026-12-04T10:00', epoch, look, ...over });
+  const A = 'ffff0000ffff0000', A2 = 'ffff0000ffff0003', B = '00ff00ff00ff00ff';
+  assert.equal(looksApart(A, A2), 2);
+  const roll = [
+    shot('a1', 0, A), shot('a2', 3000, A2), shot('a3', 9000, A),            // a burst: a2 and a3 repeat a1 (a3 is 9 s after a1, 6 s after a2)
+    shot('b1', 11000, B),                                                   // right after, but another picture
+    shot('a4', 60000, A),                                                   // the same look a minute later: kept
+    shot('copy', 70000, B, { hash: 'b1' }),                                 // the same file again
+    shot('chat1', 80000, A, { origin: 'screenshot', taken: null }), shot('chat2', 81000, A, { origin: 'screenshot', taken: null }), // flat pictures hash alike: kept
+    { name: 'v1', hash: 'v', kind: 'video', origin: 'camera', epoch: 90000 }, { name: 'v2', hash: 'v', kind: 'video', origin: 'camera', epoch: 91000 }, // the same clip twice
+    shot('nolook', 100000, null), shot('nolook2', 101000, null),            // a picture that could not be hashed is never a duplicate
+  ];
+  assert.deepEqual(duplicates(roll).map(d => `${d.item.name}=${d.of.name}`), ['a2=a1', 'a3=a1', 'copy=b1', 'v2=v1']);
+  assert.deepEqual(duplicates([...roll].reverse()).map(d => d.item.name), ['a2', 'a3', 'copy', 'v2'], 'the order the files were read in does not matter');
+}
 // notes: a face filter stays a fact, what it does to the face goes; a main subject lost to the filter falls back to the summary
 const filt = enforce({ main_subject: 'A person wearing a face filter that turns them into a giant-eyed alien face hops on one foot.', summary: 'Someone in an oversized red jacket sits.', details: ['The eyes look huge, likely from the filter', 'A squished-face filter is on'] });
 assert.deepEqual([filt.main_subject, filt.summary, filt.details], ['A person wearing a face filter hops on one foot.', 'Someone in a red jacket sits.', ['A face filter is on']]);

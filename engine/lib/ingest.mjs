@@ -330,6 +330,7 @@ async function grab(item, dir) {
   // A file that was cut off promises more than it holds: keep only the part that plays.
   if (!got.at(-1)) item.dur = item.frames.at(-1).t;
   if (item.kind === 'photo') await sensePhoto(item, base);
+  if (item.kind === 'photo') item.look = await lookOf(item.frames[0].file).catch(() => null); // no look: never called a duplicate
   // A back camera, a dedicated camera and a screen capture never mirror. Everything else is checked.
   item.mirrored = item.origin === 'screenshot' || item.lens === 'back' || item.lens === 'dedicated' ? false : null;
   const tool = item.mirrored === null && await swiftTool('ocr');
@@ -343,6 +344,35 @@ async function grab(item, dir) {
   // The frame is already upright (rotation applied), so its shape is the true shape.
   const v = (await probe(item.frames[0].file)).streams[0];
   item.aspect = +(v.width / v.height).toFixed(3);
+}
+
+// DUPLICATES. Two kinds are left out, and the first of each is kept:
+//   the same file twice (the same fingerprint), photo or clip;
+//   a burst: camera photos taken within BURST_MS of the one before that look the same as the first of the burst.
+// A photo's look is a difference hash: the picture shrunk to 9x8 grey pixels, one bit for each pixel brighter than its right-hand neighbour,
+// 64 bits as hex. Looks that differ in at most LOOK_NEAR bits are the same picture (measured 2026-12-04 on the two test rolls: 21 different
+// photos were never closer than 21 bits; the same photo saved again at 60% of its size and a low quality was 0 to 3 bits away).
+// ponytail: only camera photos with a capture time, since a flat picture (two chats, two dark shots) hashes alike; a saved copy with new
+// bytes, a cropped copy and a second take of a clip are all kept. Compare the pictures themselves if those turn out to be common.
+const LOOK_NEAR = 4, BURST_MS = 10_000;
+async function lookOf(file) {
+  const { stdout: px } = await ffmpeg(['-i', file, '-frames:v', '1', '-vf', 'scale=9:8:flags=area,format=gray', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
+  let bits = 0n;
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits = (bits << 1n) | BigInt(px[y * 9 + x] > px[y * 9 + x + 1]);
+  return bits.toString(16).padStart(16, '0');
+}
+export const looksApart = (a, b) => [...(BigInt(`0x${a}`) ^ BigInt(`0x${b}`)).toString(2)].filter(c => c === '1').length;
+// [{ item, of }]: each item that repeats an earlier one, and the one it repeats.
+export function duplicates(items) {
+  const first = new Map(), out = [];
+  let prev = null, lead = null; // the camera photo before this one, and the first photo of its burst
+  for (const it of [...items].sort((a, b) => a.epoch - b.epoch)) {
+    const shot = it.kind === 'photo' && it.origin === 'camera' && it.taken && it.look;
+    const of = first.get(it.hash) ?? (shot && prev && it.epoch - prev.epoch <= BURST_MS && looksApart(lead.look, it.look) <= LOOK_NEAR ? lead : null);
+    if (of) out.push({ item: it, of }); else first.set(it.hash, it);
+    if (shot) { prev = it; if (!of) lead = it; }
+  }
+  return out;
 }
 
 const km = (a, b) => {
@@ -402,6 +432,10 @@ export async function ingest(folder, workDir) {
   });
   for (const it of items) if (it.bad) skipped.push({ name: it.name, why: it.bad });
   items = items.filter(it => !it.bad);
+  // A repeat is never described (the describer is paid per item) and never reaches the writer.
+  const twins = duplicates(items);
+  for (const { item, of } of twins) skipped.push({ name: item.name, why: `duplicate of ${of.name}` });
+  items = items.filter(it => !twins.some(t => t.item === it));
   labelPlaces(items);
   return { items, skipped };
 }

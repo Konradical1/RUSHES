@@ -169,7 +169,7 @@ t.mark('describe');
 const undescribed = items.filter(i => !i.desc);
 const sensitive = items.filter(i => i.desc?.sensitive);
 if (undescribed.length + sensitive.length === items.length) {
-  throw new Error(`nothing usable in this roll: ${sensitive.length} left out as sensitive, ${undescribed.length} could not be described${undescribed.length ? ` (${undescribed[0].descError})` : ''}`);
+  throw new Error(`nothing usable in this roll: ${sensitive.length} left out as sensitive, ${undescribed.length} could not be described${undescribed.length ? ` (${undescribed[0].descError})` : ''} (${items.map(i => `${i.name}: ${i.desc ? 'sensitive' : 'undescribed'}`).join('; ')})`); // the worker's skip log reads each item's reason from this line
 }
 
 // A real server loads the local narrator once at start and keeps it in memory, so loading is timed apart.
@@ -271,6 +271,7 @@ const report = {
   out, style: styleId, sub: plan.sub, title: plan.title, premise: plan.premise, spine: plan.spine ?? null, seconds: tl.total, model,
   fits: fit, // null when the genre has no fits(); else { ok, why, sub }
   items: items.length, items_in_roll: inRoll, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
+  shown: [...new Set(tl.shots.map(s => items.find(i => i.id === s.item)?.name).filter(Boolean))], // the files on screen: the worker's skip log marks them used
   ms: { ...t.ms, total }, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
   usd: +(spend.usd + voiceUsd()).toFixed(5), voice_usd: +voiceUsd().toFixed(5), spend: spend.stages, // usd is all the reel paid for, so a daily cap sees the voice too
   music: bed ? path.basename(bed.file) : null, music_credit: bed?.credit ?? null, music_bpm: bed?.bpm ?? null, fallback: !!plan.fallback,

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import { access, mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
-import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, run, handleJob } from './lib.mjs';
+import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, run, handleJob, serve, factsOf, skippedFrom, sleep } from './lib.mjs';
 
 const REPORT = {
   out: '/Users/someone/engine/out/x-quandale-arrest.mp4', style: 'quandale', sub: 'arrest', title: ' Quandale Arrest ', seconds: 14.48, usd: 0.45307,
@@ -104,8 +104,8 @@ function fakeS3() {
   return { s3, log };
 }
 
-// Stands in for `node rushes.mjs make` (writes a report and an mp4 to out/) and for ffmpeg (writes the poster).
-function fakeRun(engine, { fail } = {}) {
+// Stands in for `node rushes.mjs make` (writes a report, its plan and an mp4 to out/) and for ffmpeg (writes the poster).
+function fakeRun(engine, { fail, report } = {}) {
   const ran = [];
   const run = async (cmd, args, opts) => {
     ran.push({ cmd, args, opts });
@@ -114,12 +114,14 @@ function fakeRun(engine, { fail } = {}) {
     const media = args[2], name = args[args.indexOf('--name') + 1];
     ran.media = await Promise.all((await readdir(media)).sort().map(async f => [f, (await stat(path.join(media, f))).mtime.toISOString()]));
     for (const l of ['ingest     120  phone', 'describe   300  server, AI', 'render      50  server']) opts.onLine(l);
-    await writeFile(path.join(engine, 'out', `${name}-recap-cut.json`), JSON.stringify({ ...REPORT, out: path.join(engine, 'out', 'x.mp4'), style: 'recap', sub: 'cut' }));
+    await writeFile(path.join(engine, 'out', `${name}-recap-cut.json`), JSON.stringify({ ...REPORT, out: path.join(engine, 'out', 'x.mp4'), style: 'recap', sub: 'cut', ...report }));
+    await writeFile(path.join(engine, 'out', `${name}-recap-cut.plan.json`), JSON.stringify({ sub: 'cut', beats: [] })); // not the report
     await writeFile(path.join(engine, 'out', `${name}-recap-cut.mp4`), 'mp4');
   };
   return { run, ran };
 }
 
+const JOB2 = '22222222-2222-4222-8222-222222222222';
 const JOB = {
   id: '11111111-1111-4111-8111-111111111111', user_id: 'u1', day: '2026-12-01', kind: 'daily', genre: 'auto', attempts: 1,
   items: [
@@ -157,6 +159,10 @@ test('handleJob makes a reel end to end', async t => {
     video_key: `reels/u1/${id}.mp4`, poster_key: `reels/u1/${id}.jpg`, music_credit: REPORT.music_credit,
   });
   assert.ok(!JSON.stringify(fin).includes(engine), 'no server paths reach the database');
+  // The report keeps today's fields and adds the skip log (one row per item) and the stage times.
+  assert.deepEqual(Object.keys(fin.report), ['variant', 'title', 'seconds', 'music_credit', 'usd', 'left_out', 'items', 'stages']);
+  assert.deepEqual(fin.report.items.map(i => Object.keys(i).join()), Array(2).fill('n,kind,ext,codec,w,h,fps,seconds,bytes,hdr,audio,used,why'));
+  assert.deepEqual(Object.keys(fin.report.stages).sort(), ['download_ms', 'engine_ms', 'upload_ms']); // this fake report has no ms of its own
   assert.deepEqual(log.put, [[fin.reel.video_key, 'video/mp4'], [fin.reel.poster_key, 'image/jpeg']]);
 
   const stages = db.calls.flatMap(c => (c.ops ?? []).filter(([op]) => op === 'update').map(([, v]) => v.stage));
@@ -248,4 +254,161 @@ test('handleJob puts the job back when the worker is stopping', async t => {
   assert.equal(db.calls.some(c => c.rpc), false);
   assert.deepEqual(db.calls.map(c => c.ops), [[['update', { status: 'queued', stage: null, attempts: 0 }], ['eq', 'id', JOB.id], ['eq', 'status', 'running']]]);
   assert.equal(log.get.length + log.del.length + ran.length, 0);
+});
+
+test('handleJob renews its claim every minute while it runs, and stops when it is made, fails or is stopped', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] }); // only the heartbeat's clock is fake
+  const beats = db => db.calls.filter(c => c.ops?.some(([op, v]) => op === 'update' && 'claimed_at' in v));
+  for (const end of ['made', 'failed', 'stopped']) {
+    const engine = await tmpEngine(t);
+    const db = fakeDb({ genres: [{ id: 'recap' }] }), fake = fakeRun(engine), ac = new AbortController();
+    let open, inEngine = false;
+    const gate = new Promise(r => { open = r; });
+    const run = async (cmd, args, opts) => {
+      if (cmd !== process.execPath) return fake.run(cmd, args, opts);
+      inEngine = true;
+      await gate;
+      if (end === 'failed') throw new Error('rushes: could not make this reel: boom');
+      if (end === 'stopped') { ac.abort(); throw new Error('killed'); } // Ctrl+C kills the engine
+      return fake.run(cmd, args, opts);
+    };
+    const res = handleJob({ ...JOB, genre: 'recap' }, { db, s3: fakeS3().s3, run, engine, signal: ac.signal });
+    while (!inEngine) await sleep(5);
+    t.mock.timers.tick(60_000); t.mock.timers.tick(60_000); // two minutes in the engine
+    assert.equal(beats(db).length, 2, end);
+    const [[, set], ...where] = beats(db)[0].ops;
+    assert.deepEqual(Object.keys(set), ['claimed_at']);
+    assert.deepEqual(where, [['eq', 'id', JOB.id], ['eq', 'status', 'running']]); // never revives a job put back or finished
+    open();
+    const r = await res;
+    assert.deepEqual([r.ok, !!r.requeued], { made: [true, false], failed: [false, false], stopped: [false, true] }[end]);
+    t.mock.timers.tick(20 * 60_000);
+    assert.equal(beats(db).length, 2, `${end}: no beat once the job has left`);
+  }
+});
+
+test('factsOf reads codec, size, frame rate, length, HDR and sound from ffprobe', () => {
+  const clip = {
+    streams: [{ codec_type: 'video', codec_name: 'hevc', width: 3840, height: 2160, avg_frame_rate: '30000/1001', duration: '62.500000', color_transfer: 'arib-std-b67' }, { codec_type: 'audio', codec_name: 'aac' }],
+    format: { duration: '62.533000', size: '412345678' },
+  };
+  assert.deepEqual(factsOf(clip, 'video'), { codec: 'hevc', w: 3840, h: 2160, fps: 29.97, seconds: 62.5, bytes: 412345678, hdr: true, audio: true });
+  const photo = { streams: [{ codec_type: 'video', codec_name: 'mjpeg', width: 4032, height: 3024, avg_frame_rate: '0/0' }], format: { duration: '0.040000', size: '2345678' } };
+  assert.deepEqual(factsOf(photo, 'photo'), { codec: 'mjpeg', w: 4032, h: 3024, fps: null, seconds: null, bytes: 2345678, hdr: false, audio: false });
+  assert.deepEqual(factsOf(null, 'video'), { codec: null, w: null, h: null, fps: null, seconds: null, bytes: null, hdr: null, audio: null });
+});
+
+test('handleJob keeps a skip log with the engine\'s reasons, by item number only, for a made reel and a failed one', async t => {
+  const four = { ...JOB, genre: 'recap', items: [...JOB.items, { n: 2, ext: 'HEIC', kind: 'photo', bytes: 3000 }, { n: 3, ext: 'jpg', kind: 'photo', bytes: 4000 }] };
+  const leaks = engine => new RegExp(`${engine}|\\d\\d\\.(jpg|mov|heic)|Invalid data|someone`, 'i');
+
+  let engine = await tmpEngine(t), db = fakeDb({ genres: [{ id: 'recap' }] });
+  let { run } = fakeRun(engine, { report: {
+    skipped: [{ name: '02.HEIC', why: `could not be decoded (ffmpeg failed: /Users/someone/engine/worker/jobs/${JOB.id}/media/02.HEIC: Invalid data)` }],
+    undescribed: [], left_out_as_sensitive: ['03.jpg'], shown: ['00.jpg'],
+    ms: { ingest: 120, describe: 300, story: 200, voice: 50, cut: 40, render: 90, total: 800 },
+  } });
+  await handleJob(four, { db, s3: fakeS3().s3, run, engine });
+  let { report } = db.calls.find(c => c.rpc === 'finish_job').args;
+  // (what ffprobe makes of the fake files depends on the ffprobe installed: factsOf has its own check)
+  assert.deepEqual(report.items.map(({ n, kind, ext, used, why }) => ({ n, kind, ext, used, why })), [
+    { n: 0, kind: 'photo', ext: 'jpg', used: true, why: null },
+    { n: 1, kind: 'video', ext: 'mov', used: false, why: null }, // usable, the story left it out
+    { n: 2, kind: 'photo', ext: 'heic', used: false, why: 'undecodable' },
+    { n: 3, kind: 'photo', ext: 'jpg', used: false, why: 'sensitive' },
+  ]);
+  assert.deepEqual(Object.keys(report.stages).sort(), ['cut_ms', 'describe_ms', 'download_ms', 'engine_ms', 'ingest_ms', 'render_ms', 'story_ms', 'upload_ms', 'voice_ms']);
+  assert.equal(report.stages.describe_ms, 300);
+  assert.doesNotMatch(JSON.stringify(report), leaks(engine));
+
+  // A run that found nothing usable writes no report: its error line gives the reasons, and the row is still kept.
+  engine = await tmpEngine(t); db = fakeDb({ genres: [{ id: 'recap' }] });
+  ({ run } = fakeRun(engine, { fail: `no usable photos or videos in ${engine}/worker/jobs/${JOB.id}/media (00.jpg: too small to show (50x50); 01.mov: video is too short; 02.HEIC: not a readable image; 03.jpg: something new)` }));
+  await handleJob(four, { db, s3: fakeS3().s3, run, engine });
+  ({ report } = db.calls.find(c => c.rpc === 'finish_job').args);
+  assert.deepEqual(report.items.map(i => [i.n, i.used, i.why]), [[0, false, 'too_small'], [1, false, 'too_short'], [2, false, 'unreadable'], [3, false, 'other']]);
+  assert.deepEqual(Object.keys(report.stages).sort(), ['download_ms', 'engine_ms']);
+  assert.doesNotMatch(JSON.stringify(report), leaks(engine));
+
+  // Describe left every item out (the engine's line from rushes.mjs): each still says why, not "usable, left out by the story".
+  engine = await tmpEngine(t); db = fakeDb({ genres: [{ id: 'recap' }] });
+  ({ run } = fakeRun(engine, { fail: 'rushes: could not make this reel: nothing usable in this roll: 1 left out as sensitive, 3 could not be described (429 retry in 12.5s: slow down) (00.jpg: undescribed; 01.mov: sensitive; 02.HEIC: undescribed; 03.jpg: undescribed)' }));
+  await handleJob(four, { db, s3: fakeS3().s3, run, engine });
+  ({ report } = db.calls.find(c => c.rpc === 'finish_job').args);
+  assert.deepEqual(report.items.map(i => [i.n, i.why]), [[0, 'undescribed'], [1, 'sensitive'], [2, 'undescribed'], [3, 'undescribed']]);
+
+  // Refused before anything was downloaded: the rows still say what the phone sent.
+  engine = await tmpEngine(t); db = fakeDb({ genres: [{ id: 'recap' }] }, 'failed');
+  await handleJob({ ...four, items: four.items.map(it => ({ ...it, bytes: 5e8 })) }, { db, s3: fakeS3().s3, run, engine });
+  ({ report } = db.calls.find(c => c.rpc === 'finish_job').args);
+  assert.deepEqual(report.items.map(i => [i.n, i.bytes, i.why]), [[0, 5e8, null], [1, 5e8, null], [2, 5e8, null], [3, 5e8, null]]);
+  assert.deepEqual(report.stages, {});
+});
+
+test('skippedFrom reads only the NN.ext: why pairs of a failed run', () => {
+  assert.deepEqual(skippedFrom('no usable photos or videos in C:\\Users\\x\\jobs\\a1\\media (00.jpg: empty file; 01.mov: no video track; and 3 more)'),
+    [{ name: '00.jpg', why: 'empty file' }, { name: '01.mov', why: 'no video track' }]);
+  assert.deepEqual(skippedFrom('timed out'), []);
+  assert.deepEqual(skippedFrom(undefined), []);
+});
+
+test('two jobs at once keep to their own files, take turns on the GPU and leave the shared cache until both are done', async t => {
+  const engine = await tmpEngine(t);
+  const desc = path.join(engine, 'cache', 'desc');
+  await mkdir(desc, { recursive: true });
+  const db = fakeDb({ genres: [{ id: 'recap' }] });
+  const fake = fakeRun(engine), A = { ...JOB, genre: 'recap' }, B = { ...JOB, genre: 'recap', id: JOB2 };
+  let open;
+  const gate = new Promise(r => { open = r; }), engines = [];
+  const run = async (cmd, args, opts) => {
+    if (cmd !== process.execPath) return fake.run(cmd, args, opts);
+    const id = args[args.indexOf('--name') + 1];
+    engines.push([id, opts.env?.RUSHES_VENC ?? 'as set']);
+    await writeFile(path.join(desc, `${id}.json`), '{}'); // a note each engine writes; the other job's render may read it
+    await fake.run(cmd, args, opts);
+    if (id === B.id) await gate; // B is still running when A is done
+  };
+  const deps = { db, s3: fakeS3().s3, run, engine, venc: 'h264_nvenc' };
+  const b = handleJob(B, deps);
+  while (!engines.length) await sleep(5);
+  assert.equal((await handleJob(A, deps)).ok, true);
+
+  // A is done and B still runs: A's files are gone, B's and every cache file are untouched.
+  await gone(path.join(engine, 'worker', 'jobs', A.id));
+  assert.deepEqual((await readdir(path.join(engine, 'worker', 'jobs', B.id, 'media'))).sort(), ['00.jpg', '01.mov']);
+  assert.deepEqual((await readdir(path.join(engine, 'out'))).sort(), [`${B.id}-recap-cut.json`, `${B.id}-recap-cut.mp4`, `${B.id}-recap-cut.plan.json`]);
+  assert.deepEqual((await readdir(desc)).sort(), [`${A.id}.json`, `${B.id}.json`]);
+
+  open();
+  assert.equal((await b).ok, true);
+  assert.deepEqual(await readdir(desc), []); // the last job out takes the stretch's cache files
+  assert.deepEqual(await readdir(path.join(engine, 'out')), []);
+  assert.deepEqual(engines, [[B.id, 'as set'], [A.id, 'libx264']]); // B holds the GPU encoder, so A encodes on the CPU
+  assert.deepEqual(db.calls.filter(c => c.rpc === 'finish_job').map(c => [c.args.job, c.args.ok]), [[A.id, true], [B.id, true]]);
+});
+
+test('serve makes WORKER_JOBS jobs side by side, and Ctrl+C puts every running one back', async t => {
+  const engine = await tmpEngine(t);
+  const db = fakeDb({ genres: [{ id: 'recap' }] });
+  const queue = [{ ...JOB, genre: 'recap' }, { ...JOB, genre: 'recap', id: JOB2 }];
+  db.rpc = async (name, args) => { db.calls.push({ rpc: name, args }); return { data: name === 'claim_job' ? queue.shift() ?? null : null, error: null }; };
+  const ac = new AbortController();
+  let inEngine = 0;
+  const run = (cmd, args, { signal }) => new Promise((_, reject) => { // an engine that runs until it is killed
+    signal.addEventListener('abort', () => reject(new Error('killed')), { once: true });
+    if (++inEngine === 2) ac.abort(); // Ctrl+C once both are running
+  });
+  const lines = [];
+  await serve({ db, s3: fakeS3().s3, run, engine, worker: 'w', jobs: 2, signal: ac.signal, log: l => lines.push(JSON.parse(l)) });
+  assert.deepEqual(lines.map(l => [l.job, l.requeued]).sort(), [[JOB.id, true], [JOB2, true]]);
+  const back = db.calls.filter(c => c.ops?.some(([op, v]) => op === 'update' && v.status === 'queued')).map(c => c.ops.find(([op]) => op === 'eq')[2]);
+  assert.deepEqual(back.sort(), [JOB.id, JOB2]);
+  assert.equal(db.calls.some(c => c.rpc === 'finish_job'), false);
+  assert.deepEqual(await readdir(path.join(engine, 'worker', 'jobs')), []);
+
+  // Nothing queued: a stop ends the 5 s wait at once.
+  const idle = new AbortController(), t1 = Date.now();
+  setTimeout(() => idle.abort(), 50);
+  await serve({ db, s3: fakeS3().s3, run, engine, worker: 'w', jobs: 2, signal: idle.signal, log: () => {} });
+  assert.ok(Date.now() - t1 < 1000);
 });

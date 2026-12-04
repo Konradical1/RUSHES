@@ -3,7 +3,7 @@
 #   cd C:\Users\konra\rushes-engine
 #   powershell -ExecutionPolicy Bypass -File worker\start-worker.ps1
 #
-# Ctrl+C stops it: the job being made goes back in the queue first. A second Ctrl+C stops at once.
+# Ctrl+C stops it: every job being made goes back in the queue first. A second Ctrl+C stops at once.
 if (-not $env:RUSHES_VENC) { $env:RUSHES_VENC = 'h264_nvenc' }  # GPU encoding on the Dell
 while ($true) {
   node "$PSScriptRoot\worker.mjs"

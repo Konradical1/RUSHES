@@ -1,11 +1,13 @@
-// Everything the worker loop uses except the clients and the loop itself.
-// The pure helpers are exported for test.mjs. handleJob takes its clients as one argument so the test can pass fakes.
+// Everything the worker uses except the clients: the loop (serve), one job (handleJob) and their helpers.
+// The pure helpers are exported for test.mjs. serve and handleJob take their clients as one argument so the test can pass fakes.
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { styles } from '../lib/styles.mjs';
+import { probe, pool } from '../lib/ff.mjs';
 
 export const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg'; // the same lookup as lib/ff.mjs
 const MAX_BYTES = 1.5e9; // all of a job's declared items together
@@ -71,6 +73,58 @@ export function parseReport(json) {
   return out;
 }
 
+// THE SKIP LOG (jobs.report.items): one row per uploaded item, so a tester's clip that was dropped says why. The engine's report names
+// files by the worker's NN.ext and its reasons can hold server paths (an ffmpeg error), so only the item number n and a short code leave.
+const WHY = [
+  [/not a photo or video/, 'not_media'], [/missing|not a file/, 'missing'], [/empty file/, 'empty'], [/too small/, 'too_small'],
+  [/not a readable/, 'unreadable'], [/no video track/, 'no_video_track'], [/too short/, 'too_short'], [/could not be decoded/, 'undecodable'],
+  [/undescribed/, 'undescribed'], [/sensitive/, 'sensitive'], // a run where describe left everything out names each item in its error line
+];
+export const whyCode = s => WHY.find(([re]) => re.test(String(s)))?.[1] ?? 'other';
+const numOf = name => (/^\d{2}\.[a-z0-9]{1,5}$/i.test(name ?? '') ? Number(name.slice(0, 2)) : -1);
+
+// A run that found nothing usable writes no report; its last line names the files and why ("... (03.mov: video is too short; ...)"):
+// up to five when ingest could use none, every one when describe left them all out.
+export const skippedFrom = msg => [...String(msg ?? '').matchAll(/\b(\d{2}\.[a-z0-9]{1,5}): ([^;)]+)/gi)].map(m => ({ name: m[1], why: m[2] }));
+
+// What a file is, from ffprobe's json. Frame rate and length only for a video (ffprobe gives a still 25 fps and 0.04 s).
+export function factsOf(p, kind) {
+  const v = p?.streams?.find(s => s.codec_type === 'video'), video = kind === 'video';
+  const [a, b] = String(v?.avg_frame_rate ?? '').split('/').map(Number);
+  const secs = Math.min(Number(p?.format?.duration) || Infinity, Number(v?.duration) || Infinity); // as ingest: the shorter of file and picture
+  return {
+    codec: /^[\w-]{1,24}$/.test(v?.codec_name ?? '') ? v.codec_name : null,
+    w: Number.isInteger(v?.width) ? v.width : null, h: Number.isInteger(v?.height) ? v.height : null,
+    fps: video && a > 0 && b > 0 ? +(a / b).toFixed(2) : null,
+    seconds: video && Number.isFinite(secs) ? +secs.toFixed(2) : null,
+    bytes: Number(p?.format?.size) || null,
+    hdr: v ? ['arib-std-b67', 'smpte2084'].includes(v.color_transfer) : null, // HLG or PQ, the same test as ingest
+    audio: p?.streams ? p.streams.some(s => s.codec_type === 'audio') : null,
+  };
+}
+
+// items: the job's (valid) items; facts: factsOf per item, or null when the file was never downloaded or cannot be read;
+// eng: the engine's report, or { skipped } read from its error. used: the reel shows it. why: null for a usable file the story left out.
+export function skipLog(items, facts, eng) {
+  const arr = a => (Array.isArray(a) ? a : []); // this runs on the failure path too: an odd report must not stop the job from being finished
+  const why = new Map([
+    ...arr(eng?.skipped).map(s => [numOf(s?.name), whyCode(s?.why)]),
+    ...arr(eng?.undescribed).map(x => [numOf(x), 'undescribed']),
+    ...arr(eng?.left_out_as_sensitive).map(x => [numOf(x), 'sensitive']),
+  ]);
+  const shown = new Set(arr(eng?.shown).map(numOf));
+  return items.map((it, k) => {
+    const f = facts?.[k] ?? factsOf(null);
+    return {
+      n: it.n, kind: ['photo', 'video'].includes(it.kind) ? it.kind : null, ext: it.ext.toLowerCase(), codec: f.codec, w: f.w, h: f.h, fps: f.fps,
+      seconds: f.seconds, bytes: f.bytes ?? it.bytes, hdr: f.hdr, audio: f.audio, used: shown.has(it.n), why: why.get(it.n) ?? null,
+    };
+  });
+}
+
+// The engine's own stage times (its report's ms), as <stage>_ms next to the worker's download, engine and upload.
+const engineStages = ms => Object.fromEntries(Object.entries(ms ?? {}).filter(([k, v]) => /^[a-z]{1,12}$/.test(k) && k !== 'total' && Number.isFinite(v)).map(([k, v]) => [`${k}_ms`, Math.round(v)]));
+
 // What the app shows when a reel fails. Raw errors can hold paths, keys or stack traces, so they never pass through.
 const SAFE = [
   [/timed out/i, 'that took too long. try again in a bit.'],
@@ -85,9 +139,9 @@ export const userSafeError = err => SAFE.find(([re]) => re.test(String(err?.mess
 export const stageFromLine = line => /^(ingest|describe|story|voice|cut|render)\s+\d+\s/.exec(String(line))?.[1] ?? null;
 
 // Runs a program without a shell. Resolves when it exits 0, otherwise rejects with its last stderr line.
-export function run(cmd, args, { cwd, signal, timeout = 300_000, onLine } = {}) {
+export function run(cmd, args, { cwd, signal, timeout = 300_000, onLine, env } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd, signal, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, { cwd, signal, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '', late = false;
     const timer = setTimeout(() => { late = true; child.kill(); }, timeout);
     createInterface({ input: child.stdout }).on('line', l => onLine?.(l));
@@ -106,22 +160,53 @@ const rawKey = (job, it) => `raw/${job.user_id}/${job.id}/${nn(it)}.${it.ext}`;
 // Items come from the phone: a bad ext could walk out of the media folder or the job's raw/ prefix.
 const validItem = it => Number.isInteger(it?.n) && it.n >= 0 && it.n < 100 && /^[a-z0-9]{1,5}$/i.test(it.ext ?? '') && Number.isFinite(it.bytes) && it.bytes > 0;
 
-// One job, start to end. deps: { db (service-role supabase client), s3 { get, put, del }, run, engine (folder), signal }.
+// Jobs running at once on this worker (WORKER_JOBS) share one engine folder. A job's own files carry its id (worker/jobs/<id>,
+// work/<id>-<style>, out/<id>-*), so only two things are shared: the cache folders (dropCache) and the GPU encoder.
+const shared = { jobs: 0, since: 0, cleaning: null, gpu: false };
+
+// The engine's notes on each photo and video (cache/desc: what it shows, overheard speech, on-screen text) and its spoken lines (cache/tts)
+// would outlive the user's account, so the files written while jobs run are deleted. Jobs running together share these folders, and one
+// job's render may read a line another job just spoke (cache/tts is keyed by voice and text), so nothing goes while any job runs: the
+// last job to finish deletes every file written since the first job of that stretch started. Older ones stay (the owner's own notes,
+// the Dell's demo roll). A second try pays for describe again.
+// ponytail: a queue that never empties keeps these files until it does; give the engine a cache folder per job if that ever happens.
+const dropCache = (engine, since) => Promise.allSettled(['desc', 'tts'].map(async d => {
+  const c = path.join(engine, 'cache', d);
+  for (const f of await readdir(c).catch(() => [])) {
+    const p = path.join(c, f);
+    if ((await stat(p).catch(() => null))?.mtimeMs >= since) await rm(p, { force: true }).catch(() => {});
+  }
+}));
+
+// One job, start to end. deps: { db (service-role supabase client), s3 { get, put, del }, run, engine (folder), signal, venc (RUSHES_VENC) }.
 // Returns the job's log line. Throws only when Supabase cannot be told the outcome; the 10-minute reclaim covers that.
-export async function handleJob(job, { db, s3, run, engine, signal }) {
+export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
   const t0 = Date.now();
   const dir = path.join(engine, 'worker', 'jobs', job.id), media = path.join(dir, 'media'), outDir = path.join(engine, 'out');
-  const items = Array.isArray(job.items) ? job.items : [];
-  let genre = job.genre, report = null, ran = false;
+  const items = Array.isArray(job.items) ? job.items : [], valid = items.filter(validItem);
+  let genre = job.genre, report = null, ran = false, eng = null, probing = null, ts = t0;
+  const stages = {}; // ms: the worker's download, engine (the whole run) and upload; the engine's own stages once it has written its report
   const setStage = stage => db.from('jobs').update({ stage }).eq('id', job.id).then(() => {}, () => {}); // progress only: never fails a job
   // A retry whose earlier call went through but lost its reply finds the job no longer running: that is finished.
   const finish = args => retry(() => rpc(db, 'finish_job', { job: job.id, ...args }).catch(e => { if (!/not_running/.test(e.message)) throw e; }), 5);
+  // The report finish_job keeps, also for a failed job (those are the ones worth reading): the reel's fields once there are any, the skip log
+  // and the stage times. A run that failed wrote no report, so its error line gives what it can.
+  const reportOf = async e => ({
+    ...report, items: skipLog(valid, await probing, eng ?? { skipped: skippedFrom(e?.message) }), stages: { ...stages, ...engineStages(eng?.ms) },
+  });
   // ponytail: a failed delete leaves the object behind; a bucket lifecycle rule on raw/ is the backstop
-  const dropRaw = () => Promise.all(items.filter(validItem).map(it => s3.del(rawKey(job, it)).catch(() => {})));
+  const dropRaw = () => Promise.all(valid.map(it => s3.del(rawKey(job, it)).catch(() => {})));
+  if (!shared.jobs++) shared.since = t0; // counted out in finally
+  // claim_job hands a running job out again once its claimed_at is 10 minutes old, and long clips can take longer than that:
+  // without this, another slot would make the same job too (paid twice, two runs in one folder). Renewed every minute while
+  // the job is here, stopped in finally on every way out. Like setStage, a lost beat never fails the job.
+  // ponytail: the Dell's clock, not the database's; a clock minutes behind needs a heartbeat RPC that writes now().
+  const beat = setInterval(() => db.from('jobs').update({ claimed_at: new Date().toISOString() }).eq('id', job.id).eq('status', 'running')
+    .then(() => {}, () => {}), 60_000);
   try {
     signal?.throwIfAborted();
     if (!items.length) throw new Error('no items');
-    if (!items.every(validItem)) throw new Error('bad items');
+    if (valid.length < items.length) throw new Error('bad items');
     if (items.reduce((a, it) => a + it.bytes, 0) > MAX_BYTES) throw new Error('too big');
 
     const [priv, recent, pub] = await Promise.all([
@@ -134,6 +219,7 @@ export async function handleJob(job, { db, s3, run, engine, signal }) {
     if (!Object.hasOwn(styles, genre)) throw new Error('unknown style');
 
     await setStage('download');
+    ts = Date.now();
     await mkdir(media, { recursive: true });
     for (const it of items) {
       signal?.throwIfAborted();
@@ -142,20 +228,38 @@ export async function handleJob(job, { db, s3, run, engine, signal }) {
       const taken = new Date(it.taken_at);
       if (it.taken_at && !isNaN(taken)) await utimes(file, taken, taken); // the engine dates a file by its mtime when it has no date inside
     }
+    stages.download_ms = Date.now() - ts;
+    // What each file is, read while the engine runs. Never rejects: a file ffprobe cannot read gets nulls.
+    probing = pool(items, 4, it => probe(path.join(media, `${nn(it)}.${it.ext}`)).then(p => factsOf(p, it.kind), () => null));
 
     await setStage('ingest');
     let stage = 'ingest';
+    await shared.cleaning; // the last stretch's cache files are gone before this engine run can reuse one of them
+    // h264_nvenc: a GeForce card opens only a few encoder sessions at once, the engine's cut alone opens up to four, and its render has
+    // no software fallback. So one job at a time encodes on the GPU and the others on the CPU (the engine reads RUSHES_VENC; the
+    // environment wins over its .env).
+    const gpu = venc === 'h264_nvenc' && !shared.gpu;
+    if (gpu) shared.gpu = true;
     ran = true; // from here the engine may be paying for AI calls
-    await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent.data ?? [] }), {
-      cwd: engine, signal, timeout: 300_000,
-      onLine: l => { const s = stageFromLine(l); if (s && s !== stage) setStage(stage = s); },
-    });
+    ts = Date.now();
+    try {
+      await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent.data ?? [] }), {
+        cwd: engine, signal, timeout: 300_000, env: venc === 'h264_nvenc' && !gpu ? { ...process.env, RUSHES_VENC: 'libx264' } : undefined,
+        onLine: l => { const s = stageFromLine(l); if (s && s !== stage) setStage(stage = s); },
+      });
+    } finally {
+      if (gpu) shared.gpu = false;
+      stages.engine_ms = Date.now() - ts;
+    }
 
     // From here the reel is made and paid for: a stop no longer interrupts, the job is finished.
-    const name = (await readdir(outDir)).find(f => f.startsWith(`${job.id}-`) && f.endsWith('.json'));
+    // The engine also saves its plan next to the report (<name>.plan.json), to render again: that is not the report.
+    const name = (await readdir(outDir)).find(f => f.startsWith(`${job.id}-`) && f.endsWith('.json') && !f.endsWith('.plan.json'));
     if (!name) throw new Error('could not make this reel: no report');
-    report = parseReport(await readFile(path.join(outDir, name), 'utf8'));
+    eng = JSON.parse(await readFile(path.join(outDir, name), 'utf8'));
+    report = parseReport(eng);
     const mp4 = path.join(outDir, name.replace(/\.json$/, '.mp4')), jpg = path.join(dir, 'poster.jpg');
+    ts = Date.now();
     await run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-ss', '1', '-i', mp4, '-frames:v', '1', '-q:v', '3', jpg], { timeout: 60_000 });
 
     await setStage('upload');
@@ -166,7 +270,8 @@ export async function handleJob(job, { db, s3, run, engine, signal }) {
     };
     await s3.put(reel.video_key, mp4, 'video/mp4');
     await s3.put(reel.poster_key, jpg, 'image/jpeg');
-    await finish({ ok: true, reel, error: null, usd: report.usd, report });
+    stages.upload_ms = Date.now() - ts; // the poster frame and both uploads
+    await finish({ ok: true, reel, error: null, usd: report.usd, report: await reportOf() });
     await dropRaw();
     return { job: job.id, ok: true, genre, seconds: report.seconds, usd: report.usd, ms: Date.now() - t0 };
   } catch (e) {
@@ -181,28 +286,50 @@ export async function handleJob(job, { db, s3, run, engine, signal }) {
     // ponytail: 0.035 per item + 0.06 mirror settings est_usd_per_item and est_usd_story; this overcounts an early
     // failure, the safe side for the cap. Read the real settings if they change.
     const usd = report?.usd ?? (ran ? items.length * 0.035 + 0.06 : null);
-    await finish({ ok: false, reel: null, error, usd, report });
+    await finish({ ok: false, reel: null, error, usd, report: await reportOf(e) });
     // The raw clips stay for the second try and go once the job has failed for good.
     const { data } = await db.from('jobs').select('status').eq('id', job.id).maybeSingle();
     if (data?.status === 'failed') await dropRaw();
     return { job: job.id, ok: false, genre, error, usd, ms: Date.now() - t0 };
   } finally {
+    clearInterval(beat);
     // Nothing of the roll stays on this machine. genre is only part of a path once it is a known style.
+    // The last job out takes the cache files with it (dropCache), decided here at once so a job starting meanwhile waits for it.
+    const cleaning = !--shared.jobs && (shared.cleaning = dropCache(engine, shared.since));
+    await probing; // a file ffprobe still holds open cannot be deleted on Windows
     // allSettled: one delete failing (no out/ yet, a file still held open on Windows) must not skip or outrun the others.
     await Promise.allSettled([
       rm(dir, { recursive: true, force: true }),
       Object.hasOwn(styles, genre) && rm(path.join(engine, 'work', `${job.id}-${genre}`), { recursive: true, force: true }),
       readdir(outDir).then(fs => Promise.all(fs.filter(f => f.startsWith(`${job.id}-`)).map(f => rm(path.join(outDir, f), { force: true })))),
-      // The engine's notes on each photo and video (cache/desc: what it shows, overheard speech, on-screen text) and
-      // its spoken lines (cache/tts) would outlive the user's account. One job runs at a time, so every file written
-      // since t0 is this attempt's; older ones stay (the owner's own notes, the Dell's demo roll). A second try pays for describe again.
-      ...['desc', 'tts'].map(async d => {
-        const c = path.join(engine, 'cache', d);
-        for (const f of await readdir(c).catch(() => [])) {
-          const p = path.join(c, f);
-          if ((await stat(p).catch(() => null))?.mtimeMs >= t0) await rm(p, { force: true }).catch(() => {});
-        }
-      }),
+      cleaning,
     ]);
   }
+}
+
+// The worker loop: `jobs` slots side by side, each asking claim_job for a job, making it and asking again at once. With nothing queued a
+// slot asks again in 5 s; while Supabase cannot be reached it waits 10, 20, 40, then 60 s. Once signal aborts (Ctrl+C) every running job
+// goes back in the queue (handleJob), waiting slots stop waiting, and serve returns when all of them are done.
+export async function serve({ jobs = 1, worker, signal, log = console.log, ...deps }) {
+  const mine = new Set(); // claim_job hands a job out again after 10 minutes: one still being made here is not made twice side by side
+  const slot = async () => {
+    let fails = 0;
+    while (!signal?.aborted) {
+      try {
+        const got = await rpc(deps.db, 'claim_job', { worker });
+        fails = 0;
+        const job = Array.isArray(got) ? got[0] : got; // nothing queued comes back as null or as a row of nulls
+        if (job?.id && !mine.has(job.id)) {
+          mine.add(job.id);
+          try { log(JSON.stringify(await handleJob(job, { ...deps, signal }))); } finally { mine.delete(job.id); }
+          continue; // straight on to the next job
+        }
+      } catch (e) {
+        fails++;
+        console.error(JSON.stringify({ error: String(e?.message ?? e).slice(0, 200), retry_in_s: backoff(fails) / 1000 }));
+      }
+      await delay(fails ? backoff(fails) : 5000, null, { signal }).catch(() => {});
+    }
+  };
+  await Promise.all(Array.from({ length: jobs }, slot));
 }

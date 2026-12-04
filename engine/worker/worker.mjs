@@ -4,7 +4,7 @@
 //   node worker/worker.mjs        (from engine/)
 //
 // Nothing listens here: it asks claim_job every 5 s, which also keeps a free Supabase project from pausing.
-// ponytail: one job at a time; add a semaphore when the queue backs up
+// WORKER_JOBS (default 2) jobs are made side by side; the README says how to choose it.
 import path from 'node:path';
 import os from 'node:os';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -15,7 +15,7 @@ import { parseEnv } from 'node:util';
 import { createClient } from '@supabase/supabase-js';
 import { AwsClient } from 'aws4fetch';
 import { styles } from '../lib/styles.mjs';
-import { handleJob, run, rpc, retry, sleep, backoff } from './lib.mjs';
+import { serve, run, retry } from './lib.mjs';
 
 const engine = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -27,6 +27,11 @@ const env = { ...file, ...process.env };
 const missing = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'S3_ENDPOINT', 'S3_REGION', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'].filter(k => !env[k]);
 if (missing.length) {
   console.error(`worker: missing in engine/.env: ${missing.join(', ')}`);
+  process.exit(1);
+}
+const jobs = Number(env.WORKER_JOBS || 2);
+if (!(Number.isInteger(jobs) && jobs >= 1)) {
+  console.error('worker: WORKER_JOBS must be a whole number, 1 or more');
   process.exit(1);
 }
 
@@ -57,37 +62,13 @@ for (const d of await readdir(jobsDir).catch(() => [])) {
 const genres = Object.entries(styles).map(([id, s]) => ({ id, name: s.name, voiced: !!s.voice }));
 await retry(async () => { const { error } = await db.from('genres').upsert(genres, { onConflict: 'id' }); if (error) throw new Error(error.message); });
 
-// Ctrl+C or a stop: the current job is put back in the queue (or finished, once its reel is made), then the worker exits.
-// A second one exits at once and leaves the job to claim_job's 10-minute reclaim.
+// Ctrl+C or a stop: every job being made is put back in the queue (or finished, once its reel is made), then the worker exits.
+// A second one exits at once and leaves the jobs to claim_job's 10-minute reclaim.
 const ac = new AbortController();
-let busy = false, stopping = false;
-const stop = () => {
-  if (stopping) process.exit(1);
-  if (!busy) process.exit(0);
-  stopping = true;
-  ac.abort();
-};
+const stop = () => { if (ac.signal.aborted) process.exit(1); ac.abort(); };
 process.on('SIGINT', stop).on('SIGTERM', stop);
 
 const worker = env.WORKER_NAME || os.hostname();
-console.log(JSON.stringify({ worker, genres: genres.length, started: new Date().toISOString() }));
-let fails = 0;
-while (!stopping) {
-  busy = true;
-  try {
-    const got = await rpc(db, 'claim_job', { worker });
-    fails = 0;
-    const job = Array.isArray(got) ? got[0] : got; // nothing queued comes back as null or as a row of nulls
-    if (job?.id) {
-      console.log(JSON.stringify(await handleJob(job, { db, s3, run, engine, signal: ac.signal })));
-      continue; // straight on to the next job
-    }
-  } catch (e) {
-    fails++;
-    console.error(JSON.stringify({ error: String(e?.message ?? e).slice(0, 200), retry_in_s: backoff(fails) / 1000 }));
-  } finally {
-    busy = false;
-  }
-  await sleep(fails ? backoff(fails) : 5000);
-}
+console.log(JSON.stringify({ worker, jobs, genres: genres.length, started: new Date().toISOString() }));
+await serve({ db, s3, run, engine, worker, jobs, venc: env.RUSHES_VENC, signal: ac.signal });
 process.exit(0);

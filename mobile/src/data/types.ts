@@ -37,6 +37,7 @@ export type Me = {
   onboarded: boolean; // phone; false again after sign out
   onboardingPage: number; // phone; 0-based, 0..7
   devHome?: 'countdown' | 'hour' | 'ready'; // phone; dev tools: Home's clock moved there, today's reel hidden
+  devDay?: string; // phone; dev tools: a past day (YYYY-MM-DD, six days back at most) whose roll Home shows and whose reel is made
   replay?: boolean; // phone; dev tools: walking onboarding again while signed in, so it does not skip to Home
   under13Lock: boolean; // phone; an under-13 answer locks the app across relaunches
   username: string; // server; '' until createProfile
@@ -53,6 +54,7 @@ export type Job = {
   kind: 'daily' | 'first' | 'remake';
   status: 'uploading' | 'queued' | 'running' | 'done' | 'failed' | 'canceled';
   stage: string | null; // what the engine is doing, while running
+  ready?: { done: number; of: number }; // while the phone gets the items ready, before `total` is known: how many are, of how many
   sent: number; // items uploaded so far, of `total`
   total: number;
   // Left out: in iCloud and did not download (offline or too slow), too big (no room left in the reel's 1.5 GB), or

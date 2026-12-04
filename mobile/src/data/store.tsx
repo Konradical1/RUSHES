@@ -39,12 +39,15 @@
  *   report({ userId, reelId?, commentId?, reason })  sends a report; that reel or comment disappears for you at once
  *   genres                   the styles to pick from (genres table, its order), with bundled previews where there are any
  *   genre(id)                one style by id; an unknown id gets a stand-in (its id as name, the default colour)
- *   roll                     the camera roll: items (today's, oldest first), weekCount, access, askAccess(), pickMore(), removeFromRoll(id)
- *   clips                    roll.items
+ *   roll                     the camera roll: items (what the next reel is made from, oldest first: today's and those of
+ *                            the missed days since your last reel, six back at most; with me.devDay that day's alone),
+ *                            picked (the ones a reel takes, pickReel), day (the day that reel is of), days (how many days
+ *                            items are from), weekCount, access, askAccess(), pickMore(), removeFromRoll(id)
+ *   clips                    today's own, oldest first
  *   addClip({ uri, kind })   saves a capture to Photos, then refreshes the roll
  *   removeClip(id)           roll.removeFromRoll(id)
  *   job                      the reel being made (Job in types.ts), or null; stays after it ends until the next make
- *   makeReel(kind, genre?)   'first' uses the last 7 days, 'daily' and 'remake' today's roll; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
+ *   makeReel(kind, genre?)   'first' uses the last 7 days, 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
  *   devMake(run)             dev tools: a pretend make on timers, no network ('normal', 'instant', 'slow', 'fail'); false while a real one runs
  *   postReel(id)             shows your reel to your friends
  *   toggleLike(reelId)       likes or unlikes
@@ -71,7 +74,7 @@ import { make, poll } from '@/lib/make';
 import { scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
-import { isoDate, reelGenre } from '@/lib/rules';
+import { dayStart, isoDate, pickReel, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
 import { call, configured, google, hasGoogle, supabase } from '@/lib/supabase';
 import { channel, defaultChannel } from '@/theme';
 import { previews } from './previews';
@@ -125,6 +128,9 @@ export type Store = {
   genre: (id: Style) => Genre;
   roll: {
     items: RollItem[];
+    picked: RollItem[];
+    day: string;
+    days: number;
     weekCount: number;
     access: roll.Access;
     askAccess: () => Promise<roll.Access>;
@@ -189,6 +195,7 @@ const PLAIN: Record<string, string> = {
   too_many_items: 'Too many clips for one reel.',
   no_consent: 'Say yes to sending your photos first.',
   nothing_to_remake: 'There is no reel today to remake yet.',
+  bad_day: 'That day is too far back to make a reel of.',
   username_taken: 'Someone has that username. Try another.',
   bad_username: 'Only a to z, 0 to 9, dots and underscores, 3 to 20.',
   under_13: 'RUSHES is for people 13 and older.',
@@ -542,10 +549,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       .then(({ error: refused }) => refused && __DEV__ && console.warn('days', refused.message)); // a count, not worth a banner
   }, [uid, hasProfile, today.length]);
 
+  // What the next reel is made from: everything since your last reel, so a missed day's clips join the next one. Only
+  // today's until the reels are read, so a day already made never flashes back in.
+  // Dev tools (Profile > dev > Reel day): one past day's roll alone, and its reel is of that day.
+  const todayIso = isoDate(new Date());
+  const devDay = local.devDay && local.devDay < todayIso && local.devDay >= shiftDay(todayIso, -6) ? local.devDay : undefined;
+  const reelDay = devDay ?? todayIso;
+  const from = devDay ? dayStart(devDay) : loaded ? dayStart(reelFrom(todayIso, reels.filter((r) => r.userId === uid))) : startOfToday;
+  const until = devDay ? dayStart(devDay, 1) : Infinity;
+  const stack = week.filter((i) => i.at >= from && i.at < until);
+  const picked = pickReel(stack, reelDay);
+
   // ---------- the store ----------
 
   const { reported: _reported, blockedCards, ...saved } = local;
-  const me: Me = { ...saved, id: uid, onboarded: saved.onboarded && !!uid };
+  const me: Me = { ...saved, devDay, id: uid, onboarded: saved.onboarded && !!uid };
 
   const user = (id: string): User | undefined => (id === uid && people[id] ? { ...people[id], clipsToday: today.length } : people[id]);
   const visible = (ids: string[]) => ids.filter((id) => !blockedIds.includes(id) && people[id]).map((id) => people[id]);
@@ -763,7 +781,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     genres,
     genre: (id) => genres.find((g) => g.id === id) ?? toGenre({ id }),
     roll: {
-      items: today,
+      items: stack,
+      picked,
+      day: reelDay,
+      days: new Set(stack.map((i) => isoDate(new Date(i.at)))).size,
       weekCount: week.length,
       access,
       askAccess: async () => {
@@ -785,7 +806,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const mine = uid;
       try {
         const style = reelGenre(me.style, genres.map((g) => g.id)); // a saved style that went private: 'auto', not bad_genre
-        const end = await make(kind, genre ?? style, kind === 'first' ? week : today, setJob, () => uidRef.current !== mine);
+        const end = await make(kind, genre ?? style, kind === 'first' ? week : picked, kind === 'first' ? todayIso : reelDay, setJob, () => uidRef.current !== mine);
         await finish(end);
       } catch (e) {
         setJob((j) => j && { ...j, status: 'failed', error: plain(e) });

@@ -38,3 +38,57 @@ export function pickItems<T extends { kind: 'photo' | 'video'; at: number }>(ite
   const photos = spread(items.filter((i) => i.kind === 'photo'), max - videos.length);
   return [...videos, ...photos].sort((a, b) => a.at - b.at);
 }
+
+const dayOf = (day: string, plus: number) => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d + plus);
+};
+/** The day `plus` days after `day` (before it when negative), both YYYY-MM-DD. */
+export const shiftDay = (day: string, plus: number) => isoDate(dayOf(day, plus));
+/** Local midnight at the start of `day` (or of the day `plus` days after it), in epoch ms. */
+export const dayStart = (day: string, plus = 0) => dayOf(day, plus).getTime();
+
+/**
+ * The first day whose items go into the reel of `today`: the day after your last reel, six days back at most, so a
+ * missed day's items join the next reel. A first reel made today has used the days before it: only today is left.
+ * `reels`: your own.
+ */
+export function reelFrom(today: string, reels: { day: string; kind: string }[]): string {
+  if (reels.some((r) => r.day === today && r.kind === 'first')) return today;
+  const last = reels.map((r) => r.day).filter((d) => d < today).sort().at(-1);
+  const floor = shiftDay(today, -6);
+  return last && last >= floor ? shiftDay(last, 1) : floor;
+}
+
+export const DAY_ITEMS = 12; // a reel of one day; also the first reel's
+const MISSED_ITEMS = 4; // what each missed day adds
+/** The most a reel takes: a copy of settings.max_items (create_job raises too_many_items past it). */
+export const MAX_ITEMS = 24;
+
+/**
+ * The items of the reel of `day` (YYYY-MM-DD), from that day's items and those of the missed days before it (oldest
+ * first, kept in that order): 12 for the day, and 4 more for each missed day up to 24 in all. With more than three
+ * missed days they share the 12 extra. A day with fewer items than its share passes the rest on, newest day first.
+ */
+export function pickReel<T extends { kind: 'photo' | 'video'; at: number }>(items: T[], day: string): T[] {
+  const days = new Map<string, T[]>();
+  for (const i of items) {
+    const d = isoDate(new Date(i.at));
+    days.set(d, [...(days.get(d) ?? []), i]);
+  }
+  const order = [...days.keys()].sort().reverse(); // newest first
+  const missed = order.filter((d) => d !== day).length;
+  let left = Math.min(MAX_ITEMS, DAY_ITEMS + MISSED_ITEMS * missed, items.length);
+  const share = (d: string) => (d === day ? DAY_ITEMS : Math.min(MISSED_ITEMS, Math.floor((MAX_ITEMS - DAY_ITEMS) / missed)));
+  const take = new Map(order.map((d) => [d, Math.min(share(d), days.get(d)!.length)]));
+  for (const n of take.values()) left -= n;
+  while (left > 0) {
+    for (const d of order) {
+      if (left > 0 && take.get(d)! < days.get(d)!.length) {
+        take.set(d, take.get(d)! + 1);
+        left--;
+      }
+    }
+  }
+  return order.flatMap((d) => pickItems(days.get(d)!, take.get(d)!)).sort((a, b) => a.at - b.at);
+}

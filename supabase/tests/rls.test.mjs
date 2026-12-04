@@ -121,7 +121,7 @@ test('friendships cannot be written directly', async () => {
 test('create_job: no_consent, too_many_items, bad_items, user_limit, daily_cap', async () => {
   await assert.rejects(job('c'), /no_consent/);
   await q(U.c, 'update profile_private set ai_consent_at = now() where id = $1', [U.c]); // own row, by the user
-  await assert.rejects(job('c', 'daily', items(13)), /too_many_items/);
+  await assert.rejects(job('c', 'daily', items(25)), /too_many_items/); // 24: a day's 12 and the missed days' 12
   await assert.rejects(job('c', 'daily', items(2).map((it) => ({ ...it, ext: 'exe' }))), /bad_items/);
   await assert.rejects(job('c', 'daily', items(2).map((it) => ({ ...it, n: 1 }))), /bad_items/);
   await assert.rejects(job('c', 'daily', items(2).map((it) => ({ ...it, taken_at: 'soon' }))), /bad_items/);
@@ -135,6 +135,22 @@ test('create_job: no_consent, too_many_items, bad_items, user_limit, daily_cap',
   await sql(`update settings set value = '0.01' where key = 'daily_usd_cap'`);
   await assert.rejects(job('c', 'first'), /daily_cap/);
   await sql(`update settings set value = '7' where key = 'daily_usd_cap'`);
+});
+
+test('create_job: a dev account goes six days back and has no per-day limit, and nobody makes themselves one', async () => {
+  const on = (back) => q(U.c, `select * from create_job(private.today(auth.uid()) - $1::int, 'daily', 'auto', $2::jsonb)`, [back, JSON.stringify(items(24))]);
+  await assert.rejects(on(2), /bad_day/);
+  await assert.rejects(q(U.c, 'update profile_private set dev = true where id = $1', [U.c]), /permission denied/);
+  await sql('update profile_private set dev = true where id = $1', [U.c]);
+  assert.equal((await on(6))[0].status, 'uploading');
+  // No per-day limit for a dev account: a day that already has its reel is made again, as often as wanted.
+  await sql(`update jobs set status = 'done' where user_id = $1 and status = 'uploading'`, [U.c]);
+  assert.equal((await on(6))[0].status, 'uploading');
+  assert.equal((await on(0))[0].status, 'uploading'); // today's is 'done' from the test above: user_limit for anyone else
+  await assert.rejects(on(7), /bad_day/);
+  await assert.rejects(on(-1), /bad_day/);
+  await sql('update profile_private set dev = false where id = $1', [U.c]);
+  await sql(`delete from jobs where user_id = $1 and status = 'uploading'`, [U.c]);
 });
 
 test('claim_job hands a job out once and takes back a stale one; finish_job keeps posted_at', async () => {

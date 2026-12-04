@@ -15,7 +15,7 @@ import { usePhoto, useReels, useStore, type DevRun } from '@/data/store';
 import type { Me } from '@/data/types';
 import * as feedback from '@/lib/feedback';
 import { askNotifications } from '@/lib/notify';
-import { isoDate } from '@/lib/rules';
+import { dayStart, isoDate, shiftDay } from '@/lib/rules';
 import { defaultChannel, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 const FRAME_GAP = 6;
@@ -237,6 +237,25 @@ export default function Profile() {
             >
               <Text color="textMuted" maxFontSizeMultiplier={2.5}>
                 {me.devHome ?? 'real'}
+              </Text>
+            </Row>
+            <Row
+              label="Reel day…"
+              chevron
+              onPress={() =>
+                Alert.alert('Reel day', "Home shows that day's camera roll alone, and its reel is filed on that day. Making a reel is real, and days before yesterday need the dev flag on your account.", [
+                  { text: 'Today', onPress: () => setMe({ devDay: undefined }) },
+                  ...[1, 2, 3, 4, 5, 6].map((back) => {
+                    const day = shiftDay(isoDate(new Date()), -back);
+                    const text = new Date(dayStart(day)).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+                    return { text, onPress: () => setMe({ devDay: day }) };
+                  }),
+                  { text: 'Cancel', style: 'cancel' as const },
+                ])
+              }
+            >
+              <Text color="textMuted" maxFontSizeMultiplier={2.5}>
+                {me.devDay ?? 'today'}
               </Text>
             </Row>
             <Row

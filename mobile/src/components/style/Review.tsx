@@ -7,12 +7,10 @@ import { Poster } from '@/components/film';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
-import { MAX_ITEMS } from '@/lib/make';
-import { pickItems } from '@/lib/rules';
 import { radius, space, useTheme, videoChrome } from '@/theme';
 
 /**
- * What goes into the reel, from the style pick's "review": up to MAX_ITEMS, picked the way make.ts picks them, each
+ * What goes into the reel, from the style pick's "review": roll.picked, which is what make.ts sends, each
  * removable, and how many were left out and why. Done only closes it; the style pick's button starts the make.
  */
 export function Review({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -20,7 +18,7 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
-  const picked = pickItems(roll.items, MAX_ITEMS);
+  const picked = roll.picked;
   const over = roll.items.length - picked.length;
   const w = (width - 2 * space.side - 2 * space.s) / 3;
   return (
@@ -38,7 +36,7 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
               <Thumb key={item.id} item={item} w={w} onRemove={() => roll.removeFromRoll(item.id)} />
             ))}
           </View>
-          {over > 0 && <Text color="textMuted">{`${over} more left out: a reel takes ${MAX_ITEMS} at most, spread across your day.`}</Text>}
+          {over > 0 && <Text color="textMuted">{`${over} more left out: this reel takes ${picked.length}, spread across your ${roll.days > 1 ? `${roll.days} days` : 'day'}.`}</Text>}
           <Text color="textMuted">photos only in iCloud and videos over 150 MB are skipped. a reel sends 1.5 GB at most.</Text>
           {roll.access === 'limited' && (
             <View style={s.limited}>

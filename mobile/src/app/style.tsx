@@ -11,8 +11,6 @@ import { Backdrop, CENTRE, Wheel } from '@/components/style/Wheel';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { CONSENT, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
-import { MAX_ITEMS } from '@/lib/make';
-import { pickItems } from '@/lib/rules';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 const TOP = 48;
@@ -87,7 +85,7 @@ export default function StyleScreen() {
   }, []);
 
   const picked = at > 0 ? genres[at - 1] : undefined;
-  const clips = pickItems(roll.items, MAX_ITEMS).length;
+  const clips = roll.picked.length;
 
   const go = () => {
     if (gone.current || left.current) return; // one make per visit, however fast the button is pressed again

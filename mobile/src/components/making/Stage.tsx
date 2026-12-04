@@ -14,9 +14,8 @@ import { LOGO } from '@/components/brand-data';
 import { useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
 import { success, tap } from '@/lib/feedback';
-import { MAX_ITEMS } from '@/lib/make';
 import type { Scene } from '@/lib/pace';
-import { pickItems } from '@/lib/rules';
+import { MAX_ITEMS } from '@/lib/rules';
 import { useTheme } from '@/theme';
 import {
   blend, clamp, HANDOFF_PLAY, idleAt, keyOf, LONG_AGO, NOT_YET, poseOf, SEND_EVERY, sentShift, type Act, type Pose, type Writing as Script,
@@ -48,9 +47,9 @@ type Props = {
 export function Stage({ k, scene, fresh, total, focused, onAct }: Props) {
   const reduced = useReducedMotion();
   const { roll } = useStore();
-  // Today's clips, the way the make picks them: the sending stack goes through them all, five at a time; the belt and
+  // The reel's clips, as the make sends them (roll.picked): the sending stack goes through them all, five at a time; the belt and
   // the strip show up to five. No clips: plain dark cards.
-  const picked = useMemo(() => pickItems(roll.items, MAX_ITEMS), [roll.items]);
+  const picked = roll.picked;
   const five = useMemo(() => spread(picked, 5), [picked]);
   const count = Math.min(MAX_ITEMS, total || picked.length || 5);
   const clips = five.length || 5;

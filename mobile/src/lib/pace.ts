@@ -135,6 +135,7 @@ const WORDS: Record<Scene, string> = {
  */
 export function words(scene: Scene, job: Job | null): string {
   if (scene === 'sending' && job?.total) return `sending ${job.sent} of ${job.total}.`;
+  if (scene === 'sending' && job?.ready) return `${job.ready.done} of ${job.ready.of} clips ready.`;
   if (scene === 'listening' && job?.status === 'queued') return 'waiting its turn.';
   if (scene === 'failed' && job?.error) return job.error;
   return WORDS[scene];

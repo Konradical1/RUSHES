@@ -123,12 +123,16 @@ export function expect(history: readonly number[], job?: Job | null): number {
 }
 
 const WORDS: Record<Scene, string> = {
-  sending: 'getting your clips.', listening: 'listening to what was said.', looking: 'looking at your day.',
+  sending: 'getting your clips ready.', listening: 'listening to what was said.', looking: 'looking at your day.',
   writing: 'writing the script.', recording: 'recording the voice.', cutting: 'cutting it together.', almost: 'almost there.',
   ready: 'your reel is ready.', failed: 'this reel could not be made. try again.',
 };
 
-/** The line for a scene, in the app's voice. Sending counts the real uploads; failed gives the job's own reason. */
+/**
+ * The line for a scene, in the app's voice. Sending counts the real uploads once the job has its items (until then the
+ * phone is getting them ready: a clip is exported to suit the reel, which takes a while for a long one); failed gives
+ * the job's own reason.
+ */
 export function words(scene: Scene, job: Job | null): string {
   if (scene === 'sending' && job?.total) return `sending ${job.sent} of ${job.total}.`;
   if (scene === 'listening' && job?.status === 'queued') return 'waiting its turn.';
@@ -136,10 +140,22 @@ export function words(scene: Scene, job: Job | null): string {
   return WORDS[scene];
 }
 
-/** The small line under it: uploads stop with the app, but once they are up the server carries on without it. */
+/**
+ * The small line under it. iOS stops a clip's export when the app is left (it carries on when you are back), but the
+ * uploads go on without the app, and so does the server. While the reel waits its turn, how many are ahead of it.
+ */
 export function note(scene: Scene, job: Job | null): string {
   if (scene === 'ready' || scene === 'failed' || !job) return '';
-  return job.status === 'uploading' ? 'keep RUSHES open while your clips send.' : 'takes a few minutes. you can leave the app.';
+  if (job.status === 'uploading') return job.total ? 'you can leave. your clips keep sending.' : 'long videos take a while. keep RUSHES open.';
+  const ahead = job.position ?? 0; // poll() fills it only while queued
+  return ahead > 0 ? `${ahead} ${ahead === 1 ? 'reel' : 'reels'} ahead of yours. you can leave the app.` : 'takes a few minutes. you can leave the app.';
+}
+
+/** What the phone left out of the reel and why, e.g. "2 left out: 1 didn't download from iCloud, 1 didn't fit."; '' when nothing was. */
+export function leftOut(job: Job | null): string {
+  const { cloud = 0, big = 0, failed = 0 } = job?.skipped ?? {};
+  const why = [cloud && `${cloud} didn't download from iCloud`, big && `${big} didn't fit`, failed && `${failed} couldn't be read`].filter(Boolean);
+  return why.length ? `${cloud + big + failed} left out: ${why.join(', ')}.` : '';
 }
 
 /** 1 to 7 for the steps; ready and failed report 7. */

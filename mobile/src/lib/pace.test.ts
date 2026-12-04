@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import type { Job } from '../data/types.ts';
 import {
-  advance, ALMOST_MS, CATCH_UP, DWELL, EXPECT_MAX, EXPECT_MIN, EXPECT_MS, expect, FINISH_MS, FLASH_MIN, HANDOFF_MS, note, SERVER,
+  advance, ALMOST_MS, CATCH_UP, DWELL, EXPECT_MAX, EXPECT_MIN, EXPECT_MS, expect, FINISH_MS, FLASH_MIN, HANDOFF_MS, leftOut, note, SERVER,
   start, stepOf, STEPS, words, type Pace, type Scene,
 } from './pace.ts';
 
@@ -175,11 +175,22 @@ test('the scene never goes backward when the truth seems to', () => {
 
 test('words and notes', () => {
   assert.equal(words('sending', { ...fresh, sent: 3, total: 5 }), 'sending 3 of 5.');
-  assert.equal(words('sending', { ...fresh, total: 0 }), 'getting your clips.');
+  // Before create_job there are no items yet: the phone is still getting them ready, and an export stops with the app.
+  assert.equal(words('sending', { ...fresh, total: 0 }), 'getting your clips ready.');
+  assert.equal(note('sending', { ...fresh, total: 0 }), 'long videos take a while. keep RUSHES open.');
   assert.equal(words('cutting', fresh), 'cutting it together.');
   assert.equal(words('ready', fresh), 'your reel is ready.');
-  assert.equal(note('sending', fresh), 'keep RUSHES open while your clips send.');
+  assert.equal(note('sending', fresh), 'you can leave. your clips keep sending.');
   assert.equal(note('sending', { ...fresh, status: 'queued' }), 'takes a few minutes. you can leave the app.');
+  // The line only counts reels ahead; next (0) or not known yet (null) says nothing extra.
+  assert.equal(note('listening', { ...fresh, status: 'queued', position: 0 }), 'takes a few minutes. you can leave the app.');
+  assert.equal(note('listening', { ...fresh, status: 'queued', position: null }), 'takes a few minutes. you can leave the app.');
+  assert.equal(note('listening', { ...fresh, status: 'queued', position: 1 }), '1 reel ahead of yours. you can leave the app.');
+  assert.equal(note('listening', { ...fresh, status: 'queued', position: 2 }), '2 reels ahead of yours. you can leave the app.');
+  assert.equal(leftOut(fresh), '');
+  assert.equal(leftOut(null), '');
+  assert.equal(leftOut({ ...fresh, skipped: { cloud: 0, big: 1 } }), '1 left out: 1 didn\'t fit.');
+  assert.equal(leftOut({ ...fresh, skipped: { cloud: 2, big: 1, failed: 1 } }), "4 left out: 2 didn't download from iCloud, 1 didn't fit, 1 couldn't be read.");
   assert.equal(note('ready', { ...fresh, status: 'done' }), '');
   assert.deepEqual(ORDER.map(stepOf), [1, 2, 3, 4, 5, 6, 7, 7]);
 });

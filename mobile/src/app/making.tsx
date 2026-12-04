@@ -127,9 +127,17 @@ function Making() {
                 </Animated.View>
               ) : (
                 <View key="making" style={s.more}>
-                  <Animated.View key={m.note} entering={rise}>
-                    <Text variant="caption" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{m.note}</Text>
-                  </Animated.View>
+                  {/* Under the note, once anything was left out, what and why. Each line rises on its own when it changes. */}
+                  <View>
+                    <Animated.View key={m.note} entering={rise}>
+                      <Text variant="caption" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{m.note}</Text>
+                    </Animated.View>
+                    {!!m.leftOut && (
+                      <Animated.View key={m.leftOut} entering={rise}>
+                        <Text variant="caption" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{m.leftOut}</Text>
+                      </Animated.View>
+                    )}
+                  </View>
                   {/* navigate, not push: a second tap before the game is up finds it there instead of opening another. */}
                   <Press
                     onPress={() => router.navigate('/game')}

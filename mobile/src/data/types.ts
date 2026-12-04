@@ -55,7 +55,11 @@ export type Job = {
   stage: string | null; // what the engine is doing, while running
   sent: number; // items uploaded so far, of `total`
   total: number;
-  skipped: { cloud: number; big: number }; // left out: only in iCloud, or too big (over 150 MB, or past the reel's 1.5 GB)
+  // Left out: in iCloud and did not download (offline or too slow), too big (no room left in the reel's 1.5 GB), or
+  // Photos failed to hand it over (failed; absent on a job this phone did not gather).
+  skipped: { cloud: number; big: number; failed?: number };
+  // Jobs ahead of it in the worker's line while queued (0: next); null otherwise. Absent on a job not polled yet.
+  position?: number | null;
   error: string | null; // a plain reason when it failed
   reelId: string | null; // when done
   expectMs?: number; // dev tools only: how long a scripted make (devMake) says the server's part takes

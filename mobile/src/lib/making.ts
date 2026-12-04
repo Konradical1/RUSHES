@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { useStore } from '@/data/store';
 import type { Job } from '@/data/types';
-import { advance, expect, note, start, stepOf, STEPS, words, type Pace, type Scene } from './pace';
+import { advance, expect, leftOut, note, start, stepOf, STEPS, words, type Pace, type Scene } from './pace';
 
 const KEY = 'rushes.makeMs';
 const TICK = 250;
@@ -103,6 +103,7 @@ export type Making = {
   of: number; // 7
   words: string; // the line for the scene, e.g. "sending 3 of 5.", "waiting its turn.", "your reel is ready."
   note: string; // the small line under it; '' once ready or failed
+  leftOut: string; // what the phone left out and why, e.g. "1 left out: 1 didn't fit."; '' when nothing was
   fresh: boolean; // this screen saw the make start (play the hand-off); false when it opened part-way through
   ready: boolean;
   failed: boolean;
@@ -137,6 +138,7 @@ export function useMaking(): Making {
     of: STEPS.length,
     words: words(scene, job),
     note: note(scene, job),
+    leftOut: leftOut(job),
     fresh,
     ready: scene === 'ready',
     failed: scene === 'failed',

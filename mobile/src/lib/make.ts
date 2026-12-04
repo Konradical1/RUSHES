@@ -1,10 +1,14 @@
-// Making a reel: read up to MAX_ITEMS from the roll, create the job, upload each item to its presigned URL, queue it,
-// then poll every 2 s until the Dell worker has finished it. The server enforces every limit; this only stays inside them.
-import { File, Paths } from 'expo-file-system';
-import { Asset } from 'expo-media-library';
+// Making a reel: read up to MAX_ITEMS from the roll through the app's Photos module (iCloud included), create the job,
+// upload every item to its presigned URL, queue it, then poll every 2 s until the Dell worker has finished it. The
+// server enforces every limit; this only stays inside them. Once the job exists, the phone's report of what became of
+// each item it considered goes to jobs.phone, whether the make worked or not.
+import { Directory, File, Paths } from 'expo-file-system';
+import { AppState } from 'react-native';
 
+import Photos from '../../modules/photos';
 import type { Job, RollItem } from '@/data/types';
 import { isoDate, pickItems } from './rules';
+import { entry, handed, phoneReport, presetsFor, rejected, type ReportItem } from './sending';
 import { call, supabase } from './supabase';
 
 // ponytail: a copy of settings.max_items, which only the service role reads (create_job raises too_many_items past it); read it through an RPC if it starts changing
@@ -13,40 +17,54 @@ const MAX_BYTES = 150 * 1024 * 1024; // the media function signs nothing bigger
 // All of a job's items together. Mirrors the worker's MAX_BYTES in engine/worker/lib.mjs, which only refuses a bigger
 // job after the whole upload, so the phone keeps to it while picking.
 const MAX_JOB_BYTES = 1.5e9;
-const SLOW_MS = 60_000; // Photos taking longer than this to hand over one item: treat it as not on the phone
+const MIN_CLIP_BYTES = 5e6; // less room than this left in the job would cut a clip to nothing: it is 'big' instead
+const STALL_MS = 60_000; // Photos making no progress on one item (a download or an export) for this long: 'cloud'
 const POLL_MS = 2000;
 
-/** The extensions create_job accepts (and the media function has a content type for). Keep the three lists equal. */
-const EXTS = new Set(['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'mov', 'mp4', 'm4v']);
-
-type Ready = { item: RollItem; file: File; ext: string };
+type Ready = { item: RollItem; file: File; ext: string; entry: ReportItem };
 
 const finished = (s: Job['status']) => s === 'done' || s === 'failed' || s === 'canceled';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-const within = <T>(p: Promise<T>, ms: number) => Promise.race([p, sleep(ms).then((): never => { throw new Error('slow'); })]);
+const message = (e: unknown) => (typeof (e as Error)?.message === 'string' ? (e as Error).message : String(e));
+
+/** Resolves once the app is in front. */
+function active(): Promise<void> {
+  if (AppState.currentState === 'active') return Promise.resolve();
+  return new Promise((resolve) => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') return;
+      sub.remove();
+      resolve();
+    });
+  });
+}
 
 /**
- * A copy of the item in the cache to upload from: a background upload runs in another process, which cannot read
- * Photos' own files. 'cloud' when it is not on the phone (iCloud only, gone, or too slow to hand over: never waits on
- * a download), 'big' for anything over 150 MB or over the `left` bytes the job still has room for, null for a format
- * the server does not take (ProRAW .dng, GIF).
+ * Gets one item into the cache through the Photos module: a clip exported to suit the reel (edits, slow motion and
+ * Cinematic focus rendered in) and never over `left` bytes, a photo as it is. `network` lets Photos download it from
+ * iCloud. The entry says what became of it; `ready` is there when it can go.
  */
-async function prepare(item: RollItem, n: number, left: number): Promise<Ready | 'cloud' | 'big' | null> {
-  const asset = new Asset(item.id);
-  let src: File;
+async function prepare(item: RollItem, left: number, network: boolean): Promise<{ entry: ReportItem; ready?: Ready }> {
+  const d = Photos.describe(item.id);
+  const first = entry(item.kind, d);
+  const limit = Math.min(MAX_BYTES, left);
+  if (!d) return { entry: first };
+  if (item.kind === 'video' && limit < MIN_CLIP_BYTES) return { entry: { ...first, outcome: 'big' } };
+  let got;
   try {
-    if (await within(asset.getIsInCloud(), SLOW_MS)) return 'cloud';
-    src = new File(await within(asset.getUri(), SLOW_MS));
-  } catch {
-    return 'cloud';
+    // The clip is asked for 2% under the limit: AVFoundation may end a file slightly past its fileLengthLimit (its own
+    // header says so), and a clip over `limit` is left out whole.
+    got = item.kind === 'video'
+      ? await Photos.exportVideo(item.id, presetsFor(d.seconds), Math.floor(limit * 0.98), network, STALL_MS)
+      : await Photos.fetchPhoto(item.id, network, STALL_MS);
+  } catch (e) {
+    return { entry: rejected(first, (e as { code?: unknown })?.code) };
   }
-  const ext = src.extension.replace('.', '').toLowerCase();
-  if (!EXTS.has(ext)) return null;
-  // Photos go up as they are. ponytail: no on-device transcode; trim on the phone when the engine's phone-side cut lands
-  if (src.size > Math.min(MAX_BYTES, left)) return 'big';
-  const file = new File(Paths.cache, `upload-${n}.${ext}`);
-  await src.copy(file, { overwrite: true });
-  return { item, file, ext };
+  const file = new File(got.uri);
+  const done = handed(first, got, limit);
+  if (done.outcome === 'sent') return { entry: done, ready: { item, file, ext: got.ext.toLowerCase(), entry: done } };
+  file.delete();
+  return { entry: done };
 }
 
 type Update = (job: Job) => void;
@@ -57,32 +75,62 @@ type Update = (job: Job) => void;
  * the job is queued; the unqueued job is then left behind in 'uploading', which the worker never picks up.
  */
 export async function make(kind: Job['kind'], genre: string, items: RollItem[], onUpdate: Update, stopped: () => boolean): Promise<Job> {
-  let job: Job = { id: null, kind, status: 'uploading', stage: null, sent: 0, total: 0, skipped: { cloud: 0, big: 0 }, error: null, reelId: null };
+  let job: Job = { id: null, kind, status: 'uploading', stage: null, sent: 0, total: 0, skipped: { cloud: 0, big: 0, failed: 0 }, position: null, error: null, reelId: null };
   const set = (patch: Partial<Job>) => onUpdate((job = { ...job, ...patch }));
   set({});
 
+  const started = Date.now();
+  const considered: ReportItem[] = [];
   const ready: Ready[] = [];
+  let failure: string | null = null;
+  // Counts the times the app went to the background: iOS stops an export there, so an item that failed meanwhile is
+  // tried once more when the user is back.
+  let away = 0;
+  const leaving = AppState.addEventListener('change', (s) => {
+    if (s !== 'active') away++;
+  });
+  try {
+    new Directory(Paths.cache, 'rushes-send').delete(); // what a make the app was killed in left behind
+  } catch {
+    // nothing there
+  }
   try {
     // Pick, read, and pick again from what is left to stand in for anything skipped, until there are enough. Only the
     // first reel refills, from the week: a daily or a remake sends at most what the review sheet showed (the same
     // pickItems of the day), because the sheet promises nothing else leaves the phone.
     let pool = kind === 'first' ? items : pickItems(items, MAX_ITEMS);
-    let n = 0;
     let left = MAX_JOB_BYTES;
+    // ponytail: once one item could not come off iCloud (offline or too slow), the rest of this make stays off the
+    // network, so a bad connection costs one stall and not one per item.
+    let network = true;
     while (ready.length < MAX_ITEMS && pool.length) {
       const batch = pickItems(pool, MAX_ITEMS - ready.length);
       pool = pool.filter((i) => !batch.includes(i));
       for (const item of batch) {
-        const got = await prepare(item, n++, left);
-        if (got === 'cloud' || got === 'big') set({ skipped: { ...job.skipped, [got]: job.skipped[got] + 1 } });
-        else if (got) {
-          ready.push(got);
-          left -= got.file.size;
+        const before = away;
+        let got = await prepare(item, left, network);
+        if (!got.ready && away !== before && (got.entry.outcome === 'failed' || got.entry.outcome === 'cloud')) {
+          await active();
+          got = await prepare(item, left, network);
+        }
+        considered.push(got.entry);
+        const { outcome } = got.entry;
+        if (outcome === 'cloud') network = false;
+        if (outcome === 'cloud' || outcome === 'big' || outcome === 'failed') {
+          set({ skipped: { ...job.skipped, [outcome]: (job.skipped[outcome] ?? 0) + 1 } });
+        }
+        if (got.ready) {
+          ready.push(got.ready);
+          left -= got.ready.file.size;
         }
       }
     }
     if (!ready.length) {
-      throw new Error(job.skipped.cloud ? 'Those photos are only in iCloud. Open them in Photos once, then try again.' : 'Nothing to make a reel from yet.');
+      throw new Error(
+        job.skipped.cloud ? "Those clips are in iCloud and didn't download. Check your connection, then try again."
+        : job.skipped.failed ? "Photos couldn't hand those clips over. Try again."
+        : 'Nothing to make a reel from yet.',
+      );
     }
     ready.sort((a, b) => a.item.at - b.item.at);
 
@@ -95,25 +143,62 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     if (error) throw error;
     set({ id: row.id, total: ready.length });
 
-    for (const [i, r] of ready.entries()) {
-      // Signed just before each PUT: a link lasts 10 minutes, and the uploads before this one may have taken longer.
-      // ponytail: the function signs every item on each call (12 at most); ask for one n if that ever shows up
-      const { urls } = await call<{ urls: { n: number; url: string; headers: Record<string, string> }[] }>('media/upload-urls', { job_id: row.id });
-      const signed = urls?.find((u) => u.n === i + 1);
-      if (!signed) throw new Error('The server sent no upload link for a clip. Try again.');
-      // Exactly the headers the URL was signed with (type and length).
-      // ponytail: foreground session. expo-file-system 58.0.15 crashes the app when it creates its background session
-      // (it reads a main-thread-only list off the main thread), so an upload stops if the app is left for long. Each
-      // item is signed just before it goes, so coming back carries on from the next item; go back to 'background' once fixed.
-      const res = await r.file.upload(signed.url, { httpMethod: 'PUT', headers: signed.headers, sessionType: 'foreground' });
-      if (res.status < 200 || res.status >= 300) throw new Error(`An upload failed (${res.status}). Try again.`);
-      set({ sent: i + 1 });
+    // Every item goes at once on a background session, which iOS keeps sending while the app is left. A round signs
+    // every link (each good for 10 minutes); what failed, such as a link that expired while waiting its turn, goes
+    // again in the next round, once the app is in front (iOS holds back a transfer started in the background). An item
+    // already up is never sent twice. Two rounds in a row that send nothing end the make.
+    // ponytail: the function signs every item on each call (12 at most); ask for one n if that ever shows up
+    let problem = '';
+    for (let idle = 0; job.sent < ready.length; ) {
+      if (idle === 2) throw new Error(`${problem} Try again.`);
+      await active();
+      const before = job.sent;
+      // A call cut off (the app was left just as it went out, or no network) is a round that sent nothing, not the end.
+      const urls = await call<{ urls: { n: number; url: string; headers: Record<string, string> }[] }>('media/upload-urls', { job_id: row.id })
+        .then((r) => r?.urls ?? [], (e) => {
+          problem = message(e).replace(/\.?$/, '.');
+          return null;
+        });
+      if (urls) await Promise.all(ready.map(async (r, i) => {
+        if (r.entry.upload_ms != null) return;
+        const signed = urls?.find((u) => u.n === i + 1);
+        if (!signed) {
+          problem = 'The server sent no upload link for a clip.';
+          return;
+        }
+        const t = Date.now();
+        try {
+          // Exactly the headers the URL was signed with (type and length).
+          const res = await r.file.upload(signed.url, { httpMethod: 'PUT', headers: signed.headers, sessionType: 'background' });
+          if (res.status < 200 || res.status >= 300) {
+            problem = `An upload failed (${res.status}).`;
+            return;
+          }
+        } catch {
+          problem = 'An upload stopped.';
+          return;
+        }
+        r.entry.upload_ms = Date.now() - t;
+        set({ sent: job.sent + 1 });
+      }));
+      idle = job.sent === before ? idle + 1 : 0;
     }
 
-    const { error: queueError } = await supabase.rpc('queue_job', { job: row.id });
+    // The last upload may finish while the app is away, and iOS can suspend it again mid-call: then try once more
+    // when the user is back. not_uploading on that try means the first one got through.
+    let { error: queueError } = await supabase.rpc('queue_job', { job: row.id });
+    if (queueError) {
+      await active();
+      ({ error: queueError } = await supabase.rpc('queue_job', { job: row.id }));
+      if (queueError?.message === 'not_uploading') queueError = null;
+    }
     if (queueError) throw queueError;
     set({ status: 'queued' });
+  } catch (e) {
+    failure = message(e);
+    throw e;
   } finally {
+    leaving.remove();
     for (const r of ready) {
       try {
         r.file.delete(); // only our cache copy; the original stays in Photos
@@ -121,17 +206,27 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
         // already gone
       }
     }
+    // Best effort: a report that does not arrive never fails the make.
+    if (job.id) {
+      const report = phoneReport(Photos.app, Date.now() - started, failure, considered);
+      supabase.rpc('job_phone_report', { job: job.id, report }).then(() => {}, () => {});
+    }
   }
   return poll(job, onUpdate, stopped);
 }
 
-/** Polls a queued or running job every 2 s until it is done, failed or canceled, or until `stopped()` (signed out). */
+/**
+ * Polls a queued or running job every 2 s until it is done, failed or canceled, or until `stopped()` (signed out).
+ * While it is queued, `position` says how many jobs the worker takes before it.
+ */
 export async function poll(job: Job, onUpdate: Update, stopped: () => boolean): Promise<Job> {
   while (job.id && !finished(job.status) && !stopped()) {
     await sleep(POLL_MS);
     const { data } = await supabase.from('jobs').select('status, stage, error, reel_id').eq('id', job.id).maybeSingle();
     // No row or no network: ask again on the next tick.
-    if (data && !stopped()) onUpdate((job = { ...job, status: data.status, stage: data.stage, error: data.error, reelId: data.reel_id }));
+    if (!data || stopped()) continue;
+    const ahead = data.status === 'queued' ? (await supabase.rpc('job_position', { job: job.id })).data : null;
+    onUpdate((job = { ...job, status: data.status, stage: data.stage, error: data.error, reelId: data.reel_id, position: typeof ahead === 'number' ? ahead : null }));
   }
   return job;
 }

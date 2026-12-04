@@ -6,7 +6,7 @@ Logins, every row, the access rules, and two Edge Functions. The contract is [th
 |---|---|
 | `migrations/20261201000000_init.sql` | Tables, RLS, views, RPCs, the comment word filter, and seeds: the limits in `settings` and the eight styles in `genres` |
 | `migrations/20261204000000_testflight.sql` | `jobs.phone` and `job_phone_report`, `job_position`, a `claim_job` several workers can call at once, the daily cap at $25 |
-| `migrations/20261204000001_cheaper.sql` | The daily cap at $7 and a queued job's estimate at 2 cents an item |
+| `migrations/20261204000003_cheaper.sql` | The daily cap at $7 and a queued job's estimate at 2 cents an item |
 | `functions/media` | Presigned upload URLs for a job, presigned download URLs for reels |
 | `functions/account` | Keeps the Sign in with Apple token; deletes an account and its media |
 | `functions/_shared/s3.ts` | Presign, list and delete on the media bucket |

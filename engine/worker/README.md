@@ -1,6 +1,6 @@
 # RUSHES worker
 
-Takes reel jobs from Supabase, `WORKER_JOBS` at a time (default 2), and makes them with the engine. Nothing listens on the machine: each free slot asks `claim_job` every 5 s.
+Takes reel jobs from Supabase, `WORKER_JOBS` at a time (default 2), and makes them with the engine. Nothing listens on the machine: each free slot asks `claim_job` every second (`RUSHES_POLL_MS`).
 
 For each job it downloads the raw clips to `worker/jobs/{job_id}/media/` (each file dated by when it was taken), runs `node rushes.mjs make ... --clean`, grabs a poster frame 1 s in, uploads `reels/{user_id}/{reel_id}.mp4` and `.jpg`, calls `finish_job`, then deletes the job folder, the `out/` files and the job's `raw/` objects. The `cache/desc` and `cache/tts` files written while jobs run go when the last running job finishes (jobs side by side share these folders, and one job's render may read a line another just spoke); older ones stay. The notes on a job's items are not in `cache/desc`: each person has a notes folder, `cache/notes/{user_id}` (`RUSHES_NOTES` for the engine, where a clip is filed by when it was taken and how long it is, since the phone exports it anew each time), so a second try or a remake of the day's roll pays for the story only. Notes older than a day are deleted after every job and once an hour; they hold what the items show and what was said in them, never the files. A failed job gets a short message for the app and counts its spend (the engine's report, or the `settings` estimate once the engine has started); its raw clips stay for the second try and go once it has failed for good. On start it adds every engine style to `genres` (new ones get the table's default colour and no line; nothing set in the dashboard is overwritten) and deletes job folders older than a day.
 
@@ -25,6 +25,7 @@ Each is on by default, and its off value runs the code that was there before. Se
 | Name | Default | Off restores |
 |---|---|---|
 | `RUSHES_DOWNLOAD_POOL` | 4 files at once, biggest first | 1 or 0: one file at a time, in item order |
+| `RUSHES_POLL_MS` | 1000: an idle slot asks `claim_job` every second (never under 250) | 0 or 5000: every 5 s, so a queued job waited 2.5 s on average |
 
 ### Choosing WORKER_JOBS
 

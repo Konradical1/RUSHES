@@ -340,8 +340,11 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
 }
 
 // The worker loop: `jobs` slots side by side, each asking claim_job for a job, making it and asking again at once. With nothing queued a
-// slot asks again in 5 s; while Supabase cannot be reached it waits 10, 20, 40, then 60 s. Once signal aborts (Ctrl+C) every running job
-// goes back in the queue (handleJob), waiting slots stop waiting, and serve returns when all of them are done.
+// slot asks again in RUSHES_POLL_MS (1 s; 0 is the old 5 s, which left a queued job waiting 2.5 s on average); while Supabase cannot be
+// reached it waits 10, 20, 40, then 60 s. Once signal aborts (Ctrl+C) every running job goes back in the queue (handleJob), waiting slots
+// stop waiting, and serve returns when all of them are done.
+// ponytail: two slots polling every second is ~170,000 claim_job calls a day; Realtime on jobs would push instead if that ever counts.
+const pollMs = () => Math.max(250, speed('RUSHES_POLL_MS', 1000) || 5000); // never under 250 ms, so a typo cannot flood Supabase
 export async function serve({ jobs = 1, worker, signal, log = console.log, ...deps }) {
   const mine = new Set(); // claim_job hands a job out again after 10 minutes: one still being made here is not made twice side by side
   const slot = async () => {
@@ -360,7 +363,7 @@ export async function serve({ jobs = 1, worker, signal, log = console.log, ...de
         fails++;
         console.error(JSON.stringify({ error: String(e?.message ?? e).slice(0, 200), retry_in_s: backoff(fails) / 1000 }));
       }
-      await delay(fails ? backoff(fails) : 5000, null, { signal }).catch(() => {});
+      await delay(fails ? backoff(fails) : pollMs(), null, { signal }).catch(() => {});
     }
   };
   dropNotes(deps.engine);

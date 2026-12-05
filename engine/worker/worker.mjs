@@ -3,7 +3,7 @@
 //
 //   node worker/worker.mjs        (from engine/)
 //
-// Nothing listens here: it asks claim_job every 5 s, which also keeps a free Supabase project from pausing.
+// Nothing listens here: it asks claim_job every second (RUSHES_POLL_MS), which also keeps a free Supabase project from pausing.
 // WORKER_JOBS (default 2) jobs are made side by side; the README says how to choose it.
 import path from 'node:path';
 import os from 'node:os';

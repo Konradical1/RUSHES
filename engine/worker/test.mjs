@@ -460,9 +460,21 @@ test('serve makes WORKER_JOBS jobs side by side, and Ctrl+C puts every running o
   assert.equal(db.calls.some(c => c.rpc === 'finish_job'), false);
   assert.deepEqual(await readdir(path.join(engine, 'worker', 'jobs')), []);
 
-  // Nothing queued: a stop ends the 5 s wait at once.
+  // Nothing queued: a stop ends the wait at once.
   const idle = new AbortController(), t1 = Date.now();
   setTimeout(() => idle.abort(), 50);
   await serve({ db, s3: fakeS3().s3, run, engine, worker: 'w', jobs: 2, signal: idle.signal, log: () => {} });
   assert.ok(Date.now() - t1 < 1000);
+});
+
+test('an idle slot asks claim_job every RUSHES_POLL_MS (1 s; 0 is the old 5 s)', async t => {
+  for (const [poll, asks] of [[undefined, 2], ['0', 1]]) { // in 1.5 s: at 0 and 1 s, or only at 0
+    if (poll) withEnv(t, { RUSHES_POLL_MS: poll });
+    const db = fakeDb(), ac = new AbortController();
+    const done = serve({ db, engine: path.join(os.tmpdir(), 'rushes-no-engine'), worker: 'w', jobs: 1, signal: ac.signal, log: () => {} });
+    await sleep(1500);
+    ac.abort();
+    await done;
+    assert.equal(db.calls.filter(c => c.rpc === 'claim_job').length, asks, `RUSHES_POLL_MS=${poll}`);
+  }
 });

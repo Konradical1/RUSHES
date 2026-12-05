@@ -257,6 +257,7 @@ Each speed-up sits behind its own switch, on by default. Set it to `0` (in `.env
 | Switch | Default | Off (`=0`) restores |
 |---|---|---|
 | `RUSHES_DESCRIBE_WARM` | on | the first new item described alone while the rest wait for its whole note. On: one call of a single token stores the describer's rules in the prompt cache, then every new item goes at once (at most 24) and reads them |
+| `RUSHES_PIPELINE` | on | ingest of the whole roll in time order, then describe. On: ingest takes the longest clips first; once every file is read, an item without notes starts the warm-up above; each clip is described the moment its own ingest ends (never a photo, never a roll the shortlist ranks or one over 60 items: those wait as before). The notes and their requests are the same. Needs `RUSHES_DESCRIBE_WARM`: without it only the longest-first order stays |
 
 ## Cost per reel, measured 2026-12-01
 

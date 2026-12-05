@@ -393,6 +393,13 @@ export function duplicates(items) {
   }
   return out;
 }
+// The clips that can never turn out duplicates, once the files are read: a clip is only ever left out as the second copy of a file (a burst
+// is photos, and needs its neighbours' looks). So ingest can hand these on as soon as they are done (RUSHES_PIPELINE).
+export function settled(items) {
+  const first = new Map();
+  for (const it of [...items].sort((a, b) => a.epoch - b.epoch)) if (!first.has(it.hash)) first.set(it.hash, it);
+  return new Set(items.filter(it => it.kind === 'video' && first.get(it.hash) === it));
+}
 
 const km = (a, b) => {
   const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
@@ -420,7 +427,8 @@ export function labelPlaces(items) {
   for (const it of items) delete it.gps; // coordinates stop here
 }
 
-export async function ingest(folder, workDir) {
+// probed(items): every file read, ids given, nothing decoded yet. clip(item): a clip that is done and will stay in the roll (see settled).
+export async function ingest(folder, workDir, { probed, clip } = {}) {
   const dir = path.join(workDir, 'frames');
   await rm(dir, { recursive: true, force: true }); // never show the AI a frame left over from an earlier run
   await mkdir(dir, { recursive: true });
@@ -449,8 +457,13 @@ export async function ingest(folder, workDir) {
   });
   let items = found.filter(Boolean).sort((a, b) => a.epoch - b.epoch);
   items.forEach((it, i) => { it.id = `c${pad(i + 1)}`; });
-  await pool(items, 6, async it => {
+  probed?.(items);
+  // RUSHES_PIPELINE (on unless 0): the longest clips go in first, so the one that takes longest does not start last, and each clip is handed
+  // on the moment it is done. The items keep their time order (and their ids). Off: in time order, and nothing is handed on.
+  const pipe = process.env.RUSHES_PIPELINE !== '0', early = pipe && clip ? settled(items) : new Set();
+  await pool(pipe ? [...items].sort((a, b) => b.dur - a.dur) : items, 6, async it => {
     try { await grab(it, dir); } catch (e) { it.bad = `could not be decoded (${e.message.split('\n')[0].slice(0, 140)})`; }
+    if (early.has(it) && !it.bad) clip(it);
   });
   for (const it of items) if (it.bad) skipped.push({ name: it.name, why: it.bad });
   items = items.filter(it => !it.bad);

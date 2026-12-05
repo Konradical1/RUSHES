@@ -21,7 +21,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { timer, ffmpeg } from './lib/ff.mjs';
 import { ingest } from './lib/ingest.mjs';
-import { describe, shortlist, SHORTLIST, story, spend, facts, MODELS } from './lib/ai.mjs';
+import { describe, shortlist, SHORTLIST, SHORTLIST_OVER, story, spend, facts, MODELS, noteFile, warmDescribe, WARM } from './lib/ai.mjs';
 import { beatOf } from './lib/beat.mjs';
 import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, fishOf, voiceUse, voiceUsd } from './lib/voice.mjs';
 import { timeline, cut, render } from './lib/render.mjs';
@@ -133,9 +133,26 @@ if (flag('voice')) {
   style.voice = { ...style.voice, fish: { id: flag('voice'), speed: 1 }, safeFish: { id: flag('voice'), speed: 1 } };
 }
 
+// THE PIPELINE (RUSHES_PIPELINE, on unless 0, and only with RUSHES_DESCRIBE_WARM): describe does not wait for the whole roll. Once ingest has
+// read every file, an item without notes starts the describe warm-up (lib/ai.mjs), and each clip is described the moment its own ingest
+// ends (lib/ingest.mjs takes the longest first). A note is made from its item alone, so the requests are the ones sent after ingest.
+// Only where nothing can drop or outrank the clip any more: never a photo (a burst copy is known once its neighbours are in), never a roll of
+// over 60 items (thinned below) or over SHORTLIST_OVER without a saved plan (ranked first: there only the warm-up starts early). The thinning,
+// the shortlist, findHands and finishNotes still wait for every item. Off: ingest, then describe, as before.
+const notes = { cacheDir: process.env.RUSHES_NOTES || path.join(here, 'cache', 'desc'), fresh: has('fresh') };
+const early = new Map(); // clip -> its describe(), started during ingest
+let soon = false;
+const pipe = process.env.RUSHES_PIPELINE !== '0' && WARM() && cmd !== 'cast' ? {
+  probed: all => {
+    soon = all.length <= 60 && (!!flag('plan') || all.length <= SHORTLIST_OVER);
+    Promise.all(all.map(it => notes.fresh || access(noteFile(notes.cacheDir, it)).then(() => false, () => true))).then(need => { if (need.includes(true)) warmDescribe(); });
+  },
+  clip: it => { if (soon) early.set(it, describe([it], notes).catch(e => { console.log(`describe: ${it.id} is described after ingest instead (${String(e?.message ?? e).split('\n')[0]})`); return null; })); },
+} : undefined;
+
 const t = timer();
 console.log('@stage ingest'); // one line as each stage starts: the worker shows it as the job's progress
-let { items, skipped } = await ingest(folder, work);
+let { items, skipped } = await ingest(folder, work, pipe);
 // Who is who: only when asked for (opt-in), on the phone. The face numbers never leave castRoll; items get `people` (['p1']).
 const roster = cmd === 'cast' || tags ? await castRoll(items, work, { anchors }) : null;
 t.mark('ingest');
@@ -164,9 +181,9 @@ if (!bed && !flag('music')) { const b = pickBed(beds[style.bed], `${name}|${item
 
 // Only the best items of a big roll are studied (THE SHORTLIST in lib/ai.mjs); the others are listed in skipped as outranked.
 // A saved plan names its items, so nothing is left out for one.
-const notes = { cacheDir: process.env.RUSHES_NOTES || path.join(here, 'cache', 'desc'), fresh: has('fresh') };
 const short = flag('plan') ? { keep: items, rest: [] } : await shortlist(items, notes);
-let { cached } = await describe(short.keep, notes);
+let { cached } = await describe(short.keep.filter(it => !early.has(it)), notes); // while the clips begun during ingest go on
+for (const [it, p] of early) cached += ((await p) ?? await describe([it], notes)).cached; // one whose early call broke is described now
 // Where some turned out sensitive or could not be described, the next best are studied until SHORTLIST are usable (a remake finds
 // those notes too, so it studies nothing).
 const more = short.rest.splice(0, Math.max(0, SHORTLIST - short.keep.filter(i => i.desc && !i.desc.sensitive).length));

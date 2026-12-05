@@ -1020,10 +1020,26 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   refuse = true;
   assert.deepEqual([(await run(MODELS.opus, '1')).map(b => b.max_tokens), most], [[1, 4000, 4000, 4000], 2], 'a failed warm-up: the first note alone, then the rest');
   assert.deepEqual([(await run(MODELS.haiku, '0')).map(b => b.max_tokens), most], [[4000, 4000, 4000], 2], 'switched off: as before');
+  // the pipeline asks for one item at a time, as each ingest ends: the same note requests as for the whole roll at once
+  const whole = (await run(MODELS.sonnet, '1')).map(b => JSON.stringify(b)).sort();
+  seen = [];
+  for (const one of roll(3)) await describe([one], { cacheDir: dir, fresh: true });
+  assert.deepEqual(seen.map(b => JSON.stringify(b)).sort(), whole, 'one item at a time: the same requests, and no second warm-up');
   globalThis.fetch = realFetch;
   delete process.env.RUSHES_DESCRIBE_WARM;
   if (hadKey) process.env.ANTHROPIC_API_KEY = oldKey; else delete process.env.ANTHROPIC_API_KEY;
   await rm(dir, { recursive: true, force: true });
+}
+
+// speed, the pipeline: the clips ingest hands on before the roll is in are never ones duplicates() leaves out (only a second copy of a file
+// can be a clip; a burst is photos, and a photo always waits)
+{
+  const { settled, duplicates } = await import('./lib/ingest.mjs');
+  const it = (name, kind, hash, epoch) => ({ name, kind, hash, epoch, origin: 'camera', taken: '2026-12-01T10:00', look: '0'.repeat(16) });
+  const roll = [it('e', 'video', 'y', 5), it('a', 'video', 'x', 1), it('b', 'video', 'x', 2), it('c', 'photo', 'p', 3), it('d', 'photo', 'q', 4), it('f', 'video', 'p', 6)];
+  const early = [...settled(roll)], dropped = duplicates(roll).map(d => d.item);
+  assert.deepEqual(early.map(i => i.name).sort(), ['a', 'e']);
+  assert.deepEqual(early.filter(i => dropped.includes(i)), []);
 }
 
 console.log('ok');

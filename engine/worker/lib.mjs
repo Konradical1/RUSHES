@@ -140,6 +140,8 @@ export const userSafeError = err => SAFE.find(([re]) => re.test(String(err?.mess
 
 // The engine prints one row per stage ("story   30327  server, AI") when it is done; the job's stage follows them.
 export const stageFromLine = line => /^(ingest|describe|story|voice|cut|render)\s+\d+\s/.exec(String(line))?.[1] ?? null;
+// A newer engine also prints "@stage <name>" as each stage starts, so the app can follow the run instead of reading "ingest" throughout.
+export const stageAt = line => /^@stage (ingest|describe|story|voice|cut|render)\s*$/.exec(String(line))?.[1] ?? null;
 
 // Runs a program without a shell. Resolves when it exits 0, otherwise rejects with its last stderr line.
 export function run(cmd, args, { cwd, signal, timeout = 300_000, onLine, env } = {}) {
@@ -265,7 +267,11 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     probing = pool(items, 4, it => probe(path.join(media, `${nn(it)}.${it.ext}`)).then(p => factsOf(p, it.kind), () => null));
 
     await setStage('ingest');
-    let stage = 'ingest';
+    let stage = 'ingest', live = false, writes = Promise.resolve();
+    // RUSHES_LIVE_STAGE: each "@stage" line is written as it comes, one write after another so two stages a moment apart land in order,
+    // and nothing waits for them (setStage never rejects). Once one came, the table rows at the end are not written: they would take
+    // the stage back to ingest. An engine that prints no "@stage" line, or 0 here, keeps the table rows as before.
+    const liveStage = speed('RUSHES_LIVE_STAGE', 1) > 0;
     await shared.cleaning; // the last stretch's cache files are gone before this engine run can reuse one of them
     // h264_nvenc: a GeForce card opens only a few encoder sessions at once, the engine's cut alone opens up to four, and its render has
     // no software fallback. So one job at a time encodes on the GPU and the others on the CPU (the engine reads RUSHES_VENC; the
@@ -277,7 +283,11 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     try {
       await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent.data ?? [] }), {
         cwd: engine, signal, timeout: 300_000, env: { ...process.env, RUSHES_NOTES: notesDir(engine, job.user_id), ...(venc === 'h264_nvenc' && !gpu ? { RUSHES_VENC: 'libx264' } : {}) },
-        onLine: l => { const s = stageFromLine(l); if (s && s !== stage) setStage(stage = s); },
+        onLine: l => {
+          const at = liveStage && stageAt(l);
+          if (at) { live = true; if (at !== stage) { stage = at; writes = writes.then(() => setStage(at)); } return; }
+          const s = stageFromLine(l); if (!live && s && s !== stage) setStage(stage = s);
+        },
       });
     } finally {
       if (gpu) shared.gpu = false;

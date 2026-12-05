@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import { access, mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
-import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, run, handleJob, serve, factsOf, skippedFrom, sleep } from './lib.mjs';
+import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, stageAt, run, handleJob, serve, factsOf, skippedFrom, sleep } from './lib.mjs';
 
 const REPORT = {
   out: '/Users/someone/engine/out/x-quandale-arrest.mp4', style: 'quandale', sub: 'arrest', title: ' Quandale Arrest ', seconds: 14.48, usd: 0.45307,
@@ -65,6 +65,9 @@ test('stageFromLine reads only the engine stage rows', () => {
   assert.equal(stageFromLine('describe  9964  server, AI'), 'describe');
   assert.equal(stageFromLine('render   58617  server'), 'render');
   for (const l of ['stage       ms  where', 'story drafts: 2, rule check clean', 'total   129712', '  1.5s peter: hi', '', undefined]) assert.equal(stageFromLine(l), null);
+  assert.equal(stageAt('@stage describe'), 'describe');
+  for (const l of ['@stage', '@stage upload', 'say @stage story', '@stage story now', 'story   300  server, AI', undefined]) assert.equal(stageAt(l), null);
+  assert.equal(stageFromLine('@stage ingest'), null);
 });
 
 test('run reads stdout lines, fails with the last stderr line, and times out', async () => {
@@ -76,7 +79,8 @@ test('run reads stdout lines, fails with the last stderr line, and times out', a
 });
 
 // The fakes. Every query on the fake client is recorded and answered from `tables`; jobs rows answer with `status`.
-function fakeDb(tables = {}, status = 'queued') {
+// A write of the stage `failStage` to jobs fails.
+function fakeDb(tables = {}, status = 'queued', { failStage } = {}) {
   const calls = [];
   const from = table => {
     const q = { table, ops: [] };
@@ -84,6 +88,7 @@ function fakeDb(tables = {}, status = 'queued') {
       get: (_, k) => k === 'then'
         ? (res, rej) => {
           calls.push(q);
+          if (table === 'jobs' && q.ops.some(([op, v]) => op === 'update' && v?.stage === failStage)) return Promise.reject(new Error('down')).then(res, rej);
           const data = table === 'jobs' ? [{ status }] : tables[table] ?? [];
           return Promise.resolve({ data: q.ops.some(([op]) => op === 'maybeSingle') ? data[0] ?? null : data, error: null }).then(res, rej);
         }
@@ -104,8 +109,9 @@ function fakeS3() {
   return { s3, log };
 }
 
-// Stands in for `node rushes.mjs make` (writes a report, its plan and an mp4 to out/) and for ffmpeg (writes the poster).
-function fakeRun(engine, { fail, report } = {}) {
+// Stands in for `node rushes.mjs make` (prints `lines`, writes a report, its plan and an mp4 to out/) and for ffmpeg (writes the poster).
+const TABLE = ['ingest     120  phone', 'describe   300  server, AI', 'render      50  server']; // the stage rows an engine prints at its end
+function fakeRun(engine, { fail, report, lines = TABLE } = {}) {
   const ran = [];
   const run = async (cmd, args, opts) => {
     ran.push({ cmd, args, opts });
@@ -113,7 +119,7 @@ function fakeRun(engine, { fail, report } = {}) {
     if (fail) throw new Error(fail);
     const media = args[2], name = args[args.indexOf('--name') + 1];
     ran.media = await Promise.all((await readdir(media)).sort().map(async f => [f, (await stat(path.join(media, f))).mtime.toISOString()]));
-    for (const l of ['ingest     120  phone', 'describe   300  server, AI', 'render      50  server']) opts.onLine(l);
+    for (const l of lines) opts.onLine(l);
     await writeFile(path.join(engine, 'out', `${name}-recap-cut.json`), JSON.stringify({ ...REPORT, out: path.join(engine, 'out', 'x.mp4'), style: 'recap', sub: 'cut', ...report }));
     await writeFile(path.join(engine, 'out', `${name}-recap-cut.plan.json`), JSON.stringify({ sub: 'cut', beats: [] })); // not the report
     await writeFile(path.join(engine, 'out', `${name}-recap-cut.mp4`), 'mp4');
@@ -267,6 +273,20 @@ const withEnv = (t, vars) => {
   Object.assign(process.env, vars);
   t.after(() => { for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
 };
+
+test('the job\'s stage follows the engine\'s "@stage" lines as they come, and a failed stage write fails nothing', async t => {
+  const live = ['ingest', 'describe', 'story', 'voice', 'cut', 'render'].map(s => `@stage ${s}`);
+  const written = db => db.calls.flatMap(c => (c.ops ?? []).filter(([op, v]) => op === 'update' && 'stage' in v).map(([, v]) => v.stage));
+  withEnv(t, { RUSHES_LIVE_STAGE: '1' });
+  for (const [on, expect] of [['1', ['download', 'ingest', 'describe', 'story', 'voice', 'cut', 'render', 'upload']], ['0', ['download', 'ingest', 'describe', 'render', 'upload']]]) {
+    process.env.RUSHES_LIVE_STAGE = on;
+    const engine = await tmpEngine(t), db = fakeDb({ genres: [{ id: 'recap' }] }, 'queued', { failStage: 'story' });
+    const { run } = fakeRun(engine, { lines: [...live, 'some other line', ...TABLE] }); // the table rows still come at the end
+    assert.equal((await handleJob({ ...JOB, genre: 'recap' }, { db, s3: fakeS3().s3, run, engine })).ok, true);
+    await sleep(5); // the last writes are not waited for
+    assert.deepEqual(written(db), expect, `RUSHES_LIVE_STAGE=${on}`);
+  }
+});
 
 test('handleJob downloads RUSHES_DOWNLOAD_POOL files at once, biggest first, each whole and dated; 1 is one at a time', async t => {
   const three = { ...JOB, genre: 'recap', items: [...JOB.items, { n: 2, ext: 'mp4', kind: 'video', taken_at: '2026-12-01T18:00:00.000Z', bytes: 1500 }] };

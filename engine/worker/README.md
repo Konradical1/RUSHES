@@ -27,6 +27,7 @@ Each is on by default, and its off value runs the code that was there before. Se
 | `RUSHES_DOWNLOAD_POOL` | 4 files at once, biggest first | 1 or 0: one file at a time, in item order |
 | `RUSHES_POLL_MS` | 1000: an idle slot asks `claim_job` every second (never under 250) | 0 or 5000: every 5 s, so a queued job waited 2.5 s on average |
 | `RUSHES_LIVE_STAGE` | 1: `jobs.stage` follows the engine's `@stage` lines as each stage starts | 0: only the engine's stage table at its end moves it, so the app shows `ingest` for most of the run |
+| `RUSHES_PUT_POOL` | 2: the reel and its poster upload at the same time; one that fails is sent again alone | 1 or 0: the reel, then the poster, and a failed one fails the job |
 
 ### Choosing WORKER_JOBS
 

@@ -288,6 +288,23 @@ test('the job\'s stage follows the engine\'s "@stage" lines as they come, and a 
   }
 });
 
+test('the reel and its poster go up at the same time (RUSHES_PUT_POOL), one that fails goes up again alone, and 1 is one at a time', async t => {
+  withEnv(t, { RUSHES_PUT_POOL: '2' });
+  for (const [pool, most, fails, ok] of [['2', 2, 0, true], ['2', 2, 1, true], ['2', 2, 9, false], ['1', 1, 0, true]]) {
+    process.env.RUSHES_PUT_POOL = pool;
+    const engine = await tmpEngine(t), db = fakeDb({ genres: [{ id: 'recap' }] }, 'failed'), { s3, log } = fakeS3(), { run } = fakeRun(engine);
+    let now = 0, peak = 0, left = fails;
+    s3.put = async (key, file, type) => {
+      log.put.push(type); peak = Math.max(peak, ++now); await sleep(20); await stat(file); now--;
+      if (type === 'image/jpeg' && left-- > 0) throw new Error('storage answered 500');
+    };
+    assert.equal((await handleJob({ ...JOB, genre: 'recap' }, { db, s3, run, engine })).ok, ok, `${pool} ${fails}`);
+    assert.equal(peak, most);
+    assert.deepEqual(log.put, ['video/mp4', 'image/jpeg', ...(fails ? ['image/jpeg'] : [])]);
+    await gone(path.join(engine, 'worker', 'jobs', JOB.id));
+  }
+});
+
 test('handleJob downloads RUSHES_DOWNLOAD_POOL files at once, biggest first, each whole and dated; 1 is one at a time', async t => {
   const three = { ...JOB, genre: 'recap', items: [...JOB.items, { n: 2, ext: 'mp4', kind: 'video', taken_at: '2026-12-01T18:00:00.000Z', bytes: 1500 }] };
   for (const [lanes, most, order] of [[undefined, 3, ['01.mov', '02.mp4', '00.jpg']], ['1', 1, ['00.jpg', '01.mov', '02.mp4']]]) {

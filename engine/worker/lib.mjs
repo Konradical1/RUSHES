@@ -326,8 +326,20 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
       id, genre, variant: report.variant, title: report.title, seconds: report.seconds,
       video_key: `reels/${job.user_id}/${id}.mp4`, poster_key: `reels/${job.user_id}/${id}.jpg`, music_credit: report.music_credit,
     };
-    await s3.put(reel.video_key, mp4, 'video/mp4');
-    await s3.put(reel.poster_key, jpg, 'image/jpeg');
+    if (speed('RUSHES_PUT_POOL', 2) <= 1) {
+      await s3.put(reel.video_key, mp4, 'video/mp4');
+      await s3.put(reel.poster_key, jpg, 'image/jpeg');
+    } else {
+      // RUSHES_PUT_POOL: the reel and its poster go up at the same time. One that fails goes up again on its own, as before, once the
+      // other is done (a file still being read cannot be deleted on Windows); failing again fails the job as before.
+      const puts = [[reel.video_key, mp4, 'video/mp4'], [reel.poster_key, jpg, 'image/jpeg']];
+      const got = await Promise.allSettled(puts.map(p => s3.put(...p)));
+      for (const [k, g] of got.entries()) {
+        if (g.status === 'fulfilled') continue;
+        console.error(JSON.stringify({ job: job.id, fallback: 'an upload failed alongside the other, sending it alone' }));
+        await s3.put(...puts[k]);
+      }
+    }
     stages.upload_ms = Date.now() - ts; // the poster frame and both uploads
     await finish({ ok: true, reel, error: null, usd: report.usd, report: await reportOf() });
     await dropRaw();

@@ -996,7 +996,7 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
 // speed, the describe warm-up (a stand-in for the API, no network): one request that is a note's own but for its content and max_tokens 1,
 // then every new item at once. When the warm-up fails, or with RUSHES_DESCRIBE_WARM=0, the first item goes alone as before.
 {
-  const { describe, MODELS, describeCalls } = await import('./lib/ai.mjs');
+  const { describe, MODELS, describeCalls, warmDescribe, notesWanted } = await import('./lib/ai.mjs');
   const note = JSON.stringify({ kind: 'photo', mirrored: 'no', visible_text: '', unreadable_text: '', said_in_chat: [], redact: [], heard_names: [], people: '', people_count: 0, filming: 'cannot_tell', filming_evidence: '', setting_evidence: '', setting: '', setting_sure: false, moments: [], faces: [], filter: false, censor: [], clip_music: 'none', clip_music_why: '', main_subject: 'a cup', summary: 'a cup', details: [], incidental: [], cannot_tell: [], comedy: '', funny: { face: 0, action: 0, staged: 0, text: 0, sound: 0 }, funny_why: '', best_start: 0, sensitive: false, sensitive_why: '' });
   const realFetch = globalThis.fetch, hadKey = 'ANTHROPIC_API_KEY' in process.env, oldKey = process.env.ANTHROPIC_API_KEY;
   process.env.ANTHROPIC_API_KEY = 'test';
@@ -1025,6 +1025,13 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   refuse = true;
   assert.deepEqual([(await run(MODELS.opus, '1')).map(b => b.max_tokens), most], [[1, 4000, 4000, 4000], 2], 'a failed warm-up: the first note alone, then the rest');
   assert.deepEqual([(await run(MODELS.haiku, '0')).map(b => b.max_tokens), most], [[4000, 4000, 4000], 2], 'switched off: as before');
+  // the pipeline's clips, each its own describe(), after a failed warm-up: the first note still goes alone and the others wait for it
+  process.env.RUSHES_DESCRIBE_WARM = '1'; seen = []; most = 0;
+  await warmDescribe(MODELS.haiku);
+  await Promise.all(roll(3).map(one => describe([one], { cacheDir: dir, fresh: true, model: MODELS.haiku })));
+  assert.deepEqual([seen.map(b => b.max_tokens), most], [[1, 4000, 4000, 4000], 2], 'not three notes at once, each storing the rules');
+  // the warm-up starts during ingest only when a note will be asked for: never for a remake whose shortlist is already described
+  assert.deepEqual([notesWanted(0, 5, false), notesWanted(3, 10, true), notesWanted(3, 10, false), notesWanted(3, 9, true), notesWanted(20, 0, true)], [false, false, true, true, true]);
   // the pipeline asks for one item at a time, as each ingest ends: the same note requests as for the whole roll at once
   const whole = (await run(MODELS.sonnet, '1')).map(b => JSON.stringify(b)).sort();
   seen = [];

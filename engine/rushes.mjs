@@ -21,7 +21,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { timer, ffmpeg } from './lib/ff.mjs';
 import { ingest } from './lib/ingest.mjs';
-import { describe, shortlist, SHORTLIST, SHORTLIST_OVER, story, spend, facts, MODELS, noteFile, warmDescribe, WARM, describeCalls } from './lib/ai.mjs';
+import { describe, shortlist, SHORTLIST, SHORTLIST_OVER, notesWanted, story, spend, facts, MODELS, noteFile, warmDescribe, WARM, describeCalls } from './lib/ai.mjs';
 import { beatOf } from './lib/beat.mjs';
 import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, fishOf, voiceUse, voiceUsd } from './lib/voice.mjs';
 import { timeline, cut, render } from './lib/render.mjs';
@@ -134,7 +134,7 @@ if (flag('voice')) {
 }
 
 // THE PIPELINE (RUSHES_PIPELINE, on unless 0, and only with RUSHES_DESCRIBE_WARM): describe does not wait for the whole roll. Once ingest has
-// read every file, an item without notes starts the describe warm-up (lib/ai.mjs), and each clip is described the moment its own ingest
+// read every file, an item that will need notes starts the describe warm-up (lib/ai.mjs notesWanted), and each clip is described the moment its own ingest
 // ends (lib/ingest.mjs takes the longest first). A note is made from its item alone, so the requests are the ones sent after ingest.
 // Only where nothing can drop or outrank the clip any more: never a photo (a burst copy is known once its neighbours are in), never a roll of
 // over 60 items (thinned below) or over SHORTLIST_OVER without a saved plan (ranked first: there only the warm-up starts early). The thinning,
@@ -145,7 +145,7 @@ let soon = false;
 const pipe = process.env.RUSHES_PIPELINE !== '0' && WARM() && cmd !== 'cast' ? {
   probed: all => {
     soon = all.length <= 60 && (!!flag('plan') || all.length <= SHORTLIST_OVER);
-    Promise.all(all.map(it => notes.fresh || access(noteFile(notes.cacheDir, it)).then(() => false, () => true))).then(need => { if (need.includes(true)) warmDescribe(); });
+    Promise.all(all.map(it => notes.fresh || access(noteFile(notes.cacheDir, it)).then(() => false, () => true))).then(need => { if (notesWanted(need.filter(Boolean).length, need.filter(x => !x).length, !flag('plan') && all.length > SHORTLIST_OVER)) warmDescribe(); });
   },
   clip: it => { if (soon) early.set(it, describe([it], notes).catch(e => { console.log(`describe: ${it.id} is described after ingest instead (${String(e?.message ?? e).split('\n')[0]})`); return null; })); },
 } : undefined;

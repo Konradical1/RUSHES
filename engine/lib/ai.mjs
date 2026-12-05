@@ -329,6 +329,7 @@ const counted = (t0, u) => {
   c.cache_reads += u?.cache_read_input_tokens ?? 0; c.cache_writes += u?.cache_creation_input_tokens ?? 0; c.out_tokens += u?.output_tokens ?? 0;
 };
 const warming = new Map(); // model -> Promise<boolean>: one warm-up a run, however often describe() is called
+const alone = new Map(); // model -> the run's first note when it went without a warm-up, which the notes asked for meanwhile wait for
 export function warmDescribe(model = DESCRIBER()) {
   const t0 = performance.now();
   if (!warming.has(model)) warming.set(model, ask('describe', { ...DESC_ASK, model, content: [{ type: 'text', text: 'warmup' }], max_tokens: 1, raw: true })
@@ -391,7 +392,13 @@ export async function describe(items, { cacheDir, fresh = false, model = DESCRIB
   await pool(items, 16, one(false));
   // Stored by the warm-up: every new item at once (24 is the most a roll can have). A single item warms nothing up unless that has started.
   if (todo.length && WARM() && (todo.length > 1 || warming.has(model)) && await warmDescribe(model)) await pool(todo, 24, one(true));
-  else {
+  else if (todo.length && WARM()) {
+    // No warm-up: one note goes first as below, and describe() calls running at the same time (the pipeline's clips, each its own call)
+    // wait for that one too, instead of each going first and paying to store the rules.
+    const first = alone.get(model) ?? alone.set(model, pool(todo.splice(0, 1), 1, one(true))).get(model);
+    await first;
+    await pool(todo, 16, one(true));
+  } else {
     // The rules are the same for every item and Anthropic keeps them for a few minutes once sent: one call goes first, so the rest
     // read them at a tenth of the price instead of all paying to store them at once.
     await pool(todo.slice(0, 1), 1, one(true));
@@ -472,6 +479,9 @@ const SPINE = { thin: 2, short: 3, full: 4 }; // the most items a reel tells its
 // ponytail: the ranker sees 384 px and no notes, so it can pass over an item whose joke is in small print. Raise SHORTLIST if good
 // items turn out to be left behind.
 export const SHORTLIST = 10, SHORTLIST_OVER = 12;
+// Will a note be asked for? Not when none is missing, nor on a roll shortlist() ranks when SHORTLIST of its items have notes already: it
+// keeps just those (a remake). rushes.mjs starts the describe warm-up during ingest only when one will be.
+export const notesWanted = (missing, have, ranked) => missing > 0 && !(ranked && have >= SHORTLIST);
 const Pick = z.object({ items: z.array(z.object({ id: z.string(), score: z.number() })) });
 const PICK = `You choose material for a short funny recap reel of one person's day, made from their phone's camera roll. You are shown every item of the roll once, small: one picture of a photo, or a few frames of a video in time order, with what the phone measured about a video (its length, sound labels, a speech transcript). The reel shows about six items and is played to the people who are in it. Another model then studies the items you rate highest in full, so you only decide which are worth studying.
 

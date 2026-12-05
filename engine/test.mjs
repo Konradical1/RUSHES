@@ -1074,5 +1074,16 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   if (before === undefined) delete process.env.RUSHES_HWDEC; else process.env.RUSHES_HWDEC = before;
 }
 
+// speed, story: breaks in the premise alone ask for no rewrite; RUSHES_LINT_PREMISE=0 lets off only a premise that is too long
+{
+  const { triggers } = await import('./lib/ai.mjs');
+  const before = process.env.RUSHES_LINT_PREMISE, premise = ['the premise: says "he" about someone. Write "they"', 'the premise is 20 words. Retell it'];
+  delete process.env.RUSHES_LINT_PREMISE;
+  assert.deepEqual([triggers(premise).length, triggers([...premise, 'beat 2: the line is 15 words. 12 is the limit']).length], [0, 1]);
+  process.env.RUSHES_LINT_PREMISE = '0';
+  assert.deepEqual(triggers(premise), [premise[0]]);
+  if (before === undefined) delete process.env.RUSHES_LINT_PREMISE; else process.env.RUSHES_LINT_PREMISE = before;
+}
+
 console.log('ok');
 process.exit(0);

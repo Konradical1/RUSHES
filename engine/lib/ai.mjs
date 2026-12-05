@@ -1020,6 +1020,13 @@ export function fallbackPlan(usable, style) {
   };
 }
 
+// The story's speed switches (README, "Speed switches"): each is on unless RUSHES_<name>=0, which runs the code from before it.
+const on = name => process.env[`RUSHES_${name}`] !== '0';
+// The breaks that ask for a second call. A break in the premise alone never does: the premise is never shown or spoken (only the local
+// report has it), and every hard break in the saved first drafts sat there. It is still recorded. RUSHES_LINT_PREMISE=0: only a premise
+// that is too long is let off.
+export const triggers = list => list.filter(x => (on('LINT_PREMISE') ? !/^the premise\b/.test(x) : !/^the premise is \d+ words/.test(x)));
+
 // effort: how long the writer may think. Medium is the default: on two real rolls (2026-12-01) it took 16 s and 4 cents against
 // 37 to 70 s and 7 to 14 cents at high, which blind judges once ranked a little better on a full roll. The rewrite below thinks as long.
 export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'medium', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null, writer = DEFAULT_WRITER } = {}) {
@@ -1053,8 +1060,8 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     let drafts = 1, rewrite = null; // what the rewrite broke when it was not kept, for the report
     // A second pass only when the rule check found something. (A draft written without thinking used to get one too: at medium effort
     // that is most drafts, and it doubled the cost, 8 cents against 4 on a real roll. `thought` is still in the report.)
-    // A premise that is only too long is never shown, so it alone is not worth a second call.
-    if (issues.some(x => !/^the premise is \d+ words/.test(x))) {
+    // A premise that is only too long is never shown, so it alone is not worth a second call (triggers above).
+    if (triggers(issues).length) {
       const todo = `IT BROKE THESE RULES. Fix exactly these, keep everything that worked, and return the whole plan again.\n${issues.map(x => `- ${x}`).join('\n')}`;
       try {
         const second = await write(`\n\nYOUR FIRST DRAFT\n${JSON.stringify(plan)}\n\n${todo}`, effort);

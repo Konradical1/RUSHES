@@ -222,7 +222,11 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       if (refused(e) && !fallback) fallback = `sign:${why(e)}`;
       return null;
     });
-    if (signed && !fallback) await put(r, signed);
+    if (!signed) return;
+    // As in the rounds below: iOS holds back a transfer started in the background, and the make waits on this one. A
+    // link that ran out meanwhile fails its PUT, and the rounds sign it again.
+    await active();
+    if (!fallback) await put(r, signed);
   };
 
   try {

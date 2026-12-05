@@ -104,3 +104,17 @@ test('an item that did not come off iCloud on the style screen is asked for agai
   assert.ok(exports.every((e) => e.network), 'no item was asked for with the network off');
   assert.equal(files.size, 0); // every cache copy deleted
 });
+
+test('an item got ready before the tap is not put while the app is in the background, where iOS can hold it', async () => {
+  reset();
+  const items = clips(3);
+  prepareEarly(items);
+  await sleep(20);
+  const making = run(items);
+  AppState.go('background'); // the phone locked right after the tap
+  await sleep(20);
+  AppState.go('active');
+  const job = await making;
+  assert.equal(job.sent, 3);
+  assert.deepEqual(puts.map((p) => p.state), ['active', 'active', 'active']);
+});

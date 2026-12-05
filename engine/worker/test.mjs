@@ -103,7 +103,7 @@ function fakeS3() {
   const log = { get: [], put: [], del: [] };
   const s3 = {
     get: async (key, file) => { log.get.push(key); await writeFile(file, 'raw'); },
-    put: async (key, file, type) => { await stat(file); log.put.push([key, type]); },
+    put: async (key, file, type) => { log.put.push([key, type]); await stat(file); }, // recorded as it starts: the reel and the poster go up together
     del: async key => { log.del.push(key); },
   };
   return { s3, log };

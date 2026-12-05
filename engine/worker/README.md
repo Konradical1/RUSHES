@@ -18,6 +18,14 @@ In `engine/.env` (never committed), next to the engine's own keys:
 
 `FFMPEG_PATH` works as in the engine (otherwise `ffmpeg` from the path). The worker stops at once and names any setting that is missing.
 
+### Speed switches
+
+Each is on by default, and its off value runs the code that was there before. Set one in `engine/.env` or the environment; 0 is off.
+
+| Name | Default | Off restores |
+|---|---|---|
+| `RUSHES_DOWNLOAD_POOL` | 4 files at once, biggest first | 1 or 0: one file at a time, in item order |
+
 ### Choosing WORKER_JOBS
 
 Most of a job is waiting: the download, the describe and story calls, the voice. The busy parts are ingest (it decodes every clip whole) and the cut and render. Two jobs side by side let one render while the other waits on the AI, so 2 is the default. Each job is a separate `node rushes.mjs` with its own memory (the local narrator loads in each one).

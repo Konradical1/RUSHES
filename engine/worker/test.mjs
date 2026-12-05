@@ -144,7 +144,7 @@ test('handleJob makes a reel end to end', async t => {
   const res = await handleJob(JOB, { db, s3, run, engine });
 
   assert.deepEqual({ ...res, ms: 0 }, { job: JOB.id, ok: true, genre: 'recap', seconds: 14.48, usd: 0.45307, ms: 0 });
-  assert.deepEqual(log.get, [`raw/u1/${JOB.id}/00.jpg`, `raw/u1/${JOB.id}/01.mov`]);
+  assert.deepEqual(log.get, [`raw/u1/${JOB.id}/01.mov`, `raw/u1/${JOB.id}/00.jpg`]); // biggest first
   assert.deepEqual(ran.media, [['00.jpg', '2026-12-01T09:30:00.000Z'], ['01.mov', '2026-12-01T13:05:00.000Z']]);
   assert.deepEqual(ran[0].args.slice(0, 2), ['rushes.mjs', 'make']);
   assert.deepEqual(ran[0].args.slice(3), ['--style', 'recap', '--name', JOB.id, '--clean', '--avoid', 'cut', '--used', 'Last Night']);
@@ -167,7 +167,7 @@ test('handleJob makes a reel end to end', async t => {
 
   const stages = db.calls.flatMap(c => (c.ops ?? []).filter(([op]) => op === 'update').map(([, v]) => v.stage));
   assert.deepEqual(stages, ['download', 'ingest', 'describe', 'render', 'upload']);
-  assert.deepEqual(log.del, log.get);
+  assert.deepEqual(log.del, log.get.toSorted());
   assert.deepEqual(await readdir(path.join(engine, 'out')), []);
   await gone(path.join(engine, 'worker', 'jobs', JOB.id));
 });
@@ -258,7 +258,45 @@ test('handleJob takes not_running from finish_job (a lost reply, then a retry) a
   const { s3, log } = fakeS3(), { run } = fakeRun(engine);
   const res = await handleJob({ ...JOB, genre: 'recap' }, { db, s3, run, engine });
   assert.equal(res.ok, true);
-  assert.deepEqual(log.del, log.get);
+  assert.deepEqual(log.del, log.get.toSorted());
+});
+
+// Sets speed switches for one test and puts them back after it.
+const withEnv = (t, vars) => {
+  const was = Object.fromEntries(Object.keys(vars).map(k => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  t.after(() => { for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+};
+
+test('handleJob downloads RUSHES_DOWNLOAD_POOL files at once, biggest first, each whole and dated; 1 is one at a time', async t => {
+  const three = { ...JOB, genre: 'recap', items: [...JOB.items, { n: 2, ext: 'mp4', kind: 'video', taken_at: '2026-12-01T18:00:00.000Z', bytes: 1500 }] };
+  for (const [lanes, most, order] of [[undefined, 3, ['01.mov', '02.mp4', '00.jpg']], ['1', 1, ['00.jpg', '01.mov', '02.mp4']]]) {
+    if (lanes) withEnv(t, { RUSHES_DOWNLOAD_POOL: lanes });
+    const engine = await tmpEngine(t), { s3, log } = fakeS3(), { run, ran } = fakeRun(engine);
+    let now = 0, peak = 0;
+    s3.get = async (key, file) => { log.get.push(key); peak = Math.max(peak, ++now); await sleep(20); await writeFile(file, `whole ${key}`); now--; };
+    assert.equal((await handleJob(three, { db: fakeDb({ genres: [{ id: 'recap' }] }), s3, run, engine })).ok, true);
+    assert.equal(peak, most);
+    assert.deepEqual(log.get.map(k => k.slice(-6)), order);
+    assert.deepEqual(ran.media, [['00.jpg', '2026-12-01T09:30:00.000Z'], ['01.mov', '2026-12-01T13:05:00.000Z'], ['02.mp4', '2026-12-01T18:00:00.000Z']]);
+  }
+});
+
+test('a failed download fails the job as before, once the files still coming in are written', async t => {
+  const engine = await tmpEngine(t), db = fakeDb({ genres: [{ id: 'recap' }] }), { s3 } = fakeS3(), { run, ran } = fakeRun(engine);
+  let whole = false, wholeAtFinish;
+  s3.get = async (key, file) => {
+    if (key.endsWith('00.jpg')) throw new Error('storage answered 500');
+    await sleep(50); await writeFile(file, 'raw'); whole = true;
+  };
+  const rpc = db.rpc;
+  db.rpc = async (name, args) => { if (name === 'finish_job') wholeAtFinish = whole; return rpc(name, args); };
+  const res = await handleJob({ ...JOB, genre: 'recap' }, { db, s3, run, engine });
+  assert.equal(wholeAtFinish, true, 'the other file was written before the job ended');
+  assert.equal(res.ok, false);
+  assert.equal(ran.length, 0);
+  assert.equal(db.calls.find(c => c.rpc === 'finish_job').args.usd, null);
+  await gone(path.join(engine, 'worker', 'jobs', JOB.id));
 });
 
 test('handleJob puts the job back when the worker is stopping', async t => {

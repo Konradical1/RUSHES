@@ -15,6 +15,9 @@ const MAX_BYTES = 1.5e9; // all of a job's declared items together
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const backoff = fails => Math.min(60_000, 5000 * 2 ** fails); // 10 s, 20 s, 40 s, then 60 s
 
+// A speed switch (README, Speed switches), read when it is used so a test can set it: unset or not a number gives its default, 0 turns it off.
+export const speed = (name, on) => { const v = Number(process.env[name] || on); return Number.isFinite(v) && v >= 0 ? v : on; };
+
 // Calls fn until it works, waiting longer each time. Used when Supabase is unreachable.
 export async function retry(fn, tries = Infinity) {
   for (let i = 1; ; i++) {
@@ -240,12 +243,22 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     await setStage('download');
     ts = Date.now();
     await mkdir(media, { recursive: true });
-    for (const it of items) {
+    const fetchItem = async it => {
       signal?.throwIfAborted();
       const file = path.join(media, `${nn(it)}.${it.ext}`);
       await s3.get(rawKey(job, it), file);
       const taken = new Date(it.taken_at);
       if (it.taken_at && !isNaN(taken)) await utimes(file, taken, taken); // the engine dates a file by its mtime when it has no date inside
+    };
+    // RUSHES_DOWNLOAD_POOL files at once, biggest first so the longest one starts at once (each GET waits ~140 ms for its first byte,
+    // and 4 at once took R2 from 15.9 to 25.1 MB/s on the Mac). 1 is the old serial loop. A failed file fails the job as before, but only once the files already
+    // coming in are written: one still open cannot be deleted on Windows, and the job folder would keep part of someone's roll.
+    const lanes = Math.max(1, Math.floor(speed('RUSHES_DOWNLOAD_POOL', 4)));
+    if (lanes === 1) for (const it of items) await fetchItem(it);
+    else {
+      const started = [];
+      await pool([...items].sort((a, b) => b.bytes - a.bytes), lanes, it => { const p = fetchItem(it); started.push(p); return p; })
+        .catch(async e => { await Promise.allSettled(started); throw e; });
     }
     stages.download_ms = Date.now() - ts;
     // What each file is, read while the engine runs. Never rejects: a file ffprobe cannot read gets nulls.

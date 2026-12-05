@@ -24,6 +24,9 @@ const engine = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let file = {};
 try { file = parseEnv(await readFile(path.join(engine, '.env'), 'utf8')); } catch { /* everything may come from the environment */ }
 const env = { ...file, ...process.env };
+// The speed switches (README) are read from process.env where they are used, so the ones set in .env go there too. They are not keys,
+// and the engine reads the same .env itself.
+for (const [k, v] of Object.entries(file)) if (/^RUSHES_/.test(k) && !/KEY|TOKEN|SECRET/.test(k)) process.env[k] ??= v;
 const missing = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'S3_ENDPOINT', 'S3_REGION', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'].filter(k => !env[k]);
 if (missing.length) {
   console.error(`worker: missing in engine/.env: ${missing.join(', ')}`);

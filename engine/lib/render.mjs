@@ -499,15 +499,18 @@ function layout(src, tag, w, h, ow, oh) {
 
 // The two filter lines that put a sprite (a PNG sequence, input k) on the video from t0 to t1, moved to whole frames.
 // Its moving frames play once, the frame at rest is repeated until t1, then any exit frames play.
-function overlay(sp, k, from, to, { x, y, t0, t1, fadeOut = 0 }) {
-  const n0 = Math.round(t0 * FPS), n1 = Math.max(n0 + 1, Math.round(t1 * FPS));
+// The first frame a sprite shows on, and the frame its exit frames start on.
+const framesOf = ({ t0, t1 }) => { const n0 = Math.round(t0 * FPS); return [n0, Math.max(n0 + 1, Math.round(t1 * FPS))]; };
+// part: the first frame of the part of the reel this graph makes (RUSHES_CHUNKS); a sprite that started before it starts that many frames in.
+function overlay(sp, k, from, to, { x, y, t0, t1, fadeOut = 0 }, part = 0) {
+  const [n0, n1] = framesOf({ t0, t1 });
   const at = n => (n / FPS).toFixed(4), hold = Math.max(0, n1 - n0 - sp.intro - 1);
   const fade = fadeOut > 0 ? `,fade=t=out:st=${at(Math.max(n0, n1 - fadeOut * FPS))}:d=${fadeOut}:alpha=1` : '';
   return [
     // The frame at rest is held without the loop filter: ffmpeg 9's loop repeats the frame before `start`, which held every caption on a blurred moving frame.
     // With nothing after it, tpad repeats the last frame; with exit frames after it, they are moved later and fps fills the gap with the frame at rest.
     // One spare frame past the window (never shown): a sprite that ended on the reel's last frame was dropped from it, so a looping reel flashed bare.
-    `[${k}:v]format=rgba,${sp.cycle ? `loop=loop=${Math.ceil((n1 - n0) / sp.cycle)}:size=${sp.cycle}:start=0,trim=end_frame=${n1 - n0}` : sp.exit ? `setpts='if(lte(N,${sp.intro}),N,N+${hold})/${FPS}/TB',fps=${FPS}` : `tpad=stop_mode=clone:stop=${hold}`},tpad=stop_mode=clone:stop=1,setpts=(N+${n0})/${FPS}/TB${fade}[s${to}]`,
+    `[${k}:v]format=rgba,${sp.cycle ? `loop=loop=${Math.ceil((n1 - n0) / sp.cycle)}:size=${sp.cycle}:start=0,trim=end_frame=${n1 - n0}` : sp.exit ? `setpts='if(lte(N,${sp.intro}),N,N+${hold})/${FPS}/TB',fps=${FPS}` : `tpad=stop_mode=clone:stop=${hold}`},tpad=stop_mode=clone:stop=1,setpts=(N+${n0})/${FPS}/TB${fade}${part > n0 ? `,trim=start_frame=${part - n0}` : ''}[s${to}]`,
     `[${from}][s${to}]overlay=${x}:${y}:eof_action=pass:enable='between(t,${at(n0 - 0.5)},${at(n1 + sp.exit - 0.5)})'[${to}]`,
   ];
 }
@@ -611,28 +614,156 @@ async function mixAudio(tl, look, bed, dir) {
 }
 export const VIDEO_OUT = ['-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-r', String(FPS)];
 
-// The picture's graph without the sound, then the sound from mixAudio copied in beside it.
-async function splitEnd(tl, { dir, out, inputs, graph, last, mix }) {
+// RUSHES_CHUNKS=n (3 unless set; 1 is one graph): the picture's graph runs on one thread, so the reel is made as up to n parts at once,
+// each a run of whole shots holding only the layers that show in it, and the parts are joined by copying. Each part starts on a cut
+// (a sprite on screen across it is split at its exact frame), keeps the reel's times, and ends on an exact frame count, so the joined
+// picture has the same frames at the same 1/30 s steps. Every shot's colour tags are pinned to BT.709 in the parts: a part opening on a
+// photo would otherwise have its clips converted unlike the whole reel opening on a clip. Up to n encodes at once is no more than the cut
+// already runs (4). A part failing, or the parts' headers not matching (so they could not be copied into one stream), makes the picture
+// in one graph as before.
+// The parts: shots a to b-1, frames from to to of the reel, cut at the cuts nearest each n-th of it, none shorter than 2 s.
+export function chunksOf(tl, n) {
+  const starts = [0];
+  for (const s of tl.shots) starts.push(starts.at(-1) + frameCount(s.t0, s.dur));
+  const N = Math.min(starts.at(-1), Math.round(tl.total * FPS)), at = [0];
+  for (let k = 1; k < n; k++) {
+    const want = (k * N) / n, ok = i => i > at.at(-1) && starts[i] - starts[at.at(-1)] >= 2 * FPS && N - starts[i] >= 2 * FPS;
+    const i = starts.slice(0, tl.shots.length).reduce((best, f, j) => (ok(j) && (best < 0 || Math.abs(f - want) < Math.abs(starts[best] - want)) ? j : best), -1);
+    if (i > 0) at.push(i);
+  }
+  return at.map((a, k) => ({ a, b: at[k + 1] ?? tl.shots.length, from: starts[a], to: k + 1 < at.length ? starts[at[k + 1]] : N }));
+}
+async function chunked(tl, look, parts, dir, bits) {
+  const files = bits.map((_, k) => path.join(dir, `part${k}.mp4`));
+  const runs = await Promise.allSettled(bits.map(({ a, b, from, to }, k) => {
+    const { inputs, graph, last } = pictureGraph(tl, look, parts, { a, b, from, to, pin: true });
+    return ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', `[${last}]`, ...encoder(), ...VIDEO_OUT, '-frames:v', String(to - from), files[k]]);
+  }));
+  const failed = runs.find(r => r.status === 'rejected');
+  if (failed) throw failed.reason;
+  const heads = await Promise.all(files.map(f => probe(f, ['-show_data_hash', 'MD5']).then(p => p.streams[0]?.extradata_hash)));
+  if (!heads[0] || heads.some(h => h !== heads[0])) throw new Error('the parts\' headers differ');
+  const list = path.join(dir, 'parts.txt');
+  await writeFile(list, files.map(f => `file '${f.replace(/'/g, "'\\''")}'\n`).join(''));
+  return list;
+}
+// The picture's graph without the sound (in parts, see chunksOf), then the sound from mixAudio copied in beside it.
+async function splitEnd(tl, look, parts, { dir, out, mix }) {
   const t0 = performance.now(), video = path.join(dir, 'picture.mp4');
   renderSteps.encoder = encoder()[1];
-  await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', `[${last}]`, ...encoder(), ...VIDEO_OUT, '-t', tl.total.toFixed(3), video]);
+  const bits = chunksOf(tl, Math.max(1, Number(process.env.RUSHES_CHUNKS ?? 3) || 1));
+  const list = bits.length > 1 && await chunked(tl, look, parts, dir, bits).catch(e => { console.log(`render: the reel in ${bits.length} parts failed (${why(e)}), so its picture is made in one graph`); });
+  renderSteps.chunks = list ? bits.length : 1;
+  if (!list) {
+    const { inputs, graph, last } = pictureGraph(tl, look, parts);
+    await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', `[${last}]`, ...encoder(), ...VIDEO_OUT, '-t', tl.total.toFixed(3), video]);
+  }
   renderSteps.graph_ms = since(t0);
   const t1 = performance.now();
   renderSteps.mix_waited_ms = mix.ready ? 0 : -1;
   const sound = await mix;
   if (renderSteps.mix_waited_ms) renderSteps.mix_waited_ms = since(t1);
-  await ffmpeg(['-i', video, '-i', sound, '-map', '0:v', '-map', '1:a', '-c', 'copy', '-movflags', '+faststart', '-t', tl.total.toFixed(3), out]);
+  await ffmpeg([...(list ? ['-f', 'concat', '-safe', '0', '-i', list] : ['-i', video]), '-i', sound, '-map', '0:v', '-map', '1:a', '-c', 'copy', '-movflags', '+faststart', '-t', tl.total.toFixed(3), out]);
   renderSteps.mux_ms = since(t1);
   return out;
+}
+
+// The picture's inputs and graph: each shot's chain, the shots joined, the tints, the fade, then every layer, speaker and caption on top,
+// in [last]. sound: each clip's own sound too, for the one-graph render (in `audio`, ready for soundOf; `add` adds more inputs).
+// A part of the reel (RUSHES_CHUNKS) is shots a to b, frames from to to of the reel: it holds only what shows in those frames, keeps the
+// reel's times (a sprite already on screen at its first frame starts that many frames in), and pin gives every shot the same colour tags
+// (BT.709), so the joined picture is not converted by whichever shot happens to open a part.
+const PIN = ',setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv';
+export function pictureGraph(tl, look, { layers, pics, cards, tints }, { a = 0, b = tl.shots.length, from = 0, to = Infinity, pin = false, sound = false } = {}) {
+  const sec = x => x.toFixed(3), tag = pin ? PIN : '', part = to < Infinity;
+  const inputs = [], graph = [], audio = [];
+  let n = 0;
+  const add = (...args) => { inputs.push(...args); return n++; };
+  const shows = (sp, at) => { const [n0, n1] = framesOf(at); return !part || (n0 < to && n1 + sp.exit > from); }; // the whole reel keeps every layer, as before
+
+  // Every shot becomes standard video (BT.709, limited range) so a reel looks the same whether it opens on a photo or a clip.
+  tl.shots.forEach((s, i) => {
+    if (i < a || i >= b) return;
+    const frames = frameCount(s.t0, s.dur), warp = warpOf(s, look);
+    if (s.kind === 'photo') {
+      const k = add('-i', s.comp); // read once; zoompan turns the one picture into `frames` frames
+      const zm = +Math.min(0.16, look.zoom * Math.max(1, s.dur / 2.5)).toFixed(4); // a longer hold travels further, so it never feels frozen
+      const z = i % 2 ? `${(1 + zm).toFixed(4)}-${zm}*on/${frames}` : `1+${zm}*on/${frames}`; // alternate push in / pull out
+      graph.push(`[${k}:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${W}x${H}:fps=${FPS}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS},trim=end_frame=${frames},setpts=PTS-STARTPTS` : ''}${finish(s, look)},setsar=1,format=yuv420p${tag}[v${i}]`);
+    } else if (s.kind === 'card') {
+      const still = p => add('-loop', '1', '-framerate', String(FPS), '-t', sec(s.dur + 0.5), '-i', p), u = s.under;
+      // the ground: a clip at half speed or slower, so a short piece still fills the card; a photo as it is
+      const ground = u && `[${u.kind === 'video' ? `${add(...inputOf(u))}:v]${headOf(u)}setpts=${Math.max(2, s.dur / Math.max(0.1, u.len)).toFixed(3)}*PTS,fps=${FPS},tpad=stop_mode=clone:stop=-1,` : `${still(u.piece)}:v]`}trim=end_frame=${frames},setpts=PTS-STARTPTS,${BLUR}`;
+      const drawn = s.comp && `[${still(s.comp)}:v]scale=out_color_matrix=bt709:out_range=tv,format=${ground ? 'yuva420p' : 'yuv420p'}`;
+      graph.push(`${ground && drawn ? `${ground}[u${i}];${drawn}[c${i}];[u${i}][c${i}]overlay=0:0` : ground || drawn}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS}` : ''},trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p${tag}[v${i}]`);
+    } else {
+      const k = add(...shotIn(s));
+      graph.push(layout(`[${k}:v]${headOf(s)}fps=${FPS},`, i, s.w, s.h, W, H));
+      // tpad holds the last frame for the few frames a clip can still be short of its slot
+      graph.push(`[lay${i}]${warp ? `setpts='(${warp.expr})/TB',fps=${FPS},` : ''}tpad=stop_mode=clone:stop=-1,trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p${tag}[v${i}]`);
+      if (sound && hears(s, look)) {
+        graph.push(clipSound(s, i, k, look, i === tl.shots.length - 1));
+        audio.push(`[ca${i}]`);
+      }
+    }
+  });
+  // concat hands out microsecond timestamps rounded per shot, so a frame after a cut can sit 1 µs before a layer's first frame: that layer
+  // then came a frame late (a one-frame layer never). Back on whole frames, every layer starts on its own frame.
+  // A part starts at its own first frame of the reel, so every time after this is the reel's.
+  graph.push(`${tl.shots.slice(a, b).map((_, i) => `[v${a + i}]`).join('')}concat=n=${b - a}:v=1:a=0,settb=1/${FPS}${from ? `,setpts=PTS+${from}` : ''}[cat]`);
+  let last = 'cat';
+  const tinted = tintFilters(tints, tl.total);
+  if (tinted.length) {
+    graph.push(`[cat]${tinted.join(',')}[tinted]`);
+    last = 'tinted';
+  }
+  if (look.fade) {
+    graph.push(`[${last}]fade=t=out:st=${sec(Math.max(0, tl.total - 0.6))}:d=0.6[faded]`); // no fade in: a black first frame is a black thumbnail
+    last = 'faded';
+  }
+  // Dress layers under the captions, then the speakers' pictures, the captions, and the layers that go over everything.
+  // A layer's exit frames end on its t1, so its frame at rest holds until they start: t1 is rounded to its frame before they are taken
+  // off, as t0 is, so a layer that ends on a half frame meets the one that starts there instead of leaving a frame bare.
+  const dress = over => layers.forEach((l, i) => {
+    if (!!l.over !== over) return;
+    const at = { x: Math.round(l.x) - l.sp.padX, y: Math.round(l.y) - l.sp.padY, t0: l.t0, t1: (Math.round(Math.min(l.t1, tl.total) * FPS) - l.sp.exit) / FPS };
+    if (!shows(l.sp, at)) return;
+    const k = add('-framerate', String(FPS), '-i', l.sp.pattern);
+    graph.push(...overlay(l.sp, k, last, `lo${i}`, at, from));
+    last = `lo${i}`;
+  });
+  dress(false);
+  // A speaker's picture while they talk: lower corner, under the captions (a picture made large with look.face.height must not hide them) and above the app's own buttons.
+  (tl.faces ?? []).forEach((f, i) => {
+    const sp = pics[f.file], at = { x: f.side ? W - sp.w : 0, y: Math.max(0, H - (look.face?.feet ?? 300) - sp.h), t0: f.t0, t1: f.t1 }; // look.face.height sets the size
+    if (!shows(sp, at)) return;
+    const k = add('-framerate', String(FPS), '-i', sp.pattern);
+    graph.push(...overlay(sp, k, last, `fo${i}`, at, from));
+    last = `fo${i}`;
+  });
+
+  const tf = look.textFade ?? 0.18;
+  cards.forEach((c, i) => {
+    // Each card is fed only for the frames it is visible. The next group of a line replaces it on the same frame (a hard swap);
+    // a card with nothing after it fades out, unless it stays to the last frame (paused players show that one).
+    const swapped = cards.some(o => o !== c && Math.abs(o.t0 - c.t1) < 0.02), at = { x: c.x, y: c.y, t0: c.t0, t1: c.t1, fadeOut: swapped || c.t1 >= tl.total - 0.01 ? 0 : tf };
+    if (!shows(c, at)) return;
+    const k = add('-framerate', String(FPS), '-i', c.pattern);
+    graph.push(...overlay(c, k, last, `o${i}`, at, from));
+    last = `o${i}`;
+  });
+  dress(true);
+  if (part) { graph.push(`[${last}]setpts=PTS-STARTPTS[part]`); last = 'part'; } // each part a file of its own, from 0
+  return { inputs, graph, last, add, audio };
 }
 
 // drawCard(card, { W, H, dur, b }) -> a W x H canvas, the style's own card (lib/dress.mjs plainCard when it has none).
 // A reel whose clips are read straight from their sources (RUSHES_NOCUT, see cut) that fails to render has them cut, as before, and is
 // rendered again: a clip ffmpeg cannot seek into then becomes a still of its first frame, as a clip the cut cannot cut always has.
 // The same goes for the sound's own pass (RUSHES_AUDIO_PASS, see mixAudio): any failure there renders the reel again in one graph, as before.
+const why = e => String(e.message).split('\n').at(-1).slice(0, 120); // a failure's last line, for the one line a fallback logs
 export async function render(tl, opts) {
   const effects = tl.shots.map(s => s.effects); // a grade adds its effects to a shot's own on every render
-  const why = e => String(e.message).split('\n').at(-1).slice(0, 120);
   const once = async split => {
     tl.shots.forEach((s, i) => { s.effects = effects[i]; });
     try {
@@ -721,78 +852,10 @@ async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix }) {
   }));
   steps.sprites_ms = since(t0);
 
-  // 3. One ffmpeg run.
-  const inputs = [], graph = [], audio = [];
-  let n = 0;
-  const add = (...args) => { inputs.push(...args); return n++; };
-
-  // Every shot becomes standard video (BT.709, limited range) so a reel looks the same whether it opens on a photo or a clip.
-  tl.shots.forEach((s, i) => {
-    const frames = frameCount(s.t0, s.dur), warp = warpOf(s, look);
-    if (s.kind === 'photo') {
-      const k = add('-i', s.comp); // read once; zoompan turns the one picture into `frames` frames
-      const zm = +Math.min(0.16, look.zoom * Math.max(1, s.dur / 2.5)).toFixed(4); // a longer hold travels further, so it never feels frozen
-      const z = i % 2 ? `${(1 + zm).toFixed(4)}-${zm}*on/${frames}` : `1+${zm}*on/${frames}`; // alternate push in / pull out
-      graph.push(`[${k}:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${W}x${H}:fps=${FPS}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS},trim=end_frame=${frames},setpts=PTS-STARTPTS` : ''}${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
-    } else if (s.kind === 'card') {
-      const still = p => add('-loop', '1', '-framerate', String(FPS), '-t', sec(s.dur + 0.5), '-i', p), u = s.under;
-      // the ground: a clip at half speed or slower, so a short piece still fills the card; a photo as it is
-      const ground = u && `[${u.kind === 'video' ? `${add(...inputOf(u))}:v]${headOf(u)}setpts=${Math.max(2, s.dur / Math.max(0.1, u.len)).toFixed(3)}*PTS,fps=${FPS},tpad=stop_mode=clone:stop=-1,` : `${still(u.piece)}:v]`}trim=end_frame=${frames},setpts=PTS-STARTPTS,${BLUR}`;
-      const drawn = s.comp && `[${still(s.comp)}:v]scale=out_color_matrix=bt709:out_range=tv,format=${ground ? 'yuva420p' : 'yuv420p'}`;
-      graph.push(`${ground && drawn ? `${ground}[u${i}];${drawn}[c${i}];[u${i}][c${i}]overlay=0:0` : ground || drawn}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS}` : ''},trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
-    } else {
-      const k = add(...shotIn(s));
-      graph.push(layout(`[${k}:v]${headOf(s)}fps=${FPS},`, i, s.w, s.h, W, H));
-      // tpad holds the last frame for the few frames a clip can still be short of its slot
-      graph.push(`[lay${i}]${warp ? `setpts='(${warp.expr})/TB',fps=${FPS},` : ''}tpad=stop_mode=clone:stop=-1,trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
-      if (!split && hears(s, look)) {
-        graph.push(clipSound(s, i, k, look, i === tl.shots.length - 1));
-        audio.push(`[ca${i}]`);
-      }
-    }
-  });
-  // concat hands out microsecond timestamps rounded per shot, so a frame after a cut can sit 1 µs before a layer's first frame: that layer
-  // then came a frame late (a one-frame layer never). Back on whole frames, every layer starts on its own frame.
-  graph.push(`${tl.shots.map((_, i) => `[v${i}]`).join('')}concat=n=${tl.shots.length}:v=1:a=0,settb=1/${FPS}[cat]`);
-  let last = 'cat';
-  const tinted = tintFilters(tints, tl.total);
-  if (tinted.length) {
-    graph.push(`[cat]${tinted.join(',')}[tinted]`);
-    last = 'tinted';
-  }
-  if (look.fade) {
-    graph.push(`[${last}]fade=t=out:st=${sec(Math.max(0, tl.total - 0.6))}:d=0.6[faded]`); // no fade in: a black first frame is a black thumbnail
-    last = 'faded';
-  }
-  // Dress layers under the captions, then the speakers' pictures, the captions, and the layers that go over everything.
-  // A layer's exit frames end on its t1, so its frame at rest holds until they start: t1 is rounded to its frame before they are taken
-  // off, as t0 is, so a layer that ends on a half frame meets the one that starts there instead of leaving a frame bare.
-  const dress = over => layers.forEach((l, i) => {
-    if (!!l.over !== over) return;
-    const k = add('-framerate', String(FPS), '-i', l.sp.pattern);
-    graph.push(...overlay(l.sp, k, last, `lo${i}`, { x: Math.round(l.x) - l.sp.padX, y: Math.round(l.y) - l.sp.padY, t0: l.t0, t1: (Math.round(Math.min(l.t1, tl.total) * FPS) - l.sp.exit) / FPS }));
-    last = `lo${i}`;
-  });
-  dress(false);
-  // A speaker's picture while they talk: lower corner, under the captions (a picture made large with look.face.height must not hide them) and above the app's own buttons.
-  (tl.faces ?? []).forEach((f, i) => {
-    const sp = pics[f.file], k = add('-framerate', String(FPS), '-i', sp.pattern);
-    graph.push(...overlay(sp, k, last, `fo${i}`, { x: f.side ? W - sp.w : 0, y: Math.max(0, H - (look.face?.feet ?? 300) - sp.h), t0: f.t0, t1: f.t1 })); // look.face.height sets the size
-    last = `fo${i}`;
-  });
-
-  const tf = look.textFade ?? 0.18;
-  cards.forEach((c, i) => {
-    // Each card is fed only for the frames it is visible. The next group of a line replaces it on the same frame (a hard swap);
-    // a card with nothing after it fades out, unless it stays to the last frame (paused players show that one).
-    const swapped = cards.some(o => o !== c && Math.abs(o.t0 - c.t1) < 0.02);
-    const k = add('-framerate', String(FPS), '-i', c.pattern);
-    graph.push(...overlay(c, k, last, `o${i}`, { x: c.x, y: c.y, t0: c.t0, t1: c.t1, fadeOut: swapped || c.t1 >= tl.total - 0.01 ? 0 : tf }));
-    last = `o${i}`;
-  });
-  dress(true);
-
-  if (split) return splitEnd(tl, { dir, out, inputs, graph, last, mix });
+  // 3. The picture, in one ffmpeg run with the sound (or without it, see splitEnd).
+  const parts = { layers, pics, cards, tints };
+  if (split) return splitEnd(tl, look, parts, { dir, out, mix });
+  const { inputs, graph, last, add, audio } = pictureGraph(tl, look, parts, { sound: true });
   soundOf(tl, look, bed, add, graph, audio, await levelsOf(tl));
 
   t0 = performance.now();

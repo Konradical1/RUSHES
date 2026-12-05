@@ -35,8 +35,9 @@ export async function loudness(file, lufs = false) {
   return found ? Number(found[1]) : NaN;
 }
 
-export async function probe(file) {
-  const { stdout } = await exec(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file], { maxBuffer: 1 << 24, timeout: 15_000, env: childEnv() });
+// more: extra ffprobe options (render.mjs asks for '-show_data_hash', 'MD5' to compare the parts of a reel's headers).
+export async function probe(file, more = []) {
+  const { stdout } = await exec(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ...more, file], { maxBuffer: 1 << 24, timeout: 15_000, env: childEnv() });
   return JSON.parse(stdout);
 }
 

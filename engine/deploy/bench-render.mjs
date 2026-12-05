@@ -29,7 +29,7 @@ const runs = Math.max(1, Number(flag('runs', 2))), burst = Number(flag('n', 0));
 try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed here: run at normal priority */ }
 
 // Each speed switch of the voice, cut and render stages, with the value that turns it off (README, "Speed switches").
-const SWITCHES = { RUSHES_NOCUT: '0', RUSHES_AUDIO_PASS: '0' };
+const SWITCHES = { RUSHES_NOCUT: '0', RUSHES_AUDIO_PASS: '0', RUSHES_CHUNKS: '1' };
 const settings = [['all on', {}], ...Object.entries(SWITCHES).map(([k, off]) => [`${k}=${off}`, { [k]: off }]), ...(Object.keys(SWITCHES).length > 1 ? [['all off', SWITCHES]] : [])];
 
 const tmp = await mkdtemp(path.join(os.tmpdir(), 'rushes-bench-'));

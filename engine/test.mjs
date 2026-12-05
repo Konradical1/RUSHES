@@ -1222,5 +1222,24 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   assert.deepEqual(graph.filter(g => /\[ca\d\]$/.test(g)).map(g => [g.match(/\[ca(\d)\]$/)[1], g.includes('aformat=sample_rates=48000')]), [['0', false], ['2', true]]);
 }
 
+// speed, the reel in parts (RUSHES_CHUNKS): parts start on the cuts nearest each n-th of the reel, none under 2 s, and end where the reel
+// ends (its last frame, not the shots' if they run longer); a part holds only its shots, pinned to BT.709, starts at its own frame of the
+// reel, and a caption already up when it starts is cut that many frames in; the whole reel's graph has neither
+{
+  const { chunksOf, pictureGraph } = await import('./lib/render.mjs');
+  let t = 0;
+  const shots = [2, 1, 3, 0.5, 4, 2].map(dur => { const s = { kind: 'photo', t0: t, dur, comp: 'a.jpg' }; t += dur; return s; });
+  assert.deepEqual(chunksOf({ total: 12.5, shots }, 3), [{ a: 0, b: 2, from: 0, to: 90 }, { a: 2, b: 4, from: 90, to: 195 }, { a: 4, b: 6, from: 195, to: 375 }]);
+  assert.deepEqual(chunksOf({ total: 12.4, shots }, 1), [{ a: 0, b: 6, from: 0, to: 372 }]);
+  assert.equal(chunksOf({ total: 3, shots: shots.slice(0, 2).map(s => ({ ...s, dur: 1.5, t0: s.t0 * 0.75 })) }, 3).length, 1);
+  const tl = { total: 4, shots: [{ kind: 'photo', t0: 0, dur: 2, comp: 'a.jpg' }, { kind: 'photo', t0: 2, dur: 2, comp: 'b.jpg' }], faces: [] };
+  const sp = (t0, t1) => ({ t0, t1, x: 0, y: 0, pattern: 't%03d.png', intro: 3, exit: 0, w: 10, h: 10 });
+  const parts = { layers: [], pics: {}, cards: [sp(0, 1.5), sp(1.5, 3)], tints: [] };
+  const whole = pictureGraph(tl, styles.recap.look, parts).graph.join(';'), part = pictureGraph(tl, styles.recap.look, parts, { a: 1, b: 2, from: 60, to: 120, pin: true });
+  assert.ok(!/setparams|trim=start_frame|STARTPTS\[part\]/.test(whole) && whole.includes('[v0][v1]concat=n=2'));
+  assert.deepEqual(part.inputs.filter((a, i) => part.inputs[i - 1] === '-i'), ['b.jpg', 't%03d.png']);
+  assert.ok(part.graph[0].endsWith('range=tv[v1]') && part.graph[1].endsWith('setpts=PTS+60[cat]') && part.graph[2].endsWith(',trim=start_frame=15[so1]') && part.last === 'part');
+}
+
 console.log('ok');
 process.exit(0);

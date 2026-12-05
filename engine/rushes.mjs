@@ -21,7 +21,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { timer, ffmpeg } from './lib/ff.mjs';
 import { ingest } from './lib/ingest.mjs';
-import { describe, shortlist, SHORTLIST, SHORTLIST_OVER, story, spend, facts, MODELS, noteFile, warmDescribe, WARM } from './lib/ai.mjs';
+import { describe, shortlist, SHORTLIST, SHORTLIST_OVER, story, spend, facts, MODELS, noteFile, warmDescribe, WARM, describeCalls } from './lib/ai.mjs';
 import { beatOf } from './lib/beat.mjs';
 import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, fishOf, voiceUse, voiceUsd } from './lib/voice.mjs';
 import { timeline, cut, render } from './lib/render.mjs';
@@ -306,6 +306,7 @@ const report = {
   items: items.length, items_in_roll: inRoll, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
   shown: [...new Set(tl.shots.map(s => items.find(i => i.id === s.item)?.name).filter(Boolean))], // the files on screen: the worker's skip log marks them used
   ms: { ...t.ms, total }, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
+  describe_calls: describeCalls, // { n, warm_ms, wall_ms, slowest_ms, cache_reads, cache_writes, out_tokens } of this run's note calls (lib/ai.mjs)
   usd: +(spend.usd + voiceUsd()).toFixed(5), voice_usd: +voiceUsd().toFixed(5), spend: spend.stages, // usd is all the reel paid for, so a daily cap sees the voice too
   music: bed ? path.basename(bed.file) : null, music_credit: bed?.credit ?? null, music_bpm: bed?.bpm ?? null, fallback: !!plan.fallback,
   sound_credits: [...new Set(tl.fx.filter(e => e.t < tl.total).map(e => soundCredit(e.file)).filter(Boolean))], // a CC BY recording the reel played, shown with the music's

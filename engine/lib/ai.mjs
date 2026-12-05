@@ -63,7 +63,7 @@ async function ask(stage, { model, system, content, schema, effort, think = true
   let data;
   try { data = schema.parse(JSON.parse(text)); } catch (e) { throw final(`answer did not fit the schema: ${String(e.message).split('\n')[0]}`); }
   // `thought`: did the model stop to think before answering? Story drafts written without thinking are the weak ones.
-  return { data, thought: res.content.some(b => b.type === 'thinking' || b.type === 'redacted_thinking') };
+  return { data, thought: res.content.some(b => b.type === 'thinking' || b.type === 'redacted_thinking'), usage: res.usage };
 }
 
 // ---------- describe ----------
@@ -316,10 +316,21 @@ const DESC_ASK = { system: DESCRIBE, cache: true, schema: Desc, effort: 'low', t
 // describe 29.1 s -> 13.7 s, about 0.003 cents more a reel. rushes.mjs starts it during ingest (RUSHES_PIPELINE) so it is done by the first note.
 // Off, or when the warm-up fails: the first new item goes alone and the rest wait for its whole note, as before.
 export const WARM = () => process.env.RUSHES_DESCRIBE_WARM !== '0';
+// The run's note calls, for the report (describe_calls), numbers only: how many, the warm-up's time, first start to last end, the slowest one,
+// and the tokens read from and written to the prompt cache (with the warm-up working, every note reads and none writes) and written out.
+export const describeCalls = { n: 0, warm_ms: 0, wall_ms: 0, slowest_ms: 0, cache_reads: 0, cache_writes: 0, out_tokens: 0 };
+let firstNote = Infinity;
+const counted = (t0, u) => {
+  const c = describeCalls, now = performance.now();
+  firstNote = Math.min(firstNote, t0);
+  c.n++; c.wall_ms = Math.round(now - firstNote); c.slowest_ms = Math.max(c.slowest_ms, Math.round(now - t0));
+  c.cache_reads += u?.cache_read_input_tokens ?? 0; c.cache_writes += u?.cache_creation_input_tokens ?? 0; c.out_tokens += u?.output_tokens ?? 0;
+};
 const warming = new Map(); // model -> Promise<boolean>: one warm-up a run, however often describe() is called
 export function warmDescribe(model = DESCRIBER()) {
+  const t0 = performance.now();
   if (!warming.has(model)) warming.set(model, ask('describe', { ...DESC_ASK, model, content: [{ type: 'text', text: 'warmup' }], max_tokens: 1, raw: true })
-    .then(res => { if (!(res.usage.cache_creation_input_tokens || res.usage.cache_read_input_tokens)) throw new Error('nothing was stored'); return true; })
+    .then(res => { describeCalls.warm_ms = Math.round(performance.now() - t0); if (!(res.usage.cache_creation_input_tokens || res.usage.cache_read_input_tokens)) throw new Error('nothing was stored'); return true; })
     .catch(e => { console.log(`describe: the warm-up failed (${String(e?.message ?? e).split('\n')[0]}), so the first note goes alone`); return false; }));
   return warming.get(model);
 }
@@ -355,7 +366,9 @@ export async function describe(items, { cacheDir, fresh = false, model = DESCRIB
         if (it.kind === 'video') content.push({ type: 'text', text: `Frame at ${f.t.toFixed(1)}s${f.big && it.frames.some(x => !x.big) ? ' (large)' : ''}:` });
         content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await readFile(f.small ?? f.file)).toString('base64') } });
       }
-      let d = enforce((await ask('describe', { ...DESC_ASK, model, content, max_tokens: 4000 })).data);
+      const t0 = performance.now(), note = await ask('describe', { ...DESC_ASK, model, content, max_tokens: 4000 });
+      counted(t0, note.usage);
+      let d = enforce(note.data);
       if (d.sensitive) {
         const images = content.slice(1); // every frame the describer saw, with its time label: the first few frames of a long clip prove nothing
         const check = await ask('recheck', { model: MODELS.sonnet, system: SECOND_OPINION, content: [...images, { type: 'text', text: `The assistant's reason: ${d.sensitive_why}` }], schema: Flag, effort: 'low', max_tokens: 2000 })

@@ -258,6 +258,7 @@ Each speed-up sits behind its own switch, on by default. Set it to `0` (in `.env
 |---|---|---|
 | `RUSHES_DESCRIBE_WARM` | on | the first new item described alone while the rest wait for its whole note. On: one call of a single token stores the describer's rules in the prompt cache, then every new item goes at once (at most 24) and reads them |
 | `RUSHES_PIPELINE` | on | ingest of the whole roll in time order, then describe. On: ingest takes the longest clips first; once every file is read, an item without notes starts the warm-up above; each clip is described the moment its own ingest ends (never a photo, never a roll the shortlist ranks or one over 60 items: those wait as before). The notes and their requests are the same. Needs `RUSHES_DESCRIBE_WARM`: without it only the longest-first order stays |
+| `RUSHES_ONEPASS` | on | up to 10 extra ffmpeg runs a clip, each seeking to one of the describer's frames. On: the frames come from the senses pass itself (a 1024 px branch of the same decode), each the nearest sample to the second wanted, at most 0.11 s off (a second with no sample that near is grabbed as before). Marks are the same; which 3 frames of a clip go large can change, since that goes by file size. Not for a clip the Mac's mirror check reads, which keeps its own grabs so its verdicts stay as they were |
 
 ## Cost per reel, measured 2026-12-01
 

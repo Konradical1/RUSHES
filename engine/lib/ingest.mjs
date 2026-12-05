@@ -2,7 +2,7 @@
 // Scan a camera-roll folder, read metadata, and grab small frames for the AI to look at.
 // Nothing here talks to the network. GPS coordinates never leave this file: they are
 // turned into vague labels ("place A", "place B, about 12 km from place A") and dropped.
-import { readdir, stat, mkdir, open, rm, readFile } from 'node:fs/promises';
+import { readdir, stat, mkdir, open, rm, readFile, copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -93,13 +93,28 @@ async function readImage(file, item, ext, head) {
 // Text does not change within a clip, so only BIG of a clip's frames stay at 1024: the rest go at 512, a quarter of the price (thin).
 const LONG = 1024, READ = 1568, SMALL = 512, BIG = 3;
 const fit = (n, flip) => `scale='min(${n},iw)':'min(${n},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2${flip ? ',hflip' : ''}`;
-async function shoot(item, base, times, flip = false) {
+// ONE PASS (RUSHES_ONEPASS, on unless 0): a clip's frames come out of the senses' own decode (a 1024 px branch of it, see senseClip) instead of
+// up to 10 more ffmpeg runs that each seek and decode again. Each wanted second takes the pass's nearest frame, which is never more than SNAP
+// away (the pass samples 6 a second, a clip over 67 s less often); a second with none that near is grabbed as before. Measured on a Job-A-like
+// roll without the Swift tools: every mark the same, frames 0.03 s from before on average, ingest 12.2 -> 8.4 s.
+// ponytail: a clip the mirror check reads keeps its own grabs (its verdicts sit close to their line and move with the frame), so on a Mac a
+// clip with no lens in its metadata gains nothing; flip the pass's own frames for it if Mac ingest matters.
+const SNAP = 0.11;
+export const nearest = (frames, t, within = SNAP) => {
+  const f = frames.reduce((a, x) => (!a || Math.abs(x.t - t) < Math.abs(a.t - t) ? x : a), null);
+  return f && Math.abs(f.t - t) <= within ? f : null;
+};
+async function shoot(item, base, times, flip = false, pass = null) {
   if (item.kind === 'photo') {
     await still(item.file, fit(READ, flip), `${base}.jpg`, 2);
     return [{ file: `${base}.jpg`, t: 0 }];
   }
   return pool(times, 8, async (t, i) => {
     const out = `${base}-${i}.jpg`;
+    const near = pass && nearest(pass.frames, t);
+    if (near) {
+      try { await copyFile(near.file, out); return { file: out, t: +near.t.toFixed(2) }; } catch { /* grabbed as before, below */ }
+    }
     try {
       await ffmpeg(['-ss', String(t), '-i', item.file, '-frames:v', '1', '-vf', fit(LONG, flip), '-q:v', '2', out]);
       await stat(out);
@@ -218,13 +233,22 @@ export function cleanHeard(segs, sounds) {
 // SENSES of a clip, measured on the phone before any frame is picked: one ffmpeg pass makes a small copy at 6 frames a second
 // (with how much each frame differs from the one before), a 16 kHz mono copy of the sound, and its loudness every 0.1 s.
 // On a Mac tools/sense.swift then finds faces and labels the sound, and whisper writes down speech. Elsewhere only the ffmpeg part runs.
-async function senseClip(item, base) {
+// pass ({ dir, frames }, RUSHES_ONEPASS): the same samples also go to pass.dir at 1024 px, and pass.frames lists them with their seconds.
+async function senseClip(item, base, pass = null) {
   const dir = `${base}-6fps`, wav = `${base}.wav`, fps = Math.min(6, 400 / item.dur); // a long clip is sampled less often
   await mkdir(dir, { recursive: true });
-  const args = ['-loglevel', 'info', '-i', item.file, '-map', '0:v:0', '-vf', `fps=${fps.toFixed(3)},${fit(640)},select='gte(scene,0)',metadata=print:key=lavfi.scene_score`, '-q:v', '5', path.join(dir, '%04d.jpg')];
+  const args = !pass ? ['-loglevel', 'info', '-i', item.file, '-map', '0:v:0', '-vf', `fps=${fps.toFixed(3)},${fit(640)},select='gte(scene,0)',metadata=print:key=lavfi.scene_score`, '-q:v', '5', path.join(dir, '%04d.jpg')]
+    : ['-loglevel', 'info', '-i', item.file, '-filter_complex', `[0:v:0]fps=${fps.toFixed(3)},split[a][b];[a]${fit(640)},select='gte(scene,0)',metadata=print:key=lavfi.scene_score[s];[b]${fit(LONG)}[l]`,
+      '-map', '[s]', '-q:v', '5', path.join(dir, '%04d.jpg'), '-map', '[l]', '-q:v', '2', path.join(pass.dir, '%04d.jpg')];
+  if (pass) await mkdir(pass.dir, { recursive: true });
   if (item.hasAudio) args.push('-map', '0:a:0', '-ac', '1', '-ar', '16000', wav, '-map', '0:a:0', '-af', 'ebur128', '-f', 'null', '-');
   const { stderr } = await ffmpeg(args);
   const at = [...stderr.matchAll(/pts_time:([\d.]+)/g)].map(m => Number(m[1]));
+  if (pass) {
+    const big = (await readdir(pass.dir)).sort();
+    if (big.length === at.length) pass.frames = big.map((f, i) => ({ file: path.join(pass.dir, f), t: at[i] }));
+    else console.log(`ingest: ${item.id} came out of its pass with ${big.length} frames for ${at.length} instants, so its frames are grabbed one by one`);
+  }
   const motion = [...stderr.matchAll(/scene_score=([\d.]+)/g)].map((m, i) => [at[i] ?? i / fps, Number(m[1])]);
   const level = [...stderr.matchAll(/t: *([\d.]+) +TARGET.*?M: *(-?[\d.]+)/g)].map(m => [Math.max(0, m[1] - 0.2), Number(m[2])]).filter(([, v]) => v > -70);
   item.marks = {
@@ -338,11 +362,14 @@ async function thin(item) {
 
 async function grab(item, dir) {
   const base = path.join(dir, item.id);
+  // RUSHES_ONEPASS (see SNAP), for a clip the mirror check below does not read
+  const pass = item.kind === 'video' && process.env.RUSHES_ONEPASS !== '0' && (item.origin === 'screenshot' || item.lens === 'back' || item.lens === 'dedicated' || !await swiftTool('ocr')) ? { dir: `${base}-big`, frames: [] } : null;
   if (item.kind === 'video') {
-    try { await senseClip(item, base); } catch { item.marks = null; } // no senses: frames are spread evenly, as before
+    try { await senseClip(item, base, pass); } catch { item.marks = null; } // no senses: frames are spread evenly, as before
   }
   const times = item.kind === 'video' ? pickTimes(item.dur, item.marks ?? {}) : [0];
-  const got = await shoot(item, base, times);
+  const got = await shoot(item, base, times, false, pass);
+  if (pass) await rm(pass.dir, { recursive: true, force: true }); // the frames it gave are copied out
   item.frames = got.filter(Boolean);
   if (!item.frames.length) throw new Error('no picture in this video');
   // A file that was cut off promises more than it holds: keep only the part that plays.

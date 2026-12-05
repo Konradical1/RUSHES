@@ -1042,5 +1042,12 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   assert.deepEqual(early.filter(i => dropped.includes(i)), []);
 }
 
+// speed, one pass: a wanted second takes the pass's nearest frame, never one more than 0.11 s away (that second is grabbed as before)
+{
+  const { nearest } = await import('./lib/ingest.mjs');
+  const pass = [0, 1, 2, 3].map(k => ({ t: k / 6 })); // 6 a second
+  assert.deepEqual([nearest(pass, 0.2)?.t, nearest(pass, 0.45)?.t, nearest(pass, 0.62), nearest([], 0)], [1 / 6, 0.5, null, null]);
+}
+
 console.log('ok');
 process.exit(0);

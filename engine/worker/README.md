@@ -20,7 +20,7 @@ In `engine/.env` (never committed), next to the engine's own keys:
 
 ### Speed switches
 
-Each is on by default, and its off value runs the code that was there before. Set one in `engine/.env` or the environment; 0 is off.
+Each is on by default, and its off value runs the code that was there before. Set one in `engine/.env` or the environment; 0 is off. These four are read from `engine/.env` when the worker starts, so a change there needs a restart; the engine's own switches (`engine/README.md`) are left to the engine, which reads `.env` again for every job.
 
 | Name | Default | Off restores |
 |---|---|---|

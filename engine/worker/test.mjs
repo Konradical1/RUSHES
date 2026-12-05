@@ -4,8 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
-import { access, mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
-import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, stageAt, run, handleJob, serve, factsOf, skippedFrom, sleep } from './lib.mjs';
+import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, stageAt, run, handleJob, serve, factsOf, skippedFrom, sleep, ownSwitches } from './lib.mjs';
 
 const REPORT = {
   out: '/Users/someone/engine/out/x-quandale-arrest.mp4', style: 'quandale', sub: 'arrest', title: ' Quandale Arrest ', seconds: 14.48, usd: 0.45307,
@@ -540,4 +540,12 @@ test('an idle slot asks claim_job every RUSHES_POLL_MS (1 s; 0 is the old 5 s)',
     await done;
     assert.equal(db.calls.filter(c => c.rpc === 'claim_job').length, asks, `RUSHES_POLL_MS=${poll}`);
   }
+});
+
+test('worker.mjs copies only the worker\'s own switches from .env, so an engine switch changed there reaches the next job', async () => {
+  const file = { RUSHES_CHUNKS: '3', RUSHES_WHISPER_MODEL: 'x', RUSHES_VENC: 'h264_nvenc', RUSHES_POLL_MS: '500', SUPABASE_SERVICE_ROLE_KEY: 'k' };
+  assert.deepEqual(ownSwitches(file), { RUSHES_POLL_MS: '500' });
+  const read = [...(await readFile(new URL('./lib.mjs', import.meta.url), 'utf8')).matchAll(/speed\('(RUSHES_\w+)'/g)].map(m => m[1]);
+  assert.ok(read.length >= 4);
+  for (const k of read) assert.deepEqual(ownSwitches({ [k]: '1' }), { [k]: '1' }, `${k} is a worker switch`);
 });

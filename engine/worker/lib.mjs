@@ -17,6 +17,9 @@ export const backoff = fails => Math.min(60_000, 5000 * 2 ** fails); // 10 s, 20
 
 // A speed switch (README, Speed switches), read when it is used so a test can set it: unset or not a number gives its default, 0 turns it off.
 export const speed = (name, on) => { const v = Number(process.env[name] || on); return Number.isFinite(v) && v >= 0 ? v : on; };
+// The worker's own switches from engine/.env, the only settings worker.mjs puts in process.env. An engine switch is left to the engine, which
+// reads .env again on every run and never over a variable already set, so one copied here would stay as it was when the worker started.
+export const ownSwitches = file => Object.fromEntries(Object.entries(file).filter(([k]) => /^RUSHES_(DOWNLOAD_POOL|POLL_MS|LIVE_STAGE|PUT_POOL)$/.test(k)));
 
 // Calls fn until it works, waiting longer each time. Used when Supabase is unreachable.
 export async function retry(fn, tries = Infinity) {

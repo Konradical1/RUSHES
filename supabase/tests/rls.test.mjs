@@ -353,3 +353,75 @@ test('job_position follows claim_job; two claims never take the same job; finish
   await q('service', `select finish_job($1, false, null, 'render failed', 0.05, $2::jsonb)`, [queued[1][1], JSON.stringify(report)]);
   assert.deepEqual((await sql('select report from jobs where id = $1', [queued[1][1]]))[0].report, report);
 });
+
+test('open_job, sign_item, seal_job: one item at a time, held to its kind, its ceiling, the job and its owner', async () => {
+  for (const fn of ['public.open_job(date,text,text,jsonb)', 'public.sign_item(uuid,integer,text,bigint)', 'public.seal_job(uuid)']) {
+    const [g] = await sql(`select has_function_privilege('anon', $1, 'execute') as anon,
+                                  has_function_privilege('authenticated', $1, 'execute') as signed_in`, [fn]);
+    assert.deepEqual(g, { anon: false, signed_in: true }, fn);
+  }
+  const me = crypto.randomUUID();
+  await sql('insert into auth.users (id) values ($1)', [me]);
+  await q(me, `select create_profile('pipe.one', '2000-01-01', 'UTC')`);
+  const CEIL = 150 * 1024 * 1024;
+  // Eleven declared items at the 150 MB ceiling: 1 and 11 photos, the rest clips.
+  const plan = Array.from({ length: 11 }, (_, i) => {
+    const photo = i === 0 || i === 10;
+    return { n: i + 1, ext: photo ? 'jpg' : 'mov', kind: photo ? 'photo' : 'video', taken_at: '2026-12-05T10:00:00Z', bytes: CEIL };
+  });
+  const open = (list = plan, kind = 'daily') => q(me, `select * from open_job(private.today(auth.uid()), $1, 'auto', $2::jsonb)`, [kind, JSON.stringify(list)]);
+  await assert.rejects(open(), /no_consent/); // create_job's own checks hold
+  await sql('update profile_private set ai_consent_at = now() where id = $1', [me]);
+  await assert.rejects(open(plan.map((it) => ({ ...it, bytes: CEIL + 1 }))), /bad_items/); // a ceiling over 150 MB
+
+  // A job create_job made is never signed item by item; open_job then replaces it like any unfinished upload.
+  const [plain] = await q(me, `select * from create_job(private.today(auth.uid()), 'daily', 'auto', $1::jsonb)`, [JSON.stringify(items(2))]);
+  await assert.rejects(q(me, 'select sign_item($1, 1, $2, 10)', [plain.id, 'jpg']), /not_open/);
+  await assert.rejects(q(me, 'select seal_job($1)', [plain.id]), /not_open/);
+  const [j] = await open();
+  assert.equal((await sql('select status from jobs where id = $1', [plain.id]))[0].status, 'canceled');
+  assert.equal(j.status, 'uploading');
+  assert.deepEqual(j.signed, []);
+
+  const sign = (n, ext, bytes, who = me) => q(who, 'select sign_item($1, $2, $3, $4)', [j.id, n, ext, bytes]);
+  await assert.rejects(sign(2, 'mov', 1000, U.b), /not_uploading/); // someone else's job
+  await assert.rejects(sign(12, 'mov', 1000), /bad_item/); // not declared
+  await assert.rejects(sign(2, 'jpg', 1000), /bad_item/); // a photo's extension for a clip
+  await assert.rejects(sign(1, 'mov', 1000), /bad_item/);
+  await assert.rejects(sign(2, 'exe', 1000), /bad_item/);
+  await assert.rejects(sign(2, 'mov', 0), /bad_item/);
+  await assert.rejects(sign(2, 'mov', CEIL + 1), /too_big/); // over its declared ceiling
+
+  await sign(1, 'heic', 2_000_000); // a photo comes back in its own format: the guessed ext is replaced
+  await sign(1, 'heic', 2_000_000); // its link ran out: the same file is signed again
+  await assert.rejects(sign(1, 'heic', 2_000_001), /signed/); // never bigger
+  await assert.rejects(sign(1, 'jpg', 2_000_000), /signed/);
+  // The job's 1.5 GB: nine clips at the ceiling bring it to about 1.42 GB, so the last photo fits only smaller.
+  for (let n = 2; n <= 10; n++) await sign(n, 'mov', CEIL);
+  await assert.rejects(sign(11, 'jpg', CEIL), /job_too_big/);
+  await sign(11, 'jpg', 1_500_000_000 - 2_000_000 - 9 * CEIL);
+  const [row] = await sql('select items, signed from jobs where id = $1', [j.id]);
+  assert.deepEqual(row.signed, plan.map((it) => it.n));
+  assert.deepEqual([row.items[0].n, row.items[0].ext, row.items[0].kind, row.items[0].bytes], [1, 'heic', 'photo', 2_000_000]);
+
+  // Sealed with what was signed: an ordinary queued job whose items are the files as uploaded.
+  const [again] = await open(plan.slice(0, 3)); // cancels the one above, the same day's unfinished upload
+  assert.equal((await sql('select status from jobs where id = $1', [j.id]))[0].status, 'canceled');
+  await assert.rejects(sign(1, 'heic', 1000), /not_uploading/);
+  await q(me, 'select sign_item($1, 3, $2, 5000)', [again.id, 'mp4']);
+  await q(me, 'select sign_item($1, 1, $2, 700)', [again.id, 'jpg']);
+  await assert.rejects(q(U.b, 'select seal_job($1)', [again.id]), /not_uploading/);
+  assert.equal((await q(me, 'select seal_job($1) as s', [again.id]))[0].s, 'queued');
+  const [sealed] = await sql('select status, items from jobs where id = $1', [again.id]);
+  assert.equal(sealed.status, 'queued');
+  assert.deepEqual(sealed.items.map((it) => [it.n, it.ext, it.bytes]), [[1, 'jpg', 700], [3, 'mp4', 5000]]);
+  await assert.rejects(q(me, 'select seal_job($1)', [again.id]), /not_uploading/);
+  await assert.rejects(q(me, 'select sign_item($1, 2, $2, 10)', [again.id, 'mov']), /not_uploading/);
+  await sql(`update jobs set status = 'done' where id = $1`, [again.id]); // out of the queue's way
+
+  // Nothing got ready: sealing cancels it, so it holds no estimate against the daily cap.
+  await sql(`insert into reels (user_id, day, kind, genre, video_key, poster_key) values ($1, private.today($1), 'daily', 'recap', 'v', 'p')`, [me]);
+  const [empty] = await open(plan.slice(0, 2), 'remake');
+  assert.equal((await q(me, 'select seal_job($1) as s', [empty.id]))[0].s, 'canceled');
+  assert.equal((await sql('select status from jobs where id = $1', [empty.id]))[0].status, 'canceled');
+});

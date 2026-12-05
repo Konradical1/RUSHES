@@ -2,6 +2,9 @@
 //   POST /media/upload-urls {job_id}  -> {urls: [{n, url, headers}]}: one PUT per item of the caller's uploading job, in
 //                                        item order. Content-Type (by ext) and Content-Length (items[n].bytes) are signed:
 //                                        send exactly `headers`.
+//   POST /media/upload-url {job_id, n, ext, bytes} -> {url, headers}: one PUT for item n of the caller's open job
+//                                        (open_job), the moment the phone has it ready; sign_item holds it to the job's
+//                                        limits first and records its real ext and size. Send exactly `headers`.
 //   POST /media/urls {reel_ids}       -> {[reel_id]: {video, poster}}: GETs for the reels the caller can read.
 //   POST /media/photo-upload {bytes}  -> {url, headers}: one PUT of the caller's profile picture (a JPEG, at most 1 MB)
 //                                        to photos/{uid}.jpg. Send exactly `headers`, then call set_photo(true).
@@ -50,6 +53,22 @@ Deno.serve(async (req) => {
         return { n: it.n, url, headers };
       }));
       return json({ urls });
+    }
+
+    if (route === 'upload-url') {
+      const { job_id, n, bytes } = body;
+      const ext = typeof body.ext === 'string' ? body.ext : '';
+      if (!isId(job_id) || !Number.isInteger(n) || !Object.hasOwn(TYPES, ext) || !Number.isInteger(bytes)) return json({ error: 'bad_item' }, 400);
+      // As the caller: the job must be theirs, still uploading and open; n one it declared; ext one of its kind's; bytes
+      // within its declared ceiling and the job's 1.5 GB; an item signed before only ever the same file again.
+      const { error } = await db.rpc('sign_item', { job: job_id, n, ext, bytes });
+      if (error) {
+        if (['not_uploading', 'not_open', 'bad_item', 'signed', 'too_big', 'job_too_big'].includes(error.message)) return json({ error: error.message }, 409);
+        throw error;
+      }
+      const headers = { 'content-length': String(bytes), 'content-type': TYPES[ext] };
+      const url = await presign('PUT', `raw/${user.id}/${job_id}/${String(n).padStart(2, '0')}.${ext}`, 600, headers);
+      return json({ url, headers });
     }
 
     if (route === 'urls') {

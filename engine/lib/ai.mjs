@@ -1118,6 +1118,7 @@ export async function guarded(body, opts, info = {}, { open = (b, o) => api().be
 export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'medium', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null, writer = DEFAULT_WRITER, send = null } = {}) {
   let usable = items.filter(i => i.desc && !i.desc.sensitive);
   if (!usable.length) throw new Error('nothing usable in this roll');
+  const calls = [];
   if (usable.length > MAX_ITEMS) {
     usable = [...usable].sort((a, b) => b.desc.interest - a.desc.interest).slice(0, MAX_ITEMS).sort((a, b) => a.epoch - b.epoch);
   }
@@ -1137,8 +1138,13 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // The pictures and the brief are cached too: more than half of all reels get a rewrite, which then reads them at a tenth of the price
     // (a quarter more on the first draft, so about 0.7 cents a reel saved on average).
     // RUSHES_STORY_GUARD streams every writer call (guarded) and caps a draft at STORY_MAX tokens; a draft cut off there is asked again at 32,000.
-    const via = send ?? (on('STORY_GUARD') ? guarded : null);
-    const draft = (extra, eff, max) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: eff, max_tokens: max, send: via });
+    // Each call that answers is written down for the report (story_calls): numbers only, never the words.
+    const via = kind => async (body, opts) => {
+      const t0 = Date.now(), info = {}, res = await (send ?? (on('STORY_GUARD') ? guarded : (x, o) => api().beta.messages.create(x, o)))(body, opts, info);
+      calls.push({ kind, ms: Date.now() - t0, first_token_ms: info.first_token_ms ?? null, out_tokens: res.usage?.output_tokens ?? null, thinking_tokens: res.usage?.output_tokens_details?.thinking_tokens ?? null, hedged: !!info.hedged });
+      return res;
+    };
+    const draft = (extra, eff, max) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: eff, max_tokens: max, send: via(extra ? 'rewrite' : 'draft') });
     const write = on('STORY_GUARD')
       ? (extra, eff) => draft(extra, eff, STORY_MAX).catch(e => { if (!/max_tokens/.test(e.message)) throw e; console.error(`story: the draft ran past ${STORY_MAX} tokens, so it is asked again with 32000`); return draft(extra, eff, 32000); })
       : (extra, eff) => draft(extra, eff, 32000);
@@ -1161,7 +1167,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       const list = triggers(issues);
       if (!patchable(list)) return false;
       try {
-        const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, content: [...pictures, { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send: via });
+        const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, content: [...pictures, { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send: via('patch') });
         const redone = repair(splice(plan, fix.data), usable, b.limits);
         const [again, left] = settle(redone, check(redone));
         if (cleaner(left, issues) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; return true; }
@@ -1191,9 +1197,9 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       bleepNames(plan, usable, { tags, owner: b.limits.me || b.limits.owner }); // a stray name becomes [bleep], a misplaced one "someone"
       issues = check(plan);
     }
-    return { ...plan, issues, firstIssues, rewrite, drafts, thought: first.thought, effort };
+    return { ...plan, issues, firstIssues, rewrite, drafts, thought: first.thought, effort, calls };
   } catch (e) {
     console.error(`story failed (${String(e.message).split('\n')[0]}), using the plain cut`);
-    return { ...fallbackPlan(usable, style), issues: [], drafts: 0, fallback: true };
+    return { ...fallbackPlan(usable, style), issues: [], drafts: 0, fallback: true, calls };
   }
 }

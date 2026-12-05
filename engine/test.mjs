@@ -1128,6 +1128,7 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
       return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(data) }] };
     };
     const plan = await story(items.slice(0, 3), styles.roast, { send });
+    assert.deepEqual(plan.calls.map(c => [c.kind, c.out_tokens, c.thinking_tokens, c.first_token_ms, c.hedged]), kinds.map(k => [k, 1, null, null, false]), 'story_calls: one entry a call, numbers only');
     return [kinds, plan.beats[1].say, plan.issues.length];
   };
   delete process.env.RUSHES_STORY_PATCH;

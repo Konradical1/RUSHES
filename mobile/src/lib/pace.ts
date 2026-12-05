@@ -6,7 +6,8 @@
 // median of the last runs this phone watched, so it follows a server that gets slower or faster. What the server does
 // report is a floor (a scene can be pulled forward by it) and a ceiling ('almost' waits for the upload stage, 'ready'
 // for done). The scene on screen walks toward that one step at a time and never back, so a fast reel still shows every
-// step, briefly, and a slow one holds on cutting until the truth moves on.
+// step, briefly, and a slow one holds on cutting until the truth moves on. A newer worker sets each stage as it starts;
+// with `real` (rules.ts REAL_STAGE) such a stage is what the screen walks to, in place of the estimate.
 import type { Job } from '@/data/types';
 
 export type Scene = 'sending' | 'listening' | 'looking' | 'writing' | 'recording' | 'cutting' | 'almost' | 'ready' | 'failed';
@@ -38,6 +39,12 @@ export const STAGE_FLOOR: Record<string, Scene> = {
   download: 'listening', ingest: 'listening', describe: 'looking', story: 'writing', voice: 'recording',
   cut: 'cutting', render: 'cutting', upload: 'almost',
 };
+/**
+ * The stages a worker that follows the engine's "@stage" lines reports as each one starts. Seeing one means the stage is
+ * live, and then (`real`, lib/rules.ts REAL_STAGE) the screen shows it rather than an estimate. Ingest is not among
+ * them: an older worker says ingest for its whole run, so while it does, the estimate still paces the screen.
+ */
+const LIVE = new Set(['describe', 'story', 'voice', 'cut', 'render']);
 
 /**
  * What is on screen: the scene, since when, when 'running' was first seen (the estimate runs from there), when the five
@@ -50,8 +57,8 @@ const rank = (s: Scene) => ORDER.indexOf(s);
 const later = (a: Scene, b: Scene) => (rank(a) >= rank(b) ? a : b);
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-/** Where the truth and the estimate say the display should be now. */
-export function target(job: Job, runAt: number | null, from: number | null, now: number, expectMs: number): Scene {
+/** Where the truth and the estimate say the display should be now; with `real`, a live stage alone says it. */
+export function target(job: Job, runAt: number | null, from: number | null, now: number, expectMs: number, real = false): Scene {
   switch (job.status) {
     case 'failed':
     case 'canceled':
@@ -63,6 +70,8 @@ export function target(job: Job, runAt: number | null, from: number | null, now:
     case 'queued':
       return 'listening'; // waiting its turn: the estimate has not started
   }
+  // A live stage is where the server is: a slow story holds the screen on writing, a quick one moves it on.
+  if (real && LIVE.has(job.stage ?? '')) return STAGE_FLOOR[job.stage!];
   // Running: what is left of the estimate (less the upload at the end) is shared evenly by the five from when their
   // shares start, and the time since then picks one, never past 'cutting' on time alone.
   const begun = from ?? now;
@@ -75,12 +84,12 @@ export function target(job: Job, runAt: number | null, from: number | null, now:
  * The next pace: one scene toward the target once the current one has had its dwell, never backward. Returns the
  * same object when nothing changed, so a caller can skip a render.
  */
-export function advance(pace: Pace, job: Job, now: number, expectMs: number): Pace {
+export function advance(pace: Pace, job: Job, now: number, expectMs: number, real = false): Pace {
   const runAt = pace.runAt ?? (job.status === 'running' ? now : null);
   // A fast upload can leave the screen on sending (its dwell, the hand-off) after the run has begun: listening's share
   // starts when it shows, so it is not the one cut short.
   const from = pace.from ?? (runAt !== null && pace.scene !== 'sending' ? now : null);
-  const goal = target(job, runAt, from, now, expectMs);
+  const goal = target(job, runAt, from, now, expectMs, real);
   // Counted from the scene on screen when done is first seen: it and every one after it, up to ready.
   const flash = pace.flash ?? (job.status === 'done' ? clamp(FINISH_MS / (rank('ready') - rank(pace.scene)), FLASH_MIN, FLASH_MAX) : null);
   let { scene, since } = pace;
@@ -103,11 +112,11 @@ export function advance(pace: Pace, job: Job, now: number, expectMs: number): Pa
  * make has only just started (still uploading, nothing sent), so the screen can play the hand-off; sending's dwell
  * then counts from the hand-off's end, so a fast upload still gets its full time on screen.
  */
-export function start(job: Job, now: number, expectMs: number): { pace: Pace; fresh: boolean } {
+export function start(job: Job, now: number, expectMs: number, real = false): { pace: Pace; fresh: boolean } {
   const runAt = job.status === 'running' ? now : null;
   const fresh = job.status === 'uploading' && job.sent === 0;
   return {
-    pace: { scene: target(job, runAt, runAt, now, expectMs), since: fresh ? now + HANDOFF_MS : now, runAt, from: runAt, flash: null },
+    pace: { scene: target(job, runAt, runAt, now, expectMs, real), since: fresh ? now + HANDOFF_MS : now, runAt, from: runAt, flash: null },
     fresh,
   };
 }

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Job } from '../data/types.ts';
 import {
   advance, ALMOST_MS, CATCH_UP, DWELL, EXPECT_MAX, EXPECT_MIN, EXPECT_MS, expect, FINISH_MS, FLASH_MIN, HANDOFF_MS, leftOut, note, SERVER,
-  start, stepOf, STEPS, words, type Pace, type Scene,
+  start, stepOf, STEPS, target, words, type Pace, type Scene,
 } from './pace.ts';
 
 const TICK = 250;
@@ -28,14 +28,14 @@ const server = (doneAt: number): Script => [
   [doneAt, { status: 'done' }],
 ];
 
-/** Plays a script against the pacing, tick by tick. Every change of scene is kept, with when it happened. */
-function play(script: Script, until: number, expectMs: number, job = fresh) {
-  let pace: Pace = start(job, 0, expectMs).pace;
+/** Plays a script against the pacing, tick by tick, with REAL_STAGE as `real`. Every change of scene is kept, with when it happened. */
+function play(script: Script, until: number, expectMs: number, job = fresh, real = false) {
+  let pace: Pace = start(job, 0, expectMs, real).pace;
   const shown = [{ scene: pace.scene, at: 0 }];
   const ticks: { t: number; pace: Pace; job: Job }[] = [];
   for (let t = 0; t <= until; t += TICK) {
     for (const [at, patch] of script) if (at <= t && at > t - TICK) job = { ...job, ...patch };
-    pace = advance(pace, job, t, expectMs);
+    pace = advance(pace, job, t, expectMs, real);
     if (pace.scene !== shown.at(-1)!.scene) shown.push({ scene: pace.scene, at: t });
     ticks.push({ t, pace, job });
   }
@@ -142,6 +142,43 @@ test('a reported stage further on pulls the display forward one scene at a time,
   assert.equal(run.lasted('looking'), CATCH_UP); // two ahead: the short dwell
   assert.equal(run.lasted('writing'), DWELL); // one ahead: the normal one
   assert.ok(run.from('recording')! < 8000 + (120_000 / 5) * 3, 'ahead of time alone');
+});
+
+/** A worker that sets each stage as it starts, with a slow script: story takes 60 s of a 113 s run. */
+const LIVE: Script = [
+  [20_000, { stage: 'describe' }], [30_000, { stage: 'story' }], [90_000, { stage: 'voice' }], [100_000, { stage: 'cut' }],
+  [110_000, { stage: 'render' }], [118_000, { stage: 'upload' }], [121_000, { status: 'done' }],
+];
+
+test('REAL_STAGE: a live stage is what shows, so a slow script holds on writing; false walks on to cutting', () => {
+  const real = play([...SENDING, ...LIVE], 130_000, 40_000, fresh, true);
+  const timed = play([...SENDING, ...LIVE], 130_000, 40_000);
+  for (const run of [real, timed]) assert.deepEqual(run.shown.map((x) => x.scene), ORDER);
+  assert.equal(real.sceneAt(89_000), 'writing');
+  assert.equal(timed.sceneAt(89_000), 'cutting');
+  assert.ok(real.from('recording')! >= 90_000 && real.from('cutting')! >= 100_000, 'no step before the server is on it');
+  assert.ok(real.from('almost')! >= 118_000 && real.from('ready')! >= 121_000);
+  // The target itself: a live stage says it alone; ingest (all an older worker says) leaves it to the estimate.
+  const running = (stage: string) => ({ ...fresh, status: 'running', stage, sent: 5 }) as const;
+  assert.equal(target(running('story'), 0, 0, 100_000, 40_000, true), 'writing');
+  assert.equal(target(running('story'), 0, 0, 100_000, 40_000), 'cutting');
+  for (const stage of ['ingest', 'upload', 'download', 'later']) {
+    assert.equal(target(running(stage), 0, 0, 20_000, 40_000, true), target(running(stage), 0, 0, 20_000, 40_000), stage);
+  }
+});
+
+test('REAL_STAGE: an older worker (ingest throughout, the rest in a burst at the end) shows the same steps, ready at most half a second later', () => {
+  // Its burst cannot be told from a live describe, so a fast run can wait a tick or two longer for each of the last steps.
+  for (const ms of [5000, 16_000, 20_000, 40_000, 100_000, 250_000]) {
+    for (const expectMs of [30_000, 40_000, 120_000]) {
+      const script = [...SENDING, ...server(8000 + ms)];
+      const real = play(script, 8000 + ms + 8000, expectMs, fresh, true).shown;
+      const timed = play(script, 8000 + ms + 8000, expectMs).shown;
+      const at = `${ms} ms run, ${expectMs} expected`;
+      assert.deepEqual(real.map((x) => x.scene), timed.map((x) => x.scene), at);
+      real.forEach((x, i) => assert.ok(x.at >= timed[i].at && x.at - timed[i].at <= 500, `${at}: ${x.scene}`));
+    }
+  }
 });
 
 test('a screen opening part-way begins at the target, not fresh; only a make that has sent nothing is fresh', () => {

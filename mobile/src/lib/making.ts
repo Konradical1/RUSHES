@@ -8,6 +8,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useStore } from '@/data/store';
 import type { Job } from '@/data/types';
 import { advance, expect, leftOut, note, start, stepOf, STEPS, words, type Pace, type Scene } from './pace';
+import { REAL_STAGE } from './rules';
 
 const KEY = 'rushes.makeMs';
 const TICK = 250;
@@ -59,7 +60,7 @@ function sync(job: Job | null, now = Date.now()) {
       emit();
     }
   } else if (!shared || isNew(shared, job)) {
-    shared = { job, pace: start(job, now, expect(history, job)).pace, left: false, ranAt: null, seen: now };
+    shared = { job, pace: start(job, now, expect(history, job), REAL_STAGE).pace, left: false, ranAt: null, seen: now };
     emit();
   } else {
     const was = shared.job.status;
@@ -68,7 +69,7 @@ function sync(job: Job | null, now = Date.now()) {
     const watched = now - shared.seen < 2 * POLL_MS;
     const ranAt = job.status === 'running' && (was === 'uploading' || was === 'queued') && watched ? now : shared.ranAt;
     if (job.status === 'done' && was !== 'done' && watched && ranAt !== null && !job.expectMs) record(now - ranAt);
-    const pace = advance(shared.pace, job, now, expect(history, job));
+    const pace = advance(shared.pace, job, now, expect(history, job), REAL_STAGE);
     shared.job = job; // the screens read the job from the store; this is only for the next tick
     shared.ranAt = ranAt;
     shared.seen = now;
@@ -124,7 +125,7 @@ export type Making = {
 export function useMaking(): Making {
   const { job } = useStore();
   const snap = useSyncExternalStore(subscribe, snapshot);
-  const [fresh] = useState(() => !!job && start(job, Date.now(), expect(history, job)).fresh);
+  const [fresh] = useState(() => !!job && start(job, Date.now(), expect(history, job), REAL_STAGE).fresh);
 
   useEffect(() => sync(job), [job]);
   useEffect(() => {
@@ -137,7 +138,7 @@ export function useMaking(): Making {
   }, []);
 
   // Until the effect has caught up with a make that just started, show where that make begins, not the last one's end.
-  const view = !job ? null : snap && !isNew(snap, job) ? snap : { pace: start(job, Date.now(), expect(history, job)).pace, left: false };
+  const view = !job ? null : snap && !isNew(snap, job) ? snap : { pace: start(job, Date.now(), expect(history, job), REAL_STAGE).pace, left: false };
   const scene = view?.pace.scene ?? 'sending';
   return {
     active: !!view && !view.left,

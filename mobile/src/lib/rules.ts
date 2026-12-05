@@ -34,6 +34,14 @@ export const PIPELINE_UPLOADS = true;
  */
 export const PREPARE_EARLY = true;
 
+/**
+ * The making screen shows the stage the server is on once it reports one past ingest (describe, story, voice, cut,
+ * render: the worker now sets each as it starts), so a slow script holds it on writing instead of the estimate walking
+ * on to cutting. While the stage says ingest (an older worker says so for its whole run) the time estimate paces it as
+ * before, and the screen still never goes back or skips a step. false: the estimate, floored by the stage, throughout.
+ */
+export const REAL_STAGE = true;
+
 /** True until the 13th birthday (local calendar date). */
 export function isUnder13(birthday: Date, now: Date): boolean {
   return new Date(birthday.getFullYear() + 13, birthday.getMonth(), birthday.getDate()) > now;

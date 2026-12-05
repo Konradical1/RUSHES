@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { entry, handed, phoneReport, presetsFor, quickFirst, rejected } from './sending.ts';
+import { entry, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, why } from './sending.ts';
 
 const MB = 1024 * 1024;
 const clip = { ext: 'MOV', seconds: 42.04, w: 3840, h: 2160, bytes: 310 * MB };
@@ -31,6 +31,35 @@ test('quickFirst: photos, then clips shortest first, the long transcode last; eq
   const roll = [at('video', 112, 'long'), at('photo', null, 'p1'), at('video', 3, 'short'), at('video', 21, 'mid'), at('photo', null, 'p2'), at('video', null, 'unknown')];
   assert.deepEqual(quickFirst(roll).map((i) => i.name), ['p1', 'p2', 'unknown', 'short', 'mid', 'long']);
   assert.equal(roll[0].name, 'long'); // a copy: the roll itself keeps its order
+});
+
+test('planned: open_job declares every item at its ceiling, numbered in the order taken as create_job numbers them', () => {
+  const t = Date.UTC(2026, 11, 5, 10);
+  const roll = [
+    { id: 'b', kind: 'photo' as const, at: t + 2000 },
+    { id: 'a', kind: 'video' as const, at: t },
+    { id: 'c', kind: 'video' as const, at: t + 1000 },
+  ];
+  const p = planned(roll, 150 * MB);
+  assert.deepEqual(p.items, [
+    { n: 1, ext: 'mov', kind: 'video', taken_at: '2026-12-05T10:00:00.000Z', bytes: 150 * MB },
+    { n: 2, ext: 'mov', kind: 'video', taken_at: '2026-12-05T10:00:01.000Z', bytes: 150 * MB },
+    { n: 3, ext: 'jpg', kind: 'photo', taken_at: '2026-12-05T10:00:02.000Z', bytes: 150 * MB },
+  ]);
+  assert.deepEqual([p.n.get('a'), p.n.get('c'), p.n.get('b')], [1, 2, 3]);
+  assert.equal(roll[0].id, 'b'); // the roll itself is left as it was
+});
+
+test('refused: a no from the server sends the make the old way; a call that did not get through is tried again', () => {
+  for (const e of [new Error('not_found'), new Error('too_big'), { message: 'Could not find the function public.open_job', code: 'PGRST202' }, { message: 'user_limit', code: 'P0001' }]) {
+    assert.ok(refused(e), JSON.stringify(e));
+  }
+  for (const e of [new Error('Failed to send a request to the Edge Function'), { message: 'TypeError: Network request failed', code: '' }, null, 'x']) {
+    assert.ok(!refused(e), JSON.stringify(e));
+  }
+  assert.equal(why(new Error('not_found')), 'not_found');
+  assert.equal(why({ message: 'Could not find the function', code: 'PGRST202' }), 'PGRST202');
+  assert.equal(why(new Error('Network request failed')), 'error');
 });
 
 test('entry: what Photos says of the original; a gone item is failed', () => {
@@ -79,6 +108,9 @@ test('phoneReport: the contract shape, short preset names, small enough for job_
   assert.equal(r.items[0].upload_ms, 812);
   assert.deepEqual(Object.keys(r.items[0]).sort(), ['bytes_in', 'export', 'ext', 'h', 'kind', 'outcome', 'seconds', 'upload_ms', 'w', 'why']);
   assert.equal(phoneReport('a', 1, 'x'.repeat(999), []).error!.length, 300);
+  assert.deepEqual(Object.keys(phoneReport('a', 1, null, [])).sort(), ['app', 'error', 'items', 'total_ms', 'v']);
+  const fell = phoneReport('a', 1, null, [], { piped: false, fallback: 'open:PGRST202' });
+  assert.deepEqual([fell.piped, fell.fallback], [false, 'open:PGRST202']);
   // A week of iCloud-only items still fits in 32 kB.
   const week = Array.from({ length: 400 }, () => ({ ...handed(entry('video', clip), fetched(149.9 * MB), 150 * MB), upload_ms: 123456 }));
   assert.ok(JSON.stringify(phoneReport('1.0.0 (7)', 1e6, 'x'.repeat(999), week)).length < 32_000);

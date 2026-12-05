@@ -1,5 +1,6 @@
 // Making a reel: read the reel's items from the roll through the app's Photos module (iCloud included), create the job,
-// upload every item to its presigned URL, queue it, then poll every 2 s until the Dell worker has finished it. The
+// upload every item to its presigned URL, queue it, then poll every 2 s until the Dell worker has finished it (with
+// PIPELINE_UPLOADS the job is opened at the tap and each item goes as soon as it is read). The
 // server enforces every limit; this only stays inside them. Once the job exists, the phone's report of what became of
 // each item it considered goes to jobs.phone, whether the make worked or not.
 import { Directory, File, Paths } from 'expo-file-system';
@@ -7,8 +8,8 @@ import { AppState } from 'react-native';
 
 import Photos from '../../modules/photos';
 import type { Job, RollItem } from '@/data/types';
-import { DAY_ITEMS, LONG_CLIP_S, pickItems, QUICK_FIRST } from './rules';
-import { entry, handed, phoneReport, presetsFor, quickFirst, rejected, type ReportItem } from './sending';
+import { DAY_ITEMS, LONG_CLIP_S, pickItems, PIPELINE_UPLOADS, QUICK_FIRST } from './rules';
+import { entry, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, why, type ReportItem } from './sending';
 import { call, supabase } from './supabase';
 
 const MAX_BYTES = 150 * 1024 * 1024; // the media function signs nothing bigger
@@ -22,7 +23,9 @@ const POLL_MS = 2000;
 // without starving either; the phone's report has each export's ms to tune it by.
 const PREPARING = 3;
 
-type Ready = { item: RollItem; file: File; ext: string; entry: ReportItem };
+// n: the item's number in its job, once it has one.
+type Ready = { item: RollItem; file: File; ext: string; entry: ReportItem; n?: number };
+type Signed = { n: number; url: string; headers: Record<string, string> };
 
 const finished = (s: Job['status']) => s === 'done' || s === 'failed' || s === 'canceled';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -96,6 +99,49 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
   } catch {
     // nothing there
   }
+
+  // One PUT on the background session, which iOS keeps sending while the app is left, with exactly the headers the URL
+  // was signed with (type and length): null once it is up (its upload_ms then set), else the problem in words.
+  const put = async (r: Ready, signed: Signed): Promise<string | null> => {
+    const t = Date.now();
+    try {
+      const res = await r.file.upload(signed.url, { httpMethod: 'PUT', headers: signed.headers, sessionType: 'background' });
+      if (res.status < 200 || res.status >= 300) return `An upload failed (${res.status}).`;
+    } catch {
+      return 'An upload stopped.';
+    }
+    r.entry.upload_ms = Date.now() - t;
+    set({ sent: job.sent + 1 });
+    return null;
+  };
+  // PIPELINE_UPLOADS: a daily reel or a remake opens its job now, declaring what it may send, and each item goes the
+  // moment it is ready (a first reel refills from the week, so it cannot say up front). Whatever does not go then goes
+  // in the rounds after the last export. Any no from the server (a backend without open_job or upload-url included)
+  // and this make carries on the old way: a job created from what is ready, every item sent to it.
+  let fallback: string | null = null;
+  const plan = PIPELINE_UPLOADS && kind !== 'first' ? planned(items, MAX_BYTES) : null;
+  const noOpen = (e: unknown) => {
+    fallback = `open:${why(e)}`;
+    return null;
+  };
+  const opening: Promise<string | null> = plan
+    ? Promise.resolve(supabase.rpc('open_job', { day, kind, genre, items: plan.items })).then(({ data, error }) => (error ? noOpen(error) : (data as { id: string }).id), noOpen)
+    : Promise.resolve(null);
+  // sign_item checks the item against the opened job and records its real ext and size before the link is signed.
+  const signOne = (id: string, r: Ready) =>
+    call<{ url: string; headers: Record<string, string> }>('media/upload-url', { job_id: id, n: r.n, ext: r.ext, bytes: r.file.size }).then((s): Signed => ({ ...s, n: r.n! }));
+  const sending: Promise<void>[] = [];
+  const sendNow = async (r: Ready) => {
+    const id = await opening;
+    if (!id || fallback) return;
+    r.n = plan!.n.get(r.item.id);
+    const signed = await signOne(id, r).catch((e) => {
+      if (refused(e) && !fallback) fallback = `sign:${why(e)}`;
+      return null;
+    });
+    if (signed && !fallback) await put(r, signed);
+  };
+
   try {
     // Pick, read, and pick again from what is left to stand in for anything skipped, until there are enough. Only the
     // first reel refills, from the week: a daily or a remake sends at most what the review sheet showed (the store's
@@ -132,6 +178,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
           ready.push(got.ready);
           left -= got.ready.file.size;
           set({ ready: { done: ready.length, of: max } });
+          if (plan) sending.push(sendNow(got.ready)); // not waited for: the next export starts at once
         }
       };
       const line = QUICK_FIRST ? quickFirst(batch) : [...batch];
@@ -140,6 +187,10 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       }));
     }
     if (!ready.length) {
+      // A job opened for nothing is sealed empty, which cancels it: it holds no estimate against the daily cap.
+      opening.then((id) => {
+        if (id) supabase.rpc('seal_job', { job: id }).then(() => {}, () => {});
+      });
       throw new Error(
         job.skipped.cloud ? "Those clips are in iCloud and didn't download. Check your connection, then try again."
         : job.skipped.failed ? "Photos couldn't hand those clips over. Try again."
@@ -148,66 +199,81 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     }
     ready.sort((a, b) => a.item.at - b.item.at);
 
-    const { data: row, error } = await supabase.rpc('create_job', {
-      day,
-      kind,
-      genre,
-      items: ready.map((r, i) => ({ n: i + 1, ext: r.ext, kind: r.item.kind, taken_at: new Date(r.item.at).toISOString(), bytes: r.file.size })),
-    });
-    if (error) throw error;
-    set({ id: row.id, total: ready.length });
+    // The job opened at the tap, or one created now from what is ready (the old way, also whenever the opened one
+    // drew a no). Its items numbered in the order they were taken.
+    const create = async () => {
+      if (plan) { // what went to the opened job goes again: create_job cancels that one
+        for (const r of ready) r.entry.upload_ms = null;
+        set({ sent: 0 });
+      }
+      const { data: row, error } = await supabase.rpc('create_job', {
+        day,
+        kind,
+        genre,
+        items: ready.map((r, i) => ({ n: i + 1, ext: r.ext, kind: r.item.kind, taken_at: new Date(r.item.at).toISOString(), bytes: r.file.size })),
+      });
+      if (error) throw error;
+      ready.forEach((r, i) => (r.n = i + 1));
+      return row.id as string;
+    };
 
-    // Every item goes at once on a background session, which iOS keeps sending while the app is left. A round signs
-    // every link (each good for 10 minutes); what failed, such as a link that expired while waiting its turn, goes
-    // again in the next round, once the app is in front (iOS holds back a transfer started in the background). An item
-    // already up is never sent twice. Two rounds in a row that send nothing end the make.
+    // Every item not up yet goes on the background session. A round signs every link still needed (each good for 10
+    // minutes); what failed, such as a link that expired while waiting its turn, goes again in the next round, once the
+    // app is in front (iOS holds back a transfer started in the background). An item already up is never sent twice.
+    // Two rounds in a row that send nothing end the make. Then the job is queued.
     // ponytail: the function signs every item on each call (24 at most); ask for one n if that ever shows up
-    let problem = '';
-    for (let idle = 0; job.sent < ready.length; ) {
-      if (idle === 2) throw new Error(`${problem} Try again.`);
-      await active();
-      const before = job.sent;
-      // A call cut off (the app was left just as it went out, or no network) is a round that sent nothing, not the end.
-      const urls = await call<{ urls: { n: number; url: string; headers: Record<string, string> }[] }>('media/upload-urls', { job_id: row.id })
-        .then((r) => r?.urls ?? [], (e) => {
-          problem = message(e).replace(/\.?$/, '.');
-          return null;
-        });
-      if (urls) await Promise.all(ready.map(async (r, i) => {
-        if (r.entry.upload_ms != null) return;
-        const signed = urls?.find((u) => u.n === i + 1);
-        if (!signed) {
-          problem = 'The server sent no upload link for a clip.';
-          return;
-        }
-        const t = Date.now();
-        try {
-          // Exactly the headers the URL was signed with (type and length).
-          const res = await r.file.upload(signed.url, { httpMethod: 'PUT', headers: signed.headers, sessionType: 'background' });
-          if (res.status < 200 || res.status >= 300) {
-            problem = `An upload failed (${res.status}).`;
+    const deliver = async (opened: string | null) => {
+      if (opened) for (const r of ready) r.n = plan!.n.get(r.item.id);
+      const id = opened ?? (await create());
+      set({ id, total: ready.length });
+      let problem = '';
+      for (let idle = 0; job.sent < ready.length; ) {
+        if (idle === 2) throw new Error(`${problem} Try again.`);
+        await active();
+        const before = job.sent;
+        // A call cut off (the app was left just as it went out, or no network) is a round that sent nothing, not the end.
+        const urls = await (opened
+          ? Promise.all(ready.filter((r) => r.entry.upload_ms == null).map((r) => signOne(id, r)))
+          : call<{ urls: Signed[] }>('media/upload-urls', { job_id: id }).then((r) => r?.urls ?? []))
+          .then((u) => u, (e) => {
+            if (opened && refused(e)) throw e; // the opened job drew a no: the old way from here
+            problem = message(e).replace(/\.?$/, '.');
+            return null;
+          });
+        if (urls) await Promise.all(ready.map(async (r) => {
+          if (r.entry.upload_ms != null) return;
+          const signed = urls.find((u) => u.n === r.n);
+          if (!signed) {
+            problem = 'The server sent no upload link for a clip.';
             return;
           }
-        } catch {
-          problem = 'An upload stopped.';
-          return;
-        }
-        r.entry.upload_ms = Date.now() - t;
-        set({ sent: job.sent + 1 });
-      }));
-      idle = job.sent === before ? idle + 1 : 0;
-    }
+          problem = (await put(r, signed)) ?? problem;
+        }));
+        idle = job.sent === before ? idle + 1 : 0;
+      }
 
-    // The last upload may finish while the app is away, and iOS can suspend it again mid-call: then try once more
-    // when the user is back. not_uploading on that try means the first one got through.
-    let { error: queueError } = await supabase.rpc('queue_job', { job: row.id });
-    if (queueError) {
-      await active();
-      ({ error: queueError } = await supabase.rpc('queue_job', { job: row.id }));
-      if (queueError?.message === 'not_uploading') queueError = null;
+      // The last upload may finish while the app is away, and iOS can suspend it again mid-call: then try once more
+      // when the user is back. not_uploading on that try means the first one got through.
+      const queue = () => supabase.rpc(opened ? 'seal_job' : 'queue_job', { job: id });
+      let { error: queueError } = await queue();
+      if (queueError) {
+        await active();
+        ({ error: queueError } = await queue());
+        if (queueError?.message === 'not_uploading') queueError = null;
+      }
+      if (queueError) throw queueError;
+      set({ status: 'queued' });
+    };
+
+    await Promise.all(sending);
+    const opened = fallback ? null : await opening;
+    try {
+      await deliver(opened);
+    } catch (e) {
+      if (!opened || !refused(e)) throw e;
+      fallback = `send:${why(e)}`;
+      await deliver(null);
     }
-    if (queueError) throw queueError;
-    set({ status: 'queued' });
   } catch (e) {
     failure = message(e);
     throw e;
@@ -220,9 +286,10 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
         // already gone
       }
     }
+    if (fallback && __DEV__) console.warn(`make: sent the old way (${fallback})`);
     // Best effort: a report that does not arrive never fails the make.
     if (job.id) {
-      const report = phoneReport(Photos.app, Date.now() - started, failure, considered);
+      const report = phoneReport(Photos.app, Date.now() - started, failure, considered, { piped: !!plan && !fallback, fallback });
       supabase.rpc('job_phone_report', { job: job.id, report }).then(() => {}, () => {});
     }
   }

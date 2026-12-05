@@ -25,7 +25,13 @@ export type ReportItem = {
   upload_ms: number | null;
 };
 
-export type PhoneReport = { v: 1; app: string; total_ms: number; error: string | null; items: ReportItem[] };
+/**
+ * What the make did beside its items, numbers and codes only. piped: its items went one by one as they were ready
+ * (PIPELINE_UPLOADS); fallback: why a make that set out to do so sent them all at once after all.
+ */
+export type MakeFacts = { piped?: boolean; fallback?: string | null };
+
+export type PhoneReport = { v: 1; app: string; total_ms: number; error: string | null; items: ReportItem[] } & MakeFacts;
 
 // ponytail: a first reel can consider a whole week of iCloud-only items; 100 entries keep the report far under
 // job_phone_report's 32 kB. Count the rest if the first rounds show weeks that size.
@@ -59,6 +65,35 @@ export function quickFirst<T extends { kind: 'photo' | 'video'; duration: number
   return [...items].sort((a, b) => cost(a) - cost(b));
 }
 
+/**
+ * open_job's items for a make of `items` (rules.ts PIPELINE_UPLOADS), declared before any is exported: n in the order
+ * they were taken, as create_job numbers them when every item goes, each at the `ceiling` it may come to and with the
+ * extension it most likely comes back with (sign_item records the real one). `n` finds an item's number by its id.
+ */
+export function planned<T extends { id: string; kind: 'photo' | 'video'; at: number }>(items: T[], ceiling: number) {
+  const sorted = [...items].sort((a, b) => a.at - b.at);
+  return {
+    items: sorted.map((it, i) => ({ n: i + 1, ext: it.kind === 'video' ? 'mov' : 'jpg', kind: it.kind, taken_at: new Date(it.at).toISOString(), bytes: ceiling })),
+    n: new Map(sorted.map((it, i) => [it.id, i + 1])),
+  };
+}
+
+/**
+ * The server said no, in its own words (an RPC's or a function's code such as not_found or too_big, or PostgREST's own,
+ * such as PGRST202 for a function it does not have), as opposed to a call that did not get through. A make that sends
+ * item by item goes back to sending them all at once on a no; a call that did not get through is tried again.
+ */
+export const refused = (e: unknown) => {
+  const { message, code } = (e ?? {}) as { message?: unknown; code?: unknown };
+  return (typeof message === 'string' && /^[a-z_]+$/.test(message)) || (typeof code === 'string' && code.startsWith('PGRST'));
+};
+
+/** A short code for why a make stopped sending item by item, for the phone's report: the server's own, else 'error'. */
+export const why = (e: unknown) => {
+  const { message, code } = (e ?? {}) as { message?: unknown; code?: unknown };
+  return (typeof message === 'string' && /^[a-z_]+$/.test(message) ? message : typeof code === 'string' && code ? code : 'error').slice(0, 40);
+};
+
 /** A first report entry for an item, from what Photos says of the original; null (gone from Photos) is 'failed'. */
 export function entry(kind: ReportItem['kind'], d: Described | null): ReportItem {
   return {
@@ -90,12 +125,13 @@ export function rejected(e: ReportItem, code: unknown): ReportItem {
 }
 
 /** jobs.phone for a make: preset names without AVFoundation's prefix, at most REPORT_ITEMS items. */
-export function phoneReport(app: string, totalMs: number, error: string | null, items: ReportItem[]): PhoneReport {
+export function phoneReport(app: string, totalMs: number, error: string | null, items: ReportItem[], facts: MakeFacts = {}): PhoneReport {
   return {
     v: 1,
     app,
     total_ms: Math.round(totalMs),
     error: error ? error.slice(0, 300) : null,
+    ...facts,
     items: items.slice(0, REPORT_ITEMS).map((i) => (i.export ? { ...i, export: { ...i.export, preset: i.export.preset?.replace('AVAssetExportPreset', '') ?? null } } : i)),
   };
 }

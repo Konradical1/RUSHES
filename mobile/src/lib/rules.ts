@@ -18,6 +18,14 @@ export const LONG_CLIP_S = 45;
  */
 export const QUICK_FIRST = true;
 
+/**
+ * A daily reel or a remake opens its job at the tap (open_job) and signs and uploads each item the moment it is ready
+ * (POST /media/upload-url), so the uploads run alongside the exports; the job is queued (seal_job) after the last upload
+ * as before. A backend without those, or any refusal from them, and that make carries on the old way. false: every
+ * item is got ready first, then the job is created and they all go at once (create_job, upload-urls, queue_job).
+ */
+export const PIPELINE_UPLOADS = true;
+
 /** True until the 13th birthday (local calendar date). */
 export function isUnder13(birthday: Date, now: Date): boolean {
   return new Date(birthday.getFullYear() + 13, birthday.getMonth(), birthday.getDate()) > now;

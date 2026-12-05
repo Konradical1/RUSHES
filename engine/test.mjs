@@ -1328,5 +1328,33 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   if (before === undefined) delete process.env.RUSHES_FAST_GRADE; else process.env.RUSHES_FAST_GRADE = before;
 }
 
+// speed, story (RUSHES_PAYOFF_FIX): the brief gives the seconds a beat before the payoff needs on the payoff's clip, and the rule as the
+// brief says it is exactly pace.mjs's P6 and P7 over a grid of line lengths, payoff starts and clip lengths; off, the brief is as before
+{
+  const before = process.env.RUSHES_PAYOFF_FIX, seven = Array.from({ length: 7 }, (_, k) => ({ ...items[2], id: `c0${k + 1}`, epoch: k }));
+  const LINE = /\n- A beat before the payoff that shows the payoff's clip[^\n]*/;
+  delete process.env.RUSHES_PAYOFF_FIX;
+  const on = brief(seven, styles.familyguy).text;
+  assert.match(on, /never in beats 2 to N-2\.\n- A beat before the payoff that shows the payoff's clip plays seconds from before the payoff's start, never after it, and a line needs 0\.6 s plus 0\.4 s a word of them, 1\.6 s at least\.[^\n]*plus 1 s[^\n]*2\.3 s plus 0\.4 s a payoff word\. A 10-word hook and a 5-word payoff: the payoff starts 4\.6 s or more into a clip of 8\.9 s or more\./);
+  assert.doesNotMatch(brief(seven, styles.recap).text, LINE, 'a caption style has no P6 or P7');
+  process.env.RUSHES_PAYOFF_FIX = '0';
+  assert.equal(brief(seven, styles.familyguy).text, on.replace(LINE, ''));
+  if (before === undefined) delete process.env.RUSHES_PAYOFF_FIX; else process.env.RUSHES_PAYOFF_FIX = before;
+  // the brief's rule, as written: a line needs 0.6 s plus 0.4 s a word, 1.6 s at least
+  const need = w => Math.max(1.6, 0.6 + 0.4 * w), say = w => Array(w).fill('word').join(' ');
+  const clip = { ...items[2], id: 'c03' };
+  let n = 0;
+  for (const hw of [1, 4, 10]) for (const pw of [1, 5]) for (const bw of [2, 8]) for (const at of [0.05, 1.55, 2.05, 3.05, 4.55, 7.05]) for (const dur of [4.05, 7.05, 9.05, 15.05]) for (const [hook, wind] of [[1, 0], [0, 1], [1, 1]]) {
+    if (at >= dur) continue;
+    const beat = (item, w, start = 0) => ({ role: 'turn', say: say(w), shots: [{ item, start }] });
+    const plan = { beats: [beat(hook ? 'c03' : 'c01', hw), beat('c01', 3), beat(wind ? 'c03' : 'c01', bw), beat('c03', pw, at)] };
+    const said = planPace(plan, [items[0], { ...clip, dur }], {});
+    const p6 = wind && at < need(bw) + 1, p7 = hook && !(at >= need(hw) && dur >= need(hw) + 2.3 + 0.4 * pw);
+    assert.deepEqual([said.some(x => /both play c03, but the payoff starts/.test(x)), said.some(x => /replays the hook's footage of c03/.test(x))], [!!p6, !!p7], `hook ${hw} words, payoff ${pw}, beat before ${bw}, payoff at ${at} s of ${dur} s`);
+    n++;
+  }
+  assert.ok(n > 400);
+}
+
 console.log('ok');
 process.exit(0);

@@ -620,10 +620,15 @@ ${style.label}`,
   // brief, WRITER or the outline already gives and lint() already counts: in Family Guy every first draft had too few swears, and the middle out
   // of time order was the commonest break of all. Nothing is new or looser; a swear counts only when lint's word list has it.
   const range = Array.from({ length: maxBeats - minBeats + 1 }, (_, k) => minBeats + k);
+  // RUSHES_PAYOFF_FIX (0 leaves it out): the seconds a beat before the payoff needs on the payoff's clip, the numbers of P6 and P7 in
+  // lib/pace.mjs. The outlines put the hook "over the payoff's wind-up" and the line above allows the beat before on that clip, but nothing
+  // said those beats play the seconds before the payoff's start (timeline() moves them there), so a payoff on a short clip, or on its
+  // first seconds, broke both rules in 4 of 6 first drafts on one roll, and each paid a whole rewrite. Voiced styles only: P6 and P7 are.
+  const seconds = on('PAYOFF_FIX') && style.voice ? `\n- A beat before the payoff that shows the payoff's clip plays seconds from before the payoff's start, never after it, and a line needs 0.6 s plus 0.4 s a word of them, 1.6 s at least. So the payoff starts at least the hook's seconds into its clip when the hook shows it, and the seconds of the beat right before it plus 1 s when that beat shows it; with the hook on it, the clip also lasts the hook's seconds plus 2.3 s plus 0.4 s a payoff word. A 10-word hook and a 5-word payoff: the payoff starts 4.6 s or more into a clip of 8.9 s or more. Where the clip is too short, that beat shows another item.` : '';
   const counts = on('BRIEF_RULES') ? `\n\nCOUNT BEFORE YOU ANSWER
 - ${minBeats} to ${maxBeats} ${cast.length ? 'lines' : 'beats'}.${words ? `\n- ${words} words at most, all the lines added up.` : ''}
 - From the second beat to the one before the payoff, the story goes forward in time. The ids are numbered in time order (c01 is the earliest), so there no beat may show an item with a lower id than an item an earlier one of those beats showed (an item whose time is unknown does not count).
-- The payoff's clip shows only in the hook, the beat right before the payoff and the payoff: in a plan of N beats, never in beats 2 to N-2.${style.swears && range.some(k => k > 3) ? `\n- A swear in at least one line in three: ${range.filter(k => k > 3).map(k => `${Math.ceil(k / 3)} of ${k}`).join(', ')}. Only damn, hell, crap, shit, ass (jackass, dumbass, asshole) and fuck count. Thrown at another speaker, never at anyone in the pictures.` : ''}` : '';
+- The payoff's clip shows only in the hook, the beat right before the payoff and the payoff: in a plan of N beats, never in beats 2 to N-2.${seconds}${style.swears && range.some(k => k > 3) ? `\n- A swear in at least one line in three: ${range.filter(k => k > 3).map(k => `${Math.ceil(k / 3)} of ${k}`).join(', ')}. Only damn, hell, crap, shit, ass (jackass, dumbass, asshole) and fuck count. Thrown at another speaker, never at anyone in the pictures.` : ''}` : '';
 
   const text = `VARIANTS
 Write the "${offered[0].id}" variant.

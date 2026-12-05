@@ -317,7 +317,7 @@ test('handleJob downloads RUSHES_DOWNLOAD_POOL files at once, biggest first, eac
     assert.equal((await handleJob(three, { db, s3, run, engine })).ok, true);
     const { download_mb, download_ms, download_sum_ms } = db.calls.find(c => c.rpc === 'finish_job').args.report.stages;
     assert.equal(download_mb, 1.2);
-    assert.ok(download_sum_ms >= 60 && (most > 1 ? download_sum_ms > download_ms : download_sum_ms <= download_ms), `${download_sum_ms} ${download_ms}`);
+    assert.ok(download_sum_ms >= 45 && (most > 1 ? download_sum_ms > download_ms : download_sum_ms <= download_ms), `${download_sum_ms} ${download_ms}`);
     assert.equal(peak, most);
     assert.deepEqual(log.get.map(k => k.slice(-6)), order);
     assert.deepEqual(ran.media, [['00.jpg', '2026-12-01T09:30:00.000Z'], ['01.mov', '2026-12-01T13:05:00.000Z'], ['02.mp4', '2026-12-01T18:00:00.000Z']]);

@@ -128,6 +128,22 @@ export function skipLog(items, facts, eng) {
 // The engine's own stage times (its report's ms), as <stage>_ms next to the worker's download, engine and upload.
 const engineStages = ms => Object.fromEntries(Object.entries(ms ?? {}).filter(([k, v]) => /^[a-z]{1,12}$/.test(k) && k !== 'total' && Number.isFinite(v)).map(([k, v]) => [`${k}_ms`, Math.round(v)]));
 
+// A newer engine's call timings, kept in jobs.report when it gives them: what the describe calls and each story call took, and how many
+// rule breaks the first draft had and the last one left. Numbers only, so no name or line of the roll rides along: a call's kind is
+// kept only as a short code and hedged only as true or false; any other field is dropped.
+const nums = (o, keys) => Object.fromEntries(keys.filter(k => Number.isFinite(o?.[k])).map(k => [k, o[k]]));
+export function callsOf(eng) {
+  const out = {};
+  if (eng?.describe_calls && typeof eng.describe_calls === 'object') out.describe_calls = nums(eng.describe_calls, ['n', 'warm_ms', 'wall_ms', 'slowest_ms', 'cache_reads', 'cache_writes', 'out_tokens']);
+  if (Array.isArray(eng?.story_calls)) {
+    out.story_calls = eng.story_calls.slice(0, 20).map(c => ({
+      kind: /^[a-z][a-z_-]{0,15}$/.test(c?.kind ?? '') ? c.kind : null, ...nums(c, ['ms', 'first_token_ms', 'out_tokens', 'thinking_tokens']),
+      ...(typeof c?.hedged === 'boolean' ? { hedged: c.hedged } : {}),
+    }));
+  }
+  return { ...out, ...nums(eng, ['rule_breaks_first_n', 'rule_breaks_left_n']) };
+}
+
 // What the app shows when a reel fails. Raw errors can hold paths, keys or stack traces, so they never pass through.
 const SAFE = [
   [/timed out/i, 'that took too long. try again in a bit.'],
@@ -213,10 +229,10 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
   const setStage = stage => db.from('jobs').update({ stage }).eq('id', job.id).then(() => {}, () => {}); // progress only: never fails a job
   // A retry whose earlier call went through but lost its reply finds the job no longer running: that is finished.
   const finish = args => retry(() => rpc(db, 'finish_job', { job: job.id, ...args }).catch(e => { if (!/not_running/.test(e.message)) throw e; }), 5);
-  // The report finish_job keeps, also for a failed job (those are the ones worth reading): the reel's fields once there are any, the skip log
-  // and the stage times. A run that failed wrote no report, so its error line gives what it can.
+  // The report finish_job keeps, also for a failed job (those are the ones worth reading): the reel's fields once there are any, the
+  // engine's call timings (callsOf), the skip log and the stage times. A run that failed wrote no report, so its error line gives what it can.
   const reportOf = async e => ({
-    ...report, items: skipLog(valid, await probing, eng ?? { skipped: skippedFrom(e?.message) }), stages: { ...stages, ...engineStages(eng?.ms) },
+    ...report, ...callsOf(eng), items: skipLog(valid, await probing, eng ?? { skipped: skippedFrom(e?.message) }), stages: { ...stages, ...engineStages(eng?.ms) },
   });
   // ponytail: a failed delete leaves the object behind; a bucket lifecycle rule on raw/ is the backstop
   const dropRaw = () => Promise.all(valid.map(it => s3.del(rawKey(job, it)).catch(() => {})));

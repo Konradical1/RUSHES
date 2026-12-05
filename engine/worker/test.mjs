@@ -419,6 +419,27 @@ test('handleJob keeps a skip log with the engine\'s reasons, by item number only
   assert.deepEqual(report.stages, {});
 });
 
+test('handleJob keeps the engine\'s call timings in the report, numbers only', async t => {
+  const engine = await tmpEngine(t), db = fakeDb({ genres: [{ id: 'recap' }] });
+  const { run } = fakeRun(engine, { report: {
+    describe_calls: { n: 6, warm_ms: 2100, wall_ms: 9800, slowest_ms: 4100, cache_reads: 5, cache_writes: 1, out_tokens: 2400, first: 'Marisol at 03.jpg' },
+    story_calls: [
+      { kind: 'draft', ms: 30100, first_token_ms: 900, out_tokens: 4100, thinking_tokens: 2600, hedged: false, text: 'Marisol says hi' },
+      { kind: 'Marisol says hi', ms: '12', first_token_ms: null, out_tokens: 800, hedged: 'yes' },
+    ],
+    rule_breaks_first_n: 2, rule_breaks_left_n: 0, rule_breaks_left: ['Marisol spoke twice'], rule_breaks_first: ['Marisol spoke twice'],
+  } });
+  await handleJob({ ...JOB, genre: 'recap' }, { db, s3: fakeS3().s3, run, engine });
+  const { report } = db.calls.find(c => c.rpc === 'finish_job').args;
+  assert.deepEqual(report.describe_calls, { n: 6, warm_ms: 2100, wall_ms: 9800, slowest_ms: 4100, cache_reads: 5, cache_writes: 1, out_tokens: 2400 });
+  assert.deepEqual(report.story_calls, [
+    { kind: 'draft', ms: 30100, first_token_ms: 900, out_tokens: 4100, thinking_tokens: 2600, hedged: false },
+    { kind: null, out_tokens: 800 },
+  ]);
+  assert.deepEqual([report.rule_breaks_first_n, report.rule_breaks_left_n], [2, 0]);
+  assert.doesNotMatch(JSON.stringify(report), /Marisol|03\.jpg|rule_breaks_left"|rule_breaks_first"/);
+});
+
 test('skippedFrom reads only the NN.ext: why pairs of a failed run', () => {
   assert.deepEqual(skippedFrom('no usable photos or videos in C:\\Users\\x\\jobs\\a1\\media (00.jpg: empty file; 01.mov: no video track; and 3 more)'),
     [{ name: '00.jpg', why: 'empty file' }, { name: '01.mov', why: 'no video track' }]);

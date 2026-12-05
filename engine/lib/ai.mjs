@@ -1175,7 +1175,9 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // think false: no thinking, so effort stays at high at most (as the patch's). The request is the same as before when it thinks.
     const draft = (extra, eff, max, think = true) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: think || ['low', 'medium', 'high'].includes(eff) ? eff : 'high', max_tokens: max, think, send: via(extra ? 'rewrite' : 'draft') });
     const write = (extra, eff, think) => draft(extra, eff, 32000, think);
-    const first = await write('', effort);
+    // RUSHES_DRAFT_THINK=0: the first draft answers without thinking, in every style (1,100 to 3,800 thinking tokens a draft, 72 to 85%
+    // of its output). Drafts written without thinking were the weak ones (ask() above), so this is Konrad's call and thinks unless asked.
+    const first = await write('', effort, on('DRAFT_THINK'));
     let plan = repair(first.data, usable, b.limits);
     // A genre may add its own rule check (style.lint), run with the engine's every time.
     const check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, { owner: b.limits.me || b.limits.owner, usable }) ?? [])]; // me: a tagged owner

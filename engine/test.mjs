@@ -1363,14 +1363,14 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   const before = [process.env.RUSHES_REWRITE_THINK, process.env.RUSHES_STORY_PATCH];
   const beat = (role, item, say, start = 0) => ({ role, link: role === 'hook' ? '' : 'but', who: '', sfx: [], say, text: '', hold: 2, shots: [{ item, start }] });
   const draft = line => ({ premise: 'Someone tries the jump all day, but it ends in the pool.', spine: ['c02', 'c03'], sub: 'chain', title: 'The jump', end_card: '', beats: [beat('hook', 'c03', 'This is the last try of the day.'), beat('turn', 'c02', line), beat('payoff', 'c03', 'Straight into the pool.', 12)] });
-  const run = async rewritten => {
+  const run = async (rewritten, effort) => {
     const asked = [];
     const send = async body => {
       const rewrite = body.messages[0].content.at(-1).text.includes('YOUR FIRST DRAFT');
       asked.push([rewrite ? 'rewrite' : 'draft', body.thinking?.type ?? 'default', body.output_config.effort, body.max_tokens]);
       return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(draft(rewrite ? rewritten : 'Two tries, a slip, and a fall.')) }] };
     };
-    const plan = await story(items.slice(0, 3), styles.roast, { send });
+    const plan = await story(items.slice(0, 3), styles.roast, { send, ...(effort ? { effort } : {}) });
     return [asked, plan.beats[1].say];
   };
   process.env.RUSHES_STORY_PATCH = '0';
@@ -1379,7 +1379,15 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   process.env.RUSHES_REWRITE_THINK = '0';
   assert.deepEqual(await run('One slip on the wet edge.'), [[['draft', 'default', 'medium', 32000], ['rewrite', 'between_tools', 'medium', 32000]], 'One slip on the wet edge.']);
   assert.deepEqual((await run('He tries, he slips, and he falls.'))[1], 'Two tries, a slip, and a fall.', 'a rewrite no cleaner than the draft is not kept');
-  [['RUSHES_REWRITE_THINK', before[0]], ['RUSHES_STORY_PATCH', before[1]]].forEach(([k, v]) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  // RUSHES_DRAFT_THINK=0: the first draft without thinking too, its effort at most high; unset, the draft's request is as before
+  const draftThink = process.env.RUSHES_DRAFT_THINK;
+  process.env.RUSHES_DRAFT_THINK = '0';
+  assert.deepEqual(await run('One slip on the wet edge.'), [[['draft', 'between_tools', 'medium', 32000], ['rewrite', 'between_tools', 'medium', 32000]], 'One slip on the wet edge.']);
+  delete process.env.RUSHES_REWRITE_THINK;
+  assert.deepEqual((await run('One slip on the wet edge.', 'max'))[0], [['draft', 'between_tools', 'high', 32000], ['rewrite', 'default', 'max', 32000]]);
+  delete process.env.RUSHES_DRAFT_THINK;
+  assert.deepEqual((await run('One slip on the wet edge.', 'max'))[0], [['draft', 'default', 'max', 32000], ['rewrite', 'default', 'max', 32000]]);
+  [['RUSHES_REWRITE_THINK', before[0]], ['RUSHES_STORY_PATCH', before[1]], ['RUSHES_DRAFT_THINK', draftThink]].forEach(([k, v]) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; });
 }
 
 console.log('ok');

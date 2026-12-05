@@ -1,6 +1,6 @@
 // Where a reel's voice, cut and render time goes on this machine, with each speed switch on and off.
 //
-//   node deploy/bench-render.mjs <roll folder> <saved .plan.json> [--style id] [--owner Name] [--runs 2] [--n 2] [--keep]
+//   node deploy/bench-render.mjs <roll folder> <saved .plan.json> [--style id] [--owner Name] [--bed track.m4a] [--runs 2] [--n 2] [--keep]
 //   RUSHES_VENC=h264_nvenc node deploy/bench-render.mjs ...     (the Dell's GPU encoder; libx264 for its second job)
 //
 // Every run is the real thing: `node rushes.mjs make <roll> --plan <plan>` (ingest runs too, but only voice, cut and render are timed),
@@ -21,11 +21,14 @@ import { styles } from '../lib/styles.mjs';
 const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [rollArg, planArg, ...rest] = process.argv.slice(2);
 const flag = (name, dflt) => { const i = rest.indexOf(`--${name}`); return i < 0 ? dflt : rest[i + 1]; };
-if (!rollArg || !planArg) { console.error('usage: node deploy/bench-render.mjs <roll folder> <saved .plan.json> [--style id] [--owner Name] [--runs 2] [--n 2]'); process.exit(1); }
+if (!rollArg || !planArg) { console.error('usage: node deploy/bench-render.mjs <roll folder> <saved .plan.json> [--style id] [--owner Name] [--bed track.m4a] [--runs 2] [--n 2]'); process.exit(1); }
 const roll = path.resolve(rollArg), planFile = path.resolve(planArg);
 const style = flag('style') ?? Object.keys(styles).find(id => path.basename(planFile).includes(`-${id}-`));
 if (!styles[style]) { console.error(`no style found: pass --style (one of ${Object.keys(styles).join(', ')})`); process.exit(1); }
 const runs = Math.max(1, Number(flag('runs', 2))), burst = Number(flag('n', 0));
+// Every run gets the same track: rushes.mjs picks one by --name, which differs per run, so without this each setting would time a reel of
+// another length with other music. The track the saved reel had (its report beside the plan), or --bed.
+const bed = flag('bed') ?? JSON.parse(await readFile(planFile.replace(/\.plan\.json$/, '.json'), 'utf8').catch(() => '{}')).music ?? null;
 try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed here: run at normal priority */ }
 
 // Each speed switch of the voice, cut and render stages, with the value that turns it off (README, "Speed switches").
@@ -42,7 +45,7 @@ const labelOf = args => { const o = args.at(-1), ext = path.extname(o); return o
 let k = 0;
 async function make(env) {
   const name = `bench-${process.pid}-${k++}`, log = path.join(tmp, `${name}.jsonl`);
-  const child = spawn(process.execPath, [path.join(here, 'rushes.mjs'), 'make', roll, '--style', style, '--plan', planFile, '--name', name, '--clean', ...(flag('owner') ? ['--owner', flag('owner')] : [])], {
+  const child = spawn(process.execPath, [path.join(here, 'rushes.mjs'), 'make', roll, '--style', style, '--plan', planFile, '--name', name, '--clean', ...(flag('owner') ? ['--owner', flag('owner')] : []), ...(bed ? ['--bed', bed] : [])], {
     cwd: here, env: { ...process.env, ANTHROPIC_API_KEY: 'none', FISH_API_KEY: 'none', ELEVENLABS_API_KEY: 'none', ...env, RUSHES_FF_LOG: log }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let text = '', from = Infinity; // when voice (or the cut, for a reel with no narrator) began: ffmpeg runs before it are ingest's
@@ -67,7 +70,7 @@ async function make(env) {
 const encoder = process.env.RUSHES_VENC || (process.platform === 'darwin' ? 'h264_videotoolbox' : 'libx264');
 let ffv = '';
 try { ffv = execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-version']).toString().split('\n')[0]; } catch { /* printed as unknown */ }
-console.log(JSON.stringify({ machine: os.cpus()[0]?.model, cores: os.cpus().length, platform: process.platform, load: os.loadavg().map(x => +x.toFixed(1)), ffmpeg: ffv || 'unknown', venc: encoder, style, runs }));
+console.log(JSON.stringify({ machine: os.cpus()[0]?.model, cores: os.cpus().length, platform: process.platform, load: os.loadavg().map(x => +x.toFixed(1)), ffmpeg: ffv || 'unknown', venc: encoder, style, runs, bed: bed ?? 'not pinned: each run picks its own track' }));
 
 const table = [];
 for (const [label, env] of settings) {

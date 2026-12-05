@@ -992,6 +992,8 @@ for (const k of Object.keys(keys)) if (k in before) process.env[k] = before[k]; 
 
 // speed: every stage says when it starts, as "@stage <name>" on its own line (the worker shows it as the job's progress), in this order
 assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').matchAll(/console\.log\('@stage (\w+)'\)/g)].map(m => m[1]), ['ingest', 'describe', 'story', 'voice', 'cut', 'render']);
+// the render bench pins one music track for every run, since rushes.mjs picks one by --name, which differs per run
+assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8'), /\.\.\.\(bed \? \['--bed', bed\] : \[\]\)\]/);
 
 // speed, the describe warm-up (a stand-in for the API, no network): one request that is a note's own but for its content and max_tokens 1,
 // then every new item at once. When the warm-up fails, or with RUSHES_DESCRIBE_WARM=0, the first item goes alone as before.

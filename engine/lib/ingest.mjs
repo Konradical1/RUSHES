@@ -233,6 +233,29 @@ export function cleanHeard(segs, sounds) {
 // SENSES of a clip, measured on the phone before any frame is picked: one ffmpeg pass makes a small copy at 6 frames a second
 // (with how much each frame differs from the one before), a 16 kHz mono copy of the sound, and its loudness every 0.1 s.
 // On a Mac tools/sense.swift then finds faces and labels the sound, and whisper writes down speech. Elsewhere only the ffmpeg part runs.
+// HARDWARE DECODE (RUSHES_HWDEC, on unless 0) of that pass, for a clip over 10 s (on a shorter one starting the decoder costs more than it
+// saves): NVDEC (cuda) on Windows, the Dell, whose processor is the slow part of its ingest. Not measured there. Any failure, or a pass that
+// saw no frame, runs again in software, and once software then works the hardware is not tried again in this run.
+// Not on a Mac by default: VideoToolbox gave the same frames and marks bit for bit on 4 rolls, but one session decodes about 380 frames a
+// second (ffmpeg waits for each frame) where software spreads over 10 cores, so a lone 50 s clip took 5 s against 1 s and ingest of the
+// camera roll 1.5 -> 3.8 s; only the Job-A-like roll, 6 long clips at once, gained (4.4 -> 3.8 s). RUSHES_HWDEC=videotoolbox (or any
+// decoder ffmpeg -hwaccels lists, such as d3d11va on the Dell) uses that one instead.
+const HWACCEL = () => { const v = process.env.RUSHES_HWDEC ?? '1'; return v === '0' ? null : v === '1' ? { win32: 'cuda' }[process.platform] : v; };
+let hwFailed = false;
+export async function decodePass(args, dur, dirs = [], run = ffmpeg) {
+  const hw = HWACCEL();
+  if (!hw || hwFailed || !(dur > 10)) return run(args);
+  let why = 'no frames';
+  try {
+    const r = await run(['-hwaccel', hw, ...args]);
+    if (/pts_time:/.test(r.stderr)) return r;
+  } catch (e) { why = String(e.message).trim().split('\n').pop(); }
+  for (const d of dirs) { await rm(d, { recursive: true, force: true }); await mkdir(d, { recursive: true }); } // nothing of that pass is read
+  const r = await run(args); // the clip itself may be what fails: then it fails as before
+  if (/pts_time:/.test(r.stderr) && !hwFailed) { hwFailed = true; console.log(`ingest: hardware decoding (${hw}) failed (${why}), so clips are decoded in software from here on`); }
+  return r;
+}
+
 // pass ({ dir, frames }, RUSHES_ONEPASS): the same samples also go to pass.dir at 1024 px, and pass.frames lists them with their seconds.
 async function senseClip(item, base, pass = null) {
   const dir = `${base}-6fps`, wav = `${base}.wav`, fps = Math.min(6, 400 / item.dur); // a long clip is sampled less often
@@ -242,7 +265,7 @@ async function senseClip(item, base, pass = null) {
       '-map', '[s]', '-q:v', '5', path.join(dir, '%04d.jpg'), '-map', '[l]', '-q:v', '2', path.join(pass.dir, '%04d.jpg')];
   if (pass) await mkdir(pass.dir, { recursive: true });
   if (item.hasAudio) args.push('-map', '0:a:0', '-ac', '1', '-ar', '16000', wav, '-map', '0:a:0', '-af', 'ebur128', '-f', 'null', '-');
-  const { stderr } = await ffmpeg(args);
+  const { stderr } = await decodePass(args, item.dur, [dir, pass?.dir].filter(Boolean));
   const at = [...stderr.matchAll(/pts_time:([\d.]+)/g)].map(m => Number(m[1]));
   if (pass) {
     const big = (await readdir(pass.dir)).sort();

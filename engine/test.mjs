@@ -1049,5 +1049,25 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   assert.deepEqual([nearest(pass, 0.2)?.t, nearest(pass, 0.45)?.t, nearest(pass, 0.62), nearest([], 0)], [1 / 6, 0.5, null, null]);
 }
 
+// speed, hardware decode (a stand-in for ffmpeg): never for a short clip; a hardware pass that sees no frame or fails runs again in software;
+// a clip that software cannot read either does not count against the hardware; once software worked after hardware failed, no more hardware
+{
+  const { decodePass } = await import('./lib/ingest.mjs');
+  const before = process.env.RUSHES_HWDEC, calls = [];
+  let mode = '';
+  const run = async a => {
+    calls.push(a[0] === '-hwaccel' ? a[1] : 'software');
+    if (a[0] === '-hwaccel' && mode === 'throw') throw new Error('ffmpeg failed: Device creation failed');
+    return { stderr: a[0] === '-hwaccel' || mode === 'bad' ? '' : 'pts_time:0' };
+  };
+  process.env.RUSHES_HWDEC = 'videotoolbox';
+  await decodePass([], 5, [], run);
+  mode = 'bad'; await decodePass([], 20, [], run);
+  mode = 'throw'; await decodePass([], 20, [], run);
+  mode = ''; await decodePass([], 20, [], run);
+  assert.deepEqual(calls, ['software', 'videotoolbox', 'software', 'videotoolbox', 'software', 'software']);
+  if (before === undefined) delete process.env.RUSHES_HWDEC; else process.env.RUSHES_HWDEC = before;
+}
+
 console.log('ok');
 process.exit(0);

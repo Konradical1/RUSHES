@@ -1065,10 +1065,11 @@ export const splice = (plan, fix) => ({ ...plan, title: fix.title || plan.title,
 // The keep rule: is the list of breaks `left` cleaner than `was` (or as clean, strict false)? RUSHES_KEEP_RANKED compares them kind by kind:
 // hard-limit breaks first, then structure (what the reel shows and in what order), then words, then the premise (never shown), so a draft
 // that fixes a wrong order is not lost for two new word breaks, and one that trades a word break for a structural one is not kept for having
-// fewer. Off: hard-limit breaks, then the plain count.
+// fewer. Every break but the premise reaches the reel, so a structural fix may cost at most one more of them: one that fixes the order
+// with six new word breaks is not kept. Off: hard-limit breaks, then the plain count.
 const rank = list => { const shown = list.filter(x => !/^the premise\b/.test(x)), soft = shown.filter(x => !hard([x])), words = soft.filter(x => WORDING.test(x)).length; return [shown.length - soft.length, soft.length - words, words, list.length - shown.length]; };
 export const cleaner = (left, was, strict = true) => {
-  if (on('KEEP_RANKED')) { const a = rank(left), b = rank(was), k = a.findIndex((x, i) => x !== b[i]); return k < 0 ? !strict : a[k] < b[k]; }
+  if (on('KEEP_RANKED')) { const a = rank(left), b = rank(was), k = a.findIndex((x, i) => x !== b[i]); return k < 0 ? !strict : a[k] < b[k] && (k === 0 || a[1] + a[2] <= b[1] + b[2] + 1); }
   const h = hard(left) - hard(was); return h < 0 || (h === 0 && (left.length < was.length || (!strict && left.length === was.length)));
 };
 

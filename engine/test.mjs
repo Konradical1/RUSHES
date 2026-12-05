@@ -1335,7 +1335,7 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   const LINE = /\n- A beat before the payoff that shows the payoff's clip[^\n]*/;
   delete process.env.RUSHES_PAYOFF_FIX;
   const on = brief(seven, styles.familyguy).text;
-  assert.match(on, /never in beats 2 to N-2\.\n- A beat before the payoff that shows the payoff's clip plays seconds from before the payoff's start, never after it, and a line needs 0\.6 s plus 0\.4 s a word of them, 1\.6 s at least\.[^\n]*plus 1 s[^\n]*2\.3 s plus 0\.4 s a payoff word\. A 10-word hook and a 5-word payoff: the payoff starts 4\.6 s or more into a clip of 8\.9 s or more\./);
+  assert.match(on, /never in beats 2 to N-2\.\n- A beat before the payoff that shows the payoff's clip plays seconds from before the payoff's start, never after it, and a line needs 0\.6 s plus 0\.4 s a word of them, 1\.6 s at least\.[^\n]*plus 1 s when that beat shows it, and the two added up when both do, since the hook plays before that beat; the clip also lasts those seconds plus 2\.3 s plus 0\.4 s a payoff word\. A 10-word hook and a 5-word payoff: the payoff starts 4\.6 s or more into a clip of 8\.9 s or more\./);
   assert.doesNotMatch(brief(seven, styles.recap).text, LINE, 'a caption style has no P6 or P7');
   process.env.RUSHES_PAYOFF_FIX = '0';
   assert.equal(brief(seven, styles.familyguy).text, on.replace(LINE, ''));
@@ -1354,6 +1354,23 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
     n++;
   }
   assert.ok(n > 400);
+  // what timeline() does and P6 and P7 do not count, which the brief says too: with the hook and the beat right before both on the payoff's
+  // clip the hook plays first, so their seconds add up, and a clip too short for the payoff pulls it back over the beat before. A plan
+  // that keeps to the brief never shows a second of the clip twice (Family Guy and the roast, lines at 0.3 or 0.4 s a word) and passes
+  // P6 and P7; P6 and P7 alone let such a plan through
+  const P67 = /both play c03, but the payoff starts|replays the hook's footage of c03/;
+  let twice = 0;
+  for (const id of ['familyguy', 'roast']) for (const rate of [0.3, 0.4]) for (const hw of [1, 4, 10]) for (const pw of [1, 5]) for (const bw of [2, 8]) for (const at of [1, 2.5, 4.5, 7, 10]) for (const dur of [5, 7.1, 9, 15]) for (const hook of [0, 1]) {
+    if (at >= dur) continue;
+    const beat = (item, w, start = 0) => ({ role: 'turn', who: '', sfx: [], say: say(w), text: '', hold: 2, shots: [{ item, start }] });
+    const plan = { title: '', end_card: '', beats: [beat(hook ? 'c03' : 'c01', hw), beat('c01', 3), beat('c03', bw), beat('c03', pw, at)] }, roll = [items[0], { ...clip, dur }];
+    const on = timeline(plan, roll, plan.beats.map(b => ({ file: 'v.wav', dur: rate * b.say.split(' ').length, rate: 24000, age: 1 })), styles[id].look, null).shots.filter(s => s.item === 'c03');
+    const again = on.some((a, i) => on.slice(i + 1).some(b => Math.min(a.start + a.dur, b.start + b.dur) - Math.max(a.start, b.start) > 0.05));
+    const need2 = (hook ? need(hw) : 0) + need(bw) + 1, lint = planPace(plan, roll, {}).some(x => P67.test(x));
+    if (at >= need2 && dur >= need2 + 2.3 + 0.4 * pw) assert.ok(!again && !lint, `${id}: hook ${hook ? hw : 'elsewhere'}, beat before ${bw}, payoff ${pw} words at ${at} s of ${dur} s`);
+    else if (again && !lint) twice++;
+  }
+  assert.ok(twice > 0, 'P6 and P7 alone let a plan through that shows a second of the payoff clip twice');
 }
 
 // speed, story: RUSHES_REWRITE_THINK=0 sends the rewrite without thinking (Sonnet's between_tools) and the same request otherwise; the

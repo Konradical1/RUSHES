@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { entry, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, why } from './sending.ts';
+import { entry, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, repick, why } from './sending.ts';
 
 const MB = 1024 * 1024;
 const clip = { ext: 'MOV', seconds: 42.04, w: 3840, h: 2160, bytes: 310 * MB };
@@ -60,6 +60,14 @@ test('refused: a no from the server sends the make the old way; a call that did 
   assert.equal(why(new Error('not_found')), 'not_found');
   assert.equal(why({ message: 'Could not find the function', code: 'PGRST202' }), 'PGRST202');
   assert.equal(why(new Error('Network request failed')), 'error');
+});
+
+test('repick: a changed pick drops what left it and starts only what is new; the same pick changes nothing', () => {
+  const item = (id: string) => ({ id });
+  assert.deepEqual(repick(['a', 'b', 'c'], [item('a'), item('c'), item('d')]), { gone: ['b'], todo: [item('d')] });
+  assert.deepEqual(repick(new Map([['a', 1]]).keys(), [item('a')]), { gone: [], todo: [] });
+  assert.deepEqual(repick([], [item('x'), item('y')]), { gone: [], todo: [item('x'), item('y')] });
+  assert.deepEqual(repick(['a'], []), { gone: ['a'], todo: [] }); // nothing picked: all of it goes
 });
 
 test('entry: what Photos says of the original; a gone item is failed', () => {

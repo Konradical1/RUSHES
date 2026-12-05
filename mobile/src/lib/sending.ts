@@ -27,9 +27,10 @@ export type ReportItem = {
 
 /**
  * What the make did beside its items, numbers and codes only. piped: its items went one by one as they were ready
- * (PIPELINE_UPLOADS); fallback: why a make that set out to do so sent them all at once after all.
+ * (PIPELINE_UPLOADS); fallback: why a make that set out to do so sent them all at once after all; early: how many
+ * items it took as the style screen had got them ready (PREPARE_EARLY).
  */
-export type MakeFacts = { piped?: boolean; fallback?: string | null };
+export type MakeFacts = { piped?: boolean; fallback?: string | null; early?: number };
 
 export type PhoneReport = { v: 1; app: string; total_ms: number; error: string | null; items: ReportItem[] } & MakeFacts;
 
@@ -93,6 +94,16 @@ export const why = (e: unknown) => {
   const { message, code } = (e ?? {}) as { message?: unknown; code?: unknown };
   return (typeof message === 'string' && /^[a-z_]+$/.test(message) ? message : typeof code === 'string' && code ? code : 'error').slice(0, 40);
 };
+
+/**
+ * The style screen's pick changed (rules.ts PREPARE_EARLY): of the ids already being got ready, those no longer picked,
+ * and the picked items not started yet, in the order given.
+ */
+export function repick<T extends { id: string }>(started: Iterable<string>, items: T[]) {
+  const picked = new Set(items.map((i) => i.id));
+  const have = new Set(started);
+  return { gone: [...have].filter((id) => !picked.has(id)), todo: items.filter((i) => !have.has(i.id)) };
+}
 
 /** A first report entry for an item, from what Photos says of the original; null (gone from Photos) is 'failed'. */
 export function entry(kind: ReportItem['kind'], d: Described | null): ReportItem {

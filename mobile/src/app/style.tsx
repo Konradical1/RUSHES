@@ -11,6 +11,7 @@ import { Backdrop, CENTRE, Wheel } from '@/components/style/Wheel';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { CONSENT, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
+import { dropEarly, prepareEarly } from '@/lib/make';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 const TOP = 48;
@@ -86,6 +87,15 @@ export default function StyleScreen() {
 
   const picked = at > 0 ? genres[at - 1] : undefined;
   const clips = roll.picked.length;
+
+  // The picked items are got ready while the style is picked (make.ts prepareEarly, PREPARE_EARLY in lib/rules.ts): only
+  // into the phone's cache, nothing is sent before the button. The make started below takes them over; a changed pick
+  // swaps what changed, and leaving without a make throws them away.
+  const pickedIds = roll.picked.map((i) => i.id).join();
+  useEffect(() => {
+    prepareEarly(roll.picked);
+  }, [pickedIds]);
+  useEffect(() => dropEarly, []);
 
   const go = () => {
     if (gone.current || left.current) return; // one make per visit, however fast the button is pressed again

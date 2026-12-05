@@ -8,8 +8,8 @@ import { AppState } from 'react-native';
 
 import Photos from '../../modules/photos';
 import type { Job, RollItem } from '@/data/types';
-import { DAY_ITEMS, LONG_CLIP_S, pickItems, PIPELINE_UPLOADS, QUICK_FIRST } from './rules';
-import { entry, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, why, type ReportItem } from './sending';
+import { DAY_ITEMS, LONG_CLIP_S, pickItems, PIPELINE_UPLOADS, PREPARE_EARLY, QUICK_FIRST } from './rules';
+import { entry, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, repick, why, type ReportItem } from './sending';
 import { call, supabase } from './supabase';
 
 const MAX_BYTES = 150 * 1024 * 1024; // the media function signs nothing bigger
@@ -71,6 +71,70 @@ async function prepare(item: RollItem, left: number, network: boolean): Promise<
   return { entry: done };
 }
 
+type Got = Awaited<ReturnType<typeof prepare>>;
+
+/** Empties the cache folder the items are got ready in: what a make the app was killed in left behind. */
+function wipe() {
+  try {
+    new Directory(Paths.cache, 'rushes-send').delete();
+  } catch {
+    // nothing there
+  }
+}
+
+const discard = (got: Got | null) => {
+  try {
+    got?.ready?.file.delete(); // only our cache copy; the original stays in Photos
+  } catch {
+    // already gone
+  }
+};
+
+// PREPARE_EARLY: the style screen gets its picked items ready (exported into the cache, nothing sent) while the user
+// picks a style, and the make that starts there takes them over. What preparing each item gave, by roll id.
+type Early = { got: Map<string, Promise<Got>>; line: RollItem[]; lanes: number };
+let early: Early | null = null;
+let making = false; // a make is running: its files are in the folder, which an early start must not empty
+
+async function lane(e: Early) {
+  for (let item = e.line.shift(); item && early === e; item = e.line.shift()) {
+    const p = prepare(item, MAX_JOB_BYTES, true);
+    e.got.set(item.id, p);
+    await p.catch(() => {});
+  }
+  e.lanes--;
+}
+
+/**
+ * Gets `items` ready before the tap, as a make would, with the room of an empty job. Called again when the pick changes:
+ * what is no longer picked is thrown away and what is new joins in. Nothing leaves the phone: the review sheet's promise.
+ */
+export function prepareEarly(items: RollItem[]) {
+  if (!PREPARE_EARLY || making) return;
+  if (!early) {
+    wipe();
+    early = { got: new Map(), line: [], lanes: 0 };
+  }
+  const e = early;
+  const { gone, todo } = repick(e.got.keys(), items);
+  for (const id of gone) {
+    e.got.get(id)!.then(discard, () => {});
+    e.got.delete(id);
+  }
+  e.line = QUICK_FIRST ? quickFirst(todo) : todo;
+  while (e.lanes < PREPARING && e.line.length) {
+    e.lanes++;
+    lane(e);
+  }
+}
+
+/** The style screen was left without a make: what it got ready is thrown away, an export still running once it ends. */
+export function dropEarly() {
+  if (!early) return;
+  for (const p of early.got.values()) p.then(discard, () => {});
+  early = null;
+}
+
 type Update = (job: Job) => void;
 
 /**
@@ -94,11 +158,13 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
   const leaving = AppState.addEventListener('change', (s) => {
     if (s !== 'active') away++;
   });
-  try {
-    new Directory(Paths.cache, 'rushes-send').delete(); // what a make the app was killed in left behind
-  } catch {
-    // nothing there
-  }
+  // What the style screen got ready (PREPARE_EARLY) is this make's now; that began by emptying the folder. Taken before
+  // anything is awaited, so the screen closing behind this make finds nothing to throw away.
+  const pre = early?.got ?? null;
+  early = null;
+  making = true;
+  let reused = 0;
+  if (!pre) wipe();
 
   // One PUT on the background session, which iOS keeps sending while the app is left, with exactly the headers the URL
   // was signed with (type and length): null once it is up (its upload_ms then set), else the problem in words.
@@ -158,7 +224,12 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       set({ ready: { done: ready.length, of: max } });
       const one = async (item: RollItem) => {
         const before = away;
-        let got = await prepare(item, left, network);
+        // Got ready on the style screen: taken as it came out, unless it failed (the app was left mid-export, say).
+        let got = (await pre?.get(item.id)?.catch(() => null)) ?? null;
+        pre?.delete(item.id);
+        if (got?.entry.outcome === 'failed') got = null;
+        if (got) reused++;
+        else got = await prepare(item, left, network);
         if (!got.ready && away !== before && (got.entry.outcome === 'failed' || got.entry.outcome === 'cloud')) {
           await active();
           got = await prepare(item, left, network);
@@ -286,10 +357,12 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
         // already gone
       }
     }
+    for (const p of pre?.values() ?? []) p.then(discard, () => {}); // got ready early but not taken (a first reel's pick)
+    making = false;
     if (fallback && __DEV__) console.warn(`make: sent the old way (${fallback})`);
     // Best effort: a report that does not arrive never fails the make.
     if (job.id) {
-      const report = phoneReport(Photos.app, Date.now() - started, failure, considered, { piped: !!plan && !fallback, fallback });
+      const report = phoneReport(Photos.app, Date.now() - started, failure, considered, { piped: !!plan && !fallback, fallback, early: reused });
       supabase.rpc('job_phone_report', { job: job.id, report }).then(() => {}, () => {});
     }
   }

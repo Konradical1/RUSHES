@@ -26,6 +26,14 @@ export const QUICK_FIRST = true;
  */
 export const PIPELINE_UPLOADS = true;
 
+/**
+ * The style screen starts getting the picked items ready (exported into the phone's cache) as soon as it opens, and the
+ * make started there takes over what is done or under way. Nothing leaves the phone before the tap. A changed pick
+ * drops what is no longer in it; leaving the screen without a make throws it all away. false: nothing starts before
+ * the tap.
+ */
+export const PREPARE_EARLY = true;
+
 /** True until the 13th birthday (local calendar date). */
 export function isUnder13(birthday: Date, now: Date): boolean {
   return new Date(birthday.getFullYear() + 13, birthday.getMonth(), birthday.getDate()) > now;

@@ -219,7 +219,9 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     if (!id || fallback) return;
     r.n = plan!.n.get(r.item.id);
     const signed = await signOne(id, r).catch((e) => {
-      if (refused(e) && !fallback) fallback = `sign:${why(e)}`;
+      // 'server' is the media function's answer to any error it did not expect (a database or bucket call that failed
+      // for a moment): the item is left to the rounds, which ask again and go the old way only if they get it too.
+      if (refused(e) && why(e) !== 'server' && !fallback) fallback = `sign:${why(e)}`;
       return null;
     });
     if (!signed) return;

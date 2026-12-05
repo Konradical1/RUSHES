@@ -72,8 +72,9 @@ const supabase = {
     return { data: null, error: null };
   },
 };
+let sign: () => void; // throws to answer POST /media/upload-url with an error
 const call = async (route: string, body: { job_id: string; n: number }) =>
-  route === 'media/upload-url' ? { url: `${body.job_id}/${body.n}`, headers: {} } : { urls: created.map((_, i) => ({ n: i + 1, url: `created/${i + 1}`, headers: {} })) };
+  route === 'media/upload-url' ? (sign(), { url: `${body.job_id}/${body.n}`, headers: {} }) : { urls: created.map((_, i) => ({ n: i + 1, url: `created/${i + 1}`, headers: {} })) };
 Object.assign(globalThis, { __DEV__: false, fake: { AppState, File, Directory: class { delete() {} }, Paths: { cache: '/cache' }, Photos, supabase, call } });
 
 const { make, prepareEarly } = await import('./make.ts');
@@ -85,6 +86,7 @@ const reset = () => {
   exports.length = puts.length = rpcs.length = 0;
   created = [];
   exported = (_, max) => Math.min(30e6, max);
+  sign = () => {};
   AppState.currentState = 'active';
 };
 const offline = () => Object.assign(new Error('offline'), { code: 'download:-1009' });
@@ -128,4 +130,25 @@ test('a clip got ready for an empty job that no longer fits the room left is exp
   const job = await run(items);
   assert.deepEqual([job.sent, job.skipped.big], [10, 2]); // 9 whole and the 10th cut to the room left, as with no early start
   assert.equal(files.size, 0);
+});
+
+test("one 'server' from the media function is asked again, not a reason to send every item again; two in a row go the old way", async () => {
+  reset();
+  let signs = 0;
+  sign = () => {
+    if (++signs === 3) throw new Error('server'); // its answer to any error it did not expect, such as a database blip
+  };
+  const items = clips(5);
+  prepareEarly(items);
+  await sleep(20);
+  let job = await run(items);
+  assert.deepEqual([job.sent, puts.length, rpcs.includes('create_job')], [5, 5, false]);
+
+  reset(); // the route is broken: the make still sends every item, the old way
+  sign = () => {
+    throw new Error('server');
+  };
+  job = await run(items);
+  assert.deepEqual([job.sent, puts.length, rpcs.includes('create_job')], [5, 5, true]);
+  assert.ok(puts.every((p) => p.url.startsWith('created/')));
 });

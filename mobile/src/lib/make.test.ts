@@ -118,3 +118,14 @@ test('an item got ready before the tap is not put while the app is in the backgr
   assert.equal(job.sent, 3);
   assert.deepEqual(puts.map((p) => p.state), ['active', 'active', 'active']);
 });
+
+test('a clip got ready for an empty job that no longer fits the room left is exported again to fit, not left out', async () => {
+  reset();
+  exported = (_, max) => max; // long clips: each comes out at the most it may be
+  const items = clips(12);
+  prepareEarly(items);
+  await sleep(50);
+  const job = await run(items);
+  assert.deepEqual([job.sent, job.skipped.big], [10, 2]); // 9 whole and the 10th cut to the room left, as with no early start
+  assert.equal(files.size, 0);
+});

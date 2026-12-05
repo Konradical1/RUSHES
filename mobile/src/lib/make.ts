@@ -247,9 +247,14 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
         const before = away;
         // Got ready on the style screen: taken as it came out, unless it failed (the app was left mid-export, say) or did
         // not come off iCloud (offline then): asked for again here, with this make's network and retry, as with no early start.
+        // One got ready for an empty job that is bigger than the room left now is exported again to fit, as it would have been.
         let got = (await pre?.get(item.id)?.catch(() => null)) ?? null;
         pre?.delete(item.id);
         if (got?.entry.outcome === 'failed' || got?.entry.outcome === 'cloud') got = null;
+        if (got?.ready && got.ready.file.size > left) {
+          discard(got);
+          got = null;
+        }
         if (got) reused++;
         else got = await prepare(item, left, network);
         if (!got.ready && away !== before && (got.entry.outcome === 'failed' || got.entry.outcome === 'cloud')) {

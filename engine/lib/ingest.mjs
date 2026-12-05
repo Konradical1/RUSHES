@@ -250,7 +250,7 @@ export async function decodePass(args, dur, dirs = [], run = ffmpeg) {
     const r = await run(['-hwaccel', hw, ...args]);
     if (/pts_time:/.test(r.stderr)) return r;
   } catch (e) { why = String(e.message).trim().split('\n').pop(); }
-  for (const d of dirs) { await rm(d, { recursive: true, force: true }); await mkdir(d, { recursive: true }); } // nothing of that pass is read
+  for (const d of dirs) { await rm(d, { recursive: true, force: true, maxRetries: 3 }); await mkdir(d, { recursive: true }); } // nothing of that pass is read (a folder Windows will not let go of fails the senses, not the clip)
   const r = await run(args); // the clip itself may be what fails: then it fails as before
   if (/pts_time:/.test(r.stderr) && !hwFailed) { hwFailed = true; console.log(`ingest: hardware decoding (${hw}) failed (${why}), so clips are decoded in software from here on`); }
   return r;
@@ -383,6 +383,10 @@ async function thin(item) {
   }));
 }
 
+// A pass's folder once its frames are copied out. Windows can refuse to delete a file antivirus still holds, so it is tried 3 more times
+// and then left for --clean: a leftover folder must never drop a clip whose frames are made.
+export const dropPass = dir => rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(e => console.log(`ingest: ${path.basename(dir)} could not be deleted (${e.code}), so it is left for --clean`));
+
 async function grab(item, dir) {
   const base = path.join(dir, item.id);
   // RUSHES_ONEPASS (see SNAP), for a clip the mirror check below does not read
@@ -392,7 +396,7 @@ async function grab(item, dir) {
   }
   const times = item.kind === 'video' ? pickTimes(item.dur, item.marks ?? {}) : [0];
   const got = await shoot(item, base, times, false, pass);
-  if (pass) await rm(pass.dir, { recursive: true, force: true }); // the frames it gave are copied out
+  if (pass) await dropPass(pass.dir); // the frames it gave are copied out
   item.frames = got.filter(Boolean);
   if (!item.frames.length) throw new Error('no picture in this video');
   // A file that was cut off promises more than it holds: keep only the part that plays.

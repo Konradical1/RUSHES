@@ -1052,6 +1052,15 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   const { nearest } = await import('./lib/ingest.mjs');
   const pass = [0, 1, 2, 3].map(k => ({ t: k / 6 })); // 6 a second
   assert.deepEqual([nearest(pass, 0.2)?.t, nearest(pass, 0.45)?.t, nearest(pass, 0.62), nearest([], 0)], [1 / 6, 0.5, null, null]);
+  // a pass's folder that cannot be deleted (here its parent is read-only, on Windows a file antivirus holds) is left behind, never thrown
+  const { dropPass } = await import('./lib/ingest.mjs'), { chmod, mkdir } = await import('node:fs/promises');
+  const top = await mkdtemp(path.join(os.tmpdir(), 'rushes-pass-')), big = path.join(top, 'c01-big');
+  await mkdir(big); await writeFile(path.join(big, '0001.jpg'), ''); await chmod(top, 0o500);
+  await dropPass(big);
+  await chmod(top, 0o700);
+  assert.deepEqual(await readdir(big), ['0001.jpg']);
+  await dropPass(big); assert.deepEqual(await readdir(top), []);
+  await rm(top, { recursive: true });
 }
 
 // speed, hardware decode (a stand-in for ffmpeg): never for a short clip; a hardware pass that sees no frame or fails runs again in software;

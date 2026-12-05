@@ -1181,6 +1181,9 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       try {
         const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, content: [...pictures, { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send: via('patch') });
         const redone = repair(splice(plan, fix.data), usable, b.limits);
+        // The shots stay the draft's: repair ran on them already, and run again on a middle payoff codeFix made a turn it would move its
+        // start by the payoff's longer lead (3 s against 1.5).
+        if (redone.beats.length === plan.beats.length) redone.beats.forEach((x, i) => { x.shots = plan.beats[i].shots; });
         const [again, left] = settle(redone, check(redone));
         if (!triggers(left).length && cleaner(left, issues) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; return true; }
         console.error(`story: the patch left ${left.length} rule breaks against ${issues.length}, so the whole plan is rewritten`);

@@ -1149,6 +1149,10 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   process.env.RUSHES_STORY_PATCH = '0';
   assert.deepEqual(await run('One slip on the wet edge.'), [['draft', 'rewrite'], 'One slip on the wet edge.', 0]);
   if (before === undefined) delete process.env.RUSHES_STORY_PATCH; else process.env.RUSHES_STORY_PATCH = before;
+  // a patch leaves the shots as the draft had them, even a middle payoff's that codeFix made a turn (repair gives a turn a shorter lead)
+  const timed = [items[0], { ...items[1], dur: 20, desc: { ...items[1].desc, moments: [{ t0: 10, t1: 12, what: 'w' }] } }, items[2]], payoffMid = d => ({ ...d, beats: d.beats.map((x, i) => (i === 1 ? { ...x, role: 'payoff', shots: [{ item: 'c02', start: 7.5 }] } : x)) });
+  const kept = await story(timed, styles.roast, { send: async body => { const patch = body.messages[0].content.at(-1).text.startsWith('YOUR DRAFT'); return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(patch ? { beats: [{ n: 2, say: 'One slip on the wet edge.', text: '' }], title: '', end_card: '' } : payoffMid(draft('Two tries, a slip, and a fall.'))) }] }; } });
+  assert.deepEqual([kept.calls.map(c => c.kind), kept.beats[1].role, kept.beats[1].shots[0].start, kept.beats[1].say], [['draft', 'patch'], 'turn', 7.5, 'One slip on the wet edge.']);
   // an attempt the stream gave up on (info.wasted) is paid for and listed as 'aborted' before the call that answered
   const { spend } = await import('./lib/ai.mjs'), usd = spend.usd, ok = { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(draft('One slip on the wet edge.')) }] };
   const paid = await story(items.slice(0, 3), styles.roast, { send: async (body, opts, info) => { info.wasted = [{ model: 'claude-sonnet-5-5', usage: { input_tokens: 1e6, output_tokens: 0 } }]; return ok; } });

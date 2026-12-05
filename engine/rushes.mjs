@@ -134,6 +134,7 @@ if (flag('voice')) {
 }
 
 const t = timer();
+console.log('@stage ingest'); // one line as each stage starts: the worker shows it as the job's progress
 let { items, skipped } = await ingest(folder, work);
 // Who is who: only when asked for (opt-in), on the phone. The face numbers never leave castRoll; items get `people` (['p1']).
 const roster = cmd === 'cast' || tags ? await castRoll(items, work, { anchors }) : null;
@@ -151,6 +152,7 @@ if (!items.length) {
   console.error(`no usable photos or videos in ${folder}${why ? ` (${why})` : ''}`);
   process.exit(1);
 }
+console.log('@stage describe');
 
 // ponytail: a huge roll is thinned to 60 items spread evenly over its time span before any AI sees it.
 // Once the app exists the phone sends its own pick and describes items through the day.
@@ -176,6 +178,7 @@ items = items.filter(it => !short.rest.includes(it));
 await findHands(items, work);
 const muted = finishNotes(items);
 t.mark('describe');
+console.log('@stage story');
 const undescribed = items.filter(i => !i.desc);
 const sensitive = items.filter(i => i.desc?.sensitive);
 if (undescribed.length + sensitive.length === items.length) {
@@ -232,11 +235,13 @@ let vo = [], voiceLoadMs = 0;
 if (style.voice) {
   voiceLoadMs = (await warm) ?? 0;
   t.skip();
+  console.log('@stage voice');
   vo = await speakWithBleeps(speak, plan.beats.map(b => b.say), { ...style.voice, dir: path.join(work, 'vo') }, plan.beats.map(b => b.who), cast); // [bleep] is spoken as a bleep
   t.mark('voice');
 }
 
 // A song laid over a saved clip is muted: the timeline treats the clip as silent (no ducking, no music stop for it), the mix leaves it out.
+console.log('@stage cut');
 for (const m of muted) m.item.hasAudio = false;
 const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: !has('no-riser') });
 const planCut = { ...plan, beats: tl.beats }; // the beats as the timeline cut them (a chat that shared a beat is a beat of its own): tl's b indexes these
@@ -248,6 +253,7 @@ const uploadBytes = await cut(tl, path.join(work, 'pieces'));
 const censored = await censorPieces(tl, items);
 tl.fx.push(...await bleeps(censored, planCut), ...await muteNames(tl, items, planCut, style.look.clipVol));
 t.mark('cut');
+console.log('@stage render');
 
 // The genre's dressing: layers over the footage, drawn from the finished timeline (README, "Genre files").
 if (style.dress) {

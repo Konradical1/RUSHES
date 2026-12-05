@@ -990,5 +990,8 @@ assert.deepEqual(Object.keys(keys).filter(k => k in childEnv()), []);
 assert.ok('PATH' in childEnv());
 for (const k of Object.keys(keys)) if (k in before) process.env[k] = before[k]; else delete process.env[k];
 
+// speed: every stage says when it starts, as "@stage <name>" on its own line (the worker shows it as the job's progress), in this order
+assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').matchAll(/console\.log\('@stage (\w+)'\)/g)].map(m => m[1]), ['ingest', 'describe', 'story', 'voice', 'cut', 'render']);
+
 console.log('ok');
 process.exit(0);

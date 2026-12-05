@@ -4,8 +4,11 @@ import { requireNativeModule } from 'expo';
 
 /** The original as Photos keeps it. `bytes` is null when iOS does not say. */
 export type Described = { ext: string; seconds: number; w: number; h: number; bytes: number | null };
-/** A file in the cache, ready to upload: its size, pixel size and length, and how long getting it took. */
-export type Fetched = { uri: string; ext: string; bytes: number; w: number; h: number; seconds: number; ms: number; preset: string | null };
+/**
+ * A file in the cache, ready to upload: its size, pixel size and length, how long getting it took, and whether Photos
+ * downloaded it from iCloud first (absent from a build older than that).
+ */
+export type Fetched = { uri: string; ext: string; bytes: number; w: number; h: number; seconds: number; ms: number; preset: string | null; cloud?: boolean };
 
 type Photos = {
   /** "1.0.0 (12)": this build's version and build number. */

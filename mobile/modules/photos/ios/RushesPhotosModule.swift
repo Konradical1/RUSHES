@@ -26,6 +26,7 @@ struct Fetched: Record {
   @Field var seconds: Double = 0
   @Field var ms: Double = 0
   @Field var preset: String? = nil
+  @Field var cloud: Bool = false // Photos downloaded it from iCloud first (its download progress was reported)
 }
 
 public class RushesPhotosModule: Module {
@@ -103,6 +104,7 @@ public class RushesPhotosModule: Module {
       }
       result.ms = Date().timeIntervalSince(started) * 1000
       result.preset = preset
+      result.cloud = stall.downloaded
       return result
     }
 
@@ -137,6 +139,7 @@ public class RushesPhotosModule: Module {
       result.w = asset.pixelWidth
       result.h = asset.pixelHeight
       result.ms = Date().timeIntervalSince(started) * 1000
+      result.cloud = stall.downloaded
       return result
     }
   }
@@ -233,6 +236,7 @@ final class Stall: @unchecked Sendable {
   private var probe: (() -> Float)?
   private var cancel: (() -> Void)?
   private var didFire = false
+  private var didMove = false
 
   init(ms: Double) {
     timer.schedule(deadline: .now() + 1, repeating: 1)
@@ -241,9 +245,14 @@ final class Stall: @unchecked Sendable {
   }
 
   var fired: Bool { lock.withLock { didFire } }
+  /// Photos reported download progress: the item came from iCloud (it calls the progress handlers for nothing else).
+  var downloaded: Bool { lock.withLock { didMove } }
 
   func moved() {
-    lock.withLock { last = Date() }
+    lock.withLock {
+      last = Date()
+      didMove = true
+    }
   }
 
   /// The step now watched: `cancel` stops it; `probe` (an export's progress) counts as movement when it grows.

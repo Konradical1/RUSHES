@@ -155,8 +155,20 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
   // Counts the times the app went to the background: iOS stops an export there, so an item that failed meanwhile is
   // tried once more when the user is back.
   let away = 0;
+  // For the report: the times the app was in the background, and for how long; when the job was created and when the
+  // first upload started, in ms from the tap.
+  const gone = { count: 0, ms: 0, since: 0 };
+  let createdMs: number | null = null;
+  let firstUploadMs: number | null = null;
   const leaving = AppState.addEventListener('change', (s) => {
     if (s !== 'active') away++;
+    if (s === 'background' && !gone.since) {
+      gone.count++;
+      gone.since = Date.now();
+    } else if (s === 'active' && gone.since) {
+      gone.ms += Date.now() - gone.since;
+      gone.since = 0;
+    }
   });
   // What the style screen got ready (PREPARE_EARLY) is this make's now; that began by emptying the folder. Taken before
   // anything is awaited, so the screen closing behind this make finds nothing to throw away.
@@ -170,6 +182,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
   // was signed with (type and length): null once it is up (its upload_ms then set), else the problem in words.
   const put = async (r: Ready, signed: Signed): Promise<string | null> => {
     const t = Date.now();
+    if (firstUploadMs === null) firstUploadMs = t - started;
     try {
       const res = await r.file.upload(signed.url, { httpMethod: 'PUT', headers: signed.headers, sessionType: 'background' });
       if (res.status < 200 || res.status >= 300) return `An upload failed (${res.status}).`;
@@ -191,7 +204,11 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     return null;
   };
   const opening: Promise<string | null> = plan
-    ? Promise.resolve(supabase.rpc('open_job', { day, kind, genre, items: plan.items })).then(({ data, error }) => (error ? noOpen(error) : (data as { id: string }).id), noOpen)
+    ? Promise.resolve(supabase.rpc('open_job', { day, kind, genre, items: plan.items })).then(({ data, error }) => {
+        if (error) return noOpen(error);
+        createdMs = Date.now() - started;
+        return (data as { id: string }).id;
+      }, noOpen)
     : Promise.resolve(null);
   // sign_item checks the item against the opened job and records its real ext and size before the link is signed.
   const signOne = (id: string, r: Ready) =>
@@ -284,6 +301,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
         items: ready.map((r, i) => ({ n: i + 1, ext: r.ext, kind: r.item.kind, taken_at: new Date(r.item.at).toISOString(), bytes: r.file.size })),
       });
       if (error) throw error;
+      createdMs = Date.now() - started;
       ready.forEach((r, i) => (r.n = i + 1));
       return row.id as string;
     };
@@ -362,7 +380,9 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     if (fallback && __DEV__) console.warn(`make: sent the old way (${fallback})`);
     // Best effort: a report that does not arrive never fails the make.
     if (job.id) {
-      const report = phoneReport(Photos.app, Date.now() - started, failure, considered, { piped: !!plan && !fallback, fallback, early: reused });
+      const away = { count: gone.count, ms: gone.ms + (gone.since ? Date.now() - gone.since : 0) };
+      const facts = { piped: !!plan && !fallback, fallback, early: reused, created_ms: createdMs, first_upload_ms: firstUploadMs, away };
+      const report = phoneReport(Photos.app, Date.now() - started, failure, considered, facts);
       supabase.rpc('job_phone_report', { job: job.id, report }).then(() => {}, () => {});
     }
   }

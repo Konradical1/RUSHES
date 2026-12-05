@@ -88,6 +88,11 @@ test('handed: a 310 MB 4K clip exported small is sent; one ended at the limit is
   assert.equal(ok.outcome, 'sent');
   assert.equal(ok.why, null);
   assert.deepEqual(ok.export, { preset: 'AVAssetExportPresetHEVC1920x1080', bytes_out: 40 * MB, ms: 3457 });
+  // Whether Photos downloaded it from iCloud: as the module says, null from a build that does not say.
+  assert.equal(ok.cloud, null);
+  assert.equal(handed(e, { ...fetched(40 * MB), cloud: true }, 150 * MB).cloud, true);
+  assert.equal(handed(e, { ...fetched(40 * MB), cloud: false }, 150 * MB).cloud, false);
+  assert.equal(entry('video', clip).cloud, null);
   assert.equal(handed(e, fetched(149.9 * MB), 150 * MB).why, 'cut');
   const photo = entry('photo', { ...clip, ext: 'dng', seconds: 0 });
   assert.equal(handed(photo, fetched(70 * MB, 'dng', null), 150 * MB).outcome, 'format');
@@ -114,11 +119,13 @@ test('phoneReport: the contract shape, short preset names, small enough for job_
   assert.deepEqual(r.items.map((i) => i.outcome), ['sent', 'cloud', 'failed']);
   assert.equal(r.items[0].export!.preset, 'HEVC1920x1080');
   assert.equal(r.items[0].upload_ms, 812);
-  assert.deepEqual(Object.keys(r.items[0]).sort(), ['bytes_in', 'export', 'ext', 'h', 'kind', 'outcome', 'seconds', 'upload_ms', 'w', 'why']);
+  assert.deepEqual(Object.keys(r.items[0]).sort(), ['bytes_in', 'cloud', 'export', 'ext', 'h', 'kind', 'outcome', 'seconds', 'upload_ms', 'w', 'why']);
   assert.equal(phoneReport('a', 1, 'x'.repeat(999), []).error!.length, 300);
   assert.deepEqual(Object.keys(phoneReport('a', 1, null, [])).sort(), ['app', 'error', 'items', 'total_ms', 'v']);
   const fell = phoneReport('a', 1, null, [], { piped: false, fallback: 'open:PGRST202' });
   assert.deepEqual([fell.piped, fell.fallback], [false, 'open:PGRST202']);
+  const timed = phoneReport('a', 90_000, null, [], { created_ms: 412, first_upload_ms: 1730, away: { count: 2, ms: 15_000 } });
+  assert.deepEqual([timed.created_ms, timed.first_upload_ms, timed.away], [412, 1730, { count: 2, ms: 15_000 }]);
   // A week of iCloud-only items still fits in 32 kB.
   const week = Array.from({ length: 400 }, () => ({ ...handed(entry('video', clip), fetched(149.9 * MB), 150 * MB), upload_ms: 123456 }));
   assert.ok(JSON.stringify(phoneReport('1.0.0 (7)', 1e6, 'x'.repeat(999), week)).length < 32_000);

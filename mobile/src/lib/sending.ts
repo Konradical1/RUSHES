@@ -23,14 +23,24 @@ export type ReportItem = {
   why: string | null;
   export: { preset: string | null; bytes_out: number; ms: number } | null; // preset null: a photo, sent as it is
   upload_ms: number | null;
+  cloud: boolean | null; // Photos had to download it from iCloud; null when the module did not say (or never handed it over)
 };
 
 /**
  * What the make did beside its items, numbers and codes only. piped: its items went one by one as they were ready
  * (PIPELINE_UPLOADS); fallback: why a make that set out to do so sent them all at once after all; early: how many
- * items it took as the style screen had got them ready (PREPARE_EARLY).
+ * items it took as the style screen had got them ready (PREPARE_EARLY); created_ms and first_upload_ms: when the job
+ * was created and when the first upload started, in ms from the tap; away: how many times and how long the app was in
+ * the background meanwhile.
  */
-export type MakeFacts = { piped?: boolean; fallback?: string | null; early?: number };
+export type MakeFacts = {
+  piped?: boolean;
+  fallback?: string | null;
+  early?: number;
+  created_ms?: number | null;
+  first_upload_ms?: number | null;
+  away?: { count: number; ms: number };
+};
 
 export type PhoneReport = { v: 1; app: string; total_ms: number; error: string | null; items: ReportItem[] } & MakeFacts;
 
@@ -118,6 +128,7 @@ export function entry(kind: ReportItem['kind'], d: Described | null): ReportItem
     why: d ? null : 'gone',
     export: null,
     upload_ms: null,
+    cloud: null,
   };
 }
 
@@ -126,7 +137,7 @@ export function handed(e: ReportItem, f: Fetched, limit: number): ReportItem {
   const outcome = !EXTS.has(f.ext.toLowerCase()) ? 'format' : f.bytes > limit ? 'big' : 'sent';
   // The module stops writing a clip at `limit`, so one that ends right at it was cut short.
   const why = outcome === 'sent' && e.kind === 'video' && f.bytes > limit * 0.97 ? 'cut' : null;
-  return { ...e, outcome, why, export: { preset: f.preset, bytes_out: f.bytes, ms: Math.round(f.ms) } };
+  return { ...e, outcome, why, export: { preset: f.preset, bytes_out: f.bytes, ms: Math.round(f.ms) }, cloud: f.cloud ?? null };
 }
 
 /** The entry when the module rejected: not getting an item off iCloud (offline, too slow) is 'cloud', the rest 'failed'. */

@@ -1227,6 +1227,11 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   assert.equal(await direct(s, undefined, see()), true);
   assert.deepEqual([s.w, s.h, s.direct.take, s.len, s.hasAudio, s.bytes], [720, 1280, 2.25, 2.25, true, 0]);
   assert.deepEqual(await Promise.all([direct(shot({ hdr: true }), undefined, see()), direct(shot(), () => true, see()), direct(shot({ clip: 2, start: 0, dur: 3 }), undefined, see()), direct(shot(), undefined, see('4:3'))]), [false, false, false, false]);
+  // every shot of a clip with a gesture keeps its piece, even one with no finger in its seconds (its failed cut must reach the censor as a
+  // still), and so does one with a name said in it; any other is read from its source
+  const { keepsPiece } = await import('./lib/censor.mjs');
+  const gesture = { kind: 'video', hands: [{ t: 10, boxes: [[0, 0, 0.1, 0.1]] }], desc: { censor: [{ t0: 9.5, t1: 10.5 }], heard: [] } }, named = { kind: 'video', desc: { heard: [{ t0: 1.5, t1: 2, bleeped: true }] } };
+  assert.deepEqual([keepsPiece(shot(), gesture), keepsPiece(shot(), named), keepsPiece(shot({ start: 5 }), named), keepsPiece(shot(), { kind: 'video', desc: { heard: [] } }), keepsPiece(shot(), undefined)], [true, true, false, false, false]);
   process.env.RUSHES_NOCUT = '0';
   assert.equal(await direct(shot(), undefined, see()), false);
   if (before === undefined) delete process.env.RUSHES_NOCUT; else process.env.RUSHES_NOCUT = before;

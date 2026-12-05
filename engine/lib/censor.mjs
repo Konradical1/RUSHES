@@ -146,6 +146,10 @@ export async function bleeps(done, plan = null) {
 // piece's start, a tenth of a second either side. ponytail: whisper times the line, not the word, so the whole line goes quiet.
 export const namedSpans = (s, it) => (it?.desc?.heard ?? []).filter(h => h.bleeped && h.t0 < s.start + s.dur && h.t1 > s.start)
   .map(h => [+Math.max(0, h.t0 - s.start - 0.1).toFixed(2), +Math.min(s.dur + 0.25, h.t1 - s.start + 0.1).toFixed(2)]);
+// A shot that keeps its piece, never read straight from its source (RUSHES_NOCUT, lib/render.mjs): one with a name said in it to mute, and
+// every shot of an item with a hand to pixelate, even one whose seconds show no finger. A cut of it that fails becomes a still of the clip,
+// which censorPieces pixelates whole (keysOf); a shot read from its source would meet that failure only after censorPieces has run.
+export const keepsPiece = (s, it) => !!it && (!!it.hands || namedSpans(s, it).length > 0);
 
 // After the cut, on the phone: the clip's own sound is muted where it says a name, and a bleep plays there at the clip's level (none when
 // the narrator bleeps over the shot already). Returns the bleeps for tl.fx.

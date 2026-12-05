@@ -1085,5 +1085,18 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   if (before === undefined) delete process.env.RUSHES_LINT_PREMISE; else process.env.RUSHES_LINT_PREMISE = before;
 }
 
+// speed, story: a middle beat the writer called the payoff becomes a turn, which P5 accepts and the timeline cuts exactly as before, even
+// when the reel is too long and a middle beat has to go (a "setup" would be kept there)
+{
+  const { codeFix } = await import('./lib/ai.mjs');
+  const p = { title: '', end_card: '', beats: ['hook', 'payoff', 'setup', 'payoff'].map((role, i) => ({ role, link: '', who: '', sfx: [], say: 'one two three', text: '', hold: 2, shots: [{ item: ['c03', 'c01', 'c02', 'c03'][i], start: 0 }] })) };
+  const fixed = codeFix(p);
+  assert.deepEqual(fixed.beats.map(b => b.role), ['hook', 'turn', 'setup', 'payoff']);
+  assert.deepEqual([planPace(p, usable).filter(x => /in the middle/.test(x)).length, planPace(fixed, usable).filter(x => /in the middle/.test(x)).length], [1, 0]);
+  const long = p.beats.map(() => ({ file: 'v.wav', dur: 12, rate: 24000, age: 1 })), cutOf = pl => { const tl = timeline(pl, items, long, styles.roast.look, null); return JSON.stringify([tl.shots, tl.vos, tl.total]); };
+  assert.equal(cutOf(fixed), cutOf(p));
+  assert.notEqual(cutOf({ ...p, beats: p.beats.map((b, i) => (i === 1 ? { ...b, role: 'setup' } : b)) }), cutOf(p), 'the test reel is long enough to lose a beat');
+}
+
 console.log('ok');
 process.exit(0);

@@ -1026,6 +1026,13 @@ const on = name => process.env[`RUSHES_${name}`] !== '0';
 // report has it), and every hard break in the saved first drafts sat there. It is still recorded. RUSHES_LINT_PREMISE=0: only a premise
 // that is too long is let off.
 export const triggers = list => list.filter(x => (on('LINT_PREMISE') ? !/^the premise\b/.test(x) : !/^the premise is \d+ words/.test(x)));
+// What code can fix without changing a word or a frame is fixed here instead of by the writer (RUSHES_LINT_CODEFIX). One break is that
+// mechanical: a middle beat the writer called the hook or the payoff (P5, lib/pace.mjs) becomes a turn. role is the writer's own planning
+// note, and the renderer treats a middle turn exactly as a middle payoff (only "setup" and "montage" change how it cuts), so the reel is the
+// same. Left to the writer: a montage's words (clearing them drops a spoken line) and a long label (dropping it changes what is on screen
+// and how long the beat holds).
+const MISCAST = / is a (?:hook|payoff) in the middle of the reel\./;
+export const codeFix = plan => ({ ...plan, beats: plan.beats.map((b, i) => (i && i < plan.beats.length - 1 && ['hook', 'payoff'].includes(b.role) ? { ...b, role: 'turn' } : b)) });
 
 // effort: how long the writer may think. Medium is the default: on two real rolls (2026-12-01) it took 16 s and 4 cents against
 // 37 to 70 s and 7 to 14 cents at high, which blind judges once ranked a little better on a full roll. The rewrite below thinks as long.
@@ -1057,6 +1064,9 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     const check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, { owner: b.limits.me || b.limits.owner, usable }) ?? [])]; // me: a tagged owner
     let issues = check(plan);
     const firstIssues = issues;
+    // A break code can fix (codeFix above) is fixed and the plan checked again, so it never asks for a rewrite.
+    const settle = (p, list) => (on('LINT_CODEFIX') && list.some(x => MISCAST.test(x)) ? [codeFix(p), check(codeFix(p))] : [p, list]);
+    [plan, issues] = settle(plan, issues);
     let drafts = 1, rewrite = null; // what the rewrite broke when it was not kept, for the report
     // A second pass only when the rule check found something. (A draft written without thinking used to get one too: at medium effort
     // that is most drafts, and it doubled the cost, 8 cents against 4 on a real roll. `thought` is still in the report.)
@@ -1065,8 +1075,8 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       const todo = `IT BROKE THESE RULES. Fix exactly these, keep everything that worked, and return the whole plan again.\n${issues.map(x => `- ${x}`).join('\n')}`;
       try {
         const second = await write(`\n\nYOUR FIRST DRAFT\n${JSON.stringify(plan)}\n\n${todo}`, effort);
-        const again = repair(second.data, usable, b.limits);
-        const left = check(again);
+        const redone = repair(second.data, usable, b.limits);
+        const [again, left] = settle(redone, check(redone));
         drafts = 2;
         // Kept only if it is at least as clean and did not get there by throwing the reel away. A hard-limit break (looks, "you", he/she) outweighs any number of others.
         const h = hard(left) - hard(issues);

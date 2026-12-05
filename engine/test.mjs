@@ -1111,5 +1111,32 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   if (before === undefined) delete process.env.RUSHES_BRIEF_RULES; else process.env.RUSHES_BRIEF_RULES = before;
 }
 
+// speed, story: a draft whose only break is in the words of a line gets the patch (one small call, the line spliced in) instead of the whole
+// rewrite; a patch that is no cleaner falls back to the whole rewrite, and RUSHES_STORY_PATCH=0 goes straight to it as before
+{
+  const { story, patchable } = await import('./lib/ai.mjs');
+  const three = 'beat 2: "Two tries, a slip, and a" is a list of three. Keep the one that matters, or two';
+  assert.deepEqual([[three], [three, 'beat 3: shows c02, taken before the item of the beat before it. Keep the middle in time order'], ['the premise: "a, b, and c" is a list of three. Keep'], ['beat 2 (card): "x" is a stock line. Say'], []].map(patchable), [true, false, false, false, false]);
+  const before = process.env.RUSHES_STORY_PATCH, beat = (role, item, say, start = 0) => ({ role, link: role === 'hook' ? '' : 'but', who: '', sfx: [], say, text: '', hold: 2, shots: [{ item, start }] });
+  const draft = line => ({ premise: 'Someone tries the jump all day, but it ends in the pool.', spine: ['c02', 'c03'], sub: 'chain', title: 'The jump', end_card: '', beats: [beat('hook', 'c03', 'This is the last try of the day.'), beat('turn', 'c02', line), beat('payoff', 'c03', 'Straight into the pool.', 12)] });
+  const run = async patchLine => {
+    const kinds = [];
+    const send = async body => {
+      const last = body.messages[0].content.at(-1).text, kind = last.startsWith('YOUR DRAFT') ? 'patch' : last.includes('YOUR FIRST DRAFT') ? 'rewrite' : 'draft';
+      kinds.push(kind);
+      const data = kind === 'patch' ? { beats: [{ n: 2, say: patchLine, text: '' }], title: '', end_card: '' } : draft(kind === 'draft' ? 'Two tries, a slip, and a fall.' : 'One slip on the wet edge.');
+      return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(data) }] };
+    };
+    const plan = await story(items.slice(0, 3), styles.roast, { send });
+    return [kinds, plan.beats[1].say, plan.issues.length];
+  };
+  delete process.env.RUSHES_STORY_PATCH;
+  assert.deepEqual(await run('One slip on the wet edge.'), [['draft', 'patch'], 'One slip on the wet edge.', 0]);
+  assert.deepEqual(await run('Two tries, a slip, and a fall.'), [['draft', 'patch', 'rewrite'], 'One slip on the wet edge.', 0]);
+  process.env.RUSHES_STORY_PATCH = '0';
+  assert.deepEqual(await run('One slip on the wet edge.'), [['draft', 'rewrite'], 'One slip on the wet edge.', 0]);
+  if (before === undefined) delete process.env.RUSHES_STORY_PATCH; else process.env.RUSHES_STORY_PATCH = before;
+}
+
 console.log('ok');
 process.exit(0);

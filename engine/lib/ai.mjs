@@ -36,7 +36,8 @@ const api = () => (client ??= new Anthropic({ maxRetries: 4, timeout: 300_000 })
 const DEADLINE = 600_000; // all tries of one call together: a stall is retried like any failure, and five stalls in a row would be 25 minutes
 
 // raw: the API's own reply, whatever it says (the describe warm-up below stops at max_tokens on purpose).
-async function ask(stage, { model, system, content, schema, effort, think = true, cache = false, max_tokens = 8000, raw = false }) {
+// send: what makes the request in place of the SDK's create (story() streams its calls through it, and the tests answer with no API).
+async function ask(stage, { model, system, content, schema, effort, think = true, cache = false, max_tokens = 8000, raw = false, send = null }) {
   const req = {
     model, max_tokens,
     // The writer's rules are identical for every user, so they are marked for caching (it only takes effect once the rules are long enough for the model's minimum).
@@ -51,7 +52,8 @@ async function ask(stage, { model, system, content, schema, effort, think = true
   } else {
     // If a safety classifier declines, Anthropic re-runs the request on its recommended fallback model.
     // Sonnet 5.5 has no "disabled": between_tools is its thinking-off.
-    res = await api().beta.messages.create({ ...req, ...(!think && model === MODELS.sonnet ? { thinking: { type: 'between_tools' } } : {}), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal: AbortSignal.timeout(DEADLINE) });
+    const body = { ...req, ...(!think && model === MODELS.sonnet ? { thinking: { type: 'between_tools' } } : {}), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, opts = { signal: AbortSignal.timeout(DEADLINE) };
+    res = await (send ? send(body, opts) : api().beta.messages.create(body, opts));
   }
   track(stage, res);
   if (raw) return res;
@@ -1041,10 +1043,22 @@ export const triggers = list => list.filter(x => (on('LINT_PREMISE') ? !/^the pr
 // and how long the beat holds).
 const MISCAST = / is a (?:hook|payoff) in the middle of the reel\./;
 export const codeFix = plan => ({ ...plan, beats: plan.beats.map((b, i) => (i && i < plan.beats.length - 1 && ['hook', 'payoff'].includes(b.role) ? { ...b, role: 'turn' } : b)) });
+// When every break that asks for a second call is in the words of a line, the title or the end card (RUSHES_STORY_PATCH), one small call
+// without thinking rewrites just those words, and the shots, the order and every other line stay as the first draft had them. WORDING is
+// the breaks a new line fixes; anything else (time order, the spine, a slideshow, shots, beats, a card) is structure, which gets the whole
+// rewrite. A break in the premise or a card is left to the rewrite too: the patch returns only lines, the title and the end card.
+const WORDING = /" is (?:a simile|a lazy extreme|a list of what is not there|a "not this, it is that" contrast|a list of three|a dash in the middle of a line|a thing given a human job|a stock line)\.|" is \d+ sentences\.|: (?:names|says|quotes|uses the name|says the name|quotes the name) "|: (?:copies the style's example|mentions how someone looks|no exclamation marks|has no caption|the caption is \d+ words|has no spoken line|the line is \d+ words|the montage has words|the label "|calls someone)|" is stock bait|the way people say it|" only says what is on screen|^only \d+ of \d+ lines have a swear|^the narration is \d+ words|^\d+ lines say a day or an hour|^\d+ of \d+ beats have a caption|^two captions start with|^the hook has no text|^nobody says whose roll it is|" comes up \d+ times/;
+export const patchable = list => list.length > 0 && list.every(x => WORDING.test(x) && !/^the premise|\(card\)/.test(x));
+const patchSchema = label => z.object({ beats: z.array(z.object({ n: z.number(), say: z.string(), text: z.string(), ...(label ? { label: z.string() } : {}) })), title: z.string(), end_card: z.string() });
+const patchAsk = (plan, list) => `YOUR DRAFT, its beats numbered by n: 1 is the hook, ${plan.beats.length} the payoff\n${JSON.stringify({ ...plan, beats: plan.beats.map((x, i) => ({ n: i + 1, ...x })) })}\n\nIT BROKE THESE RULES, all in its words. Fix exactly these and keep everything else.\n${list.map(x => `- ${x}`).join('\n')}\n\nReturn only the beats whose words you change: n, and every word field of the beat in full as it should read (copy a field you do not change). Each beat keeps its shots, its speaker and its place in the story. title and end_card: the new one only if a rule above names it, else "".`;
+// The patch's lines put into the plan; repair() runs on the result like on any draft.
+export const splice = (plan, fix) => ({ ...plan, title: fix.title || plan.title, end_card: fix.end_card || plan.end_card, beats: plan.beats.map((x, i) => { const f = fix.beats.find(y => y.n === i + 1); return f ? { ...x, say: f.say, text: f.text, ...('label' in f ? { label: f.label } : {}) } : x; }) });
+// The keep rule, strict: fewer breaks, a hard-limit break outweighing any number of others.
+const cleaner = (left, was) => { const h = hard(left) - hard(was); return h < 0 || (h === 0 && left.length < was.length); };
 
 // effort: how long the writer may think. Medium is the default: on two real rolls (2026-12-01) it took 16 s and 4 cents against
 // 37 to 70 s and 7 to 14 cents at high, which blind judges once ranked a little better on a full roll. The rewrite below thinks as long.
-export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'medium', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null, writer = DEFAULT_WRITER } = {}) {
+export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'medium', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null, writer = DEFAULT_WRITER, send = null } = {}) {
   let usable = items.filter(i => i.desc && !i.desc.sensitive);
   if (!usable.length) throw new Error('nothing usable in this roll');
   if (usable.length > MAX_ITEMS) {
@@ -1065,7 +1079,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     }
     // The pictures and the brief are cached too: more than half of all reels get a rewrite, which then reads them at a tenth of the price
     // (a quarter more on the first draft, so about 0.7 cents a reel saved on average).
-    const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: eff, max_tokens: 32000 });
+    const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: eff, max_tokens: 32000, send });
     const first = await write('', effort);
     let plan = repair(first.data, usable, b.limits);
     // A genre may add its own rule check (style.lint), run with the engine's every time.
@@ -1079,7 +1093,21 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // A second pass only when the rule check found something. (A draft written without thinking used to get one too: at medium effort
     // that is most drafts, and it doubled the cost, 8 cents against 4 on a real roll. `thought` is still in the report.)
     // A premise that is only too long is never shown, so it alone is not worth a second call (triggers above).
-    if (triggers(issues).length) {
+    // Breaks only in the words (patchable above) first get the patch: thinking is off, so effort stays at high at most, and nothing is
+    // cached since another schema and thinking setting miss the draft's cache. Kept only if strictly cleaner; else the whole rewrite runs.
+    const patched = async () => {
+      const list = triggers(issues);
+      if (!patchable(list)) return false;
+      try {
+        const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, content: [...pictures, { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send });
+        const redone = repair(splice(plan, fix.data), usable, b.limits);
+        const [again, left] = settle(redone, check(redone));
+        if (cleaner(left, issues) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; return true; }
+        console.error(`story: the patch left ${left.length} rule breaks against ${issues.length}, so the whole plan is rewritten`);
+      } catch (e) { console.error(`story: the patch failed (${String(e.message).split('\n')[0]}), so the whole plan is rewritten`); }
+      return false;
+    };
+    if (triggers(issues).length && !(on('STORY_PATCH') && await patched())) {
       const todo = `IT BROKE THESE RULES. Fix exactly these, keep everything that worked, and return the whole plan again.\n${issues.map(x => `- ${x}`).join('\n')}`;
       try {
         const second = await write(`\n\nYOUR FIRST DRAFT\n${JSON.stringify(plan)}\n\n${todo}`, effort);

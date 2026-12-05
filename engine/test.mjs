@@ -1185,5 +1185,24 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   assert.deepEqual(await guarded(body, {}, {}, { ...f, ...t }), { copy: 0 }, 'a long think before the first delta is no stall');
 }
 
+// speed, render straight from the sources (RUSHES_NOCUT): a clip shot takes the size its piece would have had (ffmpeg 9's own rounding,
+// checked on 43 sizes and every clip of two rolls), its sides swapped when the source is turned; HDR, a shot censor.mjs works on, a clip
+// that would loop and non-square pixels are cut as before, and so is everything with the switch off
+{
+  const { cutSize, direct } = await import('./lib/render.mjs');
+  assert.deepEqual([[1920, 1080], [1170, 2532], [1081, 1921], [3840, 2160], [480, 854], [1000, 1000]].map(([w, h]) => cutSize(w, h)), [[1080, 608], [888, 1920], [1080, 1920], [1080, 608], [480, 854], [1000, 1000]]);
+  const before = process.env.RUSHES_NOCUT;
+  const see = (sar = '1:1') => async () => ({ streams: [{ codec_type: 'video', width: 1280, height: 720, sample_aspect_ratio: sar, side_data_list: [{ rotation: -90 }] }, { codec_type: 'audio' }] });
+  const shot = (over = {}) => ({ kind: 'video', src: 'x.mov', clip: 10, start: 1, dur: 2, boxes: [], ...over });
+  delete process.env.RUSHES_NOCUT;
+  const s = shot();
+  assert.equal(await direct(s, undefined, see()), true);
+  assert.deepEqual([s.w, s.h, s.direct.take, s.len, s.hasAudio, s.bytes], [720, 1280, 2.25, 2.25, true, 0]);
+  assert.deepEqual(await Promise.all([direct(shot({ hdr: true }), undefined, see()), direct(shot(), () => true, see()), direct(shot({ clip: 2, start: 0, dur: 3 }), undefined, see()), direct(shot(), undefined, see('4:3'))]), [false, false, false, false]);
+  process.env.RUSHES_NOCUT = '0';
+  assert.equal(await direct(shot(), undefined, see()), false);
+  if (before === undefined) delete process.env.RUSHES_NOCUT; else process.env.RUSHES_NOCUT = before;
+}
+
 console.log('ok');
 process.exit(0);

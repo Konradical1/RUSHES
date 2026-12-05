@@ -265,7 +265,10 @@ const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: sty
 const planCut = { ...plan, beats: tl.beats }; // the beats as the timeline cut them (a chat that shared a beat is a beat of its own): tl's b indexes these
 for (const s of tl.shots) if (muted.some(m => m.item.id === s.item)) s.vol = 0;
 style.mix?.(tl, planCut); // a genre's own say on the sound (README, "Pacing")
-const uploadBytes = await cut(tl, path.join(work, 'pieces'));
+// A shot censor.mjs works on keeps its piece (RUSHES_NOCUT in lib/render.mjs): a hand to pixelate, or a name said in it to mute.
+const { keysOf, namedSpans } = await import('./lib/censor.mjs'), byItem = new Map(items.map(i => [i.id, i]));
+const worked = s => { const it = byItem.get(s.item); return !!it && ((!!it.hands && keysOf(s, it).length > 0) || namedSpans(s, it).length > 0); };
+const uploadBytes = await cut(tl, path.join(work, 'pieces'), worked);
 // A rude gesture: its hand turns to a mosaic on the piece itself (still the phone), and a bleep plays as it comes up.
 // A name said in a clip: the clip's sound goes quiet over that line, with a bleep.
 const censorAt = performance.now();

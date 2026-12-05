@@ -296,46 +296,90 @@ export const renderSteps = {};
 const since = t0 => Math.round(performance.now() - t0);
 
 // What the phone would do before uploading: cut just the seconds that are used, at most 1080 wide.
-export async function cut(tl, dir) {
+// RUSHES_NOCUT (on unless 0): a clip shot whose piece nothing works on is not cut. The render reads its seconds straight from the source
+// (input seeking, the same window) through the cut's own filters, so there is one lossy encode fewer and no piece to write and read back.
+// Still cut as before: a clip from an HDR or HLG source (its conversion would move into the render's single thread and save nothing), a shot
+// keep(s) says censor.mjs works on (a hand pixelated or a name muted on the piece itself), and a clip too short for its slot (a piece loops
+// from its own start; a seek into the source cannot). If the render from the sources fails, render() cuts those shots and renders again.
+export async function cut(tl, dir, keep = () => false) {
   await mkdir(dir, { recursive: true });
   const venc = encoder(), t0 = performance.now();
   renderSteps.x264_fallbacks = 0;
+  tl.pieces = dir;
   await pool(tl.shots, 4, async (s, i) => {
     if (s.kind === 'card') { s.bytes = 0; return; } // drawn on the server, nothing to upload
-    if (s.kind === 'video') {
-      s.piece = path.join(dir, `p${pad(i)}.mp4`);
-      // Never cut past the end of the picture: a clip whose sound runs on longer would become a piece that ends on a frozen frame.
-      const take = Math.min(s.dur + 0.25, (s.clip || Infinity) - s.start);
-      const run = (enc, sdr) => ffmpeg(['-ss', s.start.toFixed(3), '-t', take.toFixed(3), '-i', s.src,
-        '-vf', `scale='min(${W},iw)':'min(${H},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:out_range=tv${sdr},fps=${FPS},format=yuv420p`,
-        ...enc, '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000', s.piece]);
-      // Phones record HDR by default and the reel is ordinary SDR video: convert here, or the clip looks washed out.
-      const cutWith = enc => run(enc, s.hdr ? ':out_color_matrix=bt709:out_primaries=bt709:out_transfer=bt709' : '')
-        .catch(e => { if (!s.hdr) throw e; return run(enc, ''); }); // an older ffmpeg cannot convert HDR: keep the clip as it is
-      try {
-        // A hardware encoder that is busy or missing must not turn clips into stills: try the plain software one first.
-        await cutWith(venc).catch(e => { if (venc === X264) throw e; renderSteps.x264_fallbacks++; return cutWith(X264); });
-      } catch (e) {
-        // A damaged clip that cannot be cut is shown as a still of its first frame, so one bad file never costs the whole reel.
-        if (!s.still) throw e;
-        console.error(`could not cut ${path.basename(s.src)} (${e.message.split('\n')[0].slice(0, 100)}): showing a still frame of it instead`);
-        s.kind = 'photo'; s.src = s.still;
-      }
-    }
-    if (s.kind === 'photo') {
-      s.piece = path.join(dir, `p${pad(i)}.jpg`);
-      await still(s.src, `scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2${blurOf(s.blur)}`, s.piece, 3);
-    }
-    const p = await probe(s.piece);
-    const v = p.streams.find(x => x.codec_type === 'video');
-    s.w = v.width; s.h = v.height;
-    s.len = Number(v.duration) || Number(p.format.duration) || 0; // how long the picture lasts
-    s.hasAudio = p.streams.some(x => x.codec_type === 'audio');
-    s.bytes = Number(p.format.size) || 0;
-    s.faces = screenBoxes(s.boxes ?? [], s.w, s.h, s.start, s.start + s.dur);
+    if (s.kind === 'video' && await direct(s, keep)) return;
+    await cutShot(s, i, dir, venc);
   });
   renderSteps.pieces_ms = since(t0);
   return tl.shots.reduce((n, s) => n + s.bytes, 0); // upload size
+}
+
+// The cut's filters: at most 1080 x 1920, even sides, limited range, 30 frames a second (sdr: the HDR conversion's options for scale).
+const cutFilters = (sdr = '') => `scale='min(${W},iw)':'min(${H},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:out_range=tv${sdr},fps=${FPS},format=yuv420p`;
+// The size cutFilters gives a w x h picture (upright), by ffmpeg's own rounding (scale's force_original_aspect_ratio=decrease with
+// force_divisible_by=2), so a shot read from its source is laid out, and its faces placed, exactly as its piece would be.
+const rescale = (a, b, c) => Math.round((a * b) / c);
+export function cutSize(w, h) {
+  let ow = Math.min(W, w), oh = Math.min(H, h);
+  const tw = rescale(oh, w, h * 2) * 2, th = rescale(ow, h, w * 2) * 2;
+  ow = Math.min(tw, ow); oh = Math.min(th, oh);
+  return [Math.floor(ow / 2) * 2, Math.floor(oh / 2) * 2];
+}
+const takeOf = s => Math.min(s.dur + 0.25, (s.clip || Infinity) - s.start); // never past the end of the picture
+// A clip shot read straight from its source (RUSHES_NOCUT): what the cut's probe of its piece would have said, from a probe of the source.
+// false when it must be cut after all (see cut), or its source has non-square pixels or cannot be probed here.
+export async function direct(s, keep = () => false, see = probe) {
+  const take = takeOf(s);
+  if (process.env.RUSHES_NOCUT === '0' || s.hdr || keep(s) || take < s.dur - 0.2) return false;
+  const p = await see(s.src).catch(() => null), v = p?.streams.find(x => x.codec_type === 'video');
+  if (!v?.width || !v.height || (v.sample_aspect_ratio && !['1:1', '0:1', 'N/A'].includes(v.sample_aspect_ratio))) return false;
+  const turned = Math.abs(Number(v.side_data_list?.find(d => d.rotation != null)?.rotation ?? v.tags?.rotate ?? 0)) % 180 === 90;
+  [s.w, s.h] = cutSize(turned ? v.height : v.width, turned ? v.width : v.height);
+  s.direct = { take };
+  s.len = take; // how long the picture lasts
+  s.hasAudio = p.streams.some(x => x.codec_type === 'audio');
+  s.bytes = 0;
+  s.faces = screenBoxes(s.boxes ?? [], s.w, s.h, s.start, s.start + s.dur);
+  return true;
+}
+// A shot's video as ffmpeg inputs, and what its chain starts with: its piece, or its window of the source and the cut's filters.
+const inputOf = s => (s.direct ? ['-ss', s.start.toFixed(3), '-t', s.direct.take.toFixed(3), '-i', s.src] : ['-i', s.piece]);
+const headOf = s => (s.direct ? `${cutFilters()},` : '');
+
+// One shot's piece, as the phone would cut it.
+async function cutShot(s, i, dir, venc = encoder()) {
+  if (s.kind === 'video') {
+    s.piece = path.join(dir, `p${pad(i)}.mp4`);
+    // Never cut past the end of the picture: a clip whose sound runs on longer would become a piece that ends on a frozen frame.
+    const take = takeOf(s);
+    const run = (enc, sdr) => ffmpeg(['-ss', s.start.toFixed(3), '-t', take.toFixed(3), '-i', s.src,
+      '-vf', cutFilters(sdr),
+      ...enc, '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000', s.piece]);
+    // Phones record HDR by default and the reel is ordinary SDR video: convert here, or the clip looks washed out.
+    const cutWith = enc => run(enc, s.hdr ? ':out_color_matrix=bt709:out_primaries=bt709:out_transfer=bt709' : '')
+      .catch(e => { if (!s.hdr) throw e; return run(enc, ''); }); // an older ffmpeg cannot convert HDR: keep the clip as it is
+    try {
+      // A hardware encoder that is busy or missing must not turn clips into stills: try the plain software one first.
+      await cutWith(venc).catch(e => { if (venc === X264) throw e; renderSteps.x264_fallbacks++; return cutWith(X264); });
+    } catch (e) {
+      // A damaged clip that cannot be cut is shown as a still of its first frame, so one bad file never costs the whole reel.
+      if (!s.still) throw e;
+      console.error(`could not cut ${path.basename(s.src)} (${e.message.split('\n')[0].slice(0, 100)}): showing a still frame of it instead`);
+      s.kind = 'photo'; s.src = s.still;
+    }
+  }
+  if (s.kind === 'photo') {
+    s.piece = path.join(dir, `p${pad(i)}.jpg`);
+    await still(s.src, `scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2${blurOf(s.blur)}`, s.piece, 3);
+  }
+  const p = await probe(s.piece);
+  const v = p.streams.find(x => x.codec_type === 'video');
+  s.w = v.width; s.h = v.height;
+  s.len = Number(v.duration) || Number(p.format.duration) || 0; // how long the picture lasts
+  s.hasAudio = p.streams.some(x => x.codec_type === 'audio');
+  s.bytes = Number(p.format.size) || 0;
+  s.faces = screenBoxes(s.boxes ?? [], s.w, s.h, s.start, s.start + s.dur);
 }
 
 // Private names in a picture (blurRects in ingest.mjs: 0..1 boxes of the upright photo) are blurred on the piece itself, so nothing
@@ -468,7 +512,22 @@ function overlay(sp, k, from, to, { x, y, t0, t1, fadeOut = 0 }) {
 }
 
 // drawCard(card, { W, H, dur, b }) -> a W x H canvas, the style's own card (lib/dress.mjs plainCard when it has none).
-export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) {
+// A reel whose clips are read straight from their sources (RUSHES_NOCUT, see cut) that fails to render has them cut, as before, and is
+// rendered again: a clip ffmpeg cannot seek into then becomes a still of its first frame, as a clip the cut cannot cut always has.
+export async function render(tl, opts) {
+  const effects = tl.shots.map(s => s.effects); // a grade adds its effects to a shot's own on every render
+  try {
+    return await renderOnce(tl, opts);
+  } catch (e) {
+    const direct = tl.shots.filter(s => s.direct);
+    if (!direct.length) throw e;
+    console.log(`render: the reel read straight from the clips failed (${String(e.message).split('\n').at(-1).slice(0, 120)}), so they are cut first`);
+    tl.shots.forEach((s, i) => { s.effects = effects[i]; });
+    await pool(direct, 4, s => { delete s.direct; return cutShot(s, tl.shots.indexOf(s), tl.pieces); });
+    return renderOnce(tl, opts);
+  }
+}
+async function renderOnce(tl, { dir, out, look, bed, drawCard = plainCard }) {
   await rm(dir, { recursive: true, force: true }); // everything in it is redrawn: a longer run of caption frames left by an earlier reel would be read on
   await mkdir(dir, { recursive: true });
   const sec = x => x.toFixed(3);
@@ -492,7 +551,7 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   // a chat then needs no ground of its own, and what a drawn card leaves see-through shows the footage (true crime's black card shows none).
   for (const [i, s] of tl.shots.entries()) {
     if (s.kind !== 'card') continue;
-    s.under = look.cardUnder !== null && (tl.shots.slice(0, i).findLast(x => x.piece) ?? tl.shots.slice(i + 1).find(x => x.piece));
+    s.under = look.cardUnder !== null && (tl.shots.slice(0, i).findLast(x => x.piece || x.direct) ?? tl.shots.slice(i + 1).find(x => x.piece || x.direct));
     if (s.card.kind === 'chat' && s.under) continue;
     s.comp = path.join(dir, `card${pad(i)}.png`);
     await writeFile(s.comp, await (s.card.kind === 'chat' ? chatCard(look.chat) : await drawCard(s.card, { W, H, dur: s.dur, b: s.b })).encode('png'));
@@ -542,19 +601,19 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     } else if (s.kind === 'card') {
       const still = p => add('-loop', '1', '-framerate', String(FPS), '-t', sec(s.dur + 0.5), '-i', p), u = s.under;
       // the ground: a clip at half speed or slower, so a short piece still fills the card; a photo as it is
-      const ground = u && `[${u.kind === 'video' ? `${add('-i', u.piece)}:v]setpts=${Math.max(2, s.dur / Math.max(0.1, u.len)).toFixed(3)}*PTS,fps=${FPS},tpad=stop_mode=clone:stop=-1,` : `${still(u.piece)}:v]`}trim=end_frame=${frames},setpts=PTS-STARTPTS,${BLUR}`;
+      const ground = u && `[${u.kind === 'video' ? `${add(...inputOf(u))}:v]${headOf(u)}setpts=${Math.max(2, s.dur / Math.max(0.1, u.len)).toFixed(3)}*PTS,fps=${FPS},tpad=stop_mode=clone:stop=-1,` : `${still(u.piece)}:v]`}trim=end_frame=${frames},setpts=PTS-STARTPTS,${BLUR}`;
       const drawn = s.comp && `[${still(s.comp)}:v]scale=out_color_matrix=bt709:out_range=tv,format=${ground ? 'yuva420p' : 'yuv420p'}`;
       graph.push(`${ground && drawn ? `${ground}[u${i}];${drawn}[c${i}];[u${i}][c${i}]overlay=0:0` : ground || drawn}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS}` : ''},trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
     } else {
       // A clip clearly shorter than its slot plays again from its start; a frozen last frame looks like a stall.
-      const k = s.len < s.dur - 0.4 ? add('-stream_loop', '-1', '-i', s.piece) : add('-i', s.piece);
-      graph.push(layout(`[${k}:v]fps=${FPS},`, i, s.w, s.h, W, H));
+      const k = s.len < s.dur - 0.4 ? add('-stream_loop', '-1', ...inputOf(s)) : add(...inputOf(s));
+      graph.push(layout(`[${k}:v]${headOf(s)}fps=${FPS},`, i, s.w, s.h, W, H));
       // tpad holds the last frame for the few frames a clip can still be short of its slot
       graph.push(`[lay${i}]${warp ? `setpts='(${warp.expr})/TB',fps=${FPS},` : ''}tpad=stop_mode=clone:stop=-1,trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
       if (s.hasAudio && (s.vol ?? look.clipVol) > 0) {
         // The clip's sound follows its picture through a freeze (silent while it holds) or a slowmo (half speed, an octave down).
         const bend = !warp ? '' : `asplit[wa${i}][wb${i}];[wa${i}]atrim=end=${warp.a},afade=t=out:st=${sec(Math.max(0, warp.a - 0.03))}:d=0.03[wc${i}];[wb${i}]atrim=start=${warp.a},asetpts=PTS-STARTPTS,${warp.kind === 'freeze' ? `adelay=${Math.round(warp.hold * 1000)}:all=1` : 'asetrate=24000,aresample=48000'}[wd${i}];[wc${i}][wd${i}]concat=n=2:v=0:a=1,atrim=duration=${sec(s.dur)},`;
-        graph.push(`[${k}:a]atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,${bend}afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (i === tl.shots.length - 1 ? 1.2 : 0.08)))}:d=${i === tl.shots.length - 1 ? 1.2 : 0.08},volume=${s.loudAt != null ? `eval=frame:volume='${look.clipVol}+${(1 - look.clipVol).toFixed(3)}*clip((t-${sec(s.loudAt)})/0.25,0,1)'` : s.vol ?? look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`);
+        graph.push(`[${k}:a]${s.direct ? 'aformat=sample_rates=48000:channel_layouts=stereo,' : ''}atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,${bend}afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (i === tl.shots.length - 1 ? 1.2 : 0.08)))}:d=${i === tl.shots.length - 1 ? 1.2 : 0.08},volume=${s.loudAt != null ? `eval=frame:volume='${look.clipVol}+${(1 - look.clipVol).toFixed(3)}*clip((t-${sec(s.loudAt)})/0.25,0,1)'` : s.vol ?? look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`);
         audio.push(`[ca${i}]`);
       }
     }

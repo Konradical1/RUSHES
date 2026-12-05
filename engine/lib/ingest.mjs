@@ -45,6 +45,7 @@ async function readVideo(file, item) {
   if (!(item.dur > 0.3)) throw new Error('video is too short');
   item.hasAudio = p.streams.some(s => s.codec_type === 'audio');
   item.hdr = ['arib-std-b67', 'smpte2084'].includes(v.color_transfer); // HLG or PQ: the cut converts it to SDR
+  item.matrix = v.color_space; // how its colours are encoded (bt709, smpte170m...; none when untagged): the render's parts convert one not BT.709
   const tags = p.format.tags || {};
   const apple = tags['com.apple.quicktime.creationdate']; // e.g. 2026-11-25T19:40:26-0500, already local time
   if (apple) {

@@ -1267,6 +1267,11 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   assert.ok(!/setparams|trim=start_frame|STARTPTS\[part\]/.test(whole) && whole.includes('[v0][v1]concat=n=2'));
   assert.deepEqual(part.inputs.filter((a, i) => part.inputs[i - 1] === '-i'), ['b.jpg', 't%03d.png']);
   assert.ok(part.graph[0].endsWith('range=tv[v1]') && part.graph[1].endsWith('setpts=PTS+60[cat]') && part.graph[2].endsWith(',trim=start_frame=15[so1]') && part.last === 'part');
+  // pinning only relabels, so in a part a clip tagged with another matrix (BT.601) is converted by its first scale; BT.709, untagged and
+  // HDR clips (whose piece is BT.709 already) go through as before, and the whole reel's graph converts none itself
+  const clip = (matrix, more = {}) => ({ kind: 'video', t0: 0, dur: 2, start: 0, src: 'c.mov', direct: { take: 2.25 }, len: 2.25, w: 1080, h: 1920, matrix, ...more });
+  const conv = (s, pin = true) => pictureGraph({ total: 2, shots: [s], faces: [] }, styles.recap.look, { layers: [], pics: {}, cards: [], tints: [] }, { pin }).graph.join(';').includes('out_color_matrix=bt709');
+  assert.deepEqual([conv(clip('smpte170m')), conv(clip('smpte170m', { direct: null, piece: 'p.mp4' })), conv(clip('bt709')), conv(clip(undefined)), conv(clip('unknown')), conv(clip('bt2020nc', { hdr: true })), conv(clip('smpte170m'), false)], [true, true, false, false, false, false, false]);
 }
 
 // speed, sprites drawn early (RUSHES_EARLY_SPRITES): each caption is drawn once per text, style and entrance (one up on the first frame has

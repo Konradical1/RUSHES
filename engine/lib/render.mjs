@@ -227,7 +227,7 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
       // A run of lines that would pass the clip's end is pulled back as a whole, so no second of the clip plays twice.
       const over = rolls ? from - Math.max(0, it.dur - each) : 0;
       for (let i = shots.length - 1; over > 0.01 && i >= 0 && shots[i].item === it.id && !shots[i].hook && Math.abs(shots[i].asked - s.start) < 0.05; i--) shots[i].start = Math.max(0, shots[i].start - over);
-      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - need)) : 0, hook, payoff, b, ...(stops && held ? { held } : {}), ...(shared || cutOff ? { short: true } : {}), boxes: faceBoxes(it.faces), ...(it.kind === 'photo' ? { blur: blurRects(it) ?? [{ x: 0, y: 0, w: 1, h: 1 }] } : {}), ...((hook || payoff) && !v ? { vol: 1 } : {}) });
+      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, matrix: it.matrix, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - need)) : 0, hook, payoff, b, ...(stops && held ? { held } : {}), ...(shared || cutOff ? { short: true } : {}), boxes: faceBoxes(it.faces), ...(it.kind === 'photo' ? { blur: blurRects(it) ?? [{ x: 0, y: 0, w: 1, h: 1 }] } : {}), ...((hook || payoff) && !v ? { vol: 1 } : {}) });
       t += each;
     });
   });
@@ -687,6 +687,12 @@ async function splitEnd(tl, look, parts, { dir, out, mix }) {
 // reel's times (a sprite already on screen at its first frame starts that many frames in), and pin gives every shot the same colour tags
 // (BT.709), so the joined picture is not converted by whichever shot happens to open a part.
 const PIN = ',setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv';
+// A tag is only a label: a clip tagged with another matrix (BT.601, as many screen recordings and Android clips are) is converted to BT.709
+// by its first scale before it is pinned (a piece, already cut, by one of its own), as the one graph converts it. A BT.709 clip goes
+// through as before, and so does an untagged one, which players take for BT.709 at these sizes (scale would read it as BT.601); an HDR
+// clip's piece is BT.709 already.
+const foreign = s => !s.hdr && !!s.matrix && !['bt709', 'unknown'].includes(s.matrix);
+const to709 = s => (s.direct ? `${cutFilters(':out_color_matrix=bt709')},` : 'scale=out_color_matrix=bt709:out_range=tv,');
 export function pictureGraph(tl, look, { layers, pics, cards, tints }, { a = 0, b = tl.shots.length, from = 0, to = Infinity, pin = false, sound = false } = {}) {
   const sec = x => x.toFixed(3), tag = pin ? PIN : '', part = to < Infinity;
   const inputs = [], graph = [], audio = [];
@@ -711,7 +717,7 @@ export function pictureGraph(tl, look, { layers, pics, cards, tints }, { a = 0, 
       graph.push(`${ground && drawn ? `${ground}[u${i}];${drawn}[c${i}];[u${i}][c${i}]overlay=0:0` : ground || drawn}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS}` : ''},trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p${tag}[v${i}]`);
     } else {
       const k = add(...shotIn(s));
-      graph.push(layout(`[${k}:v]${headOf(s)}fps=${FPS},`, i, s.w, s.h, W, H));
+      graph.push(layout(`[${k}:v]${pin && foreign(s) ? to709(s) : headOf(s)}fps=${FPS},`, i, s.w, s.h, W, H));
       // tpad holds the last frame for the few frames a clip can still be short of its slot
       graph.push(`[lay${i}]${warp ? `setpts='(${warp.expr})/TB',fps=${FPS},` : ''}tpad=stop_mode=clone:stop=-1,trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p${tag}[v${i}]`);
       if (sound && hears(s, look)) {

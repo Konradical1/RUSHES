@@ -406,7 +406,8 @@ export async function describe(items, { cacheDir, fresh = false, model = DESCRIB
 // timed runs (6 to 36 s more than its tokens explain), and a plain request shows nothing until the whole answer is in.
 const FIRST_MS = 8000; // no first event this long after sending (message_start came 0.7 to 4 s in): one duplicate goes out, the first to start is used, the other aborted
 const SILENT_MS = 20000; // the answer has begun (its first delta; thinking sends nothing) and nothing comes for this long: aborted and asked again, once
-const STORY_MAX = 16000; // the writer's max_tokens with the guard (32,000 without): the longest saved draft used 14,820, and one cut off is asked again at 32,000
+// max_tokens stays 32,000 with the guard. A 16,000 cap that asked a cut-off draft again at 32,000 was tried and dropped: a three-speaker
+// argument has used 15,900 (story() below), so a draft just over the cap paid for two full drafts, about 260 s against the worker's 300 s.
 
 // A style that allows shot effects or cards gets those two fields on every beat; every other style's plan is unchanged.
 // The story comes first in the order the writer fills it: premise and spine, then each beat's role and link before its words.
@@ -1139,17 +1140,14 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     }
     // The pictures and the brief are cached too: more than half of all reels get a rewrite, which then reads them at a tenth of the price
     // (a quarter more on the first draft, so about 0.7 cents a reel saved on average).
-    // RUSHES_STORY_GUARD streams every writer call (guarded) and caps a draft at STORY_MAX tokens; a draft cut off there is asked again at 32,000.
-    // Each call that answers is written down for the report (story_calls): numbers only, never the words.
+    // RUSHES_STORY_GUARD streams every writer call (guarded). Each call that answers is written down for the report (story_calls): numbers only, never the words.
     const via = kind => async (body, opts) => {
       const t0 = Date.now(), info = {}, res = await (send ?? (on('STORY_GUARD') ? guarded : (x, o) => api().beta.messages.create(x, o)))(body, opts, info);
       calls.push({ kind, ms: Date.now() - t0, first_token_ms: info.first_token_ms ?? null, out_tokens: res.usage?.output_tokens ?? null, thinking_tokens: res.usage?.output_tokens_details?.thinking_tokens ?? null, hedged: !!info.hedged });
       return res;
     };
     const draft = (extra, eff, max) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: eff, max_tokens: max, send: via(extra ? 'rewrite' : 'draft') });
-    const write = on('STORY_GUARD')
-      ? (extra, eff) => draft(extra, eff, STORY_MAX).catch(e => { if (!/max_tokens/.test(e.message)) throw e; console.error(`story: the draft ran past ${STORY_MAX} tokens, so it is asked again with 32000`); return draft(extra, eff, 32000); })
-      : (extra, eff) => draft(extra, eff, 32000);
+    const write = (extra, eff) => draft(extra, eff, 32000);
     const first = await write('', effort);
     let plan = repair(first.data, usable, b.limits);
     // A genre may add its own rule check (style.lint), run with the engine's every time.

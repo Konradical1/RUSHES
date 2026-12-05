@@ -1124,6 +1124,7 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
     const send = async body => {
       const last = body.messages[0].content.at(-1).text, kind = last.startsWith('YOUR DRAFT') ? 'patch' : last.includes('YOUR FIRST DRAFT') ? 'rewrite' : 'draft';
       kinds.push(kind);
+      assert.equal(body.max_tokens, kind === 'patch' ? 4000 : 32000, 'a draft or a rewrite asks for 32,000 tokens, never a lower cap it could be cut off at');
       if (kind === 'patch') assert.match(last, hook ? /Return beats 1, 2, and any other/ : /Return beat 2, and any other/);
       const data = kind === 'patch' ? { beats: [{ n: 2, say: patchLine, text: '' }], title: '', end_card: '' } : kind === 'draft' ? draft('Two tries, a slip, and a fall.', hook) : draft('One slip on the wet edge.');
       return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(data) }] };

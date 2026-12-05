@@ -1149,6 +1149,10 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   process.env.RUSHES_STORY_PATCH = '0';
   assert.deepEqual(await run('One slip on the wet edge.'), [['draft', 'rewrite'], 'One slip on the wet edge.', 0]);
   if (before === undefined) delete process.env.RUSHES_STORY_PATCH; else process.env.RUSHES_STORY_PATCH = before;
+  // an attempt the stream gave up on (info.wasted) is paid for and listed as 'aborted' before the call that answered
+  const { spend } = await import('./lib/ai.mjs'), usd = spend.usd, ok = { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(draft('One slip on the wet edge.')) }] };
+  const paid = await story(items.slice(0, 3), styles.roast, { send: async (body, opts, info) => { info.wasted = [{ model: 'claude-sonnet-5-5', usage: { input_tokens: 1e6, output_tokens: 0 } }]; return ok; } });
+  assert.deepEqual([paid.calls.map(c => c.kind), +(spend.usd - usd).toFixed(6)], [['aborted', 'draft'], 2]);
 }
 
 // speed, story: drafts are compared hard breaks first, then structure, then words, then the premise (RUSHES_KEEP_RANKED); off, by the count
@@ -1175,7 +1179,7 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
       const k = log.opened.push(body) - 1, fns = [];
       const done = new Promise((res, rej) => {
         signal.addEventListener('abort', () => { log.aborted.push(k); rej(new Error('aborted')); });
-        for (const [ms, type] of scripts[k]) setTimeout(() => { if (signal.aborted) return; if (type === 'end') res({ copy: k }); else fns.forEach(f => f({ type })); }, ms);
+        for (const [ms, type] of scripts[k]) setTimeout(() => { if (signal.aborted) return; if (type === 'end') res({ copy: k }); else fns.forEach(f => f({ type }, type === 'message_start' ? { model: 'claude-sonnet-5-5', usage: { input_tokens: 10, output_tokens: 1 } } : undefined)); }, ms);
       });
       return { on: (_, f) => fns.push(f), finalMessage: () => done };
     };
@@ -1184,13 +1188,14 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   const body = { output_config: { effort: 'medium', format: { type: 'json_schema', schema: {}, parse: () => 1 } } }, t = { first: 60, silent: 80 };
   const ok = [[5, 'message_start'], [10, 'content_block_delta'], [20, 'end']], late = [[150, 'message_start'], [160, 'content_block_delta'], [170, 'end']], stall = [[5, 'message_start'], [10, 'content_block_delta']];
   let f = fake([late, ok]), info = {};
-  assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), info.hedged, f.log.aborted, 'parse' in f.log.opened[0].output_config.format], [{ copy: 1 }, true, [0], false]);
+  assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), info.hedged, f.log.aborted, 'parse' in f.log.opened[0].output_config.format, info.wasted], [{ copy: 1 }, true, [0], false, []], 'a loser aborted before it began read nothing we can count');
   f = fake([ok]); info = {};
   assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), info.hedged, info.first_token_ms < 60], [{ copy: 0 }, undefined, true]);
-  f = fake([stall, ok]);
-  assert.deepEqual([await guarded(body, {}, {}, { ...f, ...t }), f.log.aborted], [{ copy: 1 }, [0]]);
-  f = fake([stall, stall]);
-  assert.deepEqual([await guarded(body, {}, {}, { ...f, ...t }), f.log.aborted], [{ copy: 'old' }, [0, 1]]);
+  // a stalled attempt had begun, so what it read is handed back (info.wasted) to be paid
+  f = fake([stall, ok]); info = {};
+  assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), f.log.aborted, info.wasted.map(m => m.usage.input_tokens)], [{ copy: 1 }, [0], [10]]);
+  f = fake([stall, stall]); info = {};
+  assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), f.log.aborted, info.wasted.length], [{ copy: 'old' }, [0, 1], 2]);
   f = fake([[[5, 'message_start'], [100, 'content_block_delta'], [150, 'end']]]);
   assert.deepEqual(await guarded(body, {}, {}, { ...f, ...t }), { copy: 0 }, 'a long think before the first delta is no stall');
 }

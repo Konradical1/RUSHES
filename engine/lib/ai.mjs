@@ -1079,7 +1079,8 @@ function attempt(open, body, opts, silent) {
   const s = open(body, { ...opts, signal: opts.signal ? AbortSignal.any([opts.signal, ac.signal]) : ac.signal });
   let timer, go, fail;
   a.started = new Promise((res, rej) => { go = res; fail = rej; });
-  const stalled = new Promise((_, rej) => s.on('streamEvent', ev => {
+  const stalled = new Promise((_, rej) => s.on('streamEvent', (ev, snap) => {
+    if (snap) a.snap = snap; // the answer so far, with the usage message_start reported (what it read, cache writes included)
     if (!a.at) { a.at = Date.now(); go(a); }
     if (timer || ev.type === 'content_block_delta') { clearTimeout(timer); timer = setTimeout(() => { rej(Object.assign(new Error(`no tokens for ${silent / 1000} s`), { stalled: true })); ac.abort(); }, silent); }
   }));
@@ -1092,24 +1093,28 @@ const within = (p, ms) => { let t; return Promise.race([p, new Promise(r => (t =
 // A writer call through the stream (RUSHES_STORY_GUARD), giving the same message create() would. No first event in FIRST_MS: a duplicate is
 // sent and the first to start wins (info.hedged). A stall once the answer has begun: asked again, once. Anything else that goes wrong (a
 // stream error, both copies failing, a second stall) sends the request the old way, with one line said. info.first_token_ms: when the
-// answer's first event came.
+// answer's first event came. info.wasted: the partial answers of attempts given up on after they began (a stall, a stream error), whose
+// usage the caller pays (story's via). ponytail: their output tokens are only known at message_delta, so mostly what they read is counted,
+// and a hedge's loser aborted before its message_start is not counted at all; nothing in the stream says what the API billed for it.
 export async function guarded(body, opts, info = {}, { open = (b, o) => api().beta.messages.stream(b, o), old = (b, o) => api().beta.messages.create(b, o), first = FIRST_MS, silent = SILENT_MS } = {}) {
   const t0 = Date.now(), { parse, ...format } = body.output_config.format; // the stream's own parse would throw on a bad answer before ask() can say what was wrong
-  const sb = { ...body, output_config: { ...body.output_config, format } };
+  const sb = { ...body, output_config: { ...body.output_config, format } }, sent = [], fire = () => sent[sent.push(attempt(open, sb, opts, silent)) - 1];
+  const waste = won => { info.wasted = sent.filter(x => x !== won && x.snap?.usage).map(x => x.snap); };
   try {
     for (let tries = 0; ; tries++) {
-      const a = attempt(open, sb, opts, silent);
+      const a = fire();
       let w = await within(a.started, first);
       if (!w) {
-        const b = attempt(open, sb, opts, silent);
+        const b = fire();
         info.hedged = true;
         w = await Promise.any([a.started, b.started]);
         (w === a ? b : a).abort();
       }
       info.first_token_ms = w.at - t0;
-      try { return await w.done; } catch (e) { if (!e.stalled || tries) throw e; console.error(`story: the answer stopped for ${silent / 1000} s, so it is asked again`); }
+      try { const res = await w.done; waste(w); return res; } catch (e) { if (!e.stalled || tries) throw e; console.error(`story: the answer stopped for ${silent / 1000} s, so it is asked again`); }
     }
   } catch (e) {
+    waste(null);
     if (opts.signal?.aborted) throw e;
     console.error(`story: the streamed call failed (${String(e.errors?.[0]?.message ?? e.message).split('\n')[0]}), so it is sent the old way`);
     return old(body, opts);
@@ -1141,8 +1146,13 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // The pictures and the brief are cached too: more than half of all reels get a rewrite, which then reads them at a tenth of the price
     // (a quarter more on the first draft, so about 0.7 cents a reel saved on average).
     // RUSHES_STORY_GUARD streams every writer call (guarded). Each call that answers is written down for the report (story_calls): numbers only, never the words.
+    // A streamed attempt given up on after its answer began (info.wasted, guarded) was billed for what it read: it is paid here and listed as 'aborted'.
     const via = kind => async (body, opts) => {
-      const t0 = Date.now(), info = {}, res = await (send ?? (on('STORY_GUARD') ? guarded : (x, o) => api().beta.messages.create(x, o)))(body, opts, info);
+      const t0 = Date.now(), info = {};
+      let res;
+      try { res = await (send ?? (on('STORY_GUARD') ? guarded : (x, o) => api().beta.messages.create(x, o)))(body, opts, info); } finally {
+        for (const m of info.wasted ?? []) { track('story', m); calls.push({ kind: 'aborted', ms: null, first_token_ms: null, out_tokens: m.usage.output_tokens ?? null, thinking_tokens: null, hedged: false }); }
+      }
       calls.push({ kind, ms: Date.now() - t0, first_token_ms: info.first_token_ms ?? null, out_tokens: res.usage?.output_tokens ?? null, thinking_tokens: res.usage?.output_tokens_details?.thinking_tokens ?? null, hedged: !!info.hedged });
       return res;
     };

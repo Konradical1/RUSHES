@@ -1204,5 +1204,23 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   if (before === undefined) delete process.env.RUSHES_NOCUT; else process.env.RUSHES_NOCUT = before;
 }
 
+// speed, the sound's own pass (RUSHES_AUDIO_PASS): the mix reads every heard clip shot again for its sound (its piece, or its window of the
+// source brought to 48 kHz stereo as the cut did), never a picture, and ends in [aout]; a silent or muted clip and a photo add nothing
+{
+  const { mixGraph } = await import('./lib/render.mjs');
+  const look = styles.recap.look;
+  const tl = { total: 4, fx: [], music: [], riser: null, layers: [], vos: [{ file: 'line-00.wav', rate: 44100, age: 1, t0: 0.2, dur: 1, b: 0 }], shots: [
+    { kind: 'video', t0: 0, dur: 2, start: 0, hasAudio: true, piece: 'p00.mp4', len: 2.2 },
+    { kind: 'photo', t0: 2, dur: 1, piece: 'p01.jpg' },
+    { kind: 'video', t0: 3, dur: 0.5, start: 1, hasAudio: true, src: 'c.mov', direct: { take: 0.75 }, len: 0.75 },
+    { kind: 'video', t0: 3.5, dur: 0.5, start: 0, hasAudio: true, piece: 'p03.mp4', len: 0.7, vol: 0 },
+  ] };
+  const { inputs, graph } = mixGraph(tl, look, null, [1]);
+  assert.deepEqual(inputs.filter((a, i) => inputs[i - 1] === '-i'), ['p00.mp4', 'c.mov', 'anullsrc=r=48000:cl=stereo', 'line-00.wav']);
+  assert.deepEqual(inputs.slice(2, 8), ['-ss', '1.000', '-t', '0.750', '-i', 'c.mov']);
+  assert.ok(graph.at(-1).endsWith('[aout]') && !/\[\d+:v\]/.test(graph.join(';')));
+  assert.deepEqual(graph.filter(g => /\[ca\d\]$/.test(g)).map(g => [g.match(/\[ca(\d)\]$/)[1], g.includes('aformat=sample_rates=48000')]), [['0', false], ['2', true]]);
+}
+
 console.log('ok');
 process.exit(0);

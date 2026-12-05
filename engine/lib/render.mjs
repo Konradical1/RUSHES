@@ -290,8 +290,9 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
 }
 
 // Where the cut and the render spent their time (ms, wall) and what they ran on, for the report (render_steps) and deploy/bench-render.mjs:
-// pieces, stills, cards, sprites, levels (each line's level), graph (the main ffmpeg), loudness (the pass after it), the encoder, and
-// x264_fallbacks: pieces the hardware encoder refused and the software one cut instead.
+// pieces, stills, cards, sprites, levels (each line's level), graph (the main ffmpeg), loudness (the pass after it), the encoder,
+// x264_fallbacks: pieces the hardware encoder refused and the software one cut instead; with RUSHES_AUDIO_PASS audio (the sound's own pass,
+// beside the rest), mix_waited (how long the picture then waited for it) and mux (the two copied together).
 export const renderSteps = {};
 const since = t0 => Math.round(performance.now() - t0);
 
@@ -511,25 +512,160 @@ function overlay(sp, k, from, to, { x, y, t0, t1, fadeOut = 0 }) {
   ];
 }
 
+// A clip shot's input: its piece or its window of the source (see cut). A clip clearly shorter than its slot plays again from its start;
+// a frozen last frame looks like a stall.
+const shotIn = s => (s.len < s.dur - 0.4 ? ['-stream_loop', '-1', ...inputOf(s)] : inputOf(s));
+const hears = (s, look) => s.hasAudio && (s.vol ?? look.clipVol) > 0;
+// A clip shot's own sound, from input k, as one filter chain ending in [ca<i>]. last: the reel's last shot, whose sound fades out slowly.
+// The clip's sound follows its picture through a freeze (silent while it holds) or a slowmo (half speed, an octave down).
+function clipSound(s, i, k, look, last) {
+  const sec = x => x.toFixed(3), warp = warpOf(s, look);
+  const bend = !warp ? '' : `asplit[wa${i}][wb${i}];[wa${i}]atrim=end=${warp.a},afade=t=out:st=${sec(Math.max(0, warp.a - 0.03))}:d=0.03[wc${i}];[wb${i}]atrim=start=${warp.a},asetpts=PTS-STARTPTS,${warp.kind === 'freeze' ? `adelay=${Math.round(warp.hold * 1000)}:all=1` : 'asetrate=24000,aresample=48000'}[wd${i}];[wc${i}][wd${i}]concat=n=2:v=0:a=1,atrim=duration=${sec(s.dur)},`;
+  return `[${k}:a]${s.direct ? 'aformat=sample_rates=48000:channel_layouts=stereo,' : ''}atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,${bend}afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (last ? 1.2 : 0.08)))}:d=${last ? 1.2 : 0.08},volume=${s.loudAt != null ? `eval=frame:volume='${look.clipVol}+${(1 - look.clipVol).toFixed(3)}*clip((t-${sec(s.loudAt)})/0.25,0,1)'` : s.vol ?? look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`;
+}
+
+// Cloned voices come back at very different levels, so each line is brought to the same average level first: the gain for each.
+// Up to +16 dB: some Fish voices arrive at -34 dB mean after the trim (measured), and +10 left them 2 dB under the rest.
+async function levelsOf(tl) {
+  const t0 = performance.now();
+  const lift = await Promise.all(tl.vos.map(async v => {
+    const db = await loudness(v.file).catch(() => NaN);
+    return Number.isFinite(db) ? 10 ** (Math.max(-12, Math.min(16, VOICE_DB - db)) / 20) : 1;
+  }));
+  renderSteps.levels_ms = since(t0);
+  return lift;
+}
+// The rest of the sound, as filters on `graph` with inputs from `add`, mixed with the clip sounds already in `audio` into [aout].
+// lift: levelsOf(tl).
+function soundOf(tl, look, bed, add, graph, audio, lift) {
+  const sec = x => x.toFixed(3);
+  // Sound: narrator (lowered and slowed by `age`), music ducked under the narrator, clip sound underneath.
+  const sil = add('-f', 'lavfi', '-t', sec(tl.total), '-i', 'anullsrc=r=48000:cl=stereo');
+  audio.push(`[${sil}:a]`);
+  const voices = tl.vos.map((v, i) => {
+    const k = add('-i', v.file);
+    graph.push(`[${k}:a]asetrate=${Math.round(v.rate * v.age)},aresample=48000,highpass=f=70,volume=${(look.voVol * lift[i]).toFixed(3)},aformat=channel_layouts=stereo,adelay=${Math.round(v.t0 * 1000)}:all=1[vo${i}]`);
+    return `[vo${i}]`;
+  });
+  // What steps back under the narrator, by a sidechain on his voice: the bed, and the sounds dress layers fire (a card's sting).
+  const stung = e => (tl.layers ?? []).some(l => l.sound === e.name && Math.abs(soundTime(l) - e.t) < 1e-6), ducked = [];
+  if (voices.length) {
+    graph.push(`${voices.join('')}amix=inputs=${voices.length}:normalize=0:dropout_transition=0,apad=whole_dur=${sec(tl.total)}${bed || (tl.fx ?? []).some(stung) ? ',asplit[voice][key]' : '[voice]'}`); // padded to the end: the ducker stops the music when its key track ends
+    audio.push('[voice]');
+  }
+  if (bed) {
+    const k = add('-stream_loop', '-1', '-i', bed.file);
+    // The music's level over time: ducked under the hook, silent for the music stop, full otherwise.
+    // A window with a fade goes down to its gain over `fade` seconds from its start (the bed leaving under a payoff with its own music).
+    const gain = m => (m.fade ? `${m.gain}+${1 - m.gain}*clip(1-(t-${sec(m.t0)})/${m.fade},0,1)` : m.gain);
+    const duck = (tl.music ?? []).length ? `,volume=eval=frame:volume='${tl.music.reduce((rest, m) => `if(between(t,${sec(m.t0)},${sec(m.t1)}),${gain(m)},${rest})`, '1')}'` : '';
+    // Real songs are mastered at very different levels (an orchestra opens far quieter than a pop track), so each is brought to one loudness first.
+    graph.push(`[${k}:a]atrim=start=${sec(bed.start ?? 0)}:end=${sec((bed.start ?? 0) + tl.total)},asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}${duck}[bed]`);
+    ducked.push('[bed]');
+  }
+  if (tl.riser) {
+    const B = sec(tl.riser.dur);
+    const a = add('-f', 'lavfi', '-t', B, '-i', 'anoisesrc=c=pink:r=48000:a=0.8');
+    const b = add('-f', 'lavfi', '-t', B, '-i', 'aevalsrc=0.3*sin(2*PI*(150*t+500*t*t)):s=48000');
+    graph.push(`[${a}:a]highpass=f=300[rn];[rn][${b}:a]amix=inputs=2:normalize=0,volume=eval=frame:volume='pow(t/${B},2)',afade=t=out:st=${sec(tl.riser.dur - 0.01)}:d=0.01,volume=${look.riserVol ?? 0.55},aformat=channel_layouts=stereo,adelay=${Math.round((tl.riser.t1 - tl.riser.dur) * 1000)}:all=1[riser]`);
+    audio.push('[riser]');
+  }
+  (tl.fx ?? []).forEach((e, i) => {
+    const k = add('-i', e.file);
+    graph.push(`[${k}:a]aresample=48000,volume=${((e.vol ?? 1) * (look.fxVol ?? 1)).toFixed(3)}${e.duckAt != null ? `,volume=eval=frame:volume='1-0.9*clip((t-${sec(e.duckAt)})/0.08,0,1)'` : ''},aformat=channel_layouts=stereo,adelay=${Math.round(e.t * 1000)}:all=1[fx${i}]`);
+    (stung(e) ? ducked : audio).push(`[fx${i}]`);
+  });
+  if (voices.length && ducked.length) {
+    graph.push(`${ducked.length > 1 ? `${ducked.join('')}amix=inputs=${ducked.length}:normalize=0:dropout_transition=0[under];[under]` : ducked[0]}[key]sidechaincompress=threshold=0.06:ratio=2:attack=20:release=800[duck]`);
+    audio.push('[duck]');
+  } else audio.push(...ducked);
+  graph.push(`${audio.join('')}amix=inputs=${audio.length}:normalize=0:dropout_transition=0,alimiter=limit=0.89:level=false,afade=t=out:st=${sec(Math.max(0, tl.total - 0.4))}:d=0.4,atrim=duration=${sec(tl.total)}[aout]`);
+}
+
+// RUSHES_AUDIO_PASS (on unless 0): the sound is mixed in its own ffmpeg (clip sounds read from their pieces or sources again), started as the
+// render starts, so it runs while stills and sprites are made and the picture is encoded, instead of inside the picture's single-threaded
+// graph. Its loudness is measured on that mix and the reel's gain and limiter (the same as the pass after the encode, which then has nothing
+// to do) go on as it is encoded to AAC, still beside the picture, so the picture and the sound are only copied together at the end.
+// The mix's inputs and graph alone: each clip shot that is heard read again for its sound, then everything soundOf adds.
+export function mixGraph(tl, look, bed, lift) {
+  const inputs = [], graph = [], audio = [];
+  let n = 0;
+  const add = (...args) => { inputs.push(...args); return n++; };
+  tl.shots.forEach((s, i) => {
+    if (s.kind !== 'video' || !hears(s, look)) return;
+    graph.push(clipSound(s, i, add(...shotIn(s)), look, i === tl.shots.length - 1));
+    audio.push(`[ca${i}]`);
+  });
+  soundOf(tl, look, bed, add, graph, audio, lift);
+  return { inputs, graph };
+}
+async function mixAudio(tl, look, bed, dir) {
+  const t0 = performance.now(), wav = path.join(dir, 'mix.wav'), file = path.join(dir, 'mix.m4a');
+  const { inputs, graph } = mixGraph(tl, look, bed, await levelsOf(tl));
+  await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', '[aout]', '-c:a', 'pcm_f32le', wav]);
+  // Every reel leaves at the same loudness, the level the apps play at: measure it, then one plain gain (none within half a unit).
+  const off = REEL_LUFS - await loudness(wav, true).catch(() => NaN);
+  await ffmpeg(['-i', wav, ...(Math.abs(off) > 0.5 ? ['-af', `volume=${Math.max(-12, Math.min(12, off)).toFixed(1)}dB,alimiter=limit=0.89:level=false`] : []), '-c:a', 'aac', '-b:a', '160k', file]);
+  renderSteps.audio_ms = since(t0);
+  return file;
+}
+export const VIDEO_OUT = ['-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-r', String(FPS)];
+
+// The picture's graph without the sound, then the sound from mixAudio copied in beside it.
+async function splitEnd(tl, { dir, out, inputs, graph, last, mix }) {
+  const t0 = performance.now(), video = path.join(dir, 'picture.mp4');
+  renderSteps.encoder = encoder()[1];
+  await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', `[${last}]`, ...encoder(), ...VIDEO_OUT, '-t', tl.total.toFixed(3), video]);
+  renderSteps.graph_ms = since(t0);
+  const t1 = performance.now();
+  renderSteps.mix_waited_ms = mix.ready ? 0 : -1;
+  const sound = await mix;
+  if (renderSteps.mix_waited_ms) renderSteps.mix_waited_ms = since(t1);
+  await ffmpeg(['-i', video, '-i', sound, '-map', '0:v', '-map', '1:a', '-c', 'copy', '-movflags', '+faststart', '-t', tl.total.toFixed(3), out]);
+  renderSteps.mux_ms = since(t1);
+  return out;
+}
+
 // drawCard(card, { W, H, dur, b }) -> a W x H canvas, the style's own card (lib/dress.mjs plainCard when it has none).
 // A reel whose clips are read straight from their sources (RUSHES_NOCUT, see cut) that fails to render has them cut, as before, and is
 // rendered again: a clip ffmpeg cannot seek into then becomes a still of its first frame, as a clip the cut cannot cut always has.
+// The same goes for the sound's own pass (RUSHES_AUDIO_PASS, see mixAudio): any failure there renders the reel again in one graph, as before.
 export async function render(tl, opts) {
   const effects = tl.shots.map(s => s.effects); // a grade adds its effects to a shot's own on every render
+  const why = e => String(e.message).split('\n').at(-1).slice(0, 120);
+  const once = async split => {
+    tl.shots.forEach((s, i) => { s.effects = effects[i]; });
+    try {
+      return await renderOnce(tl, { ...opts, split });
+    } catch (e) {
+      if (!split) throw e;
+      console.log(`render: the sound's own pass failed (${why(e)}), so the reel is made in one graph`);
+      return once(false);
+    }
+  };
   try {
-    return await renderOnce(tl, opts);
+    return await once(process.env.RUSHES_AUDIO_PASS !== '0');
   } catch (e) {
     const direct = tl.shots.filter(s => s.direct);
     if (!direct.length) throw e;
-    console.log(`render: the reel read straight from the clips failed (${String(e.message).split('\n').at(-1).slice(0, 120)}), so they are cut first`);
-    tl.shots.forEach((s, i) => { s.effects = effects[i]; });
+    console.log(`render: the reel read straight from the clips failed (${why(e)}), so they are cut first`);
     await pool(direct, 4, s => { delete s.direct; return cutShot(s, tl.shots.indexOf(s), tl.pieces); });
-    return renderOnce(tl, opts);
+    return once(false);
   }
 }
-async function renderOnce(tl, { dir, out, look, bed, drawCard = plainCard }) {
+async function renderOnce(tl, { dir, out, look, bed, drawCard = plainCard, split }) {
   await rm(dir, { recursive: true, force: true }); // everything in it is redrawn: a longer run of caption frames left by an earlier reel would be read on
   await mkdir(dir, { recursive: true });
+  // The sound's own pass starts now, beside everything below (RUSHES_AUDIO_PASS); a failure there is seen where the picture waits for it.
+  const mix = split ? mixAudio(tl, look, bed, dir) : null;
+  mix?.then(() => { mix.ready = true; }, () => {});
+  try {
+    return await drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix });
+  } finally {
+    await mix?.catch(() => {}); // never leave it writing into a folder the next try clears
+  }
+}
+async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix }) {
   const sec = x => x.toFixed(3);
   // 0. Each shot's grade, and any shot effects it brings (the last shot's freeze and grey under an end screen).
   for (const s of tl.shots) {
@@ -605,15 +741,12 @@ async function renderOnce(tl, { dir, out, look, bed, drawCard = plainCard }) {
       const drawn = s.comp && `[${still(s.comp)}:v]scale=out_color_matrix=bt709:out_range=tv,format=${ground ? 'yuva420p' : 'yuv420p'}`;
       graph.push(`${ground && drawn ? `${ground}[u${i}];${drawn}[c${i}];[u${i}][c${i}]overlay=0:0` : ground || drawn}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS}` : ''},trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
     } else {
-      // A clip clearly shorter than its slot plays again from its start; a frozen last frame looks like a stall.
-      const k = s.len < s.dur - 0.4 ? add('-stream_loop', '-1', ...inputOf(s)) : add(...inputOf(s));
+      const k = add(...shotIn(s));
       graph.push(layout(`[${k}:v]${headOf(s)}fps=${FPS},`, i, s.w, s.h, W, H));
       // tpad holds the last frame for the few frames a clip can still be short of its slot
       graph.push(`[lay${i}]${warp ? `setpts='(${warp.expr})/TB',fps=${FPS},` : ''}tpad=stop_mode=clone:stop=-1,trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p[v${i}]`);
-      if (s.hasAudio && (s.vol ?? look.clipVol) > 0) {
-        // The clip's sound follows its picture through a freeze (silent while it holds) or a slowmo (half speed, an octave down).
-        const bend = !warp ? '' : `asplit[wa${i}][wb${i}];[wa${i}]atrim=end=${warp.a},afade=t=out:st=${sec(Math.max(0, warp.a - 0.03))}:d=0.03[wc${i}];[wb${i}]atrim=start=${warp.a},asetpts=PTS-STARTPTS,${warp.kind === 'freeze' ? `adelay=${Math.round(warp.hold * 1000)}:all=1` : 'asetrate=24000,aresample=48000'}[wd${i}];[wc${i}][wd${i}]concat=n=2:v=0:a=1,atrim=duration=${sec(s.dur)},`;
-        graph.push(`[${k}:a]${s.direct ? 'aformat=sample_rates=48000:channel_layouts=stereo,' : ''}atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,${bend}afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (i === tl.shots.length - 1 ? 1.2 : 0.08)))}:d=${i === tl.shots.length - 1 ? 1.2 : 0.08},volume=${s.loudAt != null ? `eval=frame:volume='${look.clipVol}+${(1 - look.clipVol).toFixed(3)}*clip((t-${sec(s.loudAt)})/0.25,0,1)'` : s.vol ?? look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`);
+      if (!split && hears(s, look)) {
+        graph.push(clipSound(s, i, k, look, i === tl.shots.length - 1));
         audio.push(`[ca${i}]`);
       }
     }
@@ -659,55 +792,8 @@ async function renderOnce(tl, { dir, out, look, bed, drawCard = plainCard }) {
   });
   dress(true);
 
-  // Sound: narrator (lowered and slowed by `age`), music ducked under the narrator, clip sound underneath.
-  const sil = add('-f', 'lavfi', '-t', sec(tl.total), '-i', 'anullsrc=r=48000:cl=stereo');
-  audio.push(`[${sil}:a]`);
-  // Cloned voices come back at very different levels, so each line is brought to the same average level first.
-  // Up to +16 dB: some Fish voices arrive at -34 dB mean after the trim (measured), and +10 left them 2 dB under the rest.
-  t0 = performance.now();
-  const lift = await Promise.all(tl.vos.map(async v => {
-    const db = await loudness(v.file).catch(() => NaN);
-    return Number.isFinite(db) ? 10 ** (Math.max(-12, Math.min(16, VOICE_DB - db)) / 20) : 1;
-  }));
-  steps.levels_ms = since(t0);
-  const voices = tl.vos.map((v, i) => {
-    const k = add('-i', v.file);
-    graph.push(`[${k}:a]asetrate=${Math.round(v.rate * v.age)},aresample=48000,highpass=f=70,volume=${(look.voVol * lift[i]).toFixed(3)},aformat=channel_layouts=stereo,adelay=${Math.round(v.t0 * 1000)}:all=1[vo${i}]`);
-    return `[vo${i}]`;
-  });
-  // What steps back under the narrator, by a sidechain on his voice: the bed, and the sounds dress layers fire (a card's sting).
-  const stung = e => (tl.layers ?? []).some(l => l.sound === e.name && Math.abs(soundTime(l) - e.t) < 1e-6), ducked = [];
-  if (voices.length) {
-    graph.push(`${voices.join('')}amix=inputs=${voices.length}:normalize=0:dropout_transition=0,apad=whole_dur=${sec(tl.total)}${bed || (tl.fx ?? []).some(stung) ? ',asplit[voice][key]' : '[voice]'}`); // padded to the end: the ducker stops the music when its key track ends
-    audio.push('[voice]');
-  }
-  if (bed) {
-    const k = add('-stream_loop', '-1', '-i', bed.file);
-    // The music's level over time: ducked under the hook, silent for the music stop, full otherwise.
-    // A window with a fade goes down to its gain over `fade` seconds from its start (the bed leaving under a payoff with its own music).
-    const gain = m => (m.fade ? `${m.gain}+${1 - m.gain}*clip(1-(t-${sec(m.t0)})/${m.fade},0,1)` : m.gain);
-    const duck = (tl.music ?? []).length ? `,volume=eval=frame:volume='${tl.music.reduce((rest, m) => `if(between(t,${sec(m.t0)},${sec(m.t1)}),${gain(m)},${rest})`, '1')}'` : '';
-    // Real songs are mastered at very different levels (an orchestra opens far quieter than a pop track), so each is brought to one loudness first.
-    graph.push(`[${k}:a]atrim=start=${sec(bed.start ?? 0)}:end=${sec((bed.start ?? 0) + tl.total)},asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}${duck}[bed]`);
-    ducked.push('[bed]');
-  }
-  if (tl.riser) {
-    const B = sec(tl.riser.dur);
-    const a = add('-f', 'lavfi', '-t', B, '-i', 'anoisesrc=c=pink:r=48000:a=0.8');
-    const b = add('-f', 'lavfi', '-t', B, '-i', 'aevalsrc=0.3*sin(2*PI*(150*t+500*t*t)):s=48000');
-    graph.push(`[${a}:a]highpass=f=300[rn];[rn][${b}:a]amix=inputs=2:normalize=0,volume=eval=frame:volume='pow(t/${B},2)',afade=t=out:st=${sec(tl.riser.dur - 0.01)}:d=0.01,volume=${look.riserVol ?? 0.55},aformat=channel_layouts=stereo,adelay=${Math.round((tl.riser.t1 - tl.riser.dur) * 1000)}:all=1[riser]`);
-    audio.push('[riser]');
-  }
-  (tl.fx ?? []).forEach((e, i) => {
-    const k = add('-i', e.file);
-    graph.push(`[${k}:a]aresample=48000,volume=${((e.vol ?? 1) * (look.fxVol ?? 1)).toFixed(3)}${e.duckAt != null ? `,volume=eval=frame:volume='1-0.9*clip((t-${sec(e.duckAt)})/0.08,0,1)'` : ''},aformat=channel_layouts=stereo,adelay=${Math.round(e.t * 1000)}:all=1[fx${i}]`);
-    (stung(e) ? ducked : audio).push(`[fx${i}]`);
-  });
-  if (voices.length && ducked.length) {
-    graph.push(`${ducked.length > 1 ? `${ducked.join('')}amix=inputs=${ducked.length}:normalize=0:dropout_transition=0[under];[under]` : ducked[0]}[key]sidechaincompress=threshold=0.06:ratio=2:attack=20:release=800[duck]`);
-    audio.push('[duck]');
-  } else audio.push(...ducked);
-  graph.push(`${audio.join('')}amix=inputs=${audio.length}:normalize=0:dropout_transition=0,alimiter=limit=0.89:level=false,afade=t=out:st=${sec(Math.max(0, tl.total - 0.4))}:d=0.4,atrim=duration=${sec(tl.total)}[aout]`);
+  if (split) return splitEnd(tl, { dir, out, inputs, graph, last, mix });
+  soundOf(tl, look, bed, add, graph, audio, await levelsOf(tl));
 
   t0 = performance.now();
   steps.encoder = encoder()[1];

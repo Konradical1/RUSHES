@@ -1056,7 +1056,9 @@ export const codeFix = plan => ({ ...plan, beats: plan.beats.map((b, i) => (i &&
 const WORDING = /" is (?:a simile|a lazy extreme|a list of what is not there|a "not this, it is that" contrast|a list of three|a dash in the middle of a line|a thing given a human job|a stock line)\.|" is \d+ sentences\.|: (?:names|says|quotes|uses the name|says the name|quotes the name) "|: (?:copies the style's example|mentions how someone looks|no exclamation marks|has no caption|the caption is \d+ words|has no spoken line|the line is \d+ words|the montage has words|the label "|calls someone)|" is stock bait|the way people say it|" only says what is on screen|^only \d+ of \d+ lines have a swear|^the narration is \d+ words|^\d+ lines say a day or an hour|^\d+ of \d+ beats have a caption|^two captions start with|^the hook has no text|^nobody says whose roll it is|" comes up \d+ times/;
 export const patchable = list => list.length > 0 && list.every(x => WORDING.test(x) && !/^the premise|\(card\)/.test(x));
 const patchSchema = label => z.object({ beats: z.array(z.object({ n: z.number(), say: z.string(), text: z.string(), ...(label ? { label: z.string() } : {}) })), title: z.string(), end_card: z.string() });
-const patchAsk = (plan, list) => `YOUR DRAFT, its beats numbered by n: 1 is the hook, ${plan.beats.length} the payoff\n${JSON.stringify({ ...plan, beats: plan.beats.map((x, i) => ({ n: i + 1, ...x })) })}\n\nIT BROKE THESE RULES, all in its words. Fix exactly these and keep everything else.\n${list.map(x => `- ${x}`).join('\n')}\n\nReturn only the beats whose words you change: n, and every word field of the beat in full as it should read (copy a field you do not change). Each beat keeps its shots, its speaker and its place in the story. title and end_card: the new one only if a rule above names it, else "".`;
+// The beats the breaks name (the hook is 1), so a call without thinking does not forget one of them; a count over the whole plan names none.
+const patchBeats = (list, n) => { const at = [...new Set(list.map(x => (/^the hook\b/.test(x) ? 1 : /^the payoff\b/.test(x) ? n : +(/^beat (\d+)\b/.exec(x)?.[1] ?? 0))).filter(Boolean))].sort((a, b) => a - b); return at.length ? `Return beat${at.length > 1 ? 's' : ''} ${at.join(', ')}, and any other beat whose words you change` : 'Return only the beats whose words you change'; };
+const patchAsk = (plan, list) => `YOUR DRAFT, its beats numbered by n: 1 is the hook, ${plan.beats.length} the payoff\n${JSON.stringify({ ...plan, beats: plan.beats.map((x, i) => ({ n: i + 1, ...x })) })}\n\nIT BROKE THESE RULES, all in its words. Fix exactly these and keep everything else.\n${list.map(x => `- ${x}`).join('\n')}\n\n${patchBeats(list, plan.beats.length)}: n, and every word field of the beat in full as it should read (copy a field you do not change). Each beat keeps its shots, its speaker and its place in the story. title and end_card: the new one only if a rule above names it, else "".`;
 // The patch's lines put into the plan; repair() runs on the result like on any draft.
 export const splice = (plan, fix) => ({ ...plan, title: fix.title || plan.title, end_card: fix.end_card || plan.end_card, beats: plan.beats.map((x, i) => { const f = fix.beats.find(y => y.n === i + 1); return f ? { ...x, say: f.say, text: f.text, ...('label' in f ? { label: f.label } : {}) } : x; }) });
 // The keep rule: is the list of breaks `left` cleaner than `was` (or as clean, strict false)? RUSHES_KEEP_RANKED compares them kind by kind:
@@ -1162,7 +1164,8 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // that is most drafts, and it doubled the cost, 8 cents against 4 on a real roll. `thought` is still in the report.)
     // A premise that is only too long is never shown, so it alone is not worth a second call (triggers above).
     // Breaks only in the words (patchable above) first get the patch: thinking is off, so effort stays at high at most, and nothing is
-    // cached since another schema and thinking setting miss the draft's cache. Kept only if strictly cleaner; else the whole rewrite runs.
+    // cached since another schema and thinking setting miss the draft's cache. Kept only if strictly cleaner and no break that asks for a
+    // second call is left (a patch that fixed one stock phrase of two would put the other in the reel); else the whole rewrite runs.
     const patched = async () => {
       const list = triggers(issues);
       if (!patchable(list)) return false;
@@ -1170,7 +1173,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
         const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, content: [...pictures, { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send: via('patch') });
         const redone = repair(splice(plan, fix.data), usable, b.limits);
         const [again, left] = settle(redone, check(redone));
-        if (cleaner(left, issues) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; return true; }
+        if (!triggers(left).length && cleaner(left, issues) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; return true; }
         console.error(`story: the patch left ${left.length} rule breaks against ${issues.length}, so the whole plan is rewritten`);
       } catch (e) { console.error(`story: the patch failed (${String(e.message).split('\n')[0]}), so the whole plan is rewritten`); }
       return false;

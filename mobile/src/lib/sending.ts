@@ -39,11 +39,12 @@ const H264_540 = 'AVAssetExportPreset960x540';
 /**
  * AVFoundation presets for a clip of `seconds`, best first; the module takes the first the clip can use. A reel is
  * 1080x1920, so 1080p HEVC (about 1 MB a second) is all an ordinary clip needs, and H.264 stands in on a source HEVC
- * cannot take. Longer clips step down so they stay under an item's 150 MB; the module's byte limit still ends a file
- * that would go over. ponytail: guessed bitrates; the reports' bytes_out per second say where the steps belong.
+ * cannot take. A clip over `long` seconds (rules.ts LONG_CLIP_S) goes at 720p, and longer ones step down further so
+ * they stay under an item's 150 MB; the module's byte limit still ends a file that would go over. ponytail: guessed
+ * bitrates; the reports' bytes_out per second say where the steps belong.
  */
-export function presetsFor(seconds: number): string[] {
-  if (seconds <= 120) return [HEVC_1080, H264_1080, H264_720];
+export function presetsFor(seconds: number, long: number): string[] {
+  if (seconds <= long) return [HEVC_1080, H264_1080, H264_720];
   if (seconds <= 240) return [H264_720, H264_540];
   if (seconds <= 480) return [H264_540, 'AVAssetExportPresetMediumQuality'];
   return ['AVAssetExportPresetMediumQuality', 'AVAssetExportPresetLowQuality'];

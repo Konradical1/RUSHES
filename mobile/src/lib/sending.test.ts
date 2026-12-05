@@ -10,12 +10,20 @@ const fetched = (bytes: number, ext = 'mov', preset: string | null = 'AVAssetExp
   ({ uri: 'file:///cache/x.mov', ext, bytes, w: 1080, h: 1920, seconds: 42, ms: 3456.7, preset });
 
 test('presetsFor: 1080p HEVC for ordinary clips, smaller steps for long ones, always a fallback', () => {
-  assert.equal(presetsFor(8)[0], 'AVAssetExportPresetHEVC1920x1080');
-  assert.equal(presetsFor(120)[0], 'AVAssetExportPresetHEVC1920x1080');
-  assert.equal(presetsFor(121)[0], 'AVAssetExportPreset1280x720');
-  assert.equal(presetsFor(400)[0], 'AVAssetExportPreset960x540');
-  assert.equal(presetsFor(3600)[0], 'AVAssetExportPresetMediumQuality');
-  for (const s of [0, 30, 200, 300, 1000]) assert.ok(presetsFor(s).length >= 2, `${s} s has a fallback`);
+  assert.equal(presetsFor(8, 120)[0], 'AVAssetExportPresetHEVC1920x1080');
+  assert.equal(presetsFor(120, 120)[0], 'AVAssetExportPresetHEVC1920x1080');
+  assert.equal(presetsFor(121, 120)[0], 'AVAssetExportPreset1280x720');
+  assert.equal(presetsFor(400, 120)[0], 'AVAssetExportPreset960x540');
+  assert.equal(presetsFor(3600, 120)[0], 'AVAssetExportPresetMediumQuality');
+  for (const s of [0, 30, 200, 300, 1000]) assert.ok(presetsFor(s, 45).length >= 2, `${s} s has a fallback`);
+});
+
+test('presetsFor: LONG_CLIP_S sends a clip over 45 s at 720p; 120 is the old threshold', () => {
+  assert.equal(presetsFor(45, 45)[0], 'AVAssetExportPresetHEVC1920x1080');
+  assert.equal(presetsFor(46, 45)[0], 'AVAssetExportPreset1280x720');
+  assert.equal(presetsFor(112, 45)[0], 'AVAssetExportPreset1280x720');
+  assert.equal(presetsFor(112, 120)[0], 'AVAssetExportPresetHEVC1920x1080');
+  assert.deepEqual(presetsFor(200, 45), presetsFor(200, 120)); // past 120 s nothing changes
 });
 
 test('entry: what Photos says of the original; a gone item is failed', () => {

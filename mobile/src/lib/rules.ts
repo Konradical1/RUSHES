@@ -1,5 +1,15 @@
 // The age, username and reel-picking rules, kept free of React Native so `node --test` can check them.
 
+// ---------- speed switches: each is on; the other value brings back how a make worked before it ----------
+
+/**
+ * Clips longer than this many seconds are exported at 720p (H.264) instead of 1080p HEVC. Every second still goes, so
+ * no moment is lost; a long clip only costs fewer bytes. One 112 s clip was 48% of a roll's bytes and the upload's long
+ * pole, and none of the three reels made from that roll used it; no clip a reel used was over 21 s. 120 restores the
+ * old threshold.
+ */
+export const LONG_CLIP_S = 45;
+
 /** True until the 13th birthday (local calendar date). */
 export function isUnder13(birthday: Date, now: Date): boolean {
   return new Date(birthday.getFullYear() + 13, birthday.getMonth(), birthday.getDate()) > now;

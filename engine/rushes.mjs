@@ -258,13 +258,14 @@ if (style.voice) {
 }
 
 // A song laid over a saved clip is muted: the timeline treats the clip as silent (no ducking, no music stop for it), the mix leaves it out.
-const { renderSteps } = await import('./lib/render.mjs'); // where the cut and the render spent their time, for the report
+const { renderSteps, drawEarly } = await import('./lib/render.mjs'); // where the cut and the render spent their time, for the report
 console.log('@stage cut');
 for (const m of muted) m.item.hasAudio = false;
 const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: !has('no-riser') });
 const planCut = { ...plan, beats: tl.beats }; // the beats as the timeline cut them (a chat that shared a beat is a beat of its own): tl's b indexes these
 for (const s of tl.shots) if (muted.some(m => m.item.id === s.item)) s.vol = 0;
 style.mix?.(tl, planCut); // a genre's own say on the sound (README, "Pacing")
+const sprites = process.env.RUSHES_EARLY_SPRITES !== '0' ? drawEarly(tl, style.look, path.join(work, 'sprites')) : null; // the captions' and speakers' sprites, drawn from now on beside the cut (lib/render.mjs)
 // A shot censor.mjs works on keeps its piece (RUSHES_NOCUT in lib/render.mjs): a hand to pixelate, or a name said in it to mute.
 const { keysOf, namedSpans } = await import('./lib/censor.mjs'), byItem = new Map(items.map(i => [i.id, i]));
 const worked = s => { const it = byItem.get(s.item); return !!it && ((!!it.hands && keysOf(s, it).length > 0) || namedSpans(s, it).length > 0); };
@@ -301,7 +302,7 @@ const paced = pace(tl, style.look);
 
 await mkdir(path.join(here, 'out'), { recursive: true });
 const out = path.join(here, 'out', `${name}-${styleId}-${plan.sub}.mp4`);
-await render(tl, { dir: path.join(work, 'render'), out, look: style.look, bed, ...(style.drawCard ? { drawCard: async (card, c) => { try { return await style.drawCard(card, { ...c, owner, plan: planCut }); } catch (e) { console.error(`the ${styleId} card failed (${String(e?.message ?? e).split('\n')[0]}): a plain card instead`); return plainCard(card); } } } : {}) });
+await render(tl, { dir: path.join(work, 'render'), out, look: style.look, bed, early: sprites, ...(style.drawCard ? { drawCard: async (card, c) => { try { return await style.drawCard(card, { ...c, owner, plan: planCut }); } catch (e) { console.error(`the ${styleId} card failed (${String(e?.message ?? e).split('\n')[0]}): a plain card instead`); return plainCard(card); } } } : {}) });
 t.mark('render');
 
 const WHERE = { ingest: 'phone', describe: 'server, AI', story: 'server, AI', voice: 'server', cut: 'phone', render: 'server' };

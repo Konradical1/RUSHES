@@ -5,6 +5,7 @@
 // A beat may be a drawn card instead of footage, a shot may carry effects (punch, freeze, shake, flash, slowmo),
 // the style's look may grade the picture, and a genre's dress layers (lib/dress.mjs) go over the footage.
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { mkdir, rename, unlink, rm, writeFile } from 'node:fs/promises';
 import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
 import { captionSprite, faceSprite, layerSprite, exitOf, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP, readTime, reads, glanceable, soundTime, SHOT_MIN, STILL_MIN, DWELL, PRE_PAYOFF, POST_PAYOFF, TALK_MAX } from './text.mjs';
@@ -757,6 +758,42 @@ export function pictureGraph(tl, look, { layers, pics, cards, tints }, { a = 0, 
   return { inputs, graph, last, add, audio };
 }
 
+// A caption's style and entrance, and what its sprite is drawn from (so one drawn early is used only while that is still the same).
+function captionOf(x, look) {
+  const st = { ...(look[x.role] ?? look.caption), ...(x.color ? { color: x.color } : {}) }, pop = x.t0 > 0.01 ? POP : null;
+  return { st, pop, key: JSON.stringify([x.text, st, !!pop]) };
+}
+// RUSHES_EARLY_SPRITES (on unless 0): the captions' and the speakers' sprites need only the timeline's texts and faces, so rushes.mjs starts
+// drawing them as soon as the timeline exists, on threads of their own (drawing them is mostly JavaScript, which would hold up the cut,
+// the dressing and the layers' sprites on this one), into a folder of their own (the render's is cleared on every try). The render draws
+// the layers while they finish, takes each caption whose text, style and entrance are unchanged and draws any other itself, and makes its
+// stills beside its sprites.
+// If drawing them early fails, the render draws them all, as before.
+const DRAW = `const { workerData: w, parentPort } = require('node:worker_threads');
+import(w.lib).then(async t => parentPort.postMessage(await Promise.all(w.jobs.map(j => (j.file ? t.faceSprite(j.base, j.file, j.side, w.face) : t.captionSprite(j.base, j.text, j.st, j.pop ? t.POP : null))))));`;
+const thread = (jobs, face) => new Promise((res, rej) => {
+  const w = new Worker(DRAW, { eval: true, workerData: { lib: new URL('./text.mjs', import.meta.url).href, jobs, face } });
+  w.once('message', res);
+  w.once('error', rej);
+  w.once('exit', code => rej(new Error(`a drawing thread stopped (${code})`)));
+});
+// threads: the sprites are shared out between that many (each is mostly one caption after another, so 3 take a third of the time).
+export function drawEarly(tl, look, dir, threads = 3) {
+  const texts = tl.texts.map((x, i) => ({ ...captionOf(x, look), base: path.join(dir, `text${pad(i)}`), text: x.text })), first = new Map();
+  for (const f of tl.faces ?? []) if (!first.has(f.file)) first.set(f.file, f); // one sprite per speaker, on the side they first come in from
+  const faces = [...first.values()].map((f, k) => ({ base: path.join(dir, `face${k}`), file: f.file, side: f.side }));
+  const jobs = [...texts.map(({ base, text, st, pop }) => ({ base, text, st, pop: !!pop })), ...faces], k = Math.min(threads, jobs.length);
+  const drawn = (async () => {
+    await rm(dir, { recursive: true, force: true }); // a longer run of caption frames left by an earlier reel would be read on
+    await mkdir(dir, { recursive: true });
+    const parts = await Promise.all(Array.from({ length: k }, (_, w) => thread(jobs.filter((_, i) => i % k === w), look.face)));
+    const done = jobs.map((_, i) => parts[i % k][Math.floor(i / k)]);
+    return { texts: new Map(texts.map((x, i) => [x.key, done[i]])), pics: Object.fromEntries(faces.map((f, j) => [f.file, done[texts.length + j]])) };
+  })();
+  drawn.catch(() => {}); // seen where the render waits for it
+  return drawn;
+}
+
 // drawCard(card, { W, H, dur, b }) -> a W x H canvas, the style's own card (lib/dress.mjs plainCard when it has none).
 // A reel whose clips are read straight from their sources (RUSHES_NOCUT, see cut) that fails to render has them cut, as before, and is
 // rendered again: a clip ffmpeg cannot seek into then becomes a still of its first frame, as a clip the cut cannot cut always has.
@@ -784,19 +821,19 @@ export async function render(tl, opts) {
     return once(false);
   }
 }
-async function renderOnce(tl, { dir, out, look, bed, drawCard = plainCard, split }) {
+async function renderOnce(tl, { dir, out, look, bed, drawCard = plainCard, split, early }) {
   await rm(dir, { recursive: true, force: true }); // everything in it is redrawn: a longer run of caption frames left by an earlier reel would be read on
   await mkdir(dir, { recursive: true });
   // The sound's own pass starts now, beside everything below (RUSHES_AUDIO_PASS); a failure there is seen where the picture waits for it.
   const mix = split ? mixAudio(tl, look, bed, dir) : null;
   mix?.then(() => { mix.ready = true; }, () => {});
   try {
-    return await drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix });
+    return await drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix, early });
   } finally {
     await mix?.catch(() => {}); // never leave it writing into a folder the next try clears
   }
 }
-async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix }) {
+async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix, early }) {
   const sec = x => x.toFixed(3);
   // 0. Each shot's grade, and any shot effects it brings (the last shot's freeze and grey under an end screen).
   for (const s of tl.shots) {
@@ -807,12 +844,13 @@ async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix }) {
   // 1. Stills: lay each out once at twice the frame size, so the slow zoom stays sharp and moves in fine steps.
   const steps = renderSteps;
   let t0 = performance.now();
-  await pool(tl.shots, 6, async (s, i) => {
+  const stills = pool(tl.shots, 6, async (s, i) => {
     if (s.kind !== 'photo') return;
     s.comp = path.join(dir, `still${pad(i)}.jpg`);
     await ffmpeg(['-i', s.piece, '-filter_complex', layout('[0:v]', 's', s.w, s.h, W * 2, H * 2), '-map', '[lays]', '-frames:v', '1', '-q:v', '3', s.comp]);
-  });
-  steps.stills_ms = since(t0);
+  }).then(() => { steps.stills_ms = since(t0); });
+  if (early) stills.catch(() => {}); // with the sprites drawn early the stills are made beside them, and awaited before the picture
+  else await stills;
   t0 = performance.now();
   // A card sits on the footage of the shot before it (after it, for the first) slowed, blurred and darkened, unless look.cardUnder is null:
   // a chat then needs no ground of its own, and what a drawn card leaves see-through shows the footage (true crime's black card shows none).
@@ -826,11 +864,26 @@ async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix }) {
   steps.cards_ms = since(t0);
   t0 = performance.now();
 
+  // A genre's dress layers, each a sprite with its own entrance and exit, over a chat's bubbles; its tints go on the picture itself.
+  // With the captions drawn early, the layers are drawn here while they finish.
+  const dressed = () => {
+    const chats = tl.shots.flatMap(s => (s.card?.kind === 'chat' ? chatThread(s.card.lines, { ...look.chat, t0: s.t0, dur: s.dur }) : []));
+    const all = [...chats, ...(tl.layers ?? [])], tints = capFlashes(all.filter(l => l.tint)), cuts = tl.shots.map(s => s.t0);
+    const crowd = crowded([...all.filter(l => !l.tint), ...tints]);
+    if (crowd.length) console.log(`motion: ${crowd.length} entrance${crowd.length > 1 ? 's' : ''} within 6 frames of an unrelated one (one lead at a time): ${crowd.slice(0, 4).map(c => c.says).join('; ')}${crowd.length > 4 ? '; ...' : ''}`);
+    return { tints, layers: Promise.all(all.filter(l => !l.tint).map(async (l, i) => {
+      const n0 = Math.round(l.t0 * FPS), win = Math.max(1, Math.round(Math.min(l.t1, tl.total) * FPS) - n0);
+      return { ...l, sp: await layerSprite(path.join(dir, `layer${pad(i)}`), l, { win, exit: exitOf(l, { cuts, total: tl.total }) }) };
+    })) };
+  };
+  const laid = early ? dressed() : null;
+  laid?.layers.catch(() => {}); // awaited below
   // 2. Text: every title and caption is drawn as a short run of frames that pops in (scale and rise, motion blur drawn in), then holds.
   // A card that is up on the reel's first frame has no entrance, so the thumbnail is solid.
+  const pre = await early?.catch(e => { console.log(`render: the sprites drawn early failed (${why(e)}), so they are drawn now`); });
   const cards = await Promise.all(tl.texts.map(async (x, i) => {
-    const st = { ...(look[x.role] ?? look.caption), ...(x.color ? { color: x.color } : {}) };
-    const sp = await captionSprite(path.join(dir, `text${pad(i)}`), x.text, st, x.t0 > 0.01 ? POP : null);
+    const { st, pop, key } = captionOf(x, look);
+    const sp = pre?.texts.get(key) ?? await captionSprite(path.join(dir, `text${pad(i)}`), x.text, st, pop);
     // y is the card's centre unless the style anchors it by its top or bottom edge (so a second line cannot push it into the app's own buttons)
     // and it moves off any face in the shot under it
     const under = tl.shots.find(s => x.t0 >= s.t0 - 1e-6 && x.t0 < s.t0 + s.dur);
@@ -839,18 +892,11 @@ async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix }) {
     return { ...x, ...sp, x: Math.round((W - sp.w) / 2) - sp.padX, y: Math.max(0, Math.min(H - sp.h, Math.round(top))) - sp.padY };
   }));
   // One sprite per speaker, however often they come in: the picture slides in from its own edge, overshoots, settles, and leaves the same way.
-  const pics = {};
+  const pics = { ...pre?.pics };
   for (const f of tl.faces ?? []) pics[f.file] ??= await faceSprite(path.join(dir, `face${Object.keys(pics).length}`), f.file, f.side, look.face);
-  // A genre's dress layers, each a sprite with its own entrance and exit, over a chat's bubbles; its tints go on the picture itself.
-  const chats = tl.shots.flatMap(s => (s.card?.kind === 'chat' ? chatThread(s.card.lines, { ...look.chat, t0: s.t0, dur: s.dur }) : []));
-  const all = [...chats, ...(tl.layers ?? [])], tints = capFlashes(all.filter(l => l.tint)), cuts = tl.shots.map(s => s.t0);
-  const crowd = crowded([...all.filter(l => !l.tint), ...tints]);
-  if (crowd.length) console.log(`motion: ${crowd.length} entrance${crowd.length > 1 ? 's' : ''} within 6 frames of an unrelated one (one lead at a time): ${crowd.slice(0, 4).map(c => c.says).join('; ')}${crowd.length > 4 ? '; ...' : ''}`);
-  const layers = await Promise.all(all.filter(l => !l.tint).map(async (l, i) => {
-    const n0 = Math.round(l.t0 * FPS), win = Math.max(1, Math.round(Math.min(l.t1, tl.total) * FPS) - n0);
-    return { ...l, sp: await layerSprite(path.join(dir, `layer${pad(i)}`), l, { win, exit: exitOf(l, { cuts, total: tl.total }) }) };
-  }));
+  const { tints, layers: drawing } = laid ?? dressed(), layers = await drawing;
   steps.sprites_ms = since(t0);
+  await stills;
 
   // 3. The picture, in one ffmpeg run with the sound (or without it, see splitEnd).
   const parts = { layers, pics, cards, tints };

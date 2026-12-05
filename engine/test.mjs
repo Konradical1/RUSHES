@@ -1241,5 +1241,18 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   assert.ok(part.graph[0].endsWith('range=tv[v1]') && part.graph[1].endsWith('setpts=PTS+60[cat]') && part.graph[2].endsWith(',trim=start_frame=15[so1]') && part.last === 'part');
 }
 
+// speed, sprites drawn early (RUSHES_EARLY_SPRITES): each caption is drawn once per text, style and entrance (one up on the first frame has
+// none), so the render can tell one drawn early that still fits; a folder that cannot be made fails the promise, never the process
+{
+  const { drawEarly } = await import('./lib/render.mjs');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'rushes-early-'));
+  const look = styles.recap.look, texts = [{ text: 'hi', t0: 0, t1: 1 }, { text: 'hi', t0: 1, t1: 2 }, { text: 'hi', t0: 2, t1: 3 }, { text: 'hi', t0: 3, t1: 4, color: '#ff0000' }];
+  const { texts: drawn, pics } = await drawEarly({ texts, faces: [] }, look, dir);
+  assert.deepEqual([drawn.size, Object.keys(pics).length], [3, 0]);
+  assert.deepEqual([...drawn.values()].map(sp => sp.padX > 0), [false, true, true]);
+  await assert.rejects(drawEarly({ texts, faces: [] }, look, path.join(dir, 'text00_00.png', 'x')));
+  await rm(dir, { recursive: true, force: true });
+}
+
 console.log('ok');
 process.exit(0);

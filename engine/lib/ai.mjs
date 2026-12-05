@@ -402,6 +402,12 @@ export async function describe(items, { cacheDir, fresh = false, model = DESCRIB
 
 // ---------- story ----------
 
+// RUSHES_STORY_GUARD (guarded() below): the writer's calls stream, so a call that hangs is seen while it hangs. Sonnet stalled in 6 of 14
+// timed runs (6 to 36 s more than its tokens explain), and a plain request shows nothing until the whole answer is in.
+const FIRST_MS = 8000; // no first event this long after sending (message_start came 0.7 to 4 s in): one duplicate goes out, the first to start is used, the other aborted
+const SILENT_MS = 20000; // the answer has begun (its first delta; thinking sends nothing) and nothing comes for this long: aborted and asked again, once
+const STORY_MAX = 16000; // the writer's max_tokens with the guard (32,000 without): the longest saved draft used 14,820, and one cut off is asked again at 32,000
+
 // A style that allows shot effects or cards gets those two fields on every beat; every other style's plan is unchanged.
 // The story comes first in the order the writer fills it: premise and spine, then each beat's role and link before its words.
 // A saved plan from before 2026-12-01 has no spine, role or link: repair, lint and the renderer treat them as optional.
@@ -1063,6 +1069,50 @@ export const cleaner = (left, was, strict = true) => {
   const h = hard(left) - hard(was); return h < 0 || (h === 0 && (left.length < was.length || (!strict && left.length === was.length)));
 };
 
+// One streamed request. started: resolves at its first event (rejects if it fails before one); done: the final message, rejected as stalled
+// when nothing comes for `silent` ms once the answer has begun.
+function attempt(open, body, opts, silent) {
+  const ac = new AbortController(), a = { abort: () => ac.abort() };
+  const s = open(body, { ...opts, signal: opts.signal ? AbortSignal.any([opts.signal, ac.signal]) : ac.signal });
+  let timer, go, fail;
+  a.started = new Promise((res, rej) => { go = res; fail = rej; });
+  const stalled = new Promise((_, rej) => s.on('streamEvent', ev => {
+    if (!a.at) { a.at = Date.now(); go(a); }
+    if (timer || ev.type === 'content_block_delta') { clearTimeout(timer); timer = setTimeout(() => { rej(Object.assign(new Error(`no tokens for ${silent / 1000} s`), { stalled: true })); ac.abort(); }, silent); }
+  }));
+  a.done = Promise.race([s.finalMessage(), stalled]).finally(() => clearTimeout(timer));
+  a.done.catch(fail);
+  a.started.catch(() => {});
+  return a;
+}
+const within = (p, ms) => { let t; return Promise.race([p, new Promise(r => (t = setTimeout(r, ms, null)))]).finally(() => clearTimeout(t)); };
+// A writer call through the stream (RUSHES_STORY_GUARD), giving the same message create() would. No first event in FIRST_MS: a duplicate is
+// sent and the first to start wins (info.hedged). A stall once the answer has begun: asked again, once. Anything else that goes wrong (a
+// stream error, both copies failing, a second stall) sends the request the old way, with one line said. info.first_token_ms: when the
+// answer's first event came.
+export async function guarded(body, opts, info = {}, { open = (b, o) => api().beta.messages.stream(b, o), old = (b, o) => api().beta.messages.create(b, o), first = FIRST_MS, silent = SILENT_MS } = {}) {
+  const t0 = Date.now(), { parse, ...format } = body.output_config.format; // the stream's own parse would throw on a bad answer before ask() can say what was wrong
+  const sb = { ...body, output_config: { ...body.output_config, format } };
+  try {
+    for (let tries = 0; ; tries++) {
+      const a = attempt(open, sb, opts, silent);
+      let w = await within(a.started, first);
+      if (!w) {
+        const b = attempt(open, sb, opts, silent);
+        info.hedged = true;
+        w = await Promise.any([a.started, b.started]);
+        (w === a ? b : a).abort();
+      }
+      info.first_token_ms = w.at - t0;
+      try { return await w.done; } catch (e) { if (!e.stalled || tries) throw e; console.error(`story: the answer stopped for ${silent / 1000} s, so it is asked again`); }
+    }
+  } catch (e) {
+    if (opts.signal?.aborted) throw e;
+    console.error(`story: the streamed call failed (${String(e.errors?.[0]?.message ?? e.message).split('\n')[0]}), so it is sent the old way`);
+    return old(body, opts);
+  }
+}
+
 // effort: how long the writer may think. Medium is the default: on two real rolls (2026-12-01) it took 16 s and 4 cents against
 // 37 to 70 s and 7 to 14 cents at high, which blind judges once ranked a little better on a full roll. The rewrite below thinks as long.
 export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'medium', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null, writer = DEFAULT_WRITER, send = null } = {}) {
@@ -1086,7 +1136,12 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     }
     // The pictures and the brief are cached too: more than half of all reels get a rewrite, which then reads them at a tenth of the price
     // (a quarter more on the first draft, so about 0.7 cents a reel saved on average).
-    const write = (extra, eff) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: eff, max_tokens: 32000, send });
+    // RUSHES_STORY_GUARD streams every writer call (guarded) and caps a draft at STORY_MAX tokens; a draft cut off there is asked again at 32,000.
+    const via = send ?? (on('STORY_GUARD') ? guarded : null);
+    const draft = (extra, eff, max) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: eff, max_tokens: max, send: via });
+    const write = on('STORY_GUARD')
+      ? (extra, eff) => draft(extra, eff, STORY_MAX).catch(e => { if (!/max_tokens/.test(e.message)) throw e; console.error(`story: the draft ran past ${STORY_MAX} tokens, so it is asked again with 32000`); return draft(extra, eff, 32000); })
+      : (extra, eff) => draft(extra, eff, 32000);
     const first = await write('', effort);
     let plan = repair(first.data, usable, b.limits);
     // A genre may add its own rule check (style.lint), run with the engine's every time.
@@ -1106,7 +1161,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       const list = triggers(issues);
       if (!patchable(list)) return false;
       try {
-        const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, content: [...pictures, { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send });
+        const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, content: [...pictures, { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send: via });
         const redone = repair(splice(plan, fix.data), usable, b.limits);
         const [again, left] = settle(redone, check(redone));
         if (cleaner(left, issues) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; return true; }

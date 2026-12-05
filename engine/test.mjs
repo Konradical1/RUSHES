@@ -1151,5 +1151,36 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   if (before === undefined) delete process.env.RUSHES_KEEP_RANKED; else process.env.RUSHES_KEEP_RANKED = before;
 }
 
+// speed, story: a writer call streams (RUSHES_STORY_GUARD). A copy that has not started in time gets a duplicate and the first to start
+// wins; an answer that goes silent is asked again once; two stalls send the request the old way. The stream never sees the schema's parse.
+{
+  const { guarded } = await import('./lib/ai.mjs');
+  // each script: [ms, event] steps; 'end' finishes the answer with the copy's number, a stream with no 'end' hangs until aborted
+  const fake = scripts => {
+    const log = { opened: [], aborted: [] };
+    const open = (body, { signal }) => {
+      const k = log.opened.push(body) - 1, fns = [];
+      const done = new Promise((res, rej) => {
+        signal.addEventListener('abort', () => { log.aborted.push(k); rej(new Error('aborted')); });
+        for (const [ms, type] of scripts[k]) setTimeout(() => { if (signal.aborted) return; if (type === 'end') res({ copy: k }); else fns.forEach(f => f({ type })); }, ms);
+      });
+      return { on: (_, f) => fns.push(f), finalMessage: () => done };
+    };
+    return { log, open, old: async () => ({ copy: 'old' }) };
+  };
+  const body = { output_config: { effort: 'medium', format: { type: 'json_schema', schema: {}, parse: () => 1 } } }, t = { first: 60, silent: 80 };
+  const ok = [[5, 'message_start'], [10, 'content_block_delta'], [20, 'end']], late = [[150, 'message_start'], [160, 'content_block_delta'], [170, 'end']], stall = [[5, 'message_start'], [10, 'content_block_delta']];
+  let f = fake([late, ok]), info = {};
+  assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), info.hedged, f.log.aborted, 'parse' in f.log.opened[0].output_config.format], [{ copy: 1 }, true, [0], false]);
+  f = fake([ok]); info = {};
+  assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), info.hedged, info.first_token_ms < 60], [{ copy: 0 }, undefined, true]);
+  f = fake([stall, ok]);
+  assert.deepEqual([await guarded(body, {}, {}, { ...f, ...t }), f.log.aborted], [{ copy: 1 }, [0]]);
+  f = fake([stall, stall]);
+  assert.deepEqual([await guarded(body, {}, {}, { ...f, ...t }), f.log.aborted], [{ copy: 'old' }, [0, 1]]);
+  f = fake([[[5, 'message_start'], [100, 'content_block_delta'], [150, 'end']]]);
+  assert.deepEqual(await guarded(body, {}, {}, { ...f, ...t }), { copy: 0 }, 'a long think before the first delta is no stall');
+}
+
 console.log('ok');
 process.exit(0);

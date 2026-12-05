@@ -597,6 +597,14 @@ A card beat shows no footage: card is {kind, text} with at most eight words of t
     style.label && `LABEL (on-screen text drawn by the style, not a caption; at most six words, "" when the beat has none)
 ${style.label}`,
   ].filter(Boolean).join('\n\n');
+  // The rules first drafts kept breaking, said as counts the writer can check (RUSHES_BRIEF_RULES; 0 leaves them out). Each one is a rule the
+  // brief, WRITER or the outline already gives and lint() already counts: in Family Guy every first draft had too few swears, and the middle out
+  // of time order was the commonest break of all. Nothing is new or looser; a swear counts only when lint's word list has it.
+  const range = Array.from({ length: maxBeats - minBeats + 1 }, (_, k) => minBeats + k);
+  const counts = on('BRIEF_RULES') ? `\n\nCOUNT BEFORE YOU ANSWER
+- ${minBeats} to ${maxBeats} ${cast.length ? 'lines' : 'beats'}.${words ? `\n- ${words} words at most, all the lines added up.` : ''}
+- From the second beat to the one before the payoff, the story goes forward in time. The ids are numbered in time order (c01 is the earliest), so there no beat may show an item with a lower id than an item an earlier one of those beats showed (an item whose time is unknown does not count).
+- The payoff's clip shows only in the hook, the beat right before the payoff and the payoff: in a plan of N beats, never in beats 2 to N-2.${style.swears && range.some(k => k > 3) ? `\n- A swear in at least one line in three: ${range.filter(k => k > 3).map(k => `${Math.ceil(k / 3)} of ${k}`).join(', ')}. Only damn, hell, crap, shit, ass (jackass, dumbass, asshole) and fuck count. Thrown at another speaker, never at anyone in the pictures.` : ''}` : '';
 
   const text = `VARIANTS
 Write the "${offered[0].id}" variant.
@@ -606,7 +614,7 @@ THIS REEL
 - The roll covers ${span}.
 - ${n} usable items: ${f.clips} clips and ${n - f.clips} stills.
 - ${minBeats} to ${maxBeats} ${cast.length ? 'lines' : 'beats'}. The software holds each one long enough to watch and read.
-- The spine: ${spineMax === 2 ? '1 or 2 items' : `2 to ${spineMax} items`}. ${style.voice ? 'Leave the rest out, or flash two or three of them by in one wordless montage beat.' : 'Captions go only on spine items; other clips may play between them without words.'}${words ? `\n- Narration budget: at most ${words} words across all beats together, so most lines are short. Count them.` : ''}${used.length ? `\n- This person's earlier reels already used these titles, planted words and closing lines. Do not use any of them again: ${used.map(u => `"${String(u).slice(0, 60)}"`).join(', ')}.` : ''}
+- The spine: ${spineMax === 2 ? '1 or 2 items' : `2 to ${spineMax} items`}. ${style.voice ? 'Leave the rest out, or flash two or three of them by in one wordless montage beat.' : 'Captions go only on spine items; other clips may play between them without words.'}${words ? `\n- Narration budget: at most ${words} words across all beats together, so most lines are short. Count them.` : ''}${used.length ? `\n- This person's earlier reels already used these titles, planted words and closing lines. Do not use any of them again: ${used.map(u => `"${String(u).slice(0, 60)}"`).join(', ')}.` : ''}${counts}
 
 FACTS (true, computed from the files; use them freely)
 - ${n} items. ${timed.length ? `Earliest: ${timed[0].id}, ${dateOf(timed[0].taken)}, ${whenOf(timed[0].taken)}. Latest: ${timed.at(-1).id}, ${dateOf(timed.at(-1).taken)}, ${whenOf(timed.at(-1).taken)}.` : ''}

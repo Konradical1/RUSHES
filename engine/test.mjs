@@ -1098,5 +1098,18 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   assert.notEqual(cutOf({ ...p, beats: p.beats.map((b, i) => (i === 1 ? { ...b, role: 'setup' } : b)) }), cutOf(p), 'the test reel is long enough to lose a beat');
 }
 
+// speed, story: the brief says the rules first drafts kept breaking as counts (Family Guy's swears by the number of lines, the time order,
+// where the payoff's clip may go), and RUSHES_BRIEF_RULES=0 leaves the section out
+{
+  const before = process.env.RUSHES_BRIEF_RULES, seven = Array.from({ length: 7 }, (_, k) => ({ ...items[2], id: `c0${k + 1}`, epoch: k }));
+  delete process.env.RUSHES_BRIEF_RULES;
+  const fg = brief(seven, styles.familyguy).text;
+  assert.match(fg, /COUNT BEFORE YOU ANSWER\n- 7 to 9 lines\.\n- 65 words at most[\s\S]*ids are numbered in time order[\s\S]*never in beats 2 to N-2[\s\S]*3 of 7, 3 of 8, 3 of 9\. Only damn/);
+  assert.doesNotMatch(brief(seven, styles.roast).text, /swear/);
+  process.env.RUSHES_BRIEF_RULES = '0';
+  assert.doesNotMatch(brief(seven, styles.familyguy).text, /COUNT BEFORE|3 of 7/);
+  if (before === undefined) delete process.env.RUSHES_BRIEF_RULES; else process.env.RUSHES_BRIEF_RULES = before;
+}
+
 console.log('ok');
 process.exit(0);

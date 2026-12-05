@@ -641,7 +641,7 @@ for (const f of ['assets/music/beds.json', 'assets/music/CREDITS.md', 'tools/get
 // a genre's sound is a recording in assets/sfx/<genre>/ or a recipe made into assets/genres/<genre>/
 assert.ok(existsSync(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' })));
 assert.equal(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' }), path.join(engine, 'assets', 'sfx', 'fight', 'crowd-roar.m4a'));
-assert.match(soundFile(engine, 'fight', 'bell', { synth: 'sine=f=900', secs: 1 }), /assets\/genres\/fight\/bell-[0-9a-f]{8}\.wav$/);
+assert.match(soundFile(engine, 'fight', 'bell', { synth: 'sine=f=900', secs: 1 }), /assets[\\/]genres[\\/]fight[\\/]bell-[0-9a-f]{8}\.wav$/);
 {
   // sound, voice and privacy. Notes with no names analysis for the words the phone heard (null: made from another transcript; or none at
   // all) never play a capitalised name-like word: it is bleeped out of heard and the clip is quiet over that line.
@@ -987,7 +987,7 @@ const keys = { SUPABASE_SERVICE_ROLE_KEY: 'x', SUPABASE_URL: 'x', S3_ACCESS_KEY_
 const before = { ...process.env };
 Object.assign(process.env, keys);
 assert.deepEqual(Object.keys(keys).filter(k => k in childEnv()), []);
-assert.ok('PATH' in childEnv());
+assert.ok(Object.keys(childEnv()).some(k => /^path$/i.test(k))); // Windows spells it Path
 for (const k of Object.keys(keys)) if (k in before) process.env[k] = before[k]; else delete process.env[k];
 
 // speed: every stage says when it starts, as "@stage <name>" on its own line (the worker shows it as the job's progress), in this order
@@ -1064,10 +1064,13 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   // a pass's folder that cannot be deleted (here its parent is read-only, on Windows a file antivirus holds) is left behind, never thrown
   const { dropPass } = await import('./lib/ingest.mjs'), { chmod, mkdir } = await import('node:fs/promises');
   const top = await mkdtemp(path.join(os.tmpdir(), 'rushes-pass-')), big = path.join(top, 'c01-big');
-  await mkdir(big); await writeFile(path.join(big, '0001.jpg'), ''); await chmod(top, 0o500);
-  await dropPass(big);
-  await chmod(top, 0o700);
-  assert.deepEqual(await readdir(big), ['0001.jpg']);
+  await mkdir(big); await writeFile(path.join(big, '0001.jpg'), '');
+  if (process.platform !== 'win32') { // chmod cannot make a folder read-only on Windows
+    await chmod(top, 0o500);
+    await dropPass(big);
+    await chmod(top, 0o700);
+    assert.deepEqual(await readdir(big), ['0001.jpg']);
+  }
   await dropPass(big); assert.deepEqual(await readdir(top), []);
   await rm(top, { recursive: true });
 }

@@ -225,7 +225,10 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
   const dir = path.join(engine, 'worker', 'jobs', job.id), media = path.join(dir, 'media'), outDir = path.join(engine, 'out');
   const items = Array.isArray(job.items) ? job.items : [], valid = items.filter(validItem);
   let genre = job.genre, report = null, ran = false, eng = null, probing = null, ts = t0;
-  const stages = {}; // ms: the worker's download, engine (the whole run) and upload; the engine's own stages once it has written its report
+  // ms: the worker's download, engine (the whole run) and upload; the engine's own stages once it has written its report. Also claim_ms (the
+  // claim to the download: the job's lookups and the first stage write), download_mb and download_sum_ms (each file's GET added up: above
+  // download_ms when files come in side by side), and startup_ms (the engine's spawn to its first "@stage" line: node and the imports).
+  const stages = {};
   const setStage = stage => db.from('jobs').update({ stage }).eq('id', job.id).then(() => {}, () => {}); // progress only: never fails a job
   // A retry whose earlier call went through but lost its reply finds the job no longer running: that is finished.
   const finish = args => retry(() => rpc(db, 'finish_job', { job: job.id, ...args }).catch(e => { if (!/not_running/.test(e.message)) throw e; }), 5);
@@ -260,11 +263,16 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
 
     await setStage('download');
     ts = Date.now();
+    stages.claim_ms = ts - t0;
     await mkdir(media, { recursive: true });
+    let bytes = 0, each = 0;
     const fetchItem = async it => {
       signal?.throwIfAborted();
-      const file = path.join(media, `${nn(it)}.${it.ext}`);
+      const file = path.join(media, `${nn(it)}.${it.ext}`), t = Date.now();
       await s3.get(rawKey(job, it), file);
+      each += Date.now() - t;
+      const { size } = await stat(file); // not `bytes += await ...`, which reads bytes before the wait and loses the files landing meanwhile
+      bytes += size;
       const taken = new Date(it.taken_at);
       if (it.taken_at && !isNaN(taken)) await utimes(file, taken, taken); // the engine dates a file by its mtime when it has no date inside
     };
@@ -279,6 +287,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
         .catch(async e => { await Promise.allSettled(started); throw e; });
     }
     stages.download_ms = Date.now() - ts;
+    Object.assign(stages, { download_mb: +(bytes / 1e6).toFixed(1), download_sum_ms: each });
     // What each file is, read while the engine runs. Never rejects: a file ffprobe cannot read gets nulls.
     probing = pool(items, 4, it => probe(path.join(media, `${nn(it)}.${it.ext}`)).then(p => factsOf(p, it.kind), () => null));
 
@@ -300,6 +309,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
       await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent.data ?? [] }), {
         cwd: engine, signal, timeout: 300_000, env: { ...process.env, RUSHES_NOTES: notesDir(engine, job.user_id), ...(venc === 'h264_nvenc' && !gpu ? { RUSHES_VENC: 'libx264' } : {}) },
         onLine: l => {
+          if (stages.startup_ms === undefined && stageAt(l)) stages.startup_ms = Date.now() - ts;
           const at = liveStage && stageAt(l);
           if (at) { live = true; if (at !== stage) { stage = at; writes = writes.then(() => setStage(at)); } return; }
           const s = stageFromLine(l); if (!live && s && s !== stage) setStage(stage = s);

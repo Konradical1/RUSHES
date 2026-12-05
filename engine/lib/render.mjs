@@ -289,10 +289,17 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
   return { total: +t.toFixed(3), shots, texts, vos, fx, faces, music, riser: rise, musicLed };
 }
 
+// Where the cut and the render spent their time (ms, wall) and what they ran on, for the report (render_steps) and deploy/bench-render.mjs:
+// pieces, stills, cards, sprites, levels (each line's level), graph (the main ffmpeg), loudness (the pass after it), the encoder, and
+// x264_fallbacks: pieces the hardware encoder refused and the software one cut instead.
+export const renderSteps = {};
+const since = t0 => Math.round(performance.now() - t0);
+
 // What the phone would do before uploading: cut just the seconds that are used, at most 1080 wide.
 export async function cut(tl, dir) {
   await mkdir(dir, { recursive: true });
-  const venc = encoder();
+  const venc = encoder(), t0 = performance.now();
+  renderSteps.x264_fallbacks = 0;
   await pool(tl.shots, 4, async (s, i) => {
     if (s.kind === 'card') { s.bytes = 0; return; } // drawn on the server, nothing to upload
     if (s.kind === 'video') {
@@ -307,7 +314,7 @@ export async function cut(tl, dir) {
         .catch(e => { if (!s.hdr) throw e; return run(enc, ''); }); // an older ffmpeg cannot convert HDR: keep the clip as it is
       try {
         // A hardware encoder that is busy or missing must not turn clips into stills: try the plain software one first.
-        await cutWith(venc).catch(e => { if (venc === X264) throw e; return cutWith(X264); });
+        await cutWith(venc).catch(e => { if (venc === X264) throw e; renderSteps.x264_fallbacks++; return cutWith(X264); });
       } catch (e) {
         // A damaged clip that cannot be cut is shown as a still of its first frame, so one bad file never costs the whole reel.
         if (!s.still) throw e;
@@ -327,6 +334,7 @@ export async function cut(tl, dir) {
     s.bytes = Number(p.format.size) || 0;
     s.faces = screenBoxes(s.boxes ?? [], s.w, s.h, s.start, s.start + s.dur);
   });
+  renderSteps.pieces_ms = since(t0);
   return tl.shots.reduce((n, s) => n + s.bytes, 0); // upload size
 }
 
@@ -471,11 +479,15 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   }
 
   // 1. Stills: lay each out once at twice the frame size, so the slow zoom stays sharp and moves in fine steps.
+  const steps = renderSteps;
+  let t0 = performance.now();
   await pool(tl.shots, 6, async (s, i) => {
     if (s.kind !== 'photo') return;
     s.comp = path.join(dir, `still${pad(i)}.jpg`);
     await ffmpeg(['-i', s.piece, '-filter_complex', layout('[0:v]', 's', s.w, s.h, W * 2, H * 2), '-map', '[lays]', '-frames:v', '1', '-q:v', '3', s.comp]);
   });
+  steps.stills_ms = since(t0);
+  t0 = performance.now();
   // A card sits on the footage of the shot before it (after it, for the first) slowed, blurred and darkened, unless look.cardUnder is null:
   // a chat then needs no ground of its own, and what a drawn card leaves see-through shows the footage (true crime's black card shows none).
   for (const [i, s] of tl.shots.entries()) {
@@ -485,6 +497,8 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     s.comp = path.join(dir, `card${pad(i)}.png`);
     await writeFile(s.comp, await (s.card.kind === 'chat' ? chatCard(look.chat) : await drawCard(s.card, { W, H, dur: s.dur, b: s.b })).encode('png'));
   }
+  steps.cards_ms = since(t0);
+  t0 = performance.now();
 
   // 2. Text: every title and caption is drawn as a short run of frames that pops in (scale and rise, motion blur drawn in), then holds.
   // A card that is up on the reel's first frame has no entrance, so the thumbnail is solid.
@@ -510,6 +524,7 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     const n0 = Math.round(l.t0 * FPS), win = Math.max(1, Math.round(Math.min(l.t1, tl.total) * FPS) - n0);
     return { ...l, sp: await layerSprite(path.join(dir, `layer${pad(i)}`), l, { win, exit: exitOf(l, { cuts, total: tl.total }) }) };
   }));
+  steps.sprites_ms = since(t0);
 
   // 3. One ffmpeg run.
   const inputs = [], graph = [], audio = [];
@@ -590,10 +605,12 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   audio.push(`[${sil}:a]`);
   // Cloned voices come back at very different levels, so each line is brought to the same average level first.
   // Up to +16 dB: some Fish voices arrive at -34 dB mean after the trim (measured), and +10 left them 2 dB under the rest.
+  t0 = performance.now();
   const lift = await Promise.all(tl.vos.map(async v => {
     const db = await loudness(v.file).catch(() => NaN);
     return Number.isFinite(db) ? 10 ** (Math.max(-12, Math.min(16, VOICE_DB - db)) / 20) : 1;
   }));
+  steps.levels_ms = since(t0);
   const voices = tl.vos.map((v, i) => {
     const k = add('-i', v.file);
     graph.push(`[${k}:a]asetrate=${Math.round(v.rate * v.age)},aresample=48000,highpass=f=70,volume=${(look.voVol * lift[i]).toFixed(3)},aformat=channel_layouts=stereo,adelay=${Math.round(v.t0 * 1000)}:all=1[vo${i}]`);
@@ -633,8 +650,12 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
   } else audio.push(...ducked);
   graph.push(`${audio.join('')}amix=inputs=${audio.length}:normalize=0:dropout_transition=0,alimiter=limit=0.89:level=false,afade=t=out:st=${sec(Math.max(0, tl.total - 0.4))}:d=0.4,atrim=duration=${sec(tl.total)}[aout]`);
 
+  t0 = performance.now();
+  steps.encoder = encoder()[1];
   await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', `[${last}]`, '-map', '[aout]',
     ...encoder(), '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-r', String(FPS), '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-t', sec(tl.total), out]);
+  steps.graph_ms = since(t0);
+  t0 = performance.now();
 
   // Every reel leaves at the same loudness, the level the apps play at: measure it, then one plain gain.
   const off = REEL_LUFS - await loudness(out, true).catch(() => NaN);
@@ -644,5 +665,6 @@ export async function render(tl, { dir, out, look, bed, drawCard = plainCard }) 
     await ffmpeg(['-i', raw, '-c:v', 'copy', '-af', `volume=${Math.max(-12, Math.min(12, off)).toFixed(1)}dB,alimiter=limit=0.89:level=false`, '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out]);
     await unlink(raw);
   }
+  steps.loudness_ms = since(t0);
   return out;
 }

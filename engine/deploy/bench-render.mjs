@@ -1,93 +1,90 @@
-// The 9 pm rush test: re-run ONLY the render stage of a finished reel, several at once.
+// Where a reel's voice, cut and render time goes on this machine, with each speed switch on and off.
 //
-//   node deploy/bench-render.mjs work/<name>-<style> [--n 1,2,4,8]
-//   RUSHES_VENC=h264_nvenc node deploy/bench-render.mjs work/<name>-<style> --keep
+//   node deploy/bench-render.mjs <roll folder> <saved .plan.json> [--style id] [--owner Name] [--runs 2] [--n 2] [--keep]
+//   RUSHES_VENC=h264_nvenc node deploy/bench-render.mjs ...     (the Dell's GPU encoder; libx264 for its second job)
 //
-// It rebuilds the timeline from what `rushes.mjs make` left in the work folder (plan.json, items.json,
-// vo/, pieces/), so it makes no AI calls and costs nothing. Prints one JSON line per burst.
-// Runs below normal priority so a burst cannot starve anything else on the server (ffmpeg inherits it),
-// and kills its own ffmpeg children if a burst passes 110 seconds.
+// Every run is the real thing: `node rushes.mjs make <roll> --plan <plan>` (ingest runs too, but only voice, cut and render are timed),
+// with every API key set to none, so nothing is paid. The roll's notes must already be in cache/desc (make one reel of it first) and a
+// line missing from cache/tts is spoken by the free local voice. Settings tried: every switch at its default (all on), each switch off on
+// its own, and all off (the code before any of them). Prints one JSON line per run, then the medians: voice, cut and render, the steps
+// inside them (pieces, censor, stills, cards, sprites, levels, graph, loudness, ...), the encoder the render used, how many pieces the
+// hardware encoder refused (x264_fallbacks), the number of ffmpeg runs and their summed time, and the slowest three.
+// --n 2: then 2 reels at once (all on, then all off), each one's cut + render: the 9 pm rush on one machine.
+// Runs below normal priority so it cannot starve anything else on the server (ffmpeg inherits it); a run past 5 minutes is stopped.
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { readFile, rm, access } from 'node:fs/promises';
+import { spawn, execFileSync } from 'node:child_process';
+import { readFile, rm, mkdtemp } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { probe } from '../lib/ff.mjs';
-import { pad } from '../lib/ingest.mjs';
-import { timeline, render } from '../lib/render.mjs';
 import { styles } from '../lib/styles.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const [workArg, ...rest] = process.argv.slice(2);
-if (!workArg) { console.error('usage: node deploy/bench-render.mjs work/<name>-<style> [--n 1,2,4,8]'); process.exit(1); }
-const work = path.resolve(workArg);
-const nAt = rest.indexOf('--n');
-const levels = (nAt < 0 ? '1,2,4,8' : rest[nAt + 1]).split(',').map(Number);
-const style = styles[path.basename(work).split('-').at(-1)];
-if (!style) { console.error('the work folder name must end in -nature or -funny'); process.exit(1); }
+const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const [rollArg, planArg, ...rest] = process.argv.slice(2);
+const flag = (name, dflt) => { const i = rest.indexOf(`--${name}`); return i < 0 ? dflt : rest[i + 1]; };
+if (!rollArg || !planArg) { console.error('usage: node deploy/bench-render.mjs <roll folder> <saved .plan.json> [--style id] [--owner Name] [--runs 2] [--n 2]'); process.exit(1); }
+const roll = path.resolve(rollArg), planFile = path.resolve(planArg);
+const style = flag('style') ?? Object.keys(styles).find(id => path.basename(planFile).includes(`-${id}-`));
+if (!styles[style]) { console.error(`no style found: pass --style (one of ${Object.keys(styles).join(', ')})`); process.exit(1); }
+const runs = Math.max(1, Number(flag('runs', 2))), burst = Number(flag('n', 0));
 try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed here: run at normal priority */ }
 
-// The rest of this block repeats how rushes.mjs wires the stages together. If that changes, change this too.
-const json = async f => JSON.parse(await readFile(f, 'utf8'));
-const plan = await json(path.join(work, 'plan.json')), items = await json(path.join(work, 'items.json'));
-const exists = f => access(f).then(() => true, () => false);
+// Each speed switch of the voice, cut and render stages, with the value that turns it off (README, "Speed switches").
+const SWITCHES = {};
+const settings = [['all on', {}], ...Object.entries(SWITCHES).map(([k, off]) => [`${k}=${off}`, { [k]: off }]), ...(Object.keys(SWITCHES).length > 1 ? [['all off', SWITCHES]] : [])];
 
-// Same shape voice.mjs returns: one entry per beat, null when the beat has no narration.
-const vo = await Promise.all(plan.beats.map(async (b, i) => {
-  if (!style.voice || !b.say) return null;
-  const local = path.join(work, 'vo', `vo-${pad(i)}.wav`), cloud = local.replace(/wav$/, 'mp3'); // Kokoro or ElevenLabs
-  const [file, age] = await exists(cloud) ? [cloud, style.voice.eleven?.age ?? 1] : [local, style.voice.age];
-  const p = await probe(file);
-  return { file, rate: Number(p.streams[0].sample_rate), age, dur: Number(p.format.duration) / age };
-}));
+const tmp = await mkdtemp(path.join(os.tmpdir(), 'rushes-bench-'));
+const median = xs => { const v = xs.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
+// A run's ffmpeg calls by what they made (the output's name with its numbers taken out, or the measuring filter), never a roll's file name.
+const labelOf = args => { const o = args.at(-1), ext = path.extname(o); return o === '-' ? args[args.indexOf('-af') + 1]?.split(/[=,]/)[0] ?? 'null' : path.basename(o).startsWith('bench-') ? `reel${ext}` : path.basename(o, ext).replace(/\d+/g, '#') + ext; };
 
-const music = path.join(here, '..', 'assets', 'music');
-const beds = await json(path.join(music, 'beds.json')).catch(() => ({})); // no music yet: no bed
-const b = beds[`${style.bed}-${plan.sub}`] ?? beds[style.bed];
-const bed = b ? { ...b, file: path.join(music, b.file) } : null;
-
-const tl = timeline(plan, items, vo, style.look, bed);
-// What cut() fills in, read back from the pieces it already made.
-await Promise.all(tl.shots.map(async (s, i) => {
-  const base = path.join(work, 'pieces', `p${pad(i)}`);
-  if (s.kind === 'video' && !(await exists(`${base}.mp4`))) s.kind = 'photo'; // cut() fell back to a still
-  s.piece = `${base}.${s.kind === 'video' ? 'mp4' : 'jpg'}`;
-  const p = await probe(s.piece);
-  const v = p.streams.find(x => x.codec_type === 'video');
-  s.w = v.width; s.h = v.height;
-  s.len = Number(v.duration) || Number(p.format.duration) || 0;
-  s.hasAudio = p.streams.some(x => x.codec_type === 'audio');
-}));
-
-const bench = path.join(work, 'bench');
-const encoder = process.env.RUSHES_VENC || (process.platform === 'darwin' ? 'h264_videotoolbox' : 'libx264');
-const stop = () => { // only this process and the ffmpeg runs it started
-  console.error('burst passed 110 s, stopping');
-  try {
-    if (process.platform === 'win32') execFileSync('taskkill', ['/T', '/F', '/PID', String(process.pid)]);
-    else execFileSync('pkill', ['-P', String(process.pid)]);
-  } catch { /* already gone */ }
-  process.exit(2);
-};
-
-for (const n of levels) {
-  const guard = setTimeout(stop, 110_000);
-  const t0 = performance.now();
-  const errors = [];
-  const each = (await Promise.all(Array.from({ length: n }, async (_, k) => {
-    const s = performance.now();
-    try {
-      await render(structuredClone(tl), { dir: path.join(bench, `r${k}`), out: path.join(bench, `r${k}.mp4`), look: style.look, bed });
-      return (performance.now() - s) / 1000;
-    } catch (e) { errors.push(e.message.split('\n').at(-1)); return null; } // e.g. the graphics card refusing one more encode
-  }))).filter(x => x !== null);
+let k = 0;
+async function make(env) {
+  const name = `bench-${process.pid}-${k++}`, log = path.join(tmp, `${name}.jsonl`);
+  const child = spawn(process.execPath, [path.join(here, 'rushes.mjs'), 'make', roll, '--style', style, '--plan', planFile, '--name', name, '--clean', ...(flag('owner') ? ['--owner', flag('owner')] : [])], {
+    cwd: here, env: { ...process.env, ANTHROPIC_API_KEY: 'none', FISH_API_KEY: 'none', ELEVENLABS_API_KEY: 'none', ...env, RUSHES_FF_LOG: log }, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let text = '', from = Infinity; // when voice (or the cut, for a reel with no narrator) began: ffmpeg runs before it are ingest's
+  child.stdout.on('data', d => { text += d; if (from === Infinity && /@stage (voice|cut)/.test(text)) from = Date.now(); });
+  child.stderr.on('data', d => { text += d; });
+  const guard = setTimeout(() => child.kill(), 300_000);
+  const code = await new Promise(res => child.on('close', res));
   clearTimeout(guard);
-  const wall = (performance.now() - t0) / 1000;
-  console.log(JSON.stringify({
-    encoder, atOnce: n, reelSeconds: tl.total,
-    secondsEach: +(each.reduce((a, b) => a + b, 0) / (each.length || 1)).toFixed(2), slowest: +Math.max(0, ...each).toFixed(2),
-    reelsPerMinute: +((each.length / wall) * 60).toFixed(1),
-    ...(errors.length ? { failed: errors.length, firstError: errors[0] } : {}),
-  }));
+  const out = text.trim().split('\n').at(-1);
+  if (code !== 0 || !out.endsWith('.mp4')) return { failed: (text.match(/rushes: .*/) ?? [`exit ${code}`])[0].slice(0, 200) };
+  const report = JSON.parse(await readFile(out.replace(/\.mp4$/, '.json'), 'utf8'));
+  const calls = (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(c => c.at >= from - 50);
+  if (!rest.includes('--keep')) for (const ext of ['.mp4', '.json', '.plan.json']) await rm(out.replace(/\.mp4$/, ext), { force: true });
+  const { voice = 0, cut = 0, render = 0 } = report.ms;
+  return {
+    voice, cut, render, cut_render: cut + render, ...report.render_steps,
+    ffmpeg_runs: calls.length, ffmpeg_ms: calls.reduce((a, c) => a + c.ms, 0),
+    slowest: calls.sort((a, b) => b.ms - a.ms).slice(0, 3).map(c => `${labelOf(c.args)} ${c.ms}`),
+  };
 }
-if (!rest.includes('--keep')) await rm(bench, { recursive: true, force: true }); // --keep leaves the last burst's files for inspection
+
+const encoder = process.env.RUSHES_VENC || (process.platform === 'darwin' ? 'h264_videotoolbox' : 'libx264');
+let ffv = '';
+try { ffv = execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-version']).toString().split('\n')[0]; } catch { /* printed as unknown */ }
+console.log(JSON.stringify({ machine: os.cpus()[0]?.model, cores: os.cpus().length, platform: process.platform, load: os.loadavg().map(x => +x.toFixed(1)), ffmpeg: ffv || 'unknown', venc: encoder, style, runs }));
+
+const table = [];
+for (const [label, env] of settings) {
+  const rows = [];
+  for (let r = 0; r < runs; r++) {
+    const row = await make(env);
+    console.log(JSON.stringify({ setting: label, run: r + 1, ...row }));
+    if (!row.failed) rows.push(row);
+  }
+  const keys = [...new Set(rows.flatMap(Object.keys))].filter(key => rows.some(x => typeof x[key] === 'number'));
+  table.push({ setting: label, ...Object.fromEntries(keys.map(key => [key, median(rows.map(x => x[key]))])), encoder: rows[0]?.encoder ?? null });
+}
+console.log('\nmedians, ms:');
+console.table(table);
+
+// The rush: n reels at once on this machine, each one's cut + render.
+for (const [label, env] of burst > 1 ? settings.filter(([l]) => l === 'all on' || l === 'all off') : []) {
+  const t0 = performance.now();
+  const each = await Promise.all(Array.from({ length: burst }, () => make(env)));
+  console.log(JSON.stringify({ setting: label, atOnce: burst, wall_ms: Math.round(performance.now() - t0), cut_render_each: each.map(x => x.cut_render ?? x.failed) }));
+}
+await rm(tmp, { recursive: true, force: true });

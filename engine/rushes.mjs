@@ -258,6 +258,7 @@ if (style.voice) {
 }
 
 // A song laid over a saved clip is muted: the timeline treats the clip as silent (no ducking, no music stop for it), the mix leaves it out.
+const { renderSteps } = await import('./lib/render.mjs'); // where the cut and the render spent their time, for the report
 console.log('@stage cut');
 for (const m of muted) m.item.hasAudio = false;
 const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: !has('no-riser') });
@@ -267,8 +268,10 @@ style.mix?.(tl, planCut); // a genre's own say on the sound (README, "Pacing")
 const uploadBytes = await cut(tl, path.join(work, 'pieces'));
 // A rude gesture: its hand turns to a mosaic on the piece itself (still the phone), and a bleep plays as it comes up.
 // A name said in a clip: the clip's sound goes quiet over that line, with a bleep.
+const censorAt = performance.now();
 const censored = await censorPieces(tl, items);
 tl.fx.push(...await bleeps(censored, planCut), ...await muteNames(tl, items, planCut, style.look.clipVol));
+renderSteps.censor_ms = Math.round(performance.now() - censorAt);
 t.mark('cut');
 console.log('@stage render');
 
@@ -305,7 +308,7 @@ const report = {
   fits: fit, // null when the genre has no fits(); else { ok, why, sub }
   items: items.length, items_in_roll: inRoll, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
   shown: [...new Set(tl.shots.map(s => items.find(i => i.id === s.item)?.name).filter(Boolean))], // the files on screen: the worker's skip log marks them used
-  ms: { ...t.ms, total }, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
+  ms: { ...t.ms, total }, render_steps: renderSteps, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
   describe_calls: describeCalls, // { n, warm_ms, wall_ms, slowest_ms, cache_reads, cache_writes, out_tokens } of this run's note calls (lib/ai.mjs)
   usd: +(spend.usd + voiceUsd()).toFixed(5), voice_usd: +voiceUsd().toFixed(5), spend: spend.stages, // usd is all the reel paid for, so a daily cap sees the voice too
   music: bed ? path.basename(bed.file) : null, music_credit: bed?.credit ?? null, music_bpm: bed?.bpm ?? null, fallback: !!plan.fallback,

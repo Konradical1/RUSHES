@@ -1,6 +1,7 @@
 // Small helpers shared by every stage: run ffmpeg/ffprobe, limit concurrency, time a stage.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { appendFileSync } from 'node:fs';
 
 const exec = promisify(execFile);
 export const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
@@ -10,10 +11,18 @@ export const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe';
 // storage keys) and never runs for ever. Every outside tool the engine runs gets this environment.
 export const childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/KEY|TOKEN|SECRET|PASSW|SUPABASE|^S3_|^AWS_|^R2_/i.test(k)));
 
+// RUSHES_FF_LOG=<file>: one JSON line per ffmpeg run, { at (its start, ms since 1970), ms, ok, args }, so a slow machine shows which runs its time went to
+// (deploy/bench-render.mjs reads it). Off when unset. The arguments hold file paths of the roll: a log stays on the machine that made it.
+const logRun = (at, t0, ok, args) => { if (process.env.RUSHES_FF_LOG) try { appendFileSync(process.env.RUSHES_FF_LOG, `${JSON.stringify({ at, ms: Math.round(performance.now() - t0), ok, args })}\n`); } catch { /* a log never fails a reel */ } };
+
 export async function ffmpeg(args, opts = {}) {
+  const t0 = performance.now(), at = Date.now();
   try {
-    return await exec(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { maxBuffer: 1 << 26, timeout: 120_000, env: childEnv(), ...opts });
+    const r = await exec(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { maxBuffer: 1 << 26, timeout: 120_000, env: childEnv(), ...opts });
+    logRun(at, t0, true, args);
+    return r;
   } catch (e) {
+    logRun(at, t0, false, args);
     const tail = String(e.stderr || e.message).trim().split('\n').slice(-6).join('\n');
     throw new Error(`ffmpeg failed: ${tail}`);
   }

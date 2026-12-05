@@ -1138,5 +1138,18 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   if (before === undefined) delete process.env.RUSHES_STORY_PATCH; else process.env.RUSHES_STORY_PATCH = before;
 }
 
+// speed, story: drafts are compared hard breaks first, then structure, then words, then the premise (RUSHES_KEEP_RANKED); off, by the count
+{
+  const { cleaner } = await import('./lib/ai.mjs');
+  const before = process.env.RUSHES_KEEP_RANKED, order = 'beat 3: shows c02, taken before the item of the beat before it. Keep the middle in time order';
+  const word = n => `beat ${n}: the line is 20 words. 13 is the limit`, he = 'beat 2: says "he" about someone. Write "they"', premise = 'the premise is 20 words. Retell it';
+  const cases = () => [cleaner([word(2), word(3)], [order], false), cleaner([order], [word(2), word(3)], false), cleaner([order, premise], [order, word(2)]), cleaner([word(2), word(3)], [he]), cleaner([word(2)], [word(2)]), cleaner([word(2)], [word(2)], false)];
+  delete process.env.RUSHES_KEEP_RANKED;
+  assert.deepEqual(cases(), [true, false, true, true, false, true]);
+  process.env.RUSHES_KEEP_RANKED = '0';
+  assert.deepEqual(cases().slice(0, 4), [false, true, false, true]);
+  if (before === undefined) delete process.env.RUSHES_KEEP_RANKED; else process.env.RUSHES_KEEP_RANKED = before;
+}
+
 console.log('ok');
 process.exit(0);

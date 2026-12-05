@@ -1053,8 +1053,15 @@ const patchSchema = label => z.object({ beats: z.array(z.object({ n: z.number(),
 const patchAsk = (plan, list) => `YOUR DRAFT, its beats numbered by n: 1 is the hook, ${plan.beats.length} the payoff\n${JSON.stringify({ ...plan, beats: plan.beats.map((x, i) => ({ n: i + 1, ...x })) })}\n\nIT BROKE THESE RULES, all in its words. Fix exactly these and keep everything else.\n${list.map(x => `- ${x}`).join('\n')}\n\nReturn only the beats whose words you change: n, and every word field of the beat in full as it should read (copy a field you do not change). Each beat keeps its shots, its speaker and its place in the story. title and end_card: the new one only if a rule above names it, else "".`;
 // The patch's lines put into the plan; repair() runs on the result like on any draft.
 export const splice = (plan, fix) => ({ ...plan, title: fix.title || plan.title, end_card: fix.end_card || plan.end_card, beats: plan.beats.map((x, i) => { const f = fix.beats.find(y => y.n === i + 1); return f ? { ...x, say: f.say, text: f.text, ...('label' in f ? { label: f.label } : {}) } : x; }) });
-// The keep rule, strict: fewer breaks, a hard-limit break outweighing any number of others.
-const cleaner = (left, was) => { const h = hard(left) - hard(was); return h < 0 || (h === 0 && left.length < was.length); };
+// The keep rule: is the list of breaks `left` cleaner than `was` (or as clean, strict false)? RUSHES_KEEP_RANKED compares them kind by kind:
+// hard-limit breaks first, then structure (what the reel shows and in what order), then words, then the premise (never shown), so a draft
+// that fixes a wrong order is not lost for two new word breaks, and one that trades a word break for a structural one is not kept for having
+// fewer. Off: hard-limit breaks, then the plain count.
+const rank = list => { const shown = list.filter(x => !/^the premise\b/.test(x)), soft = shown.filter(x => !hard([x])), words = soft.filter(x => WORDING.test(x)).length; return [shown.length - soft.length, soft.length - words, words, list.length - shown.length]; };
+export const cleaner = (left, was, strict = true) => {
+  if (on('KEEP_RANKED')) { const a = rank(left), b = rank(was), k = a.findIndex((x, i) => x !== b[i]); return k < 0 ? !strict : a[k] < b[k]; }
+  const h = hard(left) - hard(was); return h < 0 || (h === 0 && (left.length < was.length || (!strict && left.length === was.length)));
+};
 
 // effort: how long the writer may think. Medium is the default: on two real rolls (2026-12-01) it took 16 s and 4 cents against
 // 37 to 70 s and 7 to 14 cents at high, which blind judges once ranked a little better on a full roll. The rewrite below thinks as long.
@@ -1116,7 +1123,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
         drafts = 2;
         // Kept only if it is at least as clean and did not get there by throwing the reel away. A hard-limit break (looks, "you", he/she) outweighs any number of others.
         const h = hard(left) - hard(issues);
-        if ((h < 0 || (h === 0 && left.length <= issues.length)) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; } else rewrite = left;
+        if ((on('KEEP_RANKED') ? cleaner(left, issues, false) : h < 0 || (h === 0 && left.length <= issues.length)) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; } else rewrite = left;
       } catch { /* keep the first draft */ }
     }
     // A hard-limit break that survived the rewrite is never rendered: he/she become "they", and a sentence about looks or "you" is cut.

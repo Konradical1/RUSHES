@@ -1407,5 +1407,17 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   [['RUSHES_REWRITE_THINK', before[0]], ['RUSHES_STORY_PATCH', before[1]], ['RUSHES_DRAFT_THINK', draftThink]].forEach(([k, v]) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; });
 }
 
+{ // RUSHES_LINT_WINDUP: the beat right before the payoff may show the payoff's own, older clip; any other older item there still breaks time order
+  const beat = item => ({ say: '', text: '', hold: 2, shots: [{ item, start: 0 }] }), order = /Keep the middle in time order/;
+  const breaks = third => lint({ title: '', end_card: '', beats: [beat('c02'), beat('c03'), beat(third), beat('c02')] }, usable, { silent: true }).join('\n');
+  const was = process.env.RUSHES_LINT_WINDUP;
+  delete process.env.RUSHES_LINT_WINDUP;
+  assert.doesNotMatch(breaks('c02'), order);
+  assert.match(breaks('c01'), order);
+  process.env.RUSHES_LINT_WINDUP = '0';
+  assert.match(breaks('c02'), order);
+  if (was === undefined) delete process.env.RUSHES_LINT_WINDUP; else process.env.RUSHES_LINT_WINDUP = was;
+}
+
 console.log('ok');
 process.exit(0);

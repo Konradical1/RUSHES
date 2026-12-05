@@ -995,9 +995,13 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   }
   // The payoff clip is shown in the hook, the beat right before the payoff and the payoff only; the beats between keep time order.
   const payItem = itemsOf(plan.beats.at(-1))[0]?.id;
+  // The beat right before the payoff may show the payoff's own clip (the line above, and the brief says so), which is often older than
+  // the middle: that is the wind-up, not a step back in time. The check used to flag it, and that was the commonest reason a Family
+  // Guy draft paid a whole rewrite (5 of 10 drafts, 2026-12-05). RUSHES_LINT_WINDUP=0: flagged as before.
+  const windup = process.env.RUSHES_LINT_WINDUP !== '0';
   let latest = -Infinity;
   plan.beats.slice(1, -1).forEach((b, k) => {
-    const its = itemsOf(b), late = its.find(x => x.taken && Date.parse(x.taken) < latest);
+    const its = itemsOf(b), late = its.find(x => !(windup && x.id === payItem) && x.taken && Date.parse(x.taken) < latest);
     if (k < plan.beats.length - 3 && its.some(x => x.id === payItem)) out.push(`${whereOf(k + 1)}: shows ${payItem}, the payoff's clip. Show it only in the hook, the beat right before the payoff and the payoff`);
     else if (late) out.push(`${whereOf(k + 1)}: shows ${late.id}, taken before the item of the beat before it. Keep the middle in time order`);
     for (const x of its) if (x.taken && x.id !== payItem) latest = Math.max(latest, Date.parse(x.taken));

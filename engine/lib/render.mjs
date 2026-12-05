@@ -429,6 +429,18 @@ const BLUR = `scale=108:192:force_original_aspect_ratio=increase:out_color_matri
 // A shot's grade: look.gradeOf(shot, tl) when the style has one (null: none; it may grade a card, or the footage before the payoff and
 // not the payoff), else look.grade on every shot that is not a card (a card is drawn the way the style wants it).
 const gradeOf = (s, tl, look) => (look.gradeOf ? look.gradeOf(s, tl) ?? null : s.kind !== 'card' ? look.grade ?? null : null);
+// RUSHES_FAST_GRADE=1 (off unless 1): colorbalance works in RGB, so each graded frame is converted to RGB and back inside the picture's
+// graph (about 2 ms a frame here). This puts a lutyuv in its place that moves Y, U and V by colorbalance's own mean shift, measured on
+// the frames of two reels (2 fps; the RGB round trip alone takes Y down 1.6). It cannot follow a tint that lives only in the shadows or
+// the highlights (nature, the true-crime archive look), so it is a trial for the eye, off by default. A genre's colorbalance not listed
+// here is left as it is.
+const FAST_GRADE = {
+  'colorbalance=rs=0.03:gs=0.01:bs=-0.06:rm=0.03:bm=-0.04:rh=0.02:bh=-0.03': 'lutyuv=y=val-1:u=val-3:v=val+2', // timecards
+  'colorbalance=rs=0.025:bs=-0.03:rm=0.025:gm=0.005:bm=-0.025:rh=0.015:bh=-0.015': 'lutyuv=y=val-1:u=val-2:v=val+1', // reality
+  'colorbalance=rh=0.04:bh=-0.04:rs=0.02:bs=-0.02': 'lutyuv=y=val-1:u=val-3:v=val+2', // nature
+  'colorbalance=rs=-0.03:bs=0.04:rm=-0.02:bm=0.03': 'lutyuv=y=val-2:u=val+1:v=val-1', // true crime's archive
+};
+export const fastGrade = filter => (process.env.RUSHES_FAST_GRADE === '1' ? filter.replace(/colorbalance=[^,]*/g, cb => FAST_GRADE[cb] ?? cb) : filter);
 // Everything else, drawn on the finished shot: punches and shakes as one zoom (toward the punch's point, the biggest face, or the
 // middle), flashes, the grey of a freeze or a grey effect, the shot's grade (s.grade), and grain on a drawn card (look.cardGrain, 4).
 function finish(s, look) {
@@ -457,7 +469,7 @@ function finish(s, look) {
     if (eq) out.push(`eq=${eq}`);
     if (g.vignette) out.push(`vignette=angle=${g.vignette === true ? 'PI/4' : g.vignette}`);
     if (g.bars) out.push(`drawbox=x=0:y=0:w=iw:h=${g.bars}:color=black:t=fill,drawbox=x=0:y=ih-${g.bars}:w=iw:h=${g.bars}:color=black:t=fill`);
-    if (g.filter) out.push(g.filter);
+    if (g.filter) out.push(fastGrade(g.filter));
     if (g.blur) out.push(BLUR);
   }
   if (s.kind === 'card' && (look.cardGrain ?? 4) > 0) out.push(`noise=alls=${look.cardGrain ?? 4}:allf=t`); // the grain footage has, so a drawn card is not flat

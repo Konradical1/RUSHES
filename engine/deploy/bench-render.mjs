@@ -6,7 +6,7 @@
 // Every run is the real thing: `node rushes.mjs make <roll> --plan <plan>` (ingest runs too, but only voice, cut and render are timed),
 // with every API key set to none, so nothing is paid. The roll's notes must already be in cache/desc (make one reel of it first) and a
 // line missing from cache/tts is spoken by the free local voice. Settings tried: every switch at its default (all on), each switch off on
-// its own, and all off (the code before any of them). Prints one JSON line per run, then the medians: voice, cut and render, the steps
+// its own, each trial (off by default) turned on alone, and all off (the code before any of them). Prints one JSON line per run, then the medians: voice, cut and render, the steps
 // inside them (pieces, censor, stills, cards, sprites, levels, graph, loudness, ...), the encoder the render used, how many pieces the
 // hardware encoder refused (x264_fallbacks), the number of ffmpeg runs and their summed time, and the slowest three.
 // --n 2: then 2 reels at once (all on, then all off), each one's cut + render: the 9 pm rush on one machine.
@@ -30,7 +30,9 @@ try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* 
 
 // Each speed switch of the voice, cut and render stages, with the value that turns it off (README, "Speed switches").
 const SWITCHES = { RUSHES_NOCUT: '0', RUSHES_AUDIO_PASS: '0', RUSHES_CHUNKS: '1', RUSHES_EARLY_SPRITES: '0', RUSHES_VOICE_POOL: '0' };
-const settings = [['all on', {}], ...Object.entries(SWITCHES).map(([k, off]) => [`${k}=${off}`, { [k]: off }]), ...(Object.keys(SWITCHES).length > 1 ? [['all off', SWITCHES]] : [])];
+// A trial that is off by default, with the value that turns it on: tried on its own, never in "all off".
+const TRIALS = { RUSHES_FAST_GRADE: '1' };
+const settings = [['all on', {}], ...Object.entries({ ...SWITCHES, ...TRIALS }).map(([k, v]) => [`${k}=${v}`, { [k]: v }]), ...(Object.keys(SWITCHES).length > 1 ? [['all off', SWITCHES]] : [])];
 
 const tmp = await mkdtemp(path.join(os.tmpdir(), 'rushes-bench-'));
 const median = xs => { const v = xs.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };

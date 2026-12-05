@@ -1277,5 +1277,18 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   }
 }
 
+// speed, a trial (RUSHES_FAST_GRADE=1, off by default): a genre's colorbalance becomes the lutyuv with its measured shift, the rest of the
+// grade stays; one not in the table, and everything with the switch unset, is left as it is
+{
+  const { fastGrade } = await import('./lib/render.mjs');
+  const before = process.env.RUSHES_FAST_GRADE, archive = 'colorbalance=rs=-0.03:bs=0.04:rm=-0.02:bm=0.03,noise=alls=6:allf=t';
+  delete process.env.RUSHES_FAST_GRADE;
+  assert.equal(fastGrade(archive), archive);
+  process.env.RUSHES_FAST_GRADE = '1';
+  assert.equal(fastGrade(archive), 'lutyuv=y=val-2:u=val+1:v=val-1,noise=alls=6:allf=t');
+  assert.equal(fastGrade('colorbalance=rs=0.1'), 'colorbalance=rs=0.1');
+  if (before === undefined) delete process.env.RUSHES_FAST_GRADE; else process.env.RUSHES_FAST_GRADE = before;
+}
+
 console.log('ok');
 process.exit(0);

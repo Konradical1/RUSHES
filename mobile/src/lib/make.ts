@@ -7,8 +7,8 @@ import { AppState } from 'react-native';
 
 import Photos from '../../modules/photos';
 import type { Job, RollItem } from '@/data/types';
-import { DAY_ITEMS, LONG_CLIP_S, pickItems } from './rules';
-import { entry, handed, phoneReport, presetsFor, rejected, type ReportItem } from './sending';
+import { DAY_ITEMS, LONG_CLIP_S, pickItems, QUICK_FIRST } from './rules';
+import { entry, handed, phoneReport, presetsFor, quickFirst, rejected, type ReportItem } from './sending';
 import { call, supabase } from './supabase';
 
 const MAX_BYTES = 150 * 1024 * 1024; // the media function signs nothing bigger
@@ -134,7 +134,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
           set({ ready: { done: ready.length, of: max } });
         }
       };
-      const line = [...batch];
+      const line = QUICK_FIRST ? quickFirst(batch) : [...batch];
       await Promise.all(Array.from({ length: PREPARING }, async () => {
         for (let item = line.shift(); item; item = line.shift()) await one(item);
       }));

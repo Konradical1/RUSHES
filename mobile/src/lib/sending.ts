@@ -50,6 +50,15 @@ export function presetsFor(seconds: number, long: number): string[] {
   return ['AVAssetExportPresetMediumQuality', 'AVAssetExportPresetLowQuality'];
 }
 
+/**
+ * The order to get items ready in (rules.ts QUICK_FIRST): photos, then clips shortest first, each kind in the order
+ * given among equals. Photos makes an export asked for during a long transcode wait for it, so the long ones go last.
+ */
+export function quickFirst<T extends { kind: 'photo' | 'video'; duration: number | null }>(items: T[]): T[] {
+  const cost = (i: T) => (i.kind === 'video' ? (i.duration ?? 0) : -1);
+  return [...items].sort((a, b) => cost(a) - cost(b));
+}
+
 /** A first report entry for an item, from what Photos says of the original; null (gone from Photos) is 'failed'. */
 export function entry(kind: ReportItem['kind'], d: Described | null): ReportItem {
   return {

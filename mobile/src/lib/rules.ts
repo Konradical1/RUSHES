@@ -10,6 +10,14 @@
  */
 export const LONG_CLIP_S = 45;
 
+/**
+ * Items are got ready photos first, then clips shortest first, so the longest transcodes start last. Photos holds back
+ * an export asked for while a long one transcodes until that one is done (a 3 s clip and a 21 s copy each took 34 s
+ * behind a 112 s slow-motion clip), so asking for the quick ones first gets them, and their uploads, going sooner.
+ * false: they are got ready in the order they were taken, as before.
+ */
+export const QUICK_FIRST = true;
+
 /** True until the 13th birthday (local calendar date). */
 export function isUnder13(birthday: Date, now: Date): boolean {
   return new Date(birthday.getFullYear() + 13, birthday.getMonth(), birthday.getDate()) > now;

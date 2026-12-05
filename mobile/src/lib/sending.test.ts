@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { entry, handed, phoneReport, presetsFor, rejected } from './sending.ts';
+import { entry, handed, phoneReport, presetsFor, quickFirst, rejected } from './sending.ts';
 
 const MB = 1024 * 1024;
 const clip = { ext: 'MOV', seconds: 42.04, w: 3840, h: 2160, bytes: 310 * MB };
@@ -24,6 +24,13 @@ test('presetsFor: LONG_CLIP_S sends a clip over 45 s at 720p; 120 is the old thr
   assert.equal(presetsFor(112, 45)[0], 'AVAssetExportPreset1280x720');
   assert.equal(presetsFor(112, 120)[0], 'AVAssetExportPresetHEVC1920x1080');
   assert.deepEqual(presetsFor(200, 45), presetsFor(200, 120)); // past 120 s nothing changes
+});
+
+test('quickFirst: photos, then clips shortest first, the long transcode last; equals keep their order', () => {
+  const at = (kind: 'photo' | 'video', duration: number | null, name: string) => ({ kind, duration, name });
+  const roll = [at('video', 112, 'long'), at('photo', null, 'p1'), at('video', 3, 'short'), at('video', 21, 'mid'), at('photo', null, 'p2'), at('video', null, 'unknown')];
+  assert.deepEqual(quickFirst(roll).map((i) => i.name), ['p1', 'p2', 'unknown', 'short', 'mid', 'long']);
+  assert.equal(roll[0].name, 'long'); // a copy: the roll itself keeps its order
 });
 
 test('entry: what Photos says of the original; a gone item is failed', () => {

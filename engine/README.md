@@ -250,6 +250,14 @@ Every spoken line is brought to the same level before mixing (lifted by up to 16
 | `RUSHES_ELEVEN_VOICE`, `RUSHES_ELEVEN_MODEL` | ElevenLabs voice id and model (default: "George", `eleven_v4`) |
 | `RUSHES_DEBUG=1` | full error instead of one line |
 
+## Speed switches
+
+Each speed-up sits behind its own switch, on by default. Set it to `0` (in `.env` or the environment) and the code from before it runs, unchanged; `git revert` of its commit does the same for good. A speed-up that fails on an item (a missing hardware decoder, a refused call) runs the old way for that item and says so in one line: a reel never fails because of one.
+
+| Switch | Default | Off (`=0`) restores |
+|---|---|---|
+| `RUSHES_DESCRIBE_WARM` | on | the first new item described alone while the rest wait for its whole note. On: one call of a single token stores the describer's rules in the prompt cache, then every new item goes at once (at most 24) and reads them |
+
 ## Cost per reel, measured 2026-12-01
 
 From the reports of the day's runs on two real rolls (6 and 15 items, notes cached, Sonnet):

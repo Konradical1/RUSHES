@@ -993,5 +993,38 @@ for (const k of Object.keys(keys)) if (k in before) process.env[k] = before[k]; 
 // speed: every stage says when it starts, as "@stage <name>" on its own line (the worker shows it as the job's progress), in this order
 assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').matchAll(/console\.log\('@stage (\w+)'\)/g)].map(m => m[1]), ['ingest', 'describe', 'story', 'voice', 'cut', 'render']);
 
+// speed, the describe warm-up (a stand-in for the API, no network): one request that is a note's own but for its content and max_tokens 1,
+// then every new item at once. When the warm-up fails, or with RUSHES_DESCRIBE_WARM=0, the first item goes alone as before.
+{
+  const { describe, MODELS } = await import('./lib/ai.mjs');
+  const realFetch = globalThis.fetch, hadKey = 'ANTHROPIC_API_KEY' in process.env, oldKey = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'test';
+  let seen = [], open = 0, most = 0, refuse = false;
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    seen.push(body); most = Math.max(most, ++open);
+    await new Promise(r => setTimeout(r, 15));
+    open--;
+    if (refuse && body.max_tokens === 1) return json({ type: 'error', error: { type: 'invalid_request_error', message: 'refused' } }, 400);
+    return json({ id: 'm', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: '{}' }], stop_reason: body.max_tokens === 1 ? 'max_tokens' : 'end_turn', usage: { input_tokens: 9, output_tokens: 1, cache_creation_input_tokens: body.max_tokens === 1 ? 7576 : 0, cache_read_input_tokens: body.max_tokens === 1 ? 0 : 7576 } });
+  };
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'rushes-warm-'));
+  const roll = n => Array.from({ length: n }, (_, i) => ({ id: `c0${i}`, name: `${i}.jpg`, kind: 'photo', hash: `h${i}`, frames: [], origin: 'camera', lens: 'back', mirrored: false }));
+  const run = async (model, env) => { seen = []; most = 0; process.env.RUSHES_DESCRIBE_WARM = env; await describe(roll(3), { cacheDir: dir, fresh: true, model }); return seen; };
+  const req = ({ messages, max_tokens, ...rest }) => rest;
+  const warm = await run(MODELS.sonnet, '1');
+  assert.deepEqual([warm.length, warm[0].max_tokens, warm[0].messages[0].content, most], [4, 1, [{ type: 'text', text: 'warmup' }], 3], 'the warm-up, then all three at once');
+  assert.deepEqual(req(warm[0]), req(warm[1]), 'the warm-up is the note request itself');
+  assert.ok(warm[0].system[0].cache_control && warm[0].output_config.format, 'with the rules marked for caching and the schema');
+  refuse = true;
+  assert.deepEqual([(await run(MODELS.opus, '1')).map(b => b.max_tokens), most], [[1, 4000, 4000, 4000], 2], 'a failed warm-up: the first note alone, then the rest');
+  assert.deepEqual([(await run(MODELS.haiku, '0')).map(b => b.max_tokens), most], [[4000, 4000, 4000], 2], 'switched off: as before');
+  globalThis.fetch = realFetch;
+  delete process.env.RUSHES_DESCRIBE_WARM;
+  if (hadKey) process.env.ANTHROPIC_API_KEY = oldKey; else delete process.env.ANTHROPIC_API_KEY;
+  await rm(dir, { recursive: true, force: true });
+}
+
 console.log('ok');
 process.exit(0);

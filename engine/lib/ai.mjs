@@ -35,7 +35,8 @@ let client;
 const api = () => (client ??= new Anthropic({ maxRetries: 4, timeout: 300_000 }));
 const DEADLINE = 600_000; // all tries of one call together: a stall is retried like any failure, and five stalls in a row would be 25 minutes
 
-async function ask(stage, { model, system, content, schema, effort, think = true, cache = false, max_tokens = 8000 }) {
+// raw: the API's own reply, whatever it says (the describe warm-up below stops at max_tokens on purpose).
+async function ask(stage, { model, system, content, schema, effort, think = true, cache = false, max_tokens = 8000, raw = false }) {
   const req = {
     model, max_tokens,
     // The writer's rules are identical for every user, so they are marked for caching (it only takes effect once the rules are long enough for the model's minimum).
@@ -53,6 +54,7 @@ async function ask(stage, { model, system, content, schema, effort, think = true
     res = await api().beta.messages.create({ ...req, ...(!think && model === MODELS.sonnet ? { thinking: { type: 'between_tools' } } : {}), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal: AbortSignal.timeout(DEADLINE) });
   }
   track(stage, res);
+  if (raw) return res;
   // A refusal, a cut-off answer or one that does not fit the schema would come back the same way if asked again: `final`.
   const final = msg => Object.assign(new Error(msg), { final: true });
   if (res.stop_reason === 'refusal') throw final(`model declined (${res.stop_details?.category ?? 'no category'})`);
@@ -304,6 +306,23 @@ const Flag = z.object({ sensitive: z.boolean(), why: z.string() });
 // The describer is Sonnet. RUSHES_DESCRIBE_MODEL=haiku (or the `model` option) switches it; such notes are cached apart (…-v6-haiku.json).
 const DESCRIBER = () => MODELS[process.env.RUSHES_DESCRIBE_MODEL] ?? MODELS.sonnet;
 export const noteFile = (cacheDir, it, model = DESCRIBER()) => path.join(cacheDir, `${it.key ?? it.hash}-${DESC_VERSION}${model === MODELS.sonnet ? '' : `-${Object.keys(MODELS).find(k => MODELS[k] === model) ?? 'other'}`}.json`);
+// Every note asks the same way; only the content (the item) differs. The warm-up below must send exactly this, or it stores a prefix no note reads.
+const DESC_ASK = { system: DESCRIBE, cache: true, schema: Desc, effort: 'low', think: false };
+
+// THE WARM-UP (RUSHES_DESCRIBE_WARM, on unless 0). Every note starts with the same ~7,600 tokens (the rules above and the notes' schema),
+// which Anthropic keeps for five minutes once sent. One call that is the exact note request with the word "warmup" for an item and room for
+// one token of answer stores them in about 1.7 s, so every new item can then go at once and read them at a tenth of the price.
+// (max_tokens 0 is refused alongside the schema, and without the schema it stores a shorter prefix the notes never read.) Measured on 4 clips:
+// describe 29.1 s -> 13.7 s, about 0.003 cents more a reel. rushes.mjs starts it during ingest (RUSHES_PIPELINE) so it is done by the first note.
+// Off, or when the warm-up fails: the first new item goes alone and the rest wait for its whole note, as before.
+export const WARM = () => process.env.RUSHES_DESCRIBE_WARM !== '0';
+const warming = new Map(); // model -> Promise<boolean>: one warm-up a run, however often describe() is called
+export function warmDescribe(model = DESCRIBER()) {
+  if (!warming.has(model)) warming.set(model, ask('describe', { ...DESC_ASK, model, content: [{ type: 'text', text: 'warmup' }], max_tokens: 1, raw: true })
+    .then(res => { if (!(res.usage.cache_creation_input_tokens || res.usage.cache_read_input_tokens)) throw new Error('nothing was stored'); return true; })
+    .catch(e => { console.log(`describe: the warm-up failed (${String(e?.message ?? e).split('\n')[0]}), so the first note goes alone`); return false; }));
+  return warming.get(model);
+}
 export async function describe(items, { cacheDir, fresh = false, model = DESCRIBER() } = {}) {
   await mkdir(cacheDir, { recursive: true });
   let cached = 0;
@@ -336,7 +355,7 @@ export async function describe(items, { cacheDir, fresh = false, model = DESCRIB
         if (it.kind === 'video') content.push({ type: 'text', text: `Frame at ${f.t.toFixed(1)}s${f.big && it.frames.some(x => !x.big) ? ' (large)' : ''}:` });
         content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await readFile(f.small ?? f.file)).toString('base64') } });
       }
-      let d = enforce((await ask('describe', { model, system: DESCRIBE, cache: true, content, schema: Desc, effort: 'low', think: false, max_tokens: 4000 })).data);
+      let d = enforce((await ask('describe', { ...DESC_ASK, model, content, max_tokens: 4000 })).data);
       if (d.sensitive) {
         const images = content.slice(1); // every frame the describer saw, with its time label: the first few frames of a long clip prove nothing
         const check = await ask('recheck', { model: MODELS.sonnet, system: SECOND_OPINION, content: [...images, { type: 'text', text: `The assistant's reason: ${d.sensitive_why}` }], schema: Flag, effort: 'low', max_tokens: 2000 })
@@ -355,10 +374,14 @@ export async function describe(items, { cacheDir, fresh = false, model = DESCRIB
     }
   };
   await pool(items, 16, one(false));
-  // The rules are the same for every item and Anthropic keeps them for a few minutes once sent: one call goes first, so the rest
-  // read them at a tenth of the price instead of all paying to store them at once.
-  await pool(todo.slice(0, 1), 1, one(true));
-  await pool(todo.slice(1), 16, one(true));
+  // Stored by the warm-up: every new item at once (24 is the most a roll can have). A single item warms nothing up unless that has started.
+  if (todo.length && WARM() && (todo.length > 1 || warming.has(model)) && await warmDescribe(model)) await pool(todo, 24, one(true));
+  else {
+    // The rules are the same for every item and Anthropic keeps them for a few minutes once sent: one call goes first, so the rest
+    // read them at a tenth of the price instead of all paying to store them at once.
+    await pool(todo.slice(0, 1), 1, one(true));
+    await pool(todo.slice(1), 16, one(true));
+  }
   return { cached };
 }
 

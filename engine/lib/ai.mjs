@@ -1172,8 +1172,9 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       calls.push({ kind, ms: Date.now() - t0, first_token_ms: info.first_token_ms ?? null, out_tokens: res.usage?.output_tokens ?? null, thinking_tokens: res.usage?.output_tokens_details?.thinking_tokens ?? null, hedged: !!info.hedged });
       return res;
     };
-    const draft = (extra, eff, max) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: eff, max_tokens: max, send: via(extra ? 'rewrite' : 'draft') });
-    const write = (extra, eff) => draft(extra, eff, 32000);
+    // think false: no thinking, so effort stays at high at most (as the patch's). The request is the same as before when it thinks.
+    const draft = (extra, eff, max, think = true) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: think || ['low', 'medium', 'high'].includes(eff) ? eff : 'high', max_tokens: max, think, send: via(extra ? 'rewrite' : 'draft') });
+    const write = (extra, eff, think) => draft(extra, eff, 32000, think);
     const first = await write('', effort);
     let plan = repair(first.data, usable, b.limits);
     // A genre may add its own rule check (style.lint), run with the engine's every time.
@@ -1208,7 +1209,9 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     if (triggers(issues).length && !(on('STORY_PATCH') && await patched())) {
       const todo = `IT BROKE THESE RULES. Fix exactly these, keep everything that worked, and return the whole plan again.\n${issues.map(x => `- ${x}`).join('\n')}`;
       try {
-        const second = await write(`\n\nYOUR FIRST DRAFT\n${JSON.stringify(plan)}\n\n${todo}`, effort);
+        // RUSHES_REWRITE_THINK=0: the rewrite, handed the draft and its exact breaks, answers without thinking (1,600 to 2,300 thinking
+        // tokens, 12 to 17 s, in Family Guy). It can cost script quality, so it is on (thinking) unless asked; the keep rule still decides.
+        const second = await write(`\n\nYOUR FIRST DRAFT\n${JSON.stringify(plan)}\n\n${todo}`, effort, on('REWRITE_THINK'));
         const redone = repair(second.data, usable, b.limits);
         const [again, left] = settle(redone, check(redone));
         drafts = 2;

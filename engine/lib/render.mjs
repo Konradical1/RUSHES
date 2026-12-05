@@ -856,11 +856,13 @@ async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix, early
   // 1. Stills: lay each out once at twice the frame size, so the slow zoom stays sharp and moves in fine steps.
   const steps = renderSteps;
   let t0 = performance.now();
+  steps.stills_ms = 0; // when the last still was made (not when this thread next looked: with early sprites it is busy drawing then)
   const stills = pool(tl.shots, 6, async (s, i) => {
     if (s.kind !== 'photo') return;
     s.comp = path.join(dir, `still${pad(i)}.jpg`);
     await ffmpeg(['-i', s.piece, '-filter_complex', layout('[0:v]', 's', s.w, s.h, W * 2, H * 2), '-map', '[lays]', '-frames:v', '1', '-q:v', '3', s.comp]);
-  }).then(() => { steps.stills_ms = since(t0); });
+    steps.stills_ms = since(t0);
+  });
   if (early) stills.catch(() => {}); // with the sprites drawn early the stills are made beside them, and awaited before the picture
   else await stills;
   t0 = performance.now();

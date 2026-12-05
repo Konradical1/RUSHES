@@ -1254,5 +1254,28 @@ assert.deepEqual([...readFileSync(path.join(engine, 'rushes.mjs'), 'utf8').match
   await rm(dir, { recursive: true, force: true });
 }
 
+// speed, Fish lines 5 at once (RUSHES_VOICE_POOL): a 429 is waited out (its Retry-After, else 1, 2, 4 s) and asked again, 3 times at most;
+// off, 2 at once and the 429 is the answer, as before
+{
+  const { patient, FISH_AT_ONCE } = await import('./lib/voice.mjs');
+  const before = process.env.RUSHES_VOICE_POOL, log = console.log;
+  const answers = (...codes) => { const left = [...codes]; return async () => { const [status, after] = left.shift(); return { status, headers: new Headers(after ? { 'retry-after': after } : {}), body: null }; }; };
+  const waits = [], sleep = async ms => { waits.push(ms); };
+  console.log = () => {};
+  try {
+    delete process.env.RUSHES_VOICE_POOL;
+    assert.equal(FISH_AT_ONCE(), 5);
+    assert.equal((await patient(answers([429, '3'], [429], [200]), sleep)).status, 200);
+    assert.deepEqual(waits, [3000, 2000]);
+    assert.equal((await patient(answers([429], [429], [429], [429], [200]), sleep)).status, 429);
+    process.env.RUSHES_VOICE_POOL = '0';
+    assert.equal(FISH_AT_ONCE(), 2);
+    assert.equal((await patient(answers([429], [200]), sleep)).status, 429);
+  } finally {
+    console.log = log;
+    if (before === undefined) delete process.env.RUSHES_VOICE_POOL; else process.env.RUSHES_VOICE_POOL = before;
+  }
+}
+
 console.log('ok');
 process.exit(0);

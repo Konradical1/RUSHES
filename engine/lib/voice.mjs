@@ -42,6 +42,22 @@ const heard = async (file, age) => {
   return { file, rate: Number(p.streams[0].sample_rate) || 44100, age, dur: Number(p.format.duration) / age };
 };
 
+// RUSHES_VOICE_POOL (on unless 0): Fish lines are asked for 5 at once, the most its API took without a 429 (measured 2026-12-05 on fresh
+// lines: 4 and 5 at once twice each without one, 6 at once got one 429 both times), and a 429 from Fish or ElevenLabs (a second reel's
+// lines at the same moment) is waited out, its Retry-After or 1, 2 then 4 s, and asked again up to 3 times. ElevenLabs stays at 3 at once
+// (not measured). Off: 2 Fish lines at once, and a 429 fails the line as before.
+export const FISH_AT_ONCE = () => (process.env.RUSHES_VOICE_POOL !== '0' ? 5 : 2);
+export async function patient(send, sleep = ms => new Promise(r => setTimeout(r, ms))) {
+  for (let k = 0; ; k++) {
+    const res = await send();
+    if (res.status !== 429 || k >= 3 || process.env.RUSHES_VOICE_POOL === '0') return res;
+    const wait = Math.min(10_000, Number(res.headers.get('retry-after')) * 1000 || 1000 * 2 ** k);
+    await res.body?.cancel();
+    console.log(`voice: too many lines at once (429), asked again in ${(wait / 1000).toFixed(1)} s`);
+    await sleep(wait);
+  }
+}
+
 // speed: only the voice's own (eleven.speed, 0.7 to 1.2), sent only when it is not 1 so the lines already cached keep their keys.
 // style.voice.speed was tuned for the local stand-in voice, the way every Fish voice sets its own; it never reaches ElevenLabs.
 export const elevenPace = cfg => Math.min(1.2, Math.max(0.7, cfg?.speed ?? 1));
@@ -53,12 +69,12 @@ async function eleven(lines, cfg, dir) {
   const out = await pool(lines, 3, async (line, i) => {
     if (!line) return null;
     const file = await remember(['eleven', voiceId, model, ...(pace !== 1 ? [pace] : []), ...(cfg?.voice_settings ? [cfg.voice_settings] : []), line], 'mp3', async to => {
-      const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
+      const res = await patient(() => fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
         method: 'POST',
         headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'content-type': 'application/json' },
         body: JSON.stringify({ text: line, model_id: model, ...(settings ? { voice_settings: settings } : {}) }),
         signal: AbortSignal.timeout(20000),
-      });
+      }));
       if (!res.ok) throw new Error(`ElevenLabs said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
       voiceUse.credits += Number(res.headers.get('character-cost')) || 0; // counted as it is spent, so a failed reel still shows what it cost
       await writeFile(to, Buffer.from(await res.arrayBuffer()));
@@ -80,17 +96,17 @@ export const truncated = (dur, line, speed = 1) => dur * speed < 0.22 * noCues(l
 // Fish Audio: one call per line, each line with its own voice model (a style can have several speakers).
 export const fishVoice = () => !!process.env.FISH_API_KEY && process.env.RUSHES_TTS !== 'kokoro';
 async function fish(lines, cfgs, dir, styleSpeed = 1) {
-  const out = await pool(lines, 2, async (line, i) => {
+  const out = await pool(lines, FISH_AT_ONCE(), async (line, i) => {
     if (!line) return null;
     const { id, speed = styleSpeed } = cfgs[i].fish; // a Fish voice's own speed, else the style's
     // The model goes in a header. A missing or misspelled one silently becomes the paid default, so it is always sent.
     // s2.1-pro costs $15 per million bytes of text (about half a cent a reel); s2.1-pro-free is the same model at $0 with no speed promise.
-    const call = (model, text) => fetch('https://api.fish.audio/v1/tts', {
+    const call = (model, text) => patient(() => fetch('https://api.fish.audio/v1/tts', {
       method: 'POST',
       headers: { authorization: `Bearer ${process.env.FISH_API_KEY}`, 'content-type': 'application/json', model },
       body: JSON.stringify({ text, reference_id: id, format: 'mp3', normalize: true, latency: 'normal', prosody: { speed, volume: 0 } }),
       signal: AbortSignal.timeout(60000),
-    });
+    }));
     const model = process.env.RUSHES_FISH_MODEL || 's2.1-pro';
     const file = await remember(['fish', model, id, speed, line], 'mp3', async to => {
       const say = async text => { // the clip's length in seconds

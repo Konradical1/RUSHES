@@ -111,9 +111,9 @@ const isChat = it => !!it.desc.said_in_chat?.length;
 // without thinking, the pick took the same story in 6 of 6 runs on one roll. ponytail: every other day gets the second, however far behind
 // it is; skip the rotation when its score is much lower if those reels come out weak. A good clip when the roll has one (interest 3 or
 // more, as lint counts them: the writer's payoff is a clip, and a screenshot is never last); a caption style's any clip (it plays with its
-// own sound); with none, Quandale's never a chat (one is never on his spine).
+// own sound); Quandale's never a chat, a screen recording of one included (one is never on his spine).
 export function payoffOf(usable, seed = 0, id = '') {
-  const clips = usable.filter(i => i.kind === 'video'), good = clips.filter(i => (i.desc.interest ?? 3) >= 3);
+  const clips = usable.filter(i => i.kind === 'video'), good = clips.filter(i => (i.desc.interest ?? 3) >= 3 && (id !== 'quandale' || !isChat(i)));
   const pool = LAYOUTS[id]?.silent && clips.length ? clips : good.length ? good : id === 'quandale' && usable.some(i => !isChat(i)) ? usable.filter(i => !isChat(i)) : usable;
   const two = [...pool].sort((x, y) => funny(y) - funny(x) || (y.kind === 'video') - (x.kind === 'video')).slice(0, 2);
   return two[seed % two.length].id;

@@ -1588,6 +1588,9 @@ const ingestCache = (async () => {
     // the payoff is a good clip when the roll has one, on every day's seed: never the chat second funniest; with no good clip, any item
     const pr = [['video', 6], ['video', 5], ['screenshot', 8], ['video', 10]].map(([kind, f], k) => ({ id: `p${k}`, kind: kind === 'video' ? 'video' : 'photo', desc: { kind, funny_score: f, interest: 3, said_in_chat: kind === 'screenshot' ? ['bring the van'] : [] } }));
     assert.deepEqual([...['familyguy', 'roast', 'story', 'nature', 'quandale', 'recap'].map(id => payoffOf(pr, 1, id)), payoffOf(pr.map(i => ({ ...i, desc: { ...i.desc, interest: i.kind === 'video' ? 1 : 3 } })), 1, 'roast')], ['p0', 'p0', 'p0', 'p0', 'p0', 'p0', 'p2']);
+    // Quandale's is never a chat, a screen recording of one (the funniest good clip here) included
+    const rec = pr.map(i => (i.id === 'p3' ? { ...i, desc: { ...i.desc, said_in_chat: ['bring the van'] } } : i));
+    assert.deepEqual([0, 1].map(seed => payoffOf(rec, seed, 'quandale')), ['p0', 'p1']);
   }
 
   // story(): a stand-in API that answers the pick, the lines (at every cap, or with "he" in each), the patch and the writer's draft

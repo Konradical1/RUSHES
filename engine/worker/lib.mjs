@@ -311,7 +311,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
       // An inbox item this worker already holds whole is not downloaded again; else, or if it cannot be placed, it comes from R2 as any item.
       const copy = it.inbox && await inboxCopy(engine, job.user_id, it.inbox, it.ext, it.bytes);
       if (copy && await place(copy, file).then(() => true, () => false)) inbox.local++;
-      else await s3.get(rawKey(job, it), file);
+      else if (await s3.get(rawKey(job, it), file, it.inbox ? Number(it.bytes) : undefined) === false) throw new Error('an inbox item is not the size it was checked in at');
       each += Date.now() - t;
       const { size } = await stat(file); // not `bytes += await ...`, which reads bytes before the wait and loses the files landing meanwhile
       bytes += size;
@@ -462,8 +462,7 @@ export async function inboxPass({ db, s3, run, engine, signal, log = console.log
       const dir = inboxDir(engine, r.user_id), part = path.join(dir, `.${r.id}.part`), file = path.join(dir, `${r.id}.${r.ext}`);
       try {
         await mkdir(dir, { recursive: true });
-        await s3.get(inboxKey(r.user_id, r.id), part);
-        if ((await stat(part)).size !== Number(r.bytes)) { await rm(part, { force: true }); await rpc(db, 'inbox_mark', { id: r.id, status: 'failed' }); return; }
+        if (await s3.get(inboxKey(r.user_id, r.id), part, Number(r.bytes)) === false || (await stat(part)).size !== Number(r.bytes)) { await rm(part, { force: true }); await rpc(db, 'inbox_mark', { id: r.id, status: 'failed' }); return; }
         const taken = new Date(r.taken_at);
         if (!isNaN(taken)) await utimes(part, taken, taken);
         await rename(part, file);

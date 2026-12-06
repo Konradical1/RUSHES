@@ -104,7 +104,11 @@ function fakeDb(tables = {}, status = 'queued', { failStage, slowStage = [] } = 
 function fakeS3(bucket = new Map()) {
   const log = { get: [], put: [], del: [], head: [] };
   const s3 = {
-    get: async (key, file) => { log.get.push(key); await writeFile(file, bucket.get(key) ?? 'raw'); },
+    get: async (key, file, bytes) => { // as worker.mjs: false for an object of another size than asked
+      log.get.push(key);
+      if (bytes != null && bucket.has(key) && bucket.get(key).length !== bytes) return false;
+      await writeFile(file, bucket.get(key) ?? 'raw');
+    },
     put: async (key, file, type) => { log.put.push([key, type]); await stat(file); }, // recorded as it starts: the reel and the poster go up together
     del: async key => { log.del.push(key); bucket.delete(key); },
     head: async key => { log.head.push(key); return bucket.get(key)?.length ?? null; },
@@ -661,6 +665,20 @@ test('the day inbox: looked for until it arrives, copied, noted in a round of fo
   assert.deepEqual(log.del.slice(1).sort(), rows.map(r => `raw/${U}/inbox/${r.id}`));
   assert.deepEqual(await readdir(mine), []);
   assert.deepEqual(db.calls.filter(c => c.rpc === 'inbox_gone').map(c => c.args.ids.toSorted()), [rows.map(r => r.id)]);
+});
+
+test('the day inbox: an object PUT again at another size after check-in (a blind slot\'s link still works) is neither copied nor used by a job', async t => {
+  const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb({ genres: [{ id: 'recap' }] });
+  const rows = inboxRows(['stored', 'stored', 'stored', 'stored'], bucket), st = newState();
+  fakeInbox(db, rows);
+  const { run } = notesRun(engine, () => ({ notes: 3, cached: 0, usd: 0.03, skipped: [] }));
+  const deps = { db, s3, run, engine, log: () => {} };
+  bucket.set(`raw/${U}/inbox/${ID(1)}`, Buffer.alloc(5000)); // checked in at 100 bytes
+  await inboxPass(deps, st);
+  assert.equal(rows[0].status, 'failed');
+  assert.ok(!(await readdir(path.join(engine, 'cache', 'inbox', U))).some(f => f.includes(ID(1))));
+  const job = { ...JOB, user_id: U, genre: 'recap', items: [{ n: 1, ext: 'jpg', kind: 'photo', bytes: 100, taken_at: rows[0].taken_at, inbox: ID(1) }] };
+  assert.equal((await handleJob(job, deps)).ok, false);
 });
 
 test('the inbox starts no round and copies nothing while a job is made; a job arriving mid-round does not wait, unless it is that person\'s', async t => {

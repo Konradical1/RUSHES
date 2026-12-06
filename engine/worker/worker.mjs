@@ -45,7 +45,13 @@ const aws = new AwsClient({ accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: 
 const url = key => `${env.S3_ENDPOINT.replace(/\/+$/, '')}/${env.S3_BUCKET}/${key.split('/').map(encodeURIComponent).join('/')}`;
 const ok = res => { if (!res.ok) throw new Error(`storage answered ${res.status}`); return res; };
 const s3 = {
-  get: async (key, file) => pipeline(ok(await aws.fetch(url(key))).body, createWriteStream(file)),
+  // bytes: false, before a byte is read, for an object of any other size (an inbox slot's blind link can change it after check-in).
+  get: async (key, file, bytes) => {
+    const res = ok(await aws.fetch(url(key)));
+    if (bytes != null && res.headers.get('content-length') !== String(bytes)) { await res.body?.cancel(); return false; }
+    await pipeline(res.body, createWriteStream(file));
+    return true;
+  },
   put: async (key, file, type) => ok(await aws.fetch(url(key), {
     method: 'PUT', duplex: 'half', body: createReadStream(file), // duplex is needed for a stream body
     headers: { 'content-type': type, 'content-length': String((await stat(file)).size) },

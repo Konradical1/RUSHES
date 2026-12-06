@@ -224,9 +224,13 @@ async function pass(uid: string, roll: RollItem[], picked: RollItem[], since: nu
         }
       }
     } catch (e) {
-      if (!refused(e)) break; // no connection: the next pass tries again
+      // No connection or the server's own error: the next pass tries again. A no to this person (the switch, a yes): the
+      // next pass's probe hears it before any export.
+      const no = refused(e) ? why(e) : 'offline';
+      if (['offline', 'server', 'inbox_off', 'no_consent', 'no_prepare'].includes(no)) break;
       l.items[item.id] = { key, id: null, state: 'no' }; // refused (inbox_full, daily_cap, ...): it goes at the tap
       await save();
+      if (no === 'inbox_full' || no === 'daily_cap') break; // and the rest would hear it too
     } finally {
       discard(got);
     }

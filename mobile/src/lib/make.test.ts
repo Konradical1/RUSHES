@@ -295,6 +295,21 @@ test('a saved ledger that does not read is started again, not a reason to stop s
   }
 });
 
+test("a 'server' from POST /media/inbox-url is asked again on the next pass; the daily cap ends the pass", async () => {
+  const refuse = (code: string) => ((signing = Promise.reject(new Error(code))), signing.catch(() => {}));
+  reset();
+  refuse('server');
+  await day(clips(1));
+  signing = null;
+  await day(clips(1));
+  assert.equal(puts.length, 1);
+
+  reset();
+  refuse('daily_cap');
+  await day(clips(3));
+  assert.deepEqual([exports.length, puts.length], [1, 0], 'one export to hear it, not one for each item');
+});
+
 test('an item taken out of the roll is dropped on the server; one that only left the pick stays', async () => {
   reset();
   const items = clips(3);

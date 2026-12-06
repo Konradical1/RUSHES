@@ -219,10 +219,10 @@ test('words and notes', () => {
   assert.equal(words('cutting', fresh), 'cutting it together.');
   assert.equal(words('ready', fresh), 'your reel is ready.');
   assert.equal(note('sending', fresh), 'you can leave. your clips keep sending.');
-  assert.equal(note('sending', { ...fresh, status: 'queued' }), 'takes a few minutes. you can leave the app.');
+  assert.equal(note('sending', { ...fresh, status: 'queued' }), 'won\'t take long. you can leave the app.');
   // The line only counts reels ahead; next (0) or not known yet (null) says nothing extra.
-  assert.equal(note('listening', { ...fresh, status: 'queued', position: 0 }), 'takes a few minutes. you can leave the app.');
-  assert.equal(note('listening', { ...fresh, status: 'queued', position: null }), 'takes a few minutes. you can leave the app.');
+  assert.equal(note('listening', { ...fresh, status: 'queued', position: 0 }), 'won\'t take long. you can leave the app.');
+  assert.equal(note('listening', { ...fresh, status: 'queued', position: null }), 'won\'t take long. you can leave the app.');
   assert.equal(note('listening', { ...fresh, status: 'queued', position: 1 }), '1 reel ahead of yours. you can leave the app.');
   assert.equal(note('listening', { ...fresh, status: 'queued', position: 2 }), '2 reels ahead of yours. you can leave the app.');
   assert.equal(leftOut(fresh), '');

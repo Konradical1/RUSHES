@@ -13,7 +13,7 @@ node rushes.mjs make ~/Downloads/CameraRollDemo --style reality --owner Sam --ca
 ```
 
 The reel lands in `out/` next to a `.json` report with the script, per-stage timings and the cost, and a `.plan.json` with the plan. The report's `usd` is everything the reel paid for, Claude and the voice (`voice_usd` alone); `narrator` says which voice spoke it.
-`node rushes.mjs plan <folder> --style ...` stops after the story and prints the plan. `node test.mjs` is the offline self-check.
+`node rushes.mjs plan <folder> --style ...` stops after the story and prints the plan. `node rushes.mjs notes <folder> [--clean]` runs ingest and describe only, as a make does them (the shortlist too, so a later make keeps the same items), and prints one JSON line last: `{"notes": items with notes now, "cached": of those read from the cache, "usd": what it paid, "skipped": [{name, why}]}`; a make of the roll then finds the notes and the ingest cache and pays for neither (the whole command on rolls with every note cached, 2026-12-06 on this Mac, load 4 to 17: 6 items 6.4 to 6.7 s with `RUSHES_INGEST_CACHE=0` and 15 items 5.6 to 6.0 s, 5 runs each, against 0.31 to 0.33 s from the ingest cache, 2 runs each). `node test.mjs` is the offline self-check.
 
 Working on how a genre looks costs nothing: make one reel, then edit its `.plan.json` (or the genre file) and render it again with `--plan`. The story is not written again, the notes come from `cache/desc` and every spoken line from `cache/tts`.
 

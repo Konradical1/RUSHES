@@ -1130,6 +1130,19 @@ const ingestCache = (async () => {
   delete process.env.RUSHES_INGEST_CACHE;
   assert.deepEqual([off.cached, existsSync(kept), existsSync(gone)], [0, true, false], 'off: a whole entry is not read, a missing one not written');
   assert.deepEqual(await seen(off), await seen(warm));
+  // `rushes.mjs notes`: ingest and describe only, one JSON line; with every note cached it pays nothing (no key to pay with), and on the
+  // worker (RUSHES_NOTES) the ingest cache goes in the person's notes folder
+  const photos = path.join(top, 'photos'), notesDir = path.join(top, 'notes');
+  await mkdir(photos); await mkdir(notesDir);
+  for (const it of warm.items.filter(i => i.kind === 'photo')) {
+    await writeFile(path.join(photos, it.name), await readFile(it.file));
+    await writeFile(noteFile(notesDir, it), JSON.stringify(desc()));
+  }
+  const { execFile } = await import('node:child_process');
+  const out = await new Promise((ok, no) => execFile(process.execPath, [path.join(engine, 'rushes.mjs'), 'notes', photos, '--name', `test-notes-${process.pid}`, '--clean'], { env: { ...process.env, RUSHES_NOTES: notesDir, ANTHROPIC_API_KEY: 'none' } }, (e, so) => (e ? no(e) : ok(so))));
+  assert.deepEqual(JSON.parse(out.trim().split('\n').at(-1)), { notes: 2, cached: 2, usd: 0, skipped: [] });
+  assert.equal((await readdir(notesDir)).filter(f => f.includes('-ingest-')).length, 2);
+  assert.ok(!existsSync(path.join(engine, 'work', `test-notes-${process.pid}-notes`)), '--clean');
   await rm(top, { recursive: true, force: true });
 })();
 

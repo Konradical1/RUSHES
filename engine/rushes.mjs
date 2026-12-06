@@ -10,6 +10,8 @@
 //   --bed / --voice: render with another track from assets/music/beds.json or another Fish voice (out/audition.html lists them).
 //   --plan file: render a saved plan (every run saves one next to its report) with no story call. Spoken lines come from cache/tts.
 //   --owner Name: whose roll it is. A genre that opts in (owner: true) may say "Name's week"; never for a person in a picture.
+//   node rushes.mjs notes <folder> [--clean]   ingest and describe only, as a make does them (shortlist included), then one JSON line:
+//                                      { notes (items with notes now), cached (of those, read from the cache), usd, skipped }
 //   node rushes.mjs cast <folder>      finds who is who (on this Mac only) and writes one face crop per person and a cast.json to fill in
 //   --cast cast.json: the filled cast list. A tagged person may be called by that first name in lines about the items they are in.
 //
@@ -47,8 +49,8 @@ process.setUncaughtExceptionCaptureCallback(async e => {
 const [cmd, folderArg, ...rest] = process.argv.slice(2);
 const flag = (name, dflt) => { const i = rest.indexOf(`--${name}`); return i < 0 ? dflt : rest[i + 1]; };
 const has = name => rest.includes(`--${name}`);
-if (!['make', 'plan', 'cast'].includes(cmd) || !folderArg) {
-  console.error('usage: node rushes.mjs make|plan|cast <folder> --style <id> [--owner Name] [--cast cast.json] [--plan saved.plan.json] [--music song.mp3] [--caps pill] [--no-riser] [--fresh]');
+if (!['make', 'plan', 'cast', 'notes'].includes(cmd) || !folderArg) {
+  console.error('usage: node rushes.mjs make|plan|cast|notes <folder> --style <id> [--owner Name] [--cast cast.json] [--plan saved.plan.json] [--music song.mp3] [--caps pill] [--no-riser] [--fresh]');
   process.exit(1);
 }
 
@@ -100,7 +102,7 @@ const model = MODELS[modelFlag] ?? modelFlag;
 const name = flag('name', path.basename(folder)).replace(/[^\w-]/g, '_').slice(0, 64); // used in file names
 // A first name, letters only: it goes into the writer's brief and onto the screen, so both get the same one (or, when it is no name, neither).
 const owner = [(flag('owner') ?? '').replace(/[^\p{L}'-]/gu, '').slice(0, 20)].find(o => /^[\p{L}][\p{L}'-]{0,19}$/u.test(o)) ?? '';
-const work = path.join(here, 'work', `${name}-${cmd === 'cast' ? 'cast' : styleId}`);
+const work = path.join(here, 'work', `${name}-${cmd === 'cast' || cmd === 'notes' ? cmd : styleId}`);
 await mkdir(work, { recursive: true });
 // The cast list (lib/cast.mjs): first names a person typed for p1, p2 ..., and anchors.json beside it, which says which face each id is
 // (for `cast` run again: the one it wrote last time, so the people keep their numbers). A name counts only for an id anchors.json has.
@@ -191,6 +193,11 @@ const more = short.rest.splice(0, Math.max(0, SHORTLIST - short.keep.filter(i =>
 if (more.length) cached += (await describe(more, notes)).cached;
 for (const it of short.rest) skipped.push({ name: it.name, why: 'outranked: the roll has better items' });
 items = items.filter(it => !short.rest.includes(it));
+if (cmd === 'notes') { // the notes (and the ingest cache) written ahead of a make, which then reads them for free
+  console.log(JSON.stringify({ notes: items.filter(i => i.desc).length, cached, usd: +spend.usd.toFixed(5), skipped }));
+  if (has('clean')) await rm(work, { recursive: true, force: true });
+  process.exit(0);
+}
 // A rude gesture is censored, not dropped, when the phone can find the hand (lib/censor.mjs); then the roll's notes are finished in code:
 // names bleeped out of what was heard, songs laid over saved clips found, and one funny score per item (lib/score.mjs).
 await findHands(items, work);

@@ -514,13 +514,13 @@ async function noteRound({ db, run, engine, signal, log }, st, user, rows) {
   shared.round = null;
   // and the engine's work folder (frames, each clip's sound), which its --clean only deletes when the round ends well
   await Promise.allSettled([rm(dir, { recursive: true, force: true }), rm(path.join(engine, 'work', `inbox-${user}-notes`), { recursive: true, force: true, maxRetries: 3 })]);
-  if (signal?.aborted) return; // stopping: its items stay stored for the next start
   const skipped = new Set((Array.isArray(out?.skipped) ? out.skipped : []).map(s => s?.name));
   const whole = !err && out?.notes === names.filter(n => !skipped.has(n)).length;
   const usd = +((Number.isFinite(out?.usd) && out.usd >= 0 ? out.usd : EST_USD_PER_ITEM * rows.length) / rows.length).toFixed(6);
   const got = await Promise.all(rows.map(async (r, k) => {
-    const status = !whole ? 'failed' : skipped.has(names[k]) ? 'stored' : 'noted'; // stored again: its status stays, its usd is added
-    await rpc(db, 'inbox_mark', { id: r.id, status, usd });
+    // stored again: its status stays, its usd is added. A round a stop broke leaves its items stored for the next start, its cost counted.
+    const status = !whole ? (signal?.aborted ? 'stored' : 'failed') : skipped.has(names[k]) ? 'stored' : 'noted';
+    await retry(() => rpc(db, 'inbox_mark', { id: r.id, status, usd }), 5); // as finish: a lost mark loses what the round cost
     if (status === 'stored') st.tried.add(r.id);
     if (status === 'failed') await rm(path.join(inboxDir(engine, user), names[k]), { force: true }).catch(() => {}); // or the next round pays for it again
     return status;

@@ -724,7 +724,7 @@ test('the inbox starts no round and copies nothing while a job is made; a job ar
   assert.ok(inbox.local === 1 && inbox.wait_ms >= 30, JSON.stringify(inbox));
 });
 
-test('a round that breaks, or cannot say which item lost its notes, fails its items (the phone uploads them at the tap) and drops their copies', async t => {
+test('a round that breaks, or cannot say which item lost its notes, fails its items (the phone uploads them at the tap) and drops their copies; one a stop breaks keeps them stored, its cost counted', async t => {
   for (const [line, usd] of [[() => { throw new Error('rushes: could not make this reel: boom'); }, 0.02], [() => ({ notes: 3, cached: 0, usd: 0.06, skipped: [] }), 0.015]]) {
     const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb();
     const rows = inboxRows(['stored', 'stored', 'stored', 'stored'], bucket);
@@ -736,6 +736,14 @@ test('a round that breaks, or cannot say which item lost its notes, fails its it
     assert.deepEqual(await readdir(path.join(engine, 'cache', 'inbox', U)), []);
     await gone(work);
   }
+  // A stop breaks the round: its items stay stored with their copies for the next start, and what it may have spent still counts.
+  const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb(), ac = new AbortController();
+  const rows = inboxRows(['stored', 'stored', 'stored', 'stored'], bucket);
+  fakeInbox(db, rows);
+  const killed = () => new Promise((_, reject) => { ac.signal.addEventListener('abort', () => reject(new Error('killed')), { once: true }); ac.abort(); });
+  await inboxPass({ db, s3, run: notesRun(engine, killed).run, engine, signal: ac.signal, log: () => {} }, newState());
+  assert.deepEqual(rows.map(r => [r.status, r.usd]), Array(4).fill(['stored', 0.02]));
+  assert.equal((await readdir(path.join(engine, 'cache', 'inbox', U))).length, 4);
 });
 
 test('RUSHES_INBOX off (the default) makes no inbox call at all; 1 runs the inbox loop beside the job slots', async t => {

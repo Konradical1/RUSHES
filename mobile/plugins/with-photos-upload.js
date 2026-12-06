@@ -51,6 +51,14 @@ module.exports = function withPhotosUpload(config, { uploadBase }) {
       RushesSyncGroup: group,
     }));
     fs.writeFileSync(path.join(dir, `${NAME}.entitlements`), plist.build({ 'com.apple.security.application-groups': [group] }));
+    // Its own privacy manifest, as every bundle needs: App Store Connect refuses (ITMS-91053) a binary that calls a
+    // required-reason API it does not declare. The extension reads and writes only the App Group's defaults (1C8F.1).
+    fs.writeFileSync(path.join(dir, 'PrivacyInfo.xcprivacy'), plist.build({
+      NSPrivacyAccessedAPITypes: [{ NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults', NSPrivacyAccessedAPITypeReasons: ['1C8F.1'] }],
+      NSPrivacyCollectedDataTypes: [],
+      NSPrivacyTracking: false,
+      NSPrivacyTrackingDomains: [],
+    }));
     return c;
   }]);
 
@@ -75,11 +83,11 @@ module.exports = function withPhotosUpload(config, { uploadBase }) {
       copies[`${key}_comment`] = 'Embed ExtensionKit Extensions';
     }
 
-    const files = p.addPbxGroup([...SWIFT, 'Info.plist', `${NAME}.entitlements`], NAME, NAME);
+    const files = p.addPbxGroup([...SWIFT, 'Info.plist', `${NAME}.entitlements`, 'PrivacyInfo.xcprivacy'], NAME, NAME);
     p.addToPbxGroup(files.uuid, p.getFirstProject().firstProject.mainGroup);
     p.addBuildPhase(SWIFT, 'PBXSourcesBuildPhase', 'Sources', target.uuid);
     p.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', target.uuid);
-    p.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', target.uuid);
+    p.addBuildPhase(['PrivacyInfo.xcprivacy'], 'PBXResourcesBuildPhase', 'Resources', target.uuid);
 
     for (const [, conf] of Object.entries(p.pbxXCBuildConfigurationSection())) {
       if (typeof conf !== 'object' || conf.buildSettings?.PRODUCT_NAME !== `"${NAME}"`) continue;

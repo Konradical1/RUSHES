@@ -17,7 +17,7 @@ const LAYOUTS = {
       role === 'hook' ? "peter's theory over the payoff's wind-up, cut off with a dash at the very end"
       : role === 'payoff' ? (sub === 'rush' ? 'the payoff cuts this speaker off mid-theory: the line ends on a dash' : "peter refusing to admit stewie is right: a stunned swear or his hook's theory called back")
       : cutaway ? 'the cutaway: software says "This is worse than the time" here, no line to write'
-      : who === 'stewie' ? 'stewie despises both and blurts the real story (THE STORY above) in plain words, never what is on screen'
+      : who === 'stewie' ? `stewie despises both and blurts the real story (THE STORY above)${chat ? ", quoting the chat's words exactly, in quotation marks" : ' in plain words, never what is on screen'}`
       : chat ? "quotes the chat's words exactly, in quotation marks, as evidence in the fight"
       : who === 'peter' ? 'this shot is new evidence for the theory, and the theory gets bigger'
       : n === 2 ? "answers peter's theory with an equally wrong one of cleveland's own"

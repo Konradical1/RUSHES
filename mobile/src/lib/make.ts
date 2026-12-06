@@ -239,16 +239,18 @@ async function pass(uid: string, roll: RollItem[], picked: RollItem[], since: nu
 
 /** The yes to send as you go was taken back: what went is dropped on the server, and this phone forgets it. */
 export function stopDay() {
-  ledger = null;
+  forget();
   halt.abort();
   halt = new AbortController();
   AsyncStorage.removeItem(LEDGER).catch(() => {});
   supabase.rpc('inbox_drop', { ids: null }).then(() => {}, () => {});
 }
 
-/** Another account, or none: what this phone sent is not theirs to point a make at. It stays saved for its own account. */
+/** Another account, or none: what this phone sent is not theirs to point a make at. It stays saved for its own account.
+ * A pass queued meanwhile goes too: it would read that ledger back in (or, after stopDay, send again). */
 export function forget() {
   ledger = null;
+  again = null;
 }
 
 /** The style screen opened, with the yes to send as you go: the worker writes this person's notes first. */

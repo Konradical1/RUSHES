@@ -299,6 +299,28 @@ test("the next account on this phone does not point its make at the last one's d
   assert.deepEqual([job.sent, rpcs.includes('use_inbox')], [2, false]);
 });
 
+test('a pass queued before send as you go went off, or before a sign out, does not run after it', async () => {
+  for (const off of [stopDay, forget]) {
+    reset();
+    const items = clips(3);
+    await day(items.slice(0, 2), items); // c1 and c2 went
+    let answer!: () => void;
+    signing = new Promise((r) => (answer = r));
+    const pass = day(items); // c3 held at signing
+    await sleep(20);
+    day(items); // the app came back meanwhile: a pass queued
+    off();
+    answer();
+    await pass;
+    assert.equal(puts.length, 2, off.name);
+    exports.length = 0;
+    prepareEarly(items); // nothing is pointed at the inbox now: the style screen gets all three ready
+    await sleep(20);
+    assert.equal(exports.length, 3, off.name);
+    await run(items);
+  }
+});
+
 test('a saved ledger that does not read is started again, not a reason to stop sending', async () => {
   reset();
   for (const torn of ['{"uid":"u1","items":', '{"uid":"u1"}']) {

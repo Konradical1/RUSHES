@@ -1534,10 +1534,11 @@ const ingestCache = (async () => {
   };
   // Quandale's and the recap's too: no montage there; every Quandale charge framed by code and stamped with its own words, the greeting
   // said by code, a shake on each charge and one punch; the recap's captions on spine items only, the payoff a clip held 4 s with none;
-  // one line's two captions only, the header and the payoff's three words, its clips held under 2 s
+  // one line's two captions only, the header and the payoff's three words, its clips held under 2 s; storytime's hook not cut off, "But
+  // first." on the line after it and the verdict on the payoff
   let cases = 0, montage = 0, short = null, shortN = 0;
   const shortOf = {};
-  for (let size = 3; size <= 24; size++) for (const id of ['familyguy', 'roast', 'quandale', 'recap', 'oneline']) for (let seed = 0; seed < 6; seed++) {
+  for (let size = 3; size <= 24; size++) for (const id of ['familyguy', 'roast', 'quandale', 'recap', 'oneline', 'story']) for (let seed = 0; seed < 6; seed++) {
     const usable = fake(size), style = styles[id], b = brief(usable, style, { seed }), roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed, id) }, ids = usable.map(i => i.id);
     const a = { payoff: { item: rnd() < 0.8 ? roll.payoff : ids[Math.floor(rnd() * size)], start: +(rnd() * 20).toFixed(1) }, premise: 'p', angle: 'x', spine: some(ids, 3), montage: some(ids, 2), cutaway: ids[Math.floor(rnd() * size)] };
     const sk = skeleton(a, roll, id), check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, {}) ?? [])];
@@ -1553,9 +1554,10 @@ const ingestCache = (async () => {
       assert.ok(charges.length >= Math.min(2, sk.beats.length - 2) && fx.filter(k => k === 'shake').length === charges.length && fx.filter(k => k === 'punch').length === 1 && !plan.beats.some(x => usable.find(i => i.id === x.shots[0].item).desc.said_in_chat.length));
     }
     if (id === 'recap') assert.ok(plan.beats[0].text && !plan.beats.at(-1).text && plan.beats.at(-1).hold === 4 && (usable.find(i => i.id === roll.payoff).kind === 'video' || !usable.some(i => i.kind === 'video')) && !sk.beats.some(x => x.kind === 'montage') && sk.beats.every(x => usable.find(i => i.id === x.item).desc.kind !== 'screenshot' || x.hold >= 2));
+    if (id === 'story') assert.ok(!/—$/.test(plan.beats[0].say) && (plan.beats.slice(1, -1).find(x => x.say)?.say.startsWith('But first. ') ?? true) && /\. Great (?:night|day|week)\.$/.test(plan.beats.at(-1).say), JSON.stringify(plan.beats));
     if (id === 'oneline') assert.ok(plan.beats[0].text && plan.beats.at(-1).text.split(' ').length <= 3 && plan.beats.slice(1, -1).every(x => !x.text) && plan.beats.at(-1).hold === 4 && sk.beats.slice(1, -1).every(x => x.hold < 2 || usable.find(i => i.id === x.item).desc.kind === 'screenshot'), JSON.stringify(plan.beats));
   }
-  assert.deepEqual([cases, montage > 40, cases - montage > 40, shortN <= 16], [660, true, true, true], `${montage} with a montage, ${shortN} a beat short: ${JSON.stringify(shortOf)}`);
+  assert.deepEqual([cases, montage > 40, cases - montage > 40, shortN <= 16], [792, true, true, true], `${montage} with a montage, ${shortN} a beat short: ${JSON.stringify(shortOf)}`);
   { // a charge written with a capital is lowercased mid-sentence (the stamp prints capitals anyway); two recap captions with a time slip
     const usable = fake(8), payoff = payoffOf(usable, 0, 'quandale'), r = { usable, style: styles.quandale, limits: brief(usable, styles.quandale).limits, payoff };
     const sk = skeleton({ payoff: { item: payoff, start: 0 }, premise: 'p', angle: 'x', spine: [], montage: [] }, r, 'quandale');

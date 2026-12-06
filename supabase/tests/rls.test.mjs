@@ -617,7 +617,7 @@ test('inbox: the worker checks items in and notes them; at the tap a job points 
   await sql(`update inbox set bound_at = bound_at - interval '2 days', created_at = created_at - interval '2 days' where gone_at is not null`);
   await q('service', 'select inbox_gone($1)', [[]]);
   assert.equal((await sql('select count(*)::int as n from inbox where gone_at is not null'))[0].n, 0);
-  // The job made, e goes too.
-  await sql(`update jobs set status = 'done' where id = $1`, [j.id]);
+  // A job still queued a day later was abandoned or lost: it holds e no longer.
+  await sql(`update jobs set created_at = now() - interval '25 hours' where id = $1`, [j.id]);
   assert.deepEqual((await q('service', 'select id from inbox_trash()')).map((t) => t.id), [e.id]);
 });

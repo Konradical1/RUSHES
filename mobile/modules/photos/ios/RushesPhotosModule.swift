@@ -32,6 +32,18 @@ struct Fetched: Record {
   @Field var fallback: String? = nil // why the module's own encode gave way to a preset (`encode`'s code)
 }
 
+/// The background upload spike's shared state: whether PhotoKit calls the extension, the app's two switches, and each
+/// other key's JSON as written (extensions/PhotosUpload/PhotosUpload.swift says who writes which).
+struct SyncStatus: Record {
+  @Field var enabled: Bool = false
+  @Field var on: Bool = false
+  @Field var cellular: Bool = false
+  @Field var slots: String? = nil
+  @Field var used: String? = nil
+  @Field var ledger: String? = nil
+  @Field var log: String? = nil
+}
+
 public class RushesPhotosModule: Module {
   public func definition() -> ModuleDefinition {
     Name("RushesPhotos")
@@ -107,6 +119,51 @@ public class RushesPhotosModule: Module {
         throw fail("export:\(codes(export.error))")
       }
       return await fetched(url, preset: preset, started: started, cloud: stall.downloaded, fallback: fallback)
+    }
+
+    // The background upload spike (extensions/PhotosUpload, built in only with RUSHES_BG_SYNC=1): the app's side of the
+    // App Group it shares with the extension. Null in a build without the extension.
+    Function("syncStatus") { () -> SyncStatus? in
+      guard let d = syncDefaults() else { return nil }
+      let s = SyncStatus()
+      if #available(iOS 27, *) { s.enabled = PHPhotoLibrary.shared().uploadJobExtensionEnabled }
+      s.on = d.bool(forKey: "sync.on")
+      s.cellular = d.bool(forKey: "sync.cellular")
+      let json = { (key: String) in d.data(forKey: key).flatMap { String(data: $0, encoding: .utf8) } }
+      s.slots = json("sync.slots")
+      s.used = json("sync.used")
+      s.ledger = json("sync.ledger")
+      s.log = json("sync.log")
+      return s
+    }
+
+    // Turns the extension on (no cellular unless asked: PhotoKit then waits for Wi-Fi) or off. Null when done, else why
+    // not: none (no extension in this build), ios (before iOS 27), access (not Full Access to Photos), photos:<n>.
+    Function("syncSet") { (on: Bool, cellular: Bool) -> String? in
+      guard let d = syncDefaults() else { return "none" }
+      guard #available(iOS 27, *) else { return on ? "ios" : nil }
+      let library = PHPhotoLibrary.shared()
+      do {
+        if on {
+          guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return "access" }
+          let options = PHAssetResourceUploadJobOptions()
+          options.preventsExpensiveNetworkAccess = !cellular
+          if library.uploadJobExtensionEnabled { try library.setUploadJobExtensionOptions(options) }
+          else { try library.enableUploadJobExtension(with: options) }
+        } else if library.uploadJobExtensionEnabled {
+          try library.disableUploadJobExtension()
+        }
+      } catch {
+        return "photos:\(codes(error))"
+      }
+      d.set(cellular, forKey: "sync.cellular")
+      d.set(on, forKey: "sync.on")
+      return nil
+    }
+
+    // Replaces the extension's slots: JSON [{id, url, until (seconds since 1970)}].
+    Function("syncSlots") { (json: String) in
+      syncDefaults()?.set(Data(json.utf8), forKey: "sync.slots")
     }
 
     // The photo as Photos shows it (edits rendered in), in its own format (HEIC, JPEG, PNG...).
@@ -325,6 +382,11 @@ private final class Feed: @unchecked Sendable {
     done?.resume()
     done = nil
   }
+}
+
+/// The App Group named in Info.plist (plugins/with-photos-upload.js puts it there), or nil in a build without it.
+private func syncDefaults() -> UserDefaults? {
+  (Bundle.main.object(forInfoDictionaryKey: "RushesSyncGroup") as? String).flatMap { UserDefaults(suiteName: $0) }
 }
 
 /// An AVFoundation error's code and the one under it, e.g. "-11847:-12915"; "0" for none.

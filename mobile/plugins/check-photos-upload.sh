@@ -17,7 +17,7 @@ xcrun -sdk iphoneos swiftc -typecheck -parse-as-library -target arm64-apple-ios2
 ! xcrun -sdk iphoneos swiftc -typecheck -parse-as-library -target arm64-apple-ios26.1 $ext/Eligible.swift $ext/PhotosUpload.swift 2>/dev/null || exit 1
 
 echo "3. prebuild: no extension without RUSHES_BG_SYNC=1, the extension with it"
-rsync -a --exclude ios --exclude node_modules --exclude .expo --exclude .env $mobile/ $tmp/app/
+rsync -a --exclude /ios --exclude /node_modules --exclude /.expo --exclude /.env $mobile/ $tmp/app/
 ln -s $mobile/node_modules $tmp/app/node_modules
 cd $tmp/app
 prebuild() { CI=1 EXPO_OFFLINE=1 npx expo prebuild -p ios --no-install --clean --template ./node_modules/expo/template.tgz >/dev/null }

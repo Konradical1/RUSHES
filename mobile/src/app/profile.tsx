@@ -25,9 +25,10 @@ const PICK: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEdi
 // Dev tools: on in dev builds, and in a release build made with EXPO_PUBLIC_DEV_TOOLS=1 (Konrad's phone).
 const DEV_TOOLS = __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1';
 const PAGES = ['What it is', 'Age', 'Sign in', 'Username', 'Last 7 days', 'Style', 'Consent', 'First reel'];
-/** What turning on send as you go (rules.ts PREPARE_DAY) agrees to. */
+/** What turning on send as you go (rules.ts PREPARE_DAY) agrees to. The worker deletes what went ahead from 3 am the
+ * day after it was taken (inbox_trash), used in a reel or not; nothing holds the upload to Wi-Fi. */
 const SEND_AHEAD =
-  "your reel is ready sooner: while the app is open, today's photos and short clips that go into your reel are sent ahead, so there's less to send when you tap. anything not used in a reel is deleted within a day. turn it off here any time.";
+  "your reel is ready sooner: while the app is open, today's photos and short clips that go into your reel are sent ahead, so there's less to send when you tap. this can use mobile data. what's sent ahead is deleted from our server the day after it was taken, used in a reel or not. turn it off here any time.";
 
 export default function Profile() {
   const router = useRouter();

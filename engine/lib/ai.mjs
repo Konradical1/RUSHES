@@ -899,6 +899,9 @@ function gap(where, line, its, before) {
 }
 
 const BAIT = /\b(wait for it|watch (till|until|to) the end|nobody:)|^pov\b/i;
+// Names a Family Guy writer reaches for that are not our speakers: Lois was in 23 lines of 171 saved Family Guy plans, Quagmire in 2 (2026-12-05).
+// ponytail: a list, since a name at the start of a line ("Lois, ...") looks like "Quiet, ..."; add a name when a draft shows it.
+const OTHERS = /\b(?:Lois|Quagmire|Brian|Meg|Chris|Joe)\b/;
 
 // Returns a list of broken rules in plain words (empty = clean). story() asks for one rewrite when it is not empty.
 export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '', examples = [], tags = null, me = '', spineMax = 4, fallback = false } = {}) {
@@ -912,8 +915,11 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   const soft = {};
   const opener = new RegExp(String.raw`^(?:(?:${[...cast, ...OPENERS].join('|')}),\s*)+`, 'i');
   // A speaker's name said to them between commas ("Shut up, Stewie, the van's gone") is one aside, not a list. It was the list of three
-  // in 19 of 66 saved Family Guy first drafts (2026-12-05). RUSHES_LINT_ADDRESS=0: counted as before. ponytail: "a, Peter, b, and c" is still a list.
+  // in 19 of 66 saved Family Guy first drafts (2026-12-05). RUSHES_LINT_ADDRESS=0: counted as before. ponytail: so a real list with a
+  // speaker's name in the middle ("Lois, Peter, and Stewie") passes too.
   const aside = cast.length && on('LINT_ADDRESS') ? new RegExp(String.raw`,\s*(?:${cast.join('|')}),`, 'gi') : null;
+  // Three slips of drafts written without thinking that nothing else catches (RUSHES_LINT_SLIPS, below). allowed: names the roll may say.
+  const slips = on('LINT_SLIPS'), allowed = new Set([owner, me, ...Object.values(tags ?? {})].filter(Boolean).map(n => n.toLowerCase()));
   const check = (where, line, its) => {
     if (!line) return;
     const own = line.replace(/"[^"]*"|“[^”]*”/g, '""'); // a quote is someone else's words
@@ -935,6 +941,8 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     const looks = LOOKS.exec(line);
     if (looks) out.push(`${where}: mentions how someone looks ("${looks[0]}"). Point at what they are doing instead`);
     if (BAIT.test(line)) out.push(`${where}: "${BAIT.exec(line)[0]}" is stock bait. Raise the question with a real fact instead`);
+    const id = slips && line.match(/\bc\d{2,}\b/g)?.find(x => byId.has(x)); // "this is c04's camera roll"
+    if (id) out.push(`${where}: says "${id}", an item's id. Say what is in it instead`);
     // Nobody on screen is assumed to be the viewer or the phone's owner, and nobody's gender is guessed.
     const bare = line.replace(/"[^"]*"|“[^”]*”/g, '""'); // words read off a sign are not about anyone
     const yours = !you && YOU.exec(bare);
@@ -972,6 +980,12 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (!silent && !b.say && !card && b.role !== 'montage' && !itemsOf(b).some(x => x.desc?.said_in_chat?.length)) out.push(`${where}: has no spoken line. Give it one, or make it the montage`);
     const own = wordsOf(b.say.replace(/"[^"]*"|“[^”]*”/g, '""')); // a quote is the roll's own words: only the writer's count
     if (!silent && own > lineMax + 1) out.push(`${where}: the line is ${own} words. ${lineMax} is the limit`);
+    // A speaker saying their own name ("Peter, ..." from peter), and a name from the show who is not a speaker ("Lois, ...").
+    if (slips && cast.includes(b.who)) {
+      const bare = b.say.replace(/"[^"]*"|“[^”]*”/g, '""'), other = OTHERS.exec(bare)?.[0];
+      if (!allowed.has(b.who) && new RegExp(String.raw`\b${b.who}\b`, 'i').test(bare)) out.push(`${where}: says the name "${b.who[0].toUpperCase()}${b.who.slice(1)}", but ${b.who} is the one speaking. Start with the name of the one it is said to`);
+      if (other && !allowed.has(other.toLowerCase())) out.push(`${where}: says the name "${other}", who is not one of the speakers. Say it to ${cast.join(', ')} or nobody`);
+    }
   });
   // One story (writing research 2026-12-01): words only over spine items, at most one wordless montage in a voiced style, and each
   // beat that moves to a new item joined to the one before by "but" or "therefore". A plan saved before the spine existed skips these.

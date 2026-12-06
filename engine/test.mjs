@@ -1432,5 +1432,18 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   if (was === undefined) delete process.env.RUSHES_LINT_ADDRESS; else process.env.RUSHES_LINT_ADDRESS = was;
 }
 
+{ // RUSHES_LINT_SLIPS: a speaker saying their own name, a name from the show who is not a speaker, an item's id in a line; each is words, so the patch fixes it
+  const slipped = (who, say, opts = {}) => lint({ title: '', end_card: '', beats: [{ who, say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['peter', 'cleveland', 'stewie'], you: true, ...opts }).filter(x => /says the name "|an item's id/.test(x));
+  const { patchable } = await import('./lib/ai.mjs'), was = process.env.RUSHES_LINT_SLIPS, lines =[['cleveland', 'Cleveland, the van is in the lake.'], ['peter', 'Lois, the van is in the lake—'], ['stewie', 'Peter, this is c01 again.'], ['peter', 'Cleveland, the c99 bus is late.'], ['stewie', 'Peter, Lois will hear the van.']];
+  delete process.env.RUSHES_LINT_SLIPS;
+  const found = lines.map(([who, say]) => slipped(who, say));
+  assert.deepEqual(found.map(x => x.length), [1, 1, 1, 0, 1]);
+  assert.ok(found.flat().every(x => patchable([x])), found.flat().join('\n'));
+  assert.deepEqual([slipped('cleveland', 'Cleveland, the van.', { owner: 'Cleveland' }), slipped('peter', 'Lois, the van—', { tags: { p1: 'Lois' } })], [[], []], 'a name the roll may say is fine');
+  process.env.RUSHES_LINT_SLIPS = '0';
+  assert.deepEqual(lines.map(([who, say]) => slipped(who, say).length), [0, 0, 0, 0, 0]);
+  if (was === undefined) delete process.env.RUSHES_LINT_SLIPS; else process.env.RUSHES_LINT_SLIPS = was;
+}
+
 console.log('ok');
 process.exit(0);

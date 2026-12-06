@@ -1149,12 +1149,14 @@ const within = (p, ms) => { let t; return Promise.race([p, new Promise(r => (t =
 // sent and the first to start wins (info.hedged). A stall once the answer has begun: asked again, once. Anything else that goes wrong (a
 // stream error, both copies failing, a second stall) sends the request the old way, with one line said. info.first_token_ms: when the
 // answer's first event came. info.wasted: the partial answers of attempts given up on after they began (a stall, a stream error), whose
-// usage the caller pays (story's via). ponytail: their output tokens are only known at message_delta, so mostly what they read is counted,
-// and a hedge's loser aborted before its message_start is not counted at all; nothing in the stream says what the API billed for it.
+// usage the caller pays (story's via), the skeleton's stopped line calls too. Their output tokens are only reported at message_delta, so
+// what they wrote so far is counted from the streamed text at 4 characters a token. ponytail: an estimate; a hedge's loser aborted before
+// its message_start is not counted at all, since nothing in the stream says what the API billed for it.
 export async function guarded(body, opts, info = {}, { open = (b, o) => api().beta.messages.stream(b, o), old = (b, o) => api().beta.messages.create(b, o), first = FIRST_MS, silent = SILENT_MS } = {}) {
   const t0 = Date.now(), { parse, ...format } = body.output_config.format ?? {}; // the stream's own parse would throw on a bad answer before ask() can say what was wrong
   const sb = body.output_config.format ? { ...body, output_config: { ...body.output_config, format } } : body, sent = [], fire = () => sent[sent.push(attempt(open, sb, opts, silent)) - 1];
-  const waste = won => { info.wasted = sent.filter(x => x !== won && x.snap?.usage).map(x => x.snap); };
+  const wrote = s => Math.ceil((s.content ?? []).reduce((n, c) => n + (c.text ?? c.thinking ?? '').length, 0) / 4);
+  const waste = won => { info.wasted = sent.filter(x => x !== won && x.snap?.usage).map(x => ({ ...x.snap, usage: { ...x.snap.usage, output_tokens: Math.max(x.snap.usage.output_tokens ?? 0, wrote(x.snap)) } })); };
   try {
     for (let tries = 0; ; tries++) {
       const a = fire();

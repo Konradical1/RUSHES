@@ -1246,10 +1246,11 @@ const ingestCache = (async () => {
   const fake = scripts => {
     const log = { opened: [], aborted: [] };
     const open = (body, { signal }) => {
-      const k = log.opened.push(body) - 1, fns = [];
+      // the snapshot as the SDK keeps it: usage from message_start (output_tokens only at message_delta), the text growing with each delta
+      const k = log.opened.push(body) - 1, fns = [], snap = { model: 'claude-sonnet-5-5', usage: { input_tokens: 10, output_tokens: 1 }, content: [{ type: 'text', text: '' }] };
       const done = new Promise((res, rej) => {
         signal.addEventListener('abort', () => { log.aborted.push(k); rej(new Error('aborted')); });
-        for (const [ms, type] of scripts[k]) setTimeout(() => { if (signal.aborted) return; if (type === 'end') res({ copy: k }); else fns.forEach(f => f({ type }, type === 'message_start' ? { model: 'claude-sonnet-5-5', usage: { input_tokens: 10, output_tokens: 1 } } : undefined)); }, ms);
+        for (const [ms, type] of scripts[k]) setTimeout(() => { if (signal.aborted) return; if (type === 'content_block_delta') snap.content[0].text += 'x'.repeat(40); if (type === 'end') res({ copy: k }); else fns.forEach(f => f({ type }, snap)); }, ms);
       });
       return { on: (_, f) => fns.push(f), finalMessage: () => done };
     };
@@ -1261,9 +1262,9 @@ const ingestCache = (async () => {
   assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), info.hedged, f.log.aborted, 'parse' in f.log.opened[0].output_config.format, info.wasted], [{ copy: 1 }, true, [0], false, []], 'a loser aborted before it began read nothing we can count');
   f = fake([ok]); info = {};
   assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), info.hedged, info.first_token_ms < 60], [{ copy: 0 }, undefined, true]);
-  // a stalled attempt had begun, so what it read is handed back (info.wasted) to be paid
+  // a stalled attempt had begun, so what it read is handed back (info.wasted) to be paid, and what it wrote at 4 characters a token
   f = fake([stall, ok]); info = {};
-  assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), f.log.aborted, info.wasted.map(m => m.usage.input_tokens)], [{ copy: 1 }, [0], [10]]);
+  assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), f.log.aborted, info.wasted.map(m => [m.usage.input_tokens, m.usage.output_tokens])], [{ copy: 1 }, [0], [[10, 10]]]);
   f = fake([stall, stall]); info = {};
   assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), f.log.aborted, info.wasted.length], [{ copy: 'old' }, [0, 1], 2]);
   f = fake([[[5, 'message_start'], [100, 'content_block_delta'], [150, 'end']]]);

@@ -318,7 +318,17 @@ export async function cut(tl, dir, keep = () => false) {
 }
 
 // The cut's filters: at most 1080 x 1920, even sides, limited range, 30 frames a second (sdr: the HDR conversion's options for scale).
-const cutFilters = (sdr = '') => `scale='min(${W},iw)':'min(${H},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:out_range=tv${sdr},fps=${FPS},format=yuv420p`;
+// RUSHES_FPS_FIRST (on unless 0): the frames fps drops (half of a 60 fps clip) are dropped before the scale instead of after it, so they
+// are never scaled or converted. fps goes by timestamps alone and scale keeps them, so the same frames (test.mjs). Under 30 frames a second
+// fps repeats frames instead, and each copy is then scaled again, so a clip read from its source (whose probe gives its average rate) of
+// 30 or fewer (or none known) keeps the old order. A piece is cut with no probe (one cost about 30 ms here), so fps goes first: CPU of one
+// 4K HLG cut 14-29% less at 60 fps, the same at 30, 6% more at 24 (README, "Speed switches").
+export const cutFilters = (sdr = '', rate = Infinity) => {
+  const scale = `scale='min(${W},iw)':'min(${H},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:out_range=tv${sdr}`;
+  return process.env.RUSHES_FPS_FIRST !== '0' && rate > FPS ? `fps=${FPS},${scale},format=yuv420p` : `${scale},fps=${FPS},format=yuv420p`;
+};
+// A probed video stream's average frame rate (0 when it has none).
+const rateOf = v => { const [a, b] = String(v?.avg_frame_rate).split('/').map(Number); return a / b || 0; };
 // The size cutFilters gives a w x h picture (upright), by ffmpeg's own rounding (scale's force_original_aspect_ratio=decrease with
 // force_divisible_by=2), so a shot read from its source is laid out, and its faces placed, exactly as its piece would be.
 const rescale = (a, b, c) => Math.round((a * b) / c);
@@ -338,7 +348,7 @@ export async function direct(s, keep = () => false, see = probe) {
   if (!v?.width || !v.height || (v.sample_aspect_ratio && !['1:1', '0:1', 'N/A'].includes(v.sample_aspect_ratio))) return false;
   const turned = Math.abs(Number(v.side_data_list?.find(d => d.rotation != null)?.rotation ?? v.tags?.rotate ?? 0)) % 180 === 90;
   [s.w, s.h] = cutSize(turned ? v.height : v.width, turned ? v.width : v.height);
-  s.direct = { take };
+  s.direct = { take, rate: rateOf(v) };
   s.len = take; // how long the picture lasts
   s.hasAudio = p.streams.some(x => x.codec_type === 'audio');
   s.bytes = 0;
@@ -347,7 +357,7 @@ export async function direct(s, keep = () => false, see = probe) {
 }
 // A shot's video as ffmpeg inputs, and what its chain starts with: its piece, or its window of the source and the cut's filters.
 const inputOf = s => (s.direct ? ['-ss', s.start.toFixed(3), '-t', s.direct.take.toFixed(3), '-i', s.src] : ['-i', s.piece]);
-const headOf = s => (s.direct ? `${cutFilters()},` : '');
+const headOf = s => (s.direct ? `${cutFilters('', s.direct.rate)},` : '');
 
 // One shot's piece, as the phone would cut it.
 async function cutShot(s, i, dir, venc = encoder()) {
@@ -697,7 +707,7 @@ const PIN = ',setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:r
 // through as before, and so does an untagged one, which players take for BT.709 at these sizes (scale would read it as BT.601); an HDR
 // clip's piece is BT.709 already.
 const foreign = s => !s.hdr && !!s.matrix && !['bt709', 'unknown'].includes(s.matrix);
-const to709 = s => (s.direct ? `${cutFilters(':out_color_matrix=bt709')},` : 'scale=out_color_matrix=bt709:out_range=tv,');
+const to709 = s => (s.direct ? `${cutFilters(':out_color_matrix=bt709', s.direct.rate)},` : 'scale=out_color_matrix=bt709:out_range=tv,');
 export function pictureGraph(tl, look, { layers, pics, cards, tints }, { a = 0, b = tl.shots.length, from = 0, to = Infinity, pin = false, sound = false } = {}) {
   const sec = x => x.toFixed(3), tag = pin ? PIN : '', part = to < Infinity;
   const inputs = [], graph = [], audio = [];

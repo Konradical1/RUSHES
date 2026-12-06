@@ -279,6 +279,7 @@ test('handleJob gives the engine the person\'s own notes folder, keeps the day\'
   const fake = fakeRun(engine);
   const run = async (cmd, args, opts) => {
     if (cmd === process.execPath) {
+      assert.equal(opts.env.RUSHES_INGEST_CACHE, '0'); // no frames kept on the worker unless RUSHES_INGEST_CACHE=1 is set there
       await writeFile(path.join(opts.env.RUSHES_NOTES, 'today.json'), '{}');
       await mkdir(path.join(opts.env.RUSHES_NOTES, 'today-ingest')); await writeFile(path.join(opts.env.RUSHES_NOTES, 'today-ingest', 'x-0.jpg'), 'jpg');
     }

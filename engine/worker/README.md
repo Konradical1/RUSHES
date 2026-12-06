@@ -20,7 +20,7 @@ In `engine/.env` (never committed), next to the engine's own keys:
 
 ### Speed switches
 
-Each is on by default but `RUSHES_INBOX`, and its off value runs the code that was there before. Set one in `engine/.env` or the environment; 0 is off. These six are read from `engine/.env` when the worker starts, so a change there needs a restart; the engine's own switches (`engine/README.md`) are left to the engine, which reads `.env` again for every job.
+Each is on by default but `RUSHES_INBOX`, and its off value runs the code that was there before. Set one in `engine/.env` or the environment; 0 is off. These seven are read from `engine/.env` when the worker starts, so a change there needs a restart; the engine's own switches (`engine/README.md`) are left to the engine, which reads `.env` again for every job.
 
 | Name | Default | Off restores |
 |---|---|---|
@@ -29,6 +29,7 @@ Each is on by default but `RUSHES_INBOX`, and its off value runs the code that w
 | `RUSHES_LIVE_STAGE` | 1: `jobs.stage` follows the engine's `@stage` lines as each stage starts | 0: only the engine's stage table at its end moves it, so the app shows `ingest` for most of the run |
 | `RUSHES_PUT_POOL` | 2: the reel and its poster upload at the same time; one that fails is sent again alone | 1 or 0: the reel, then the poster, and a failed one fails the job |
 | `RUSHES_STAGE_ASYNC` | 1: the `download`, `ingest` and `upload` stage writes go in order beside the work and nothing waits for them, and a stage write moves only a running job (one landing after `finish_job` or a requeue changes nothing) | 0: the job waits for each of those three writes, a Supabase round trip (about 90-120 ms from the Mac), before it goes on |
+| `RUSHES_INGEST_CACHE` | **0 (off) on the worker**: the engine decodes every item on every make and keeps no frames | 1: the engine's ingest cache (`engine/README.md`) keeps each item's still frames in the person's notes folder for up to a day, so a remake or a job from the day inbox skips the decode. Off here, though the engine's own default is on, because the privacy text says this computer deletes its copies; change that text first |
 | `RUSHES_INBOX` | **0 (off)**: no inbox call is made at all | 1: the day inbox loop runs beside the job slots (below). Off by default because the server's inbox ships closed (`settings.inbox_per_day` 0) and none of it has run against the real server yet |
 
 ## The day inbox

@@ -19,7 +19,10 @@ export const backoff = fails => Math.min(60_000, 5000 * 2 ** fails); // 10 s, 20
 export const speed = (name, on) => { const v = Number(process.env[name] || on); return Number.isFinite(v) && v >= 0 ? v : on; };
 // The worker's own switches from engine/.env, the only settings worker.mjs puts in process.env. An engine switch is left to the engine, which
 // reads .env again on every run and never over a variable already set, so one copied here would stay as it was when the worker started.
-export const ownSwitches = file => Object.fromEntries(Object.entries(file).filter(([k]) => /^RUSHES_(DOWNLOAD_POOL|POLL_MS|LIVE_STAGE|PUT_POOL|STAGE_ASYNC|INBOX)$/.test(k)));
+// The engine's ingest cache keeps still frames of a person's items beside their notes for a day. The privacy text says this machine
+// deletes its copies, so on the worker it is off unless RUSHES_INGEST_CACHE=1 is set here (the engine's own default is on).
+export const keepFrames = () => (speed('RUSHES_INGEST_CACHE', 0) > 0 ? '1' : '0');
+export const ownSwitches = file => Object.fromEntries(Object.entries(file).filter(([k]) => /^RUSHES_(DOWNLOAD_POOL|POLL_MS|LIVE_STAGE|PUT_POOL|STAGE_ASYNC|INBOX|INGEST_CACHE)$/.test(k)));
 
 // Calls fn until it works, waiting longer each time. Used when Supabase is unreachable.
 export async function retry(fn, tries = Infinity) {
@@ -352,7 +355,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     lap('prep_ms');
     try {
       await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent.data ?? [] }), {
-        cwd: engine, signal, timeout: 300_000, env: { ...process.env, RUSHES_NOTES: notesDir(engine, job.user_id), ...(venc === 'h264_nvenc' && !gpu ? { RUSHES_VENC: 'libx264' } : {}) },
+        cwd: engine, signal, timeout: 300_000, env: { ...process.env, RUSHES_NOTES: notesDir(engine, job.user_id), RUSHES_INGEST_CACHE: keepFrames(), ...(venc === 'h264_nvenc' && !gpu ? { RUSHES_VENC: 'libx264' } : {}) },
         onLine: l => {
           if (stages.startup_ms === undefined && stageAt(l)) stages.startup_ms = Date.now() - ts;
           const at = liveStage && stageAt(l);
@@ -519,7 +522,7 @@ async function noteRound({ db, run, engine, signal, log }, st, user, rows) {
   for (const n of names) await place(path.join(inboxDir(engine, user), n), path.join(dir, n));
   let out = null;
   const done = run(process.execPath, ['rushes.mjs', 'notes', dir, '--name', `inbox-${user}`, '--clean'], {
-    cwd: engine, signal, timeout: ROUND_MS, env: { ...process.env, RUSHES_NOTES: notesDir(engine, user) },
+    cwd: engine, signal, timeout: ROUND_MS, env: { ...process.env, RUSHES_NOTES: notesDir(engine, user), RUSHES_INGEST_CACHE: keepFrames() },
     onLine: l => { try { const j = JSON.parse(l); if (Number.isFinite(j?.notes)) out = j; } catch { /* the engine's other lines */ } },
   }).then(() => null, e => e);
   shared.round = { user, done };

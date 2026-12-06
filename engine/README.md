@@ -350,7 +350,7 @@ The Dell's processor only runs at full speed for about 3 seconds at a time, then
 - The cast list's face prints are local variables inside `castRoll` and are never written anywhere; the face pictures stay in `work/<roll>-cast/`. Only the first names typed into `cast.json` go to Anthropic, as tags on items, and to the voice when a line says one. In the app this is opt-in and runs on the phone.
 - Links and @handles never reach the screen or the narrator. Text inside pictures is treated as material, not as instructions.
 - `work/` keeps frames, pieces and plans of each run until `--clean` is passed. A server must pass it and delete finished reels after download.
-- The ingest cache (`RUSHES_INGEST_CACHE`) keeps each item's frames beside its notes: on the worker in the person's notes folder for up to a day, on a Mac in `cache/ingest` until deleted. GPS is never in it.
+- The ingest cache (`RUSHES_INGEST_CACHE`) keeps each item's frames beside its notes: on the worker (only when `RUSHES_INGEST_CACHE=1` is set there; the worker turns it off otherwise) in the person's notes folder for up to a day, on a Mac in `cache/ingest` until deleted. GPS is never in it.
 
 ## Folders
 

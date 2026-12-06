@@ -13,6 +13,7 @@ Logins, every row, the access rules, and two Edge Functions. The contract is [th
 | `functions/account` | Keeps the Sign in with Apple token; deletes an account and its media |
 | `functions/_shared/s3.ts` | Presign, list and delete on the media bucket |
 | `tests/rls.test.mjs` | The access rules, the limits and the job queue, run against the real migration in an in-process Postgres |
+| `tests/inbox-contract.test.mjs` | The day inbox's three sides together: the phone's `make.ts`, `functions/media` and the worker's inbox loop and job, against the same Postgres (only the Supabase client, the bucket, Photos and the engine are stand-ins) |
 | `seed-test-users.mjs` | Three test accounts: a and b are friends, c is a stranger |
 
 ## Check

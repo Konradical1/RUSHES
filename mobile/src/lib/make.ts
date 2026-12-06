@@ -1,15 +1,19 @@
 // Making a reel: read the reel's items from the roll through the app's Photos module (iCloud included), create the job,
 // upload every item to its presigned URL, queue it, then poll every 2 s until the Dell worker has finished it (with
-// PIPELINE_UPLOADS the job is opened at the tap and each item goes as soon as it is read). The
+// PIPELINE_UPLOADS the job is opened at the tap and each item goes as soon as it is read; with PREPARE_DAY what the day
+// inbox already holds is not sent again). The
 // server enforces every limit; this only stays inside them. Once the job exists, the phone's report of what became of
 // each item it considered goes to jobs.phone, whether the make worked or not.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, File, Paths } from 'expo-file-system';
 import { AppState } from 'react-native';
 
 import Photos from '../../modules/photos';
 import type { Job, RollItem } from '@/data/types';
-import { DAY_ITEMS, LONG_CLIP_KBPS, LONG_CLIP_S, LONG_CLIP_SIZE, pickItems, PIPELINE_UPLOADS, PREPARE_EARLY, QUICK_FIRST } from './rules';
-import { entry, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, repick, why, type ReportItem } from './sending';
+import { DAY_ITEMS, LONG_CLIP_KBPS, LONG_CLIP_S, LONG_CLIP_SIZE, pickItems, PIPELINE_UPLOADS, PREPARE_DAY, PREPARE_EARLY, QUICK_FIRST } from './rules';
+import {
+  clientKey, dayPlan, entry, fromInbox, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, repick, why, type Ledger, type ReportItem,
+} from './sending';
 import { call, supabase } from './supabase';
 
 const MAX_BYTES = 150 * 1024 * 1024; // the media function signs nothing bigger
@@ -75,6 +79,7 @@ type Got = Awaited<ReturnType<typeof prepare>>;
 
 /** Empties the cache folder the items are got ready in: what a make the app was killed in left behind. */
 function wipe() {
+  if (passing) return; // the day inbox's file is in it: the next wipe then
   try {
     new Directory(Paths.cache, 'rushes-send').delete();
   } catch {
@@ -111,6 +116,7 @@ async function lane(e: Early) {
  */
 export function prepareEarly(items: RollItem[]) {
   if (!PREPARE_EARLY || making) return;
+  if (PREPARE_DAY) items = items.filter((i) => !fromInbox(ledger?.items, i)); // the make points those at the day inbox
   if (!early) {
     wipe();
     early = { got: new Map(), line: [], lanes: 0 };
@@ -133,6 +139,99 @@ export function dropEarly() {
   if (!early) return;
   for (const p of early.got.values()) p.then(discard, () => {});
   early = null;
+}
+
+// PREPARE_DAY: the day inbox. What this phone sent before the tap (sending.ts Ledger), kept in AsyncStorage; null until
+// the first pass of this launch has read it, and then a make sends everything as before.
+const LEDGER = 'rushes.inbox.v1';
+let ledger: Ledger | null = null;
+let passing = false; // a pass is running: its file may be in the cache folder
+let again: Parameters<typeof pass> | null = null;
+let passes = Promise.resolve();
+
+/**
+ * With the yes to send as you go: sends today's picked photos and short clips to the day inbox ahead of the tap, one at
+ * a time on the background upload session, so the worker has them, and their notes, before the make; and drops on the
+ * server what was taken out of the roll or edited since it went. `roll` and `picked` are the store's; `since` is the
+ * start of today. Called when the roll changes and when the app comes to the front; a call during a pass runs once
+ * after it, with the latest roll. It yields to the style screen and to a make (the same exports, the same folder),
+ * leaves what is only in iCloud for the tap, and stops at any no (the inbox is off, a yes is missing) or lost
+ * connection. Nothing here fails a make or shows an error. Resolves when the passes are over.
+ */
+export function sendDay(uid: string, roll: RollItem[], picked: RollItem[], since: number): Promise<void> {
+  if (!PREPARE_DAY) return passes;
+  again = [uid, roll, picked, since];
+  if (passing) return passes;
+  passing = true;
+  return (passes = (async () => {
+    for (let a: Parameters<typeof pass> | null = again; a; a = again) {
+      again = null;
+      await pass(...a).catch(() => {});
+    }
+    passing = false;
+  })());
+}
+
+async function pass(uid: string, roll: RollItem[], picked: RollItem[], since: number) {
+  if (!roll.length) return; // not read yet, or no access: not a reason to drop everything
+  if (ledger?.uid !== uid) {
+    const saved: Ledger | null = JSON.parse((await AsyncStorage.getItem(LEDGER).catch(() => null)) ?? 'null');
+    ledger = saved?.uid === uid ? saved : { uid, items: {} };
+  }
+  const l = ledger;
+  const save = () => (ledger === l ? AsyncStorage.setItem(LEDGER, JSON.stringify(l)).catch(() => {}) : undefined); // not once stopDay
+  const { drop, send } = dayPlan(l.items, roll, picked, since, LONG_CLIP_S);
+  if (drop.length) {
+    const ids = drop.flatMap((id) => l.items[id].id ?? []);
+    const { error } = ids.length ? await supabase.rpc('inbox_drop', { ids }) : { error: null };
+    if (!error) {
+      for (const id of drop) delete l.items[id];
+      await save();
+    }
+  }
+  if (!send.length || making || early || AppState.currentState !== 'active') return;
+  // Every inbox call checks the switch and both yeses before its item, so a key that cannot be one answers bad_item only
+  // when the inbox is open to this person: one call, instead of an export, to hear that it is not.
+  const probe = await supabase.rpc('inbox_sign', { client_key: '', kind: 'photo', ext: 'jpg', bytes: 1, taken_at: new Date().toISOString() });
+  if (probe.error?.message !== 'bad_item') return;
+  for (const item of quickFirst(send)) {
+    if (making || early || ledger !== l || AppState.currentState !== 'active') break;
+    const got = await prepare(item, MAX_BYTES, false);
+    if (!got.ready) continue; // only in iCloud, or Photos could not hand it over: the tap gets it as before
+    const key = clientKey(item);
+    try {
+      const r = await call<{ id: string; status: string; url?: string; headers?: Record<string, string> }>('media/inbox-url', {
+        client_key: key, kind: item.kind, ext: got.ready.ext, bytes: got.ready.file.size, taken_at: new Date(item.at).toISOString(),
+      });
+      l.items[item.id] = { key, id: r.id, state: r.url ? 'signed' : 'sent' }; // no url: the server has it already
+      await save();
+      if (r.url) {
+        const res = await got.ready.file.upload(r.url, { httpMethod: 'PUT', headers: r.headers, sessionType: 'background' });
+        if (res.status >= 200 && res.status < 300) {
+          l.items[item.id].state = 'sent';
+          await save();
+        }
+      }
+    } catch (e) {
+      if (!refused(e)) break; // no connection: the next pass tries again
+      l.items[item.id] = { key, id: null, state: 'no' }; // refused (inbox_full, daily_cap, ...): it goes at the tap
+      await save();
+    } finally {
+      discard(got);
+    }
+  }
+}
+
+/** The yes to send as you go was taken back: what went is dropped on the server, and this phone forgets it. */
+export function stopDay() {
+  ledger = null;
+  AsyncStorage.removeItem(LEDGER).catch(() => {});
+  supabase.rpc('inbox_drop', { ids: null }).then(() => {}, () => {});
+}
+
+/** The style screen opened, with the yes to send as you go: the worker writes this person's notes first. */
+export function noteNow() {
+  if (PREPARE_DAY) supabase.rpc('inbox_note_now').then(() => {}, () => {});
 }
 
 type Update = (job: Job) => void;
@@ -230,6 +329,26 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     await active();
     if (!fallback) await put(r, signed);
   };
+  // PREPARE_DAY: items the day inbox holds (sent before the tap, unchanged since), by roll id. Once the job is open,
+  // use_inbox points the ones the server has at its copy; those are not got ready or sent here. Each waits for that
+  // answer and goes as before if it is not among them; a no from use_inbox, and they all do.
+  const refs = new Map(PREPARE_DAY && plan ? items.flatMap((i) => {
+    const inbox = fromInbox(ledger?.items, i);
+    return inbox ? [[i.id, { n: plan.n.get(i.id)!, inbox }] as const] : [];
+  }) : []);
+  let inboxWhy: string | null = null;
+  const inboxed: Promise<number[]> = refs.size
+    ? opening.then(async (id) => {
+        if (!id) return [];
+        const { data, error } = await supabase.rpc('use_inbox', { job: id, refs: [...refs.values()] });
+        if (error) throw error;
+        return data as number[];
+      }).catch((e) => {
+        inboxWhy = why(e);
+        return [];
+      })
+    : Promise.resolve([]);
+  const taken: RollItem[] = []; // what came from the inbox
 
   try {
     // Pick, read, and pick again from what is left to stand in for anything skipped, until there are enough. Only the
@@ -241,52 +360,58 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     // ponytail: once one item could not come off iCloud (offline or too slow), the rest of this make stays off the
     // network, so a bad connection costs one stall and not one per item.
     let network = true;
+    const one = async (item: RollItem) => {
+      const ref = refs.get(item.id);
+      if (ref && (await inboxed).includes(ref.n) && !fallback) {
+        taken.push(item);
+        set({ sent: job.sent + 1, ready: { done: ready.length + taken.length, of: max } });
+        return;
+      }
+      const before = away;
+      // Got ready on the style screen: taken as it came out, unless it failed (the app was left mid-export, say) or did
+      // not come off iCloud (offline then): asked for again here, with this make's network and retry, as with no early start.
+      // One got ready for an empty job that is bigger than the room left now is exported again to fit, as it would have been.
+      let got = (await pre?.get(item.id)?.catch(() => null)) ?? null;
+      pre?.delete(item.id);
+      if (got?.entry.outcome === 'failed' || got?.entry.outcome === 'cloud') got = null;
+      if (got?.ready && got.ready.file.size > left) {
+        discard(got);
+        got = null;
+      }
+      if (got) reused++;
+      else got = await prepare(item, left, network);
+      if (!got.ready && away !== before && (got.entry.outcome === 'failed' || got.entry.outcome === 'cloud')) {
+        await active();
+        got = await prepare(item, left, network);
+      }
+      // Several are got ready at once, each told the room there was when it began: one that no longer fits is left out.
+      if (got.ready && got.ready.file.size > left) {
+        got.ready.file.delete();
+        got = { entry: { ...got.entry, outcome: 'big' } };
+      }
+      considered.push(got.entry);
+      const { outcome } = got.entry;
+      if (outcome === 'cloud') network = false;
+      if (outcome === 'cloud' || outcome === 'big' || outcome === 'failed') {
+        set({ skipped: { ...job.skipped, [outcome]: (job.skipped[outcome] ?? 0) + 1 } });
+      }
+      if (got.ready) {
+        ready.push(got.ready);
+        left -= got.ready.file.size;
+        set({ ready: { done: ready.length + taken.length, of: max } });
+        if (plan) sending.push(sendNow(got.ready)); // not waited for: the next export starts at once
+      }
+    };
     while (ready.length < max && pool.length) {
       const batch = pickItems(pool, max - ready.length);
       pool = pool.filter((i) => !batch.includes(i));
-      set({ ready: { done: ready.length, of: max } });
-      const one = async (item: RollItem) => {
-        const before = away;
-        // Got ready on the style screen: taken as it came out, unless it failed (the app was left mid-export, say) or did
-        // not come off iCloud (offline then): asked for again here, with this make's network and retry, as with no early start.
-        // One got ready for an empty job that is bigger than the room left now is exported again to fit, as it would have been.
-        let got = (await pre?.get(item.id)?.catch(() => null)) ?? null;
-        pre?.delete(item.id);
-        if (got?.entry.outcome === 'failed' || got?.entry.outcome === 'cloud') got = null;
-        if (got?.ready && got.ready.file.size > left) {
-          discard(got);
-          got = null;
-        }
-        if (got) reused++;
-        else got = await prepare(item, left, network);
-        if (!got.ready && away !== before && (got.entry.outcome === 'failed' || got.entry.outcome === 'cloud')) {
-          await active();
-          got = await prepare(item, left, network);
-        }
-        // Several are got ready at once, each told the room there was when it began: one that no longer fits is left out.
-        if (got.ready && got.ready.file.size > left) {
-          got.ready.file.delete();
-          got = { entry: { ...got.entry, outcome: 'big' } };
-        }
-        considered.push(got.entry);
-        const { outcome } = got.entry;
-        if (outcome === 'cloud') network = false;
-        if (outcome === 'cloud' || outcome === 'big' || outcome === 'failed') {
-          set({ skipped: { ...job.skipped, [outcome]: (job.skipped[outcome] ?? 0) + 1 } });
-        }
-        if (got.ready) {
-          ready.push(got.ready);
-          left -= got.ready.file.size;
-          set({ ready: { done: ready.length, of: max } });
-          if (plan) sending.push(sendNow(got.ready)); // not waited for: the next export starts at once
-        }
-      };
+      set({ ready: { done: ready.length + taken.length, of: max } });
       const line = QUICK_FIRST ? quickFirst(batch) : [...batch];
       await Promise.all(Array.from({ length: PREPARING }, async () => {
         for (let item = line.shift(); item; item = line.shift()) await one(item);
       }));
     }
-    if (!ready.length) {
+    if (!ready.length && !taken.length) {
       // A job opened for nothing is sealed empty, which cancels it: it holds no estimate against the daily cap.
       opening.then((id) => {
         if (id) supabase.rpc('seal_job', { job: id }).then(() => {}, () => {});
@@ -302,6 +427,11 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     // The job opened at the tap, or one created now from what is ready (the old way, also whenever the opened one
     // drew a no). Its items numbered in the order they were taken.
     const create = async () => {
+      // What the day inbox gave the opened job has no file here: got ready now, as with no inbox (`fallback` is set).
+      if (taken.length) {
+        for (const item of taken.splice(0)) await one(item);
+        ready.sort((a, b) => a.item.at - b.item.at);
+      }
       if (plan) { // what went to the opened job goes again: create_job cancels that one
         for (const r of ready) r.entry.upload_ms = null;
         set({ sent: 0 });
@@ -326,9 +456,9 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     const deliver = async (opened: string | null) => {
       if (opened) for (const r of ready) r.n = plan!.n.get(r.item.id);
       const id = opened ?? (await create());
-      set({ id, total: ready.length });
+      set({ id, total: ready.length + taken.length });
       let problem = '';
-      for (let idle = 0; job.sent < ready.length; ) {
+      for (let idle = 0; job.sent < ready.length + taken.length; ) {
         if (idle === 2) throw new Error(`${problem} Try again.`);
         await active();
         const before = job.sent;
@@ -393,7 +523,8 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     // Best effort: a report that does not arrive never fails the make.
     if (job.id) {
       const away = { count: gone.count, ms: gone.ms + (gone.since ? Date.now() - gone.since : 0) };
-      const facts = { piped: !!plan && !fallback, fallback, early: reused, created_ms: createdMs, first_upload_ms: firstUploadMs, away };
+      const inbox = refs.size ? { inbox: { asked: refs.size, took: taken.length, why: inboxWhy } } : {};
+      const facts = { piped: !!plan && !fallback, fallback, early: reused, created_ms: createdMs, first_upload_ms: firstUploadMs, away, ...inbox };
       const report = phoneReport(Photos.app, Date.now() - started, failure, considered, facts);
       supabase.rpc('job_phone_report', { job: job.id, report }).then(() => {}, () => {});
     }

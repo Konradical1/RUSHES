@@ -47,6 +47,18 @@ export const PIPELINE_UPLOADS = true;
 export const PREPARE_EARLY = true;
 
 /**
+ * The day inbox, for people who said yes to "send as you go" (Profile; profile_private.prepare_at): while the app is in
+ * front, today's picked photos and clips up to LONG_CLIP_S (no screenshots or screen recordings, nothing only in iCloud)
+ * go to the server one by one, so the worker has them and their notes before the tap (make.ts sendDay). At the tap a
+ * daily reel or a remake points those items at what the server holds (use_inbox, after open_job, so it needs
+ * PIPELINE_UPLOADS) and sends only the rest; anything refused, unsure or changed since goes as before. Taken out of the
+ * roll or edited, an item is dropped on the server; one only fallen out of the pick stays till the server deletes it
+ * after its day, so it is there again if it comes back. The server ships with the inbox off (settings.inbox_per_day 0)
+ * and every no from it is silent. false: no toggle, nothing sent before the tap, the make as before.
+ */
+export const PREPARE_DAY = false;
+
+/**
  * The making screen shows the stage the server is on once it reports one past ingest (describe, story, voice, cut,
  * render: the worker now sets each as it starts), so a slow script holds it on writing instead of the estimate walking
  * on to cutting. While the stage says ingest (an older worker says so for its whole run) the time estimate paces it as

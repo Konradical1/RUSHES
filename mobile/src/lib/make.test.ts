@@ -1,5 +1,5 @@
-// node --test src/lib/: make() itself, run against fakes of what it imports (Photos, the file system, AppState and the
-// backend), so the make's flow with PREPARE_EARLY and PIPELINE_UPLOADS on is checked offline.
+// node --test src/lib/: make() itself, run against fakes of what it imports (Photos, the file system, AppState, storage
+// and the backend), so the make's flow with PREPARE_EARLY, PIPELINE_UPLOADS and PREPARE_DAY on is checked offline.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
@@ -9,6 +9,9 @@ const FAKES: Record<string, string> = {
   'expo-file-system': 'export const { File, Directory, Paths } = globalThis.fake;',
   '../../modules/photos': 'export default globalThis.fake.Photos;',
   './supabase': 'export const { call, supabase } = globalThis.fake;',
+  '@react-native-async-storage/async-storage': 'export default globalThis.fake.AsyncStorage;',
+  // The rules as they are, but with the day inbox on (it ships off): with no ledger the make must be what it was.
+  './rules': `export * from '${new URL('./rules.ts', import.meta.url).href}'; export const PREPARE_DAY = true;`,
 };
 registerHooks({
   resolve: (spec, ctx, next) =>
@@ -64,29 +67,49 @@ const Photos = {
     return { uri, ext: 'mov', bytes, w: 1080, h: 1920, seconds: 10, ms: 1, preset: 'p' };
   },
 };
+// The day inbox: whether it is open to this person, what use_inbox answers, and what was dropped and reported.
+type Ref = { n: number; inbox: string };
+let inbox: { open: boolean; take: (refs: Ref[]) => { data?: number[] | null; error?: { message: string } } };
+const dropped: unknown[] = [];
+const reports: { inbox?: unknown; fallback?: string | null }[] = [];
 const supabase = {
-  rpc: async (name: string, args: { items?: unknown[] }) => {
+  rpc: async (name: string, args: { items?: unknown[]; refs?: Ref[]; ids?: unknown; report?: never }) => {
     rpcs.push(name);
     if (name === 'open_job') return { data: { id: 'opened' }, error: null };
     if (name === 'create_job') return (created = args.items!), { data: { id: 'created' }, error: null };
+    // The probe: the switch and both yeses are checked before the (impossible) key.
+    if (name === 'inbox_sign') return { data: null, error: { message: inbox.open ? 'bad_item' : 'inbox_off' } };
+    if (name === 'use_inbox') return { data: null, error: null, ...inbox.take(args.refs!) };
+    if (name === 'inbox_drop') dropped.push(args.ids);
+    if (name === 'job_phone_report') reports.push(args.report!);
     return { data: null, error: null };
   },
 };
 let sign: () => void; // throws to answer POST /media/upload-url with an error
-const call = async (route: string, body: { job_id: string; n: number }) =>
-  route === 'media/upload-url' ? (sign(), { url: `${body.job_id}/${body.n}`, headers: {} }) : { urls: created.map((_, i) => ({ n: i + 1, url: `created/${i + 1}`, headers: {} })) };
-Object.assign(globalThis, { __DEV__: false, fake: { AppState, File, Directory: class { delete() {} }, Paths: { cache: '/cache' }, Photos, supabase, call } });
+const call = async (route: string, body: { job_id: string; n: number; client_key: string }) =>
+  route === 'media/inbox-url' ? { id: `row-${body.client_key}`, status: 'signed', url: `inbox/${body.client_key}`, headers: {} }
+  : route === 'media/upload-url' ? (sign(), { url: `${body.job_id}/${body.n}`, headers: {} })
+  : { urls: created.map((_, i) => ({ n: i + 1, url: `created/${i + 1}`, headers: {} })) };
+const stored = new Map<string, string>();
+const AsyncStorage = {
+  getItem: async (k: string) => stored.get(k) ?? null,
+  setItem: async (k: string, v: string) => void stored.set(k, v),
+  removeItem: async (k: string) => void stored.delete(k),
+};
+Object.assign(globalThis, { __DEV__: false, fake: { AppState, File, Directory: class { delete() {} }, Paths: { cache: '/cache' }, Photos, supabase, call, AsyncStorage } });
 
-const { make, prepareEarly } = await import('./make.ts');
+const { make, prepareEarly, sendDay, stopDay } = await import('./make.ts');
 
 const clips = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${i + 1}`, uri: '', kind: 'video' as const, at: 1000 * (i + 1), duration: 1000 * (i + 1) }));
 const run = (items: ReturnType<typeof clips>) => make('daily', 'auto', items, '2026-12-05', () => {}, () => true);
 const reset = () => {
+  stopDay(); // this phone has sent nothing early
   files.clear();
-  exports.length = puts.length = rpcs.length = 0;
+  exports.length = puts.length = rpcs.length = dropped.length = reports.length = 0;
   created = [];
   exported = (_, max) => Math.min(30e6, max);
   sign = () => {};
+  inbox = { open: true, take: (refs) => ({ data: refs.map((r) => r.n) }) };
   AppState.currentState = 'active';
 };
 const offline = () => Object.assign(new Error('offline'), { code: 'download:-1009' });
@@ -151,4 +174,82 @@ test("one 'server' from the media function is asked again, not a reason to send 
   job = await run(items);
   assert.deepEqual([job.sent, puts.length, rpcs.includes('create_job')], [5, 5, true]);
   assert.ok(puts.every((p) => p.url.startsWith('created/')));
+});
+
+// The day inbox: clips sent while the app is open during the day, then the tap.
+const day = (items: ReturnType<typeof clips>, roll = items) => sendDay('u1', roll, items, 0);
+
+test('send as you go: the day\'s clips go to the inbox off the network; at the tap they are pointed at it, not got ready or sent again', async () => {
+  reset();
+  const items = clips(3);
+  await day(items);
+  assert.equal(puts.length, 3);
+  assert.ok(puts.every((p) => p.url.startsWith('inbox/')));
+  assert.ok(exports.every((e) => !e.network), 'nothing pulled from iCloud before the tap');
+  assert.equal(files.size, 0);
+
+  exports.length = puts.length = 0;
+  prepareEarly(items); // the style screen leaves what the inbox has to it
+  await sleep(20);
+  assert.equal(exports.length, 0);
+  const job = await run(items);
+  assert.deepEqual([job.sent, job.total, exports.length, puts.length], [3, 3, 0, 0]);
+  assert.ok(rpcs.includes('seal_job') && !rpcs.includes('create_job'));
+  assert.deepEqual(reports[0].inbox, { asked: 3, took: 3, why: null });
+});
+
+test('the inbox off (as shipped): one call each time the app opens, nothing got ready, nothing sent, the make as before', async () => {
+  reset();
+  inbox.open = false;
+  const items = clips(3);
+  await day(items);
+  assert.deepEqual([exports.length, puts.length, rpcs.filter((r) => r === 'inbox_sign').length], [0, 0, 1]);
+  const job = await run(items);
+  assert.deepEqual([job.sent, puts.length, rpcs.includes('use_inbox')], [3, 3, false]);
+  assert.equal(reports[0].inbox, undefined);
+});
+
+test('what use_inbox does not take goes as before; a no from it sends them all', async () => {
+  reset();
+  const items = clips(3);
+  await day(items);
+  puts.length = 0;
+  inbox.take = (refs) => ({ data: refs.slice(0, 2).map((r) => r.n) }); // the worker has not found the third yet
+  let job = await run(items);
+  assert.deepEqual([job.sent, job.total, puts.map((p) => p.url)], [3, 3, ['opened/3']]);
+  assert.deepEqual(reports[0].inbox, { asked: 3, took: 2, why: null });
+
+  puts.length = reports.length = 0;
+  inbox.take = () => ({ error: { message: 'inbox_off' } });
+  job = await run(items);
+  assert.deepEqual([job.sent, puts.length], [3, 3]);
+  assert.deepEqual(reports[0].inbox, { asked: 3, took: 0, why: 'inbox_off' });
+});
+
+test('the opened job drawing a no after the inbox gave it items: those are got ready and the whole make goes the old way', async () => {
+  reset();
+  const items = clips(3);
+  await day(items);
+  puts.length = 0;
+  inbox.take = (refs) => ({ data: refs.slice(0, 2).map((r) => r.n) });
+  sign = () => {
+    throw new Error('job_too_big');
+  };
+  const job = await run(items);
+  assert.equal(created.length, 3);
+  assert.deepEqual([job.sent, job.total, puts.map((p) => p.url).sort()], [3, 3, ['created/1', 'created/2', 'created/3']]);
+  assert.deepEqual([reports[0].fallback, reports[0].inbox], ['sign:job_too_big', { asked: 3, took: 0, why: null }]);
+  assert.equal(files.size, 0);
+});
+
+test('an item taken out of the roll is dropped on the server; one that only left the pick stays', async () => {
+  reset();
+  const items = clips(3);
+  await day(items);
+  await day([items[0]], items.slice(0, 2)); // c3 taken out; c2 still in the roll but no longer picked
+  assert.equal(dropped.length, 1);
+  assert.deepEqual((dropped[0] as string[]).length, 1);
+  const job = await run(items.slice(0, 2));
+  assert.deepEqual(reports[0].inbox, { asked: 2, took: 2, why: null });
+  assert.equal(job.sent, 2);
 });

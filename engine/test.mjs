@@ -15,7 +15,7 @@ import { observed, placeCard } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict, duplicates, looksApart, bigFrames } from './lib/ingest.mjs';
 import { pickBed, soundFile } from './lib/sounds.mjs';
 import { planPace, pace, REEL } from './lib/pace.mjs';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -1131,6 +1131,12 @@ const ingestCache = (async () => {
   delete process.env.RUSHES_INGEST_CACHE;
   assert.deepEqual([off.cached, existsSync(kept), existsSync(gone)], [0, true, false], 'off: a whole entry is not read, a missing one not written');
   assert.deepEqual(await seen(off), await seen(warm));
+  // a clip whose senses fell back (here its sound copy cannot be written, so the pass fails) is not kept: the next make decodes it again,
+  // and gets its marks; fresh (--fresh) reads nothing
+  const cache2 = path.join(top, 'cache2'), sore = path.join(top, 'sore'), clipOf = r => r.items.find(i => i.kind === 'video');
+  const fell = await ingest(roll, sore, { cache: cache2, probed: its => mkdirSync(path.join(sore, 'frames', `${its.find(i => i.kind === 'video').id}.wav`)) });
+  const healed = await ingest(roll, path.join(top, 'healed'), { cache: cache2 }), fresh = await ingest(roll, path.join(top, 'fresh'), { cache: cache2, fresh: true });
+  assert.deepEqual([clipOf(fell).marks, healed.cached, !!clipOf(healed).marks, fresh.cached], [null, 2, true, 0]);
   // `rushes.mjs notes`: ingest and describe only, one JSON line; with every note cached it pays nothing (no key to pay with), and on the
   // worker (RUSHES_NOTES) the ingest cache goes in the person's notes folder
   const photos = path.join(top, 'photos'), notesDir = path.join(top, 'notes');

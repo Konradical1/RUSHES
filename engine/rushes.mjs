@@ -155,7 +155,7 @@ const pipe = process.env.RUSHES_PIPELINE !== '0' && WARM() && cmd !== 'cast' ? {
 const t = timer();
 console.log('@stage ingest'); // one line as each stage starts: the worker shows it as the job's progress
 // The ingest cache (RUSHES_INGEST_CACHE, lib/ingest.mjs) sits in the person's notes folder on the worker, so it goes with their notes.
-let { items, skipped, cached: ingestCached } = await ingest(folder, work, { ...pipe, cache: process.env.RUSHES_NOTES || path.join(here, 'cache', 'ingest') });
+let { items, skipped, cached: ingestCached } = await ingest(folder, work, { ...pipe, cache: process.env.RUSHES_NOTES || path.join(here, 'cache', 'ingest'), fresh: notes.fresh });
 // Who is who: only when asked for (opt-in), on the phone. The face numbers never leave castRoll; items get `people` (['p1']).
 const roster = cmd === 'cast' || tags ? await castRoll(items, work, { anchors }) : null;
 t.mark('ingest');

@@ -459,6 +459,7 @@ export async function inboxPass({ db, s3, run, engine, signal, log = console.log
     return true;
   });
   await pool(look, 4, async r => {
+    if (signal?.aborted) return; // stopping: no new look
     const size = await s3.head(inboxKey(r.user_id, r.id)); // null: not there yet. The server fails it an hour after its link ran out
     if (size != null && await rpc(db, 'inbox_mark', { id: r.id, status: 'stored', bytes: size }) === 'stored') Object.assign(r, { status: 'stored', bytes: size });
   });
@@ -468,7 +469,7 @@ export async function inboxPass({ db, s3, run, engine, signal, log = console.log
     const want = [];
     for (const r of rows) if (r.status === 'stored' && !await inboxCopy(engine, r.user_id, r.id, r.ext, Number(r.bytes))) want.push(r);
     await pool(want, 4, async r => {
-      if (shared.jobs) return; // a job started meanwhile: the copies under way finish, no new one starts (it waits for the next pass)
+      if (shared.jobs || signal?.aborted) return; // a job started meanwhile, or a stop: the copies under way finish, no new one starts
       const dir = inboxDir(engine, r.user_id), part = path.join(dir, `.${r.id}.part`), file = path.join(dir, `${r.id}.${r.ext}`);
       try {
         await mkdir(dir, { recursive: true });
@@ -487,7 +488,7 @@ export async function inboxPass({ db, s3, run, engine, signal, log = console.log
     const due = [...waiting].find(([u, rs]) => rs.length >= ROUND_ITEMS || rs.some(r => now - (st.since.get(r.id) ?? 0) >= ROUND_WAIT_MS) || Date.parse(rs[0].wanted_at) > (st.last.get(u) ?? 0));
     // A job may have started during the copies. At most 60 items, the first sent: the engine thins a bigger roll without saying which, and the
     // round would then fail every item; the rest go in the next round.
-    if (due && !shared.jobs) await noteRound({ db, run, engine, signal, log }, st, due[0], due[1].slice(0, 60));
+    if (due && !shared.jobs && !signal?.aborted) await noteRound({ db, run, engine, signal, log }, st, due[0], due[1].slice(0, 60));
   }
   if (Date.now() - st.trashed >= TRASH_MS) {
     st.trashed = Date.now();

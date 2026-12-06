@@ -724,24 +724,27 @@ test('the inbox starts no round and copies nothing while a job is made; a job ar
   assert.ok(inbox.local === 1 && inbox.wait_ms >= 30, JSON.stringify(inbox));
 });
 
-test('a job that starts while the inbox is copying stops new copies; the ones under way finish', async t => {
-  const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb({ genres: [{ id: 'recap' }] });
-  const rows = Array.from({ length: 8 }, (_, i) => ({ id: ID(i + 1), user_id: U, status: 'stored', kind: 'photo', ext: 'jpg', taken_at: '2026-12-06T09:00:00+00:00', bytes: 100, wanted_at: null }));
-  for (const r of rows) bucket.set(`raw/${U}/inbox/${r.id}`, Buffer.alloc(100));
-  fakeInbox(db, rows);
-  const get = s3.get, started = [];
-  s3.get = async (...a) => { started.push(a[0]); await sleep(30); return get(...a); };
-  let release;
-  const held = new Promise(r => { release = r; }), make = fakeRun(engine);
-  const run = async (...a) => { if (a[0] === process.execPath) await held; return make.run(...a); };
-  const pass = inboxPass({ db, s3, run, engine, log: () => {} }, newState());
-  while (!started.length) await sleep(1);
-  const job = handleJob({ ...JOB, genre: 'recap' }, { db, s3, run, engine }); // counted in at once
-  await pass;
-  const copies = started.filter(k => k.includes('/inbox/')).length;
-  release();
-  assert.equal((await job).ok, true);
-  assert.equal(copies, 4); // the first four were under way; the other four wait for the next pass
+test('a job or a stop that comes while the inbox is copying stops new copies (the ones under way finish) and the round', async t => {
+  for (const how of ['job', 'stop']) {
+    const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb({ genres: [{ id: 'recap' }] }), ac = new AbortController();
+    const rows = Array.from({ length: 8 }, (_, i) => ({ id: ID(i + 1), user_id: U, status: 'stored', kind: 'photo', ext: 'jpg', taken_at: '2026-12-06T09:00:00+00:00', bytes: 100, wanted_at: null }));
+    for (const r of rows) bucket.set(`raw/${U}/inbox/${r.id}`, Buffer.alloc(100));
+    fakeInbox(db, rows);
+    const get = s3.get, started = [];
+    s3.get = async (...a) => { started.push(a[0]); await sleep(30); return get(...a); };
+    let release;
+    const held = new Promise(r => { release = r; });
+    const { run: notes, rounds } = notesRun(engine, files => ({ notes: files.length, cached: 0, usd: 0.08, skipped: [] }));
+    const run = async (...a) => { if (a[1]?.[1] === 'make') await held; return notes(...a); };
+    const pass = inboxPass({ db, s3, run, engine, signal: ac.signal, log: () => {} }, newState());
+    while (!started.length) await sleep(1);
+    const job = how === 'job' ? handleJob({ ...JOB, genre: 'recap' }, { db, s3, run, engine }) : ac.abort(); // a job is counted in at once
+    await pass;
+    const copies = started.filter(k => k.includes('/inbox/')).length;
+    release();
+    if (job) assert.equal((await job).ok, true);
+    assert.deepEqual([copies, rounds.length], [4, 0], how); // the first four were under way; the other four wait for the next pass
+  }
 });
 
 test('an item still signed is looked for every pass at first, then less often as it waits (at most every 30 s)', async t => {

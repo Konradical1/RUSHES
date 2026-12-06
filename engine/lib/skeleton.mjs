@@ -53,7 +53,7 @@ export const pickSchema = style => z.object({
   ...(style.label ? { cutaway: z.string() } : {}),
 });
 export const linesSchema = z.object({ title: z.string(), beats: z.array(z.object({ n: z.number(), say: z.string(), sfx: z.array(z.string()).optional() })) });
-export const JSON_P = label => `\nAnswer with the JSON only: {"beats": [{"n": 1, "say": "", "text": ""${label ? ', "label": ""' : ''}}], "title": "", "end_card": ""}`;
+export const JSON_P = label => `${label ? '\nA line that is only "This is worse than the time" is the cutaway: leave it as it is.' : ''}\nAnswer with the JSON only: {"beats": [{"n": 1, "say": "", "text": ""${label ? ', "label": ""' : ''}}], "title": "", "end_card": ""}`;
 
 const funny = it => it.desc.funny_score ?? it.desc.interest ?? 3;
 // The payoff: one of the two funniest items (FIND THE STORY FIRST), clips first on a tie, taken in turn by the day's seed. Left to choose
@@ -67,7 +67,7 @@ export function askPick({ style, limits, payoff }, id) {
   const m = limits.spineMax;
   return `THIS STEP: THE STORY ONLY. Software lays the reel out from your answer: the hook, the beats, which moment each one shows, the time order, the timing, the speakers and every count. A second step writes the lines. Here you only choose:
 - payoff: {item, start}: the item is ${payoff} (software chose it from the funniest items); start is the second its wind-up starts, from its moments or faces (0 for a picture).
-- premise: as in FIND THE STORY FIRST, at most 16 words, ending on ${payoff}.
+- premise: as in FIND THE STORY FIRST, at most 16 words, ending on ${payoff}. "They" for anyone, never he or she.
 - angle: ${LAYOUTS[id].angle}, in at most 10 words.
 - spine: the ${m === 2 ? '1 or 2' : `2 to ${m}`} items that tell the premise, the payoff first, then the others by importance. Never more than ${m}.
 - montage: two or three items off the spine that flash by without words, or [] for none.${style.label ? '\n- cutaway: a spine item other than the payoff for the one cutaway, or "" for none.' : ''}

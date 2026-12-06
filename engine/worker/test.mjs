@@ -724,6 +724,26 @@ test('the inbox starts no round and copies nothing while a job is made; a job ar
   assert.ok(inbox.local === 1 && inbox.wait_ms >= 30, JSON.stringify(inbox));
 });
 
+test('a job that starts while the inbox is copying stops new copies; the ones under way finish', async t => {
+  const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb({ genres: [{ id: 'recap' }] });
+  const rows = Array.from({ length: 8 }, (_, i) => ({ id: ID(i + 1), user_id: U, status: 'stored', kind: 'photo', ext: 'jpg', taken_at: '2026-12-06T09:00:00+00:00', bytes: 100, wanted_at: null }));
+  for (const r of rows) bucket.set(`raw/${U}/inbox/${r.id}`, Buffer.alloc(100));
+  fakeInbox(db, rows);
+  const get = s3.get, started = [];
+  s3.get = async (...a) => { started.push(a[0]); await sleep(30); return get(...a); };
+  let release;
+  const held = new Promise(r => { release = r; }), make = fakeRun(engine);
+  const run = async (...a) => { if (a[0] === process.execPath) await held; return make.run(...a); };
+  const pass = inboxPass({ db, s3, run, engine, log: () => {} }, newState());
+  while (!started.length) await sleep(1);
+  const job = handleJob({ ...JOB, genre: 'recap' }, { db, s3, run, engine }); // counted in at once
+  await pass;
+  const copies = started.filter(k => k.includes('/inbox/')).length;
+  release();
+  assert.equal((await job).ok, true);
+  assert.equal(copies, 4); // the first four were under way; the other four wait for the next pass
+});
+
 test('a round that breaks, or cannot say which item lost its notes, fails its items (the phone uploads them at the tap) and drops their copies; one a stop breaks keeps them stored, its cost counted', async t => {
   for (const [line, usd] of [[() => { throw new Error('rushes: could not make this reel: boom'); }, 0.02], [() => ({ notes: 3, cached: 0, usd: 0.06, skipped: [] }), 0.015]]) {
     const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb();

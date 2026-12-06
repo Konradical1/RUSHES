@@ -459,6 +459,7 @@ export async function inboxPass({ db, s3, run, engine, signal, log = console.log
     const want = [];
     for (const r of rows) if (r.status === 'stored' && !await inboxCopy(engine, r.user_id, r.id, r.ext, Number(r.bytes))) want.push(r);
     await pool(want, 4, async r => {
+      if (shared.jobs) return; // a job started meanwhile: the copies under way finish, no new one starts (it waits for the next pass)
       const dir = inboxDir(engine, r.user_id), part = path.join(dir, `.${r.id}.part`), file = path.join(dir, `${r.id}.${r.ext}`);
       try {
         await mkdir(dir, { recursive: true });

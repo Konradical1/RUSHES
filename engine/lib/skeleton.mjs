@@ -51,11 +51,17 @@ const LAYOUTS = {
       : 'the statement: one flat fact of seven or eight words about this shot, as evidence read out in court: "Exhibit A is" and what it holds, or, with people in it, "My associates" and what they do',
   },
   recap: {
-    silent: true,
+    silent: true, holds: [2.2, 1.8, 2.6],
     job: ({ role, b }) =>
       role === 'hook' ? 'three to seven words built from real facts of this shot (its time, a count from FACTS, the place, the thing itself) that make the viewer want the outcome. Never what the payoff shows'
       : b.setup ? 'the set-up: the one fact the payoff turns on, never a day or an hour, or "" when there is none'
       : 'the one odd detail this picture cannot show, never a day or an hour, or ""',
+  },
+  // The recap's cut with quicker holds and its two captions: the header on the hook and the payoff's (ends).
+  oneline: {
+    silent: true, holds: [1.4, 1.2, 1.8], ends: true,
+    job: ({ role }) => role === 'hook' ? 'the header, the only sentence in the reel: flat and lowercase, underselling what is coming, true to how long the roll covers (THIS REEL)'
+      : 'at most three words: the time it happened, as people say it ("1 am"), or the flattest possible fact',
   },
 };
 
@@ -81,14 +87,14 @@ const funny = it => it.desc.funny_score ?? it.desc.interest ?? 3;
 const isChat = it => !!it.desc.said_in_chat?.length;
 // The payoff: one of the two funniest items (FIND THE STORY FIRST), clips first on a tie, taken in turn by the day's seed. Left to choose
 // without thinking, the pick took the same story in 6 of 6 runs on one roll. ponytail: every other day gets the second, however far behind
-// it is; skip the rotation when its score is much lower if those reels come out weak. The recap's is a clip when the roll has one (the
-// music stops for its own sound); Quandale's never a chat (one is never on his spine).
+// it is; skip the rotation when its score is much lower if those reels come out weak. A caption style's is a clip when the roll has one
+// (it plays with its own sound); Quandale's never a chat (one is never on his spine).
 export function payoffOf(usable, seed = 0, id = '') {
-  const pool = id === 'recap' && usable.some(i => i.kind === 'video') ? usable.filter(i => i.kind === 'video') : id === 'quandale' && usable.some(i => !isChat(i)) ? usable.filter(i => !isChat(i)) : usable;
+  const pool = LAYOUTS[id]?.silent && usable.some(i => i.kind === 'video') ? usable.filter(i => i.kind === 'video') : id === 'quandale' && usable.some(i => !isChat(i)) ? usable.filter(i => !isChat(i)) : usable;
   const two = [...pool].sort((x, y) => funny(y) - funny(x) || (y.kind === 'video') - (x.kind === 'video')).slice(0, 2);
   return two[seed % two.length].id;
 }
-// null: the style has no pick (the recap: code cuts it all).
+// null: the style has no pick (a caption style: code cuts it all).
 export function askPick({ style, limits, payoff }, id) {
   if (LAYOUTS[id].silent) return null;
   const m = limits.spineMax, cut = LAYOUTS[id].cutaway, mont = id !== 'quandale';
@@ -283,10 +289,11 @@ export function skeleton(a, roll, id) {
 // RECAP (no voice, so nothing to time but the holds): code cuts the whole reel and the lines are its captions. The payoff is the funniest
 // clip (payoffOf), from a second before its best moment, held 4 s with no caption. The hook is its wind-up 5 s or more before it, else the
 // liveliest other clip. Between them every other item in time order (the least interesting go past the brief's beats; short of them, more
-// moments of the clips), clips 1.8 to 2.6 s, photos 0.7 s (the fast run), a screenshot 2 s (a chat's words are glanced at). Captions: the hook's, the set-up's on the beat before the payoff
+// moments of the clips), clips 1.8 to 2.6 s, photos 0.7 s (the fast run), a screenshot 2 s (a chat's words are glanced at). One line
+// (ends) is the same cut with clips 1.2 to 1.8 s and two captions: the header on the hook and the payoff's. Captions: the hook's, the set-up's on the beat before the payoff
 // and one odd detail, each where the spine (only captioned items, lint) has room; at most half the beats (lint).
 function recapCut({ usable, limits, payoff }, id) {
-  const byId = new Map(usable.map(i => [i.id, i])), clip = it => it.kind === 'video', notes = [];
+  const S = LAYOUTS[id], byId = new Map(usable.map(i => [i.id, i])), clip = it => it.kind === 'video', notes = [];
   const P = byId.get(payoff), payStart = lead(P, (P.desc.best_start ?? 0) - 1, 3), still = it => ['meme', 'screenshot'].includes(it.desc.kind);
   const alt = [it => clip(it) && (it.desc.people_count ?? 0) > 0, clip, it => !still(it)].map(ok => usable.filter(i => i !== P && ok(i)).sort((x, y) => funny(y) - funny(x))[0]).find(Boolean);
   const hook = clip(P) && payStart >= 5 ? { item: P.id, start: lead(P, Math.max(0, ...(P.desc.moments ?? []).map(m => m.t0).filter(t => t <= payStart - 5)), 1.5) }
@@ -301,12 +308,13 @@ function recapCut({ usable, limits, payoff }, id) {
   }
   if (shots.length < min) notes.push(`only ${shots.length} middle beats: too few moments`);
   shots.sort((x, y) => (time(byId.get(x.item)) ?? -Infinity) - (time(byId.get(y.item)) ?? -Infinity) || x.start - y.start);
-  const beats = [{ kind: 'line', role: 'hook', ...hook, hold: 1.5, cap: 7 }, ...shots.map((s, k) => ({ kind: 'line', ...s, hold: clip(byId.get(s.item)) ? [2.2, 1.8, 2.6][k % 3] : still(byId.get(s.item)) ? 2 : 0.7 })), { kind: 'line', role: 'payoff', item: P.id, start: payStart, hold: 4 }];
+  const beats = [{ kind: 'line', role: 'hook', ...hook, hold: 1.5, cap: Math.min(7, limits.captionMax) }, ...shots.map((s, k) => ({ kind: 'line', ...s, hold: clip(byId.get(s.item)) ? S.holds[k % 3] : still(byId.get(s.item)) ? 2 : 0.7 })), { kind: 'line', role: 'payoff', item: P.id, start: payStart, hold: 4 }];
   beats.forEach((b, i) => { if (!b.role) b.role = i <= Math.floor(beats.length / 2) ? 'setup' : 'turn'; });
   const spine = [...new Set([P.id, hook.item])], room = b => spine.includes(b.item) || (spine.length < limits.spineMax && spine.push(b.item));
   const mid = beats.slice(1, -1), most = Math.max(2, Math.ceil(beats.length / 2));
-  if (mid.length && room(mid.at(-1))) Object.assign(mid.at(-1), { setup: true, cap: 6 });
-  const odd = mid.filter(b => !b.cap).sort((x, y) => (byId.get(y.item).desc.interest ?? 3) - (byId.get(x.item).desc.interest ?? 3))[0];
+  if (S.ends) beats.at(-1).cap = 3;
+  else if (mid.length && room(mid.at(-1))) Object.assign(mid.at(-1), { setup: true, cap: 6 });
+  const odd = !S.ends && mid.filter(b => !b.cap).sort((x, y) => (byId.get(y.item).desc.interest ?? 3) - (byId.get(x.item).desc.interest ?? 3))[0];
   if (odd && beats.filter(b => b.cap).length < most && room(odd)) odd.cap = 5;
   return { id, premise: '', angle: '', spine, beats, notes, caps: {} };
 }

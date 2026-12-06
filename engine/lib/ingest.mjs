@@ -544,6 +544,10 @@ export async function ingest(folder, workDir, { probed, clip, cache, fresh = fal
   await mkdir(dir, { recursive: true });
   const names = (await readdir(folder)).filter(n => !n.startsWith('.')).sort();
   const skipped = [], tag = cache && process.env.RUSHES_INGEST_CACHE !== '0' && await cacheTag(), entries = new Map(); // item -> its entry in the cache
+  // What no make reads again goes, beside the decoding: an entry of another tag (this code, a tool or a switch changed) or a folder a crash
+  // left, once it is a day old (a run with another switch the same day keeps its own).
+  const sweep = tag && readdir(cache).then(es => Promise.all(es.filter(e => e.includes('-ingest-') && !e.endsWith(`-ingest-${tag}`)).map(e => stat(path.join(cache, e))
+    .then(s => Date.now() - s.mtimeMs > 864e5 && rm(path.join(cache, e), { recursive: true, force: true, maxRetries: 3 })).catch(() => {}))), () => {});
   const found = await pool(names, 6, async name => {
     const file = path.join(folder, name);
     const ext = path.extname(name).toLowerCase();
@@ -584,5 +588,6 @@ export async function ingest(folder, workDir, { probed, clip, cache, fresh = fal
   for (const { item, of } of twins) skipped.push({ name: item.name, why: `duplicate of ${of.name}` });
   items = items.filter(it => !twins.some(t => t.item === it));
   labelPlaces(items);
+  await sweep;
   return { items, skipped, cached };
 }

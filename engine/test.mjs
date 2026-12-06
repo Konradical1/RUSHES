@@ -1123,7 +1123,11 @@ const ingestCache = (async () => {
   const half = await run('half');
   assert.equal(half.cached, 1, 'a frame gone or a broken item.json: decoded again');
   assert.deepEqual(await seen(half), await seen(warm));
+  const stale = path.join(cache, 'x-1-ingest-0000000000'), today = path.join(cache, 'y-1-ingest-0000000000.1.c01'), twoDays = new Date(Date.now() - 2 * 864e5);
+  await mkdir(stale); await mkdir(today); await utimes(stale, twoDays, twoDays);
   assert.equal((await run('mended')).cached, 3, 'and kept again whole, so the next make reads it');
+  assert.deepEqual([existsSync(stale), existsSync(today)], [false, true], 'a folder of another tag goes once a day old');
+  await rm(today, { recursive: true });
   const gone = await entry(photo), kept = path.join(await entry(warm.items[0]), 'item.json');
   await rm(gone, { recursive: true });
   process.env.RUSHES_INGEST_CACHE = '0';

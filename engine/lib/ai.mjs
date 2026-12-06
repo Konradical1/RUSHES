@@ -1248,11 +1248,12 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // and the first with no break that asks for a second call wins (the others are stopped), and the patch above fixes words still broken.
     // A caption style (the recap) has no pick: code cuts it all and the three calls write its captions.
     // All four read one cached prefix (the pictures and the brief) and answer in plain JSON. A style without a layout, a layout that cannot
-    // meet the counts (checked on stand-in lines before any line is paid for), a hard or structural break left, or any failure: the writer
-    // below, as before. `path` says which ran and why, for the report (story_path).
+    // meet the counts (checked on stand-in lines before any line is paid for), a hard or structural break left, a beat still without its
+    // line (the patch failed or left it: a voiced reel with no narration), or any failure: the writer below, as before. `path` says which ran
+    // and why, for the report (story_path).
     const sid = asked(style);
     if (sid != null) {
-      const t0 = Date.now(), stuck = list => triggers(list).filter(x => hard([x]) || !WORDING.test(x));
+      const t0 = Date.now(), stuck = list => triggers(list).filter(x => hard([x]) || !WORDING.test(x) || /: has no spoken line/.test(x));
       path = { used: 'writer', why: hasLayout(sid) ? null : `no layout for ${sid || 'this style'}`, ms: null, notes: [], lines: null };
       if (hasLayout(sid)) try {
         const call = (kind, text, schema, max_tokens, signal = null) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, plain: true, content: [...pictures, brief1, { type: 'text', text }], schema, effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens, signal, send: via(kind) });

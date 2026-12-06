@@ -1591,6 +1591,9 @@ const ingestCache = (async () => {
   // a hard break the patch cannot fix: the writer writes the plan, and the report says why
   const he = await story(roll, styles.roast, { send: send(true) }), kinds = he.calls.map(c => c.kind);
   assert.deepEqual([he.path.used, /cannot fix/.test(he.path.why), kinds.slice(kinds.indexOf('skeleton-patch'), kinds.indexOf('skeleton-patch') + 2)], ['writer', true, ['skeleton-patch', 'draft']]);
+  // lines under the wrong key (the schema lets say be left out) and a patch that fails: no beat has a line, so the writer writes the plan
+  const mute = await story(roll, styles.roast, { send: async (body, ...r) => { const res = await send(false)(body, ...r), last = body.messages[0].content.at(-1).text; if (last.startsWith('YOUR DRAFT')) throw new Error('500 api error'); return /^THIS STEP: THE LINES/.test(last) ? { ...res, content: [{ type: 'text', text: res.content[0].text.replaceAll('"say":', '"line":') }] } : res; } });
+  assert.deepEqual([mute.path.used, /has no spoken line/.test(mute.path.why)], ['writer', true], JSON.stringify(mute.path));
   // a roll the layout cannot meet the counts on: the writer, and no line is paid for
   sent.length = 0;
   process.env.RUSHES_STORY_SKELETON = short.id;

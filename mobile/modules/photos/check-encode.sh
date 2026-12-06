@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Runs the module's own encode() (ios/RushesPhotosModule.swift, the long-clip HEVC path) on this Mac against an invented
 # clip with two sound tracks, the second a disabled alternate as a Spatial Audio clip has, and fails if the sound came
-# out louder (both mixed in) than the source. Needs Xcode and ffmpeg; no phone, no network. zsh mobile/modules/photos/check-encode.sh
+# out louder (both mixed in) than the source; and that a stall that stopped one step (the encode) is not held against
+# the next (the presets). Needs Xcode and ffmpeg; no phone, no network. zsh mobile/modules/photos/check-encode.sh
 set -e
 module=${0:A:h}/ios/RushesPhotosModule.swift
 tmp=$(mktemp -d)
@@ -15,6 +16,13 @@ trap 'rm -rf $tmp' EXIT
     sed -n "/^$d/,/^}/p" $module
   done
   cat <<'EOF'
+let step = Stall(ms: 100)
+step.watch(cancel: {})
+Thread.sleep(forTimeInterval: 1.5)
+let firedThen = step.fired
+step.watch(cancel: {})
+guard firedThen, !step.fired else { print("FAIL: a stall in one step is still counted in the next"); exit(1) }
+step.stop()
 let a = CommandLine.arguments
 let session = AVAssetExportSession(asset: AVURLAsset(url: URL(fileURLWithPath: a[1])), presetName: AVAssetExportPreset1280x720)!
 let stall = Stall(ms: 60_000)

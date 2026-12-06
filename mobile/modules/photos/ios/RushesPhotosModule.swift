@@ -5,7 +5,7 @@
 //   gone (no longer in Photos), cloud (not on the phone, and no network asked for), slow (nothing moved for stallMs),
 //   download:<n> (iCloud failed), photos[:<n>] (Photos failed), preset (no preset fits), export:<n>[:<n>], canceled.
 // A long clip the module could not encode itself goes through the presets; `fallback` keeps why (encode:composition,
-// encode:long, encode:big, encode:<n>[:<n>], ...).
+// encode:long, encode:big, encode:slow, encode:<n>[:<n>], ...).
 import AVFoundation
 import ExpoModulesCore
 import Photos
@@ -90,8 +90,9 @@ public class RushesPhotosModule: Module {
           return await fetched(url, preset: presets[0], started: started, cloud: stall.downloaded)
         } catch {
           try? FileManager.default.removeItem(at: url)
-          if stall.fired { throw fail("slow") } // nothing moved for stallMs: a preset would not move either
-          fallback = (error as? Exception)?.code ?? "encode:\(codes(error))"
+          // The clip is on the phone by now, so a stall here is the encode's own: not 'slow' (which the phone files as
+          // iCloud, and stops downloading for the rest of the make). The presets get their own stallMs.
+          fallback = stall.fired ? "encode:slow" : (error as? Exception)?.code ?? "encode:\(codes(error))"
         }
       }
       var chosen: String?
@@ -514,13 +515,15 @@ final class Stall: @unchecked Sendable {
     }
   }
 
-  /// The step now watched: `cancel` stops it; `probe` (an export's progress) counts as movement when it grows.
+  /// The step now watched: `cancel` stops it; `probe` (an export's progress) counts as movement when it grows. `fired`
+  /// is about this step from here on.
   func watch(probe: (() -> Float)? = nil, cancel: @escaping () -> Void) {
     lock.withLock {
       self.probe = probe
       self.cancel = cancel
       seen = -1
       last = Date()
+      didFire = false
     }
   }
 

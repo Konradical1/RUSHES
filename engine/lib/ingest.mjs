@@ -510,8 +510,15 @@ async function keep(it, before, dir, entry) {
     for (const f of got.frames) for (const x of [f.file, f.small].filter(Boolean)) await copyFile(base + x, path.join(tmp, `x${x}`));
     if (await samples(it)) await cp(`${base}-6fps`, path.join(tmp, '6fps'), { recursive: true });
     await writeFile(path.join(tmp, 'item.json'), JSON.stringify(got));
-    await rename(tmp, entry); // fails when another run kept it first: that one stays
-  } finally { await rm(tmp, { recursive: true, force: true }); }
+    // Fails when another run kept it first: that one stays. Refused while nothing is there yet (Windows: antivirus still holds a file just
+    // copied in, as in dropPass): tried 3 more times.
+    for (let k = 1; ; k++) {
+      try { await rename(tmp, entry); break; } catch (e) {
+        if (k > 3 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code) || await has(entry)) throw e;
+        await new Promise(r => setTimeout(r, 100 * k));
+      }
+    }
+  } finally { await rm(tmp, { recursive: true, force: true, maxRetries: 3 }); }
 }
 // true when the item came from the cache
 async function grabOrReuse(it, dir, entry, fresh) {

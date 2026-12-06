@@ -1137,6 +1137,13 @@ const ingestCache = (async () => {
   const fell = await ingest(roll, sore, { cache: cache2, probed: its => mkdirSync(path.join(sore, 'frames', `${its.find(i => i.kind === 'video').id}.wav`)) });
   const healed = await ingest(roll, path.join(top, 'healed'), { cache: cache2 }), fresh = await ingest(roll, path.join(top, 'fresh'), { cache: cache2, fresh: true });
   assert.deepEqual([clipOf(fell).marks, healed.cached, !!clipOf(healed).marks, fresh.cached], [null, 2, true, 0]);
+  // a rename refused for a moment (EPERM: antivirus on Windows still holds a file in it) is tried again, so every entry is written whole
+  const { createRequire, syncBuiltinESMExports } = await import('node:module');
+  const fsp = createRequire(import.meta.url)('node:fs/promises'), realRename = fsp.rename, cache3 = path.join(top, 'cache3'), refused = new Map();
+  fsp.rename = async (a, b) => { if (String(a).startsWith(cache3) && (refused.get(a) ?? 0) < 2) { refused.set(a, (refused.get(a) ?? 0) + 1); throw Object.assign(new Error('held'), { code: 'EPERM' }); } return realRename(a, b); };
+  syncBuiltinESMExports();
+  try { await ingest(roll, path.join(top, 'held'), { cache: cache3 }); } finally { fsp.rename = realRename; syncBuiltinESMExports(); }
+  assert.deepEqual([refused.size, (await readdir(cache3)).filter(e => /-ingest-\w+$/.test(e)).length, (await readdir(cache3)).length], [3, 3, 3]);
   // `rushes.mjs notes`: ingest and describe only, one JSON line; with every note cached it pays nothing (no key to pay with), and on the
   // worker (RUSHES_NOTES) the ingest cache goes in the person's notes folder
   const photos = path.join(top, 'photos'), notesDir = path.join(top, 'notes');

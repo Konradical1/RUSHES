@@ -512,7 +512,8 @@ async function noteRound({ db, run, engine, signal, log }, st, user, rows) {
   shared.round = { user, done };
   const err = await done;
   shared.round = null;
-  await rm(dir, { recursive: true, force: true }).catch(() => {});
+  // and the engine's work folder (frames, each clip's sound), which its --clean only deletes when the round ends well
+  await Promise.allSettled([rm(dir, { recursive: true, force: true }), rm(path.join(engine, 'work', `inbox-${user}-notes`), { recursive: true, force: true, maxRetries: 3 })]);
   if (signal?.aborted) return; // stopping: its items stay stored for the next start
   const skipped = new Set((Array.isArray(out?.skipped) ? out.skipped : []).map(s => s?.name));
   const whole = !err && out?.notes === names.filter(n => !skipped.has(n)).length;

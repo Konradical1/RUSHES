@@ -724,9 +724,12 @@ test('a round that breaks, or cannot say which item lost its notes, fails its it
     const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb();
     const rows = inboxRows(['stored', 'stored', 'stored', 'stored'], bucket);
     fakeInbox(db, rows);
+    const work = path.join(engine, 'work', `inbox-${U}-notes`);
+    await mkdir(path.join(work, 'frames'), { recursive: true }); // what a round stopped before its --clean leaves
     await inboxPass({ db, s3, run: notesRun(engine, line).run, engine, log: () => {} }, newState());
     assert.deepEqual(rows.map(r => [r.status, r.usd]), Array(4).fill(['failed', usd])); // what it cost still counts (an estimate when it said nothing)
     assert.deepEqual(await readdir(path.join(engine, 'cache', 'inbox', U)), []);
+    await gone(work);
   }
 });
 

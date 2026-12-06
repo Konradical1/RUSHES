@@ -195,7 +195,7 @@ for (const it of short.rest) skipped.push({ name: it.name, why: 'outranked: the 
 items = items.filter(it => !short.rest.includes(it));
 if (cmd === 'notes') { // the notes (and the ingest cache) written ahead of a make, which then reads them for free
   console.log(JSON.stringify({ notes: items.filter(i => i.desc).length, cached, usd: +spend.usd.toFixed(5), skipped }));
-  if (has('clean')) await rm(work, { recursive: true, force: true });
+  if (has('clean')) await rm(work, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); // the line above is the answer: a file Windows still holds must not turn it into a failure (the worker deletes the folder too)
   process.exit(0);
 }
 // A rude gesture is censored, not dropped, when the phone can find the hand (lib/censor.mjs); then the roll's notes are finished in code:
@@ -362,5 +362,5 @@ if (sensitive.length) console.log('left out as sensitive:', sensitive.map(i => `
 if (muted.length) console.log('music muted (a song laid over the clip):', muted.map(m => `${m.item.name} (${m.why})`).join(', '));
 if (censored.length) console.log('censored (hand pixelated, bleep):', [...new Set(censored.map(c => c.item.name))].join(', '));
 console.log(`\n${out}`);
-if (has('clean')) await rm(work, { recursive: true, force: true }); // a server passes --clean so nothing of the roll stays behind
+if (has('clean')) await rm(work, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); // a server passes --clean so nothing of the roll stays behind (the worker deletes the folder too: a reel made is never failed by its clean-up)
 await unloadVoice(); // then Node exits by itself. Calling process.exit() here crashes the voice library's threads.

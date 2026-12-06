@@ -1157,7 +1157,7 @@ const ingestCache = (async () => {
     await writeFile(noteFile(notesDir, it), JSON.stringify(desc()));
   }
   const { execFile } = await import('node:child_process');
-  const out = await new Promise((ok, no) => execFile(process.execPath, [path.join(engine, 'rushes.mjs'), 'notes', photos, '--name', `test-notes-${process.pid}`, '--clean'], { env: { ...process.env, RUSHES_NOTES: notesDir, ANTHROPIC_API_KEY: 'none' } }, (e, so) => (e ? no(e) : ok(so))));
+  const out = await new Promise((ok, no) => execFile(process.execPath, [path.join(engine, 'rushes.mjs'), 'notes', photos, '--name', `test-notes-${process.pid}`, '--clean'], { env: { ...process.env, RUSHES_NOTES: notesDir, ANTHROPIC_API_KEY: 'none', RUSHES_INGEST_CACHE: '1' } }, (e, so) => (e ? no(e) : ok(so))));
   assert.deepEqual(JSON.parse(out.trim().split('\n').at(-1)), { notes: 2, cached: 2, usd: 0, skipped: [] });
   assert.equal((await readdir(notesDir)).filter(f => f.includes('-ingest-')).length, 2);
   assert.ok(!existsSync(path.join(engine, 'work', `test-notes-${process.pid}-notes`)), '--clean');

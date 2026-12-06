@@ -906,7 +906,8 @@ function gap(where, line, its, before) {
 const BAIT = /\b(wait for it|watch (till|until|to) the end|nobody:)|^pov\b/i;
 // Names a Family Guy writer reaches for that are not our speakers: Lois was in 23 lines of 171 saved Family Guy plans, Quagmire in 2 (2026-12-05).
 // ponytail: a list, since a name at the start of a line ("Lois, ...") looks like "Quiet, ..."; add a name when a draft shows it.
-const OTHERS = /\b(?:Lois|Quagmire|Brian|Meg|Chris|Joe)\b/;
+// Joe in a common phrase (a Sloppy Joe, a cup of Joe, a G.I. Joe, an average Joe) is no name.
+const OTHERS = /\b(?:Lois|Quagmire|Brian|Meg|Chris|(?<!(?:Sloppy|[Cc]up of|G\.I\.|[Aa]verage) )Joe)\b/;
 
 // Returns a list of broken rules in plain words (empty = clean). story() asks for one rewrite when it is not empty.
 export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '', examples = [], tags = null, me = '', spineMax = 4, fallback = false } = {}) {

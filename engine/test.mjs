@@ -1495,6 +1495,7 @@ const ingestCache = (async () => {
   assert.deepEqual(found.map(x => x.length), [1, 1, 1, 0, 1]);
   assert.ok(found.flat().every(x => patchable([x])), found.flat().join('\n'));
   assert.deepEqual([slipped('cleveland', 'Cleveland, the van.', { owner: 'Cleveland' }), slipped('peter', 'Lois, the van—', { tags: { p1: 'Lois' } })], [[], []], 'a name the roll may say is fine');
+  assert.deepEqual(['Cleveland, that is a Sloppy Joe, not evidence.', 'Cleveland, it is a cup of Joe.', 'Cleveland, the G.I. Joe fell off.', 'Cleveland, Joe saw the van.'].map(say => slipped('peter', say).length), [0, 0, 0, 1], 'Joe in a common phrase is no name');
   process.env.RUSHES_LINT_SLIPS = '0';
   assert.deepEqual(lines.map(([who, say]) => slipped(who, say).length), [0, 0, 0, 0, 0]);
   if (was === undefined) delete process.env.RUSHES_LINT_SLIPS; else process.env.RUSHES_LINT_SLIPS = was;

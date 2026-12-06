@@ -377,7 +377,7 @@ begin
 end $$;
 
 -- What the worker deletes: items taken out, items past the end of their day plus 3 hours (the owner's zone), and slots
--- never bound whose link ran out; never one a job of the last day still uploading, queued or running points at. Every row returned is
+-- never bound whose link ran out; never one a job queued or running, or uploading for less than a day, points at. Every row returned is
 -- 'dropped' from here on (use_inbox no longer takes it): delete its object, then pass its id to inbox_gone. Rows a
 -- worker got but never passed on come back next time.
 create function public.inbox_trash(max int default 100) returns table (id uuid, key text)
@@ -389,10 +389,10 @@ language sql security definer set search_path = '' as $$
       and (x.status = 'dropped'
            or (x.kind is null and x.until < now())
            or ((x.day + 1)::timestamp at time zone p.tz) + interval '3 hours' < now())
-      -- A job over a day old is one the app abandoned mid-upload (or long failed): it holds nothing.
+      -- A job still uploading a day on is one the app abandoned: it holds nothing. A queued one waits for a worker, however long.
       and not exists (select 1 from public.jobs j
                       where j.user_id = x.user_id and j.status in ('uploading', 'queued', 'running')
-                        and j.created_at > now() - interval '1 day'
+                        and (j.status <> 'uploading' or j.created_at > now() - interval '1 day')
                         and j.items @> jsonb_build_array(jsonb_build_object('inbox', x.id)))
     order by x.created_at
     limit least(greatest(coalesce(inbox_trash.max, 100), 1), 1000)

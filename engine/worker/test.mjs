@@ -79,8 +79,8 @@ test('run reads stdout lines, fails with the last stderr line, and times out', a
 });
 
 // The fakes. Every query on the fake client is recorded and answered from `tables`; jobs rows answer with `status`.
-// A write of the stage `failStage` to jobs fails.
-function fakeDb(tables = {}, status = 'queued', { failStage } = {}) {
+// A write of the stage `failStage` to jobs fails; one of `slowStage` ([stage, ms]) answers that much later.
+function fakeDb(tables = {}, status = 'queued', { failStage, slowStage = [] } = {}) {
   const calls = [];
   const from = table => {
     const q = { table, ops: [] };
@@ -89,6 +89,7 @@ function fakeDb(tables = {}, status = 'queued', { failStage } = {}) {
         ? (res, rej) => {
           calls.push(q);
           if (table === 'jobs' && q.ops.some(([op, v]) => op === 'update' && v?.stage === failStage)) return Promise.reject(new Error('down')).then(res, rej);
+          if (table === 'jobs' && q.ops.some(([op, v]) => op === 'update' && v?.stage === slowStage[0])) return sleep(slowStage[1]).then(() => ({ data: null, error: null })).then(res, rej);
           const data = table === 'jobs' ? [{ status }] : tables[table] ?? [];
           return Promise.resolve({ data: q.ops.some(([op]) => op === 'maybeSingle') ? data[0] ?? null : data, error: null }).then(res, rej);
         }
@@ -149,7 +150,8 @@ test('handleJob makes a reel end to end', async t => {
   const { s3, log } = fakeS3(), { run, ran } = fakeRun(engine);
   const res = await handleJob(JOB, { db, s3, run, engine });
 
-  assert.deepEqual({ ...res, ms: 0 }, { job: JOB.id, ok: true, genre: 'recap', seconds: 14.48, usd: 0.45307, ms: 0 });
+  assert.deepEqual({ ...res, ms: 0, finish_ms: 0 }, { job: JOB.id, ok: true, genre: 'recap', seconds: 14.48, usd: 0.45307, ms: 0, finish_ms: 0 });
+  assert.ok(Number.isInteger(res.finish_ms));
   assert.deepEqual(log.get, [`raw/u1/${JOB.id}/01.mov`, `raw/u1/${JOB.id}/00.jpg`]); // biggest first
   assert.deepEqual(ran.media, [['00.jpg', '2026-12-01T09:30:00.000Z'], ['01.mov', '2026-12-01T13:05:00.000Z']]);
   assert.deepEqual(ran[0].args.slice(0, 2), ['rushes.mjs', 'make']);
@@ -166,9 +168,10 @@ test('handleJob makes a reel end to end', async t => {
   });
   assert.ok(!JSON.stringify(fin).includes(engine), 'no server paths reach the database');
   // The report keeps today's fields and adds the skip log (one row per item) and the stage times.
-  assert.deepEqual(Object.keys(fin.report), ['variant', 'title', 'seconds', 'music_credit', 'usd', 'left_out', 'items', 'stages']);
+  assert.deepEqual(Object.keys(fin.report), ['variant', 'title', 'seconds', 'music_credit', 'usd', 'left_out', 'claimed_at', 'items', 'stages']);
+  assert.ok(Math.abs(Date.parse(fin.report.claimed_at) - Date.now()) < 60_000);
   assert.deepEqual(fin.report.items.map(i => Object.keys(i).join()), Array(2).fill('n,kind,ext,codec,w,h,fps,seconds,bytes,hdr,audio,used,why'));
-  assert.deepEqual(Object.keys(fin.report.stages).sort(), ['claim_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms', 'upload_ms']); // this fake report has no ms of its own, nor this engine a "@stage" line
+  assert.deepEqual(Object.keys(fin.report.stages).sort(), ['claim_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms', 'prep_ms', 'report_ms', 'stage_write_max_ms', 'upload_ms', 'worker_ms']); // this fake report has no ms of its own, nor this engine a "@stage" line
   assert.deepEqual(log.put, [[fin.reel.video_key, 'video/mp4'], [fin.reel.poster_key, 'image/jpeg']]);
 
   const stages = db.calls.flatMap(c => (c.ops ?? []).filter(([op]) => op === 'update').map(([, v]) => v.stage));
@@ -176,6 +179,15 @@ test('handleJob makes a reel end to end', async t => {
   assert.deepEqual(log.del, log.get.toSorted());
   assert.deepEqual(await readdir(path.join(engine, 'out')), []);
   await gone(path.join(engine, 'worker', 'jobs', JOB.id));
+});
+
+test('the worker\'s stage times are laps that add up to worker_ms, so a slow stage write shows (in prep_ms) instead of falling between them', async t => {
+  const engine = await tmpEngine(t), db = fakeDb({ genres: [{ id: 'recap' }] }, 'queued', { slowStage: ['ingest', 150] });
+  assert.equal((await handleJob({ ...JOB, genre: 'recap' }, { db, s3: fakeS3().s3, run: fakeRun(engine).run, engine })).ok, true);
+  const s = db.calls.find(c => c.rpc === 'finish_job').args.report.stages;
+  const laps = ['claim_ms', 'download_ms', 'prep_ms', 'engine_ms', 'report_ms', 'upload_ms'].reduce((a, k) => a + s[k], 0);
+  assert.ok(s.prep_ms >= 150 && s.stage_write_max_ms >= 150, JSON.stringify(s));
+  assert.ok(laps <= s.worker_ms && s.worker_ms - laps < 1000, JSON.stringify(s)); // what is left is the wait for ffprobe's facts
 });
 
 test('handleJob fails with a safe message and keeps the raw clips until the job fails for good', async t => {
@@ -418,7 +430,7 @@ test('handleJob keeps a skip log with the engine\'s reasons, by item number only
     { n: 2, kind: 'photo', ext: 'heic', used: false, why: 'undecodable' },
     { n: 3, kind: 'photo', ext: 'jpg', used: false, why: 'sensitive' },
   ]);
-  assert.deepEqual(Object.keys(report.stages).sort(), ['claim_ms', 'cut_ms', 'describe_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms', 'ingest_ms', 'render_ms', 'story_ms', 'upload_ms', 'voice_ms']);
+  assert.deepEqual(Object.keys(report.stages).sort(), ['claim_ms', 'cut_ms', 'describe_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms', 'ingest_ms', 'prep_ms', 'render_ms', 'report_ms', 'stage_write_max_ms', 'story_ms', 'upload_ms', 'voice_ms', 'worker_ms']);
   assert.equal(report.stages.describe_ms, 300);
   assert.doesNotMatch(JSON.stringify(report), leaks(engine));
 
@@ -428,7 +440,7 @@ test('handleJob keeps a skip log with the engine\'s reasons, by item number only
   await handleJob(four, { db, s3: fakeS3().s3, run, engine });
   ({ report } = db.calls.find(c => c.rpc === 'finish_job').args);
   assert.deepEqual(report.items.map(i => [i.n, i.used, i.why]), [[0, false, 'too_small'], [1, false, 'too_short'], [2, false, 'unreadable'], [3, false, 'other']]);
-  assert.deepEqual(Object.keys(report.stages).sort(), ['claim_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms']);
+  assert.deepEqual(Object.keys(report.stages).sort(), ['claim_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms', 'prep_ms', 'stage_write_max_ms', 'worker_ms']);
   assert.doesNotMatch(JSON.stringify(report), leaks(engine));
 
   // Describe left every item out (the engine's line from rushes.mjs): each still says why, not "usable, left out by the story".
@@ -443,7 +455,7 @@ test('handleJob keeps a skip log with the engine\'s reasons, by item number only
   await handleJob({ ...four, items: four.items.map(it => ({ ...it, bytes: 5e8 })) }, { db, s3: fakeS3().s3, run, engine });
   ({ report } = db.calls.find(c => c.rpc === 'finish_job').args);
   assert.deepEqual(report.items.map(i => [i.n, i.bytes, i.why]), [[0, 5e8, null], [1, 5e8, null], [2, 5e8, null], [3, 5e8, null]]);
-  assert.deepEqual(report.stages, {});
+  assert.deepEqual(Object.keys(report.stages), ['worker_ms']);
 });
 
 test('handleJob keeps the engine\'s call timings in the report, numbers only', async t => {

@@ -229,18 +229,27 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
   const dir = path.join(engine, 'worker', 'jobs', job.id), media = path.join(dir, 'media'), outDir = path.join(engine, 'out');
   const items = Array.isArray(job.items) ? job.items : [], valid = items.filter(validItem);
   let genre = job.genre, report = null, ran = false, eng = null, probing = null, ts = t0;
-  // ms: the worker's download, engine (the whole run) and upload; the engine's own stages once it has written its report. Also claim_ms (the
-  // claim to the download: the job's lookups and the first stage write), download_mb and download_sum_ms (each file's GET added up: above
-  // download_ms when files come in side by side), and startup_ms (the engine's spawn to its first "@stage" line: node and the imports).
+  // ms: each worker step is a lap from where the last one ended, so they add up to worker_ms (the claim to the report) and no time falls
+  // between them: claim_ms (the job's lookups and the first stage write), download_ms, prep_ms (the download's end to the engine's spawn:
+  // the ingest stage write and the last jobs' cache clean-up), engine_ms (the whole run), report_ms (finding and reading its report) and
+  // upload_ms. Also the engine's own stages once it has written its report, download_mb, download_sum_ms (each file's GET added up: above
+  // download_ms when files come in side by side), startup_ms (the engine's spawn to its first "@stage" line: node and the imports) and
+  // stage_write_max_ms (the slowest jobs.stage write done by then, waited for or not).
   const stages = {};
-  const setStage = stage => db.from('jobs').update({ stage }).eq('id', job.id).then(() => {}, () => {}); // progress only: never fails a job
+  const lap = k => { const now = Date.now(); stages[k] = now - ts; ts = now; };
+  const setStage = stage => { // progress only: never fails a job
+    const t = Date.now(), took = () => { stages.stage_write_max_ms = Math.max(stages.stage_write_max_ms ?? 0, Date.now() - t); };
+    return db.from('jobs').update({ stage }).eq('id', job.id).then(took, took);
+  };
   // A retry whose earlier call went through but lost its reply finds the job no longer running: that is finished.
   const finish = args => retry(() => rpc(db, 'finish_job', { job: job.id, ...args }).catch(e => { if (!/not_running/.test(e.message)) throw e; }), 5);
   // The report finish_job keeps, also for a failed job (those are the ones worth reading): the reel's fields once there are any, the
-  // engine's call timings (callsOf), the skip log and the stage times. A run that failed wrote no report, so its error line gives what it can.
-  const reportOf = async e => ({
-    ...report, ...callsOf(eng), items: skipLog(valid, await probing, eng ?? { skipped: skippedFrom(e?.message) }), stages: { ...stages, ...engineStages(eng?.ms) },
-  });
+  // engine's call timings (callsOf), when the job was claimed (this machine's clock: jobs.claimed_at is the heartbeat's), the skip log and
+  // the stage times. A run that failed wrote no report, so its error line gives what it can.
+  const reportOf = async e => {
+    const items = skipLog(valid, await probing, eng ?? { skipped: skippedFrom(e?.message) });
+    return { ...report, ...callsOf(eng), claimed_at: new Date(t0).toISOString(), items, stages: { ...stages, worker_ms: Date.now() - t0, ...engineStages(eng?.ms) } };
+  };
   // ponytail: a failed delete leaves the object behind; a bucket lifecycle rule on raw/ is the backstop
   const dropRaw = () => Promise.all(valid.map(it => s3.del(rawKey(job, it)).catch(() => {})));
   if (!shared.jobs++) shared.since = t0; // counted out in finally
@@ -266,8 +275,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     if (!Object.hasOwn(styles, genre)) throw new Error('unknown style');
 
     await setStage('download');
-    ts = Date.now();
-    stages.claim_ms = ts - t0;
+    lap('claim_ms');
     await mkdir(media, { recursive: true });
     let bytes = 0, each = 0;
     const fetchItem = async it => {
@@ -290,7 +298,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
       await pool([...items].sort((a, b) => b.bytes - a.bytes), lanes, it => { const p = fetchItem(it); started.push(p); return p; })
         .catch(async e => { await Promise.allSettled(started); throw e; });
     }
-    stages.download_ms = Date.now() - ts;
+    lap('download_ms');
     Object.assign(stages, { download_mb: +(bytes / 1e6).toFixed(1), download_sum_ms: each });
     // What each file is, read while the engine runs. Never rejects: a file ffprobe cannot read gets nulls.
     probing = pool(items, 4, it => probe(path.join(media, `${nn(it)}.${it.ext}`)).then(p => factsOf(p, it.kind), () => null));
@@ -308,7 +316,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     const gpu = venc === 'h264_nvenc' && !shared.gpu;
     if (gpu) shared.gpu = true;
     ran = true; // from here the engine may be paying for AI calls
-    ts = Date.now();
+    lap('prep_ms');
     try {
       await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent.data ?? [] }), {
         cwd: engine, signal, timeout: 300_000, env: { ...process.env, RUSHES_NOTES: notesDir(engine, job.user_id), ...(venc === 'h264_nvenc' && !gpu ? { RUSHES_VENC: 'libx264' } : {}) },
@@ -321,7 +329,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
       });
     } finally {
       if (gpu) shared.gpu = false;
-      stages.engine_ms = Date.now() - ts;
+      lap('engine_ms');
     }
 
     // From here the reel is made and paid for: a stop no longer interrupts, the job is finished.
@@ -331,7 +339,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     eng = JSON.parse(await readFile(path.join(outDir, name), 'utf8'));
     report = parseReport(eng);
     const mp4 = path.join(outDir, name.replace(/\.json$/, '.mp4')), jpg = path.join(dir, 'poster.jpg');
-    ts = Date.now();
+    lap('report_ms');
     await run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-ss', '1', '-i', mp4, '-frames:v', '1', '-q:v', '3', jpg], { timeout: 60_000 });
 
     await setStage('upload');
@@ -354,10 +362,12 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
         await s3.put(...puts[k]);
       }
     }
-    stages.upload_ms = Date.now() - ts; // the poster frame and both uploads
-    await finish({ ok: true, reel, error: null, usd: report.usd, report: await reportOf() });
+    lap('upload_ms'); // the poster frame and both uploads
+    const done = await reportOf(), tf = Date.now();
+    await finish({ ok: true, reel, error: null, usd: report.usd, report: done });
+    const finishMs = Date.now() - tf; // the one step the report cannot hold (it is the report's write), so it goes in the log line
     await dropRaw();
-    return { job: job.id, ok: true, genre, seconds: report.seconds, usd: report.usd, ms: Date.now() - t0 };
+    return { job: job.id, ok: true, genre, seconds: report.seconds, usd: report.usd, ms: Date.now() - t0, finish_ms: finishMs };
   } catch (e) {
     if (signal?.aborted) {
       // Stopping: put the job back as it was, so a restart does not cost the user one of their two tries.

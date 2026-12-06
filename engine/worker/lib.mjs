@@ -476,7 +476,9 @@ export async function inboxPass({ db, s3, run, engine, signal, log = console.log
     }
     const now = Date.now();
     const due = [...waiting].find(([u, rs]) => rs.length >= ROUND_ITEMS || rs.some(r => now - (st.since.get(r.id) ?? 0) >= ROUND_WAIT_MS) || Date.parse(rs[0].wanted_at) > (st.last.get(u) ?? 0));
-    if (due && !shared.jobs) await noteRound({ db, run, engine, signal, log }, st, ...due); // a job may have started during the copies
+    // A job may have started during the copies. At most 60 items, the first sent: the engine thins a bigger roll without saying which, and the
+    // round would then fail every item; the rest go in the next round.
+    if (due && !shared.jobs) await noteRound({ db, run, engine, signal, log }, st, due[0], due[1].slice(0, 60));
   }
   if (Date.now() - st.trashed >= TRASH_MS) {
     st.trashed = Date.now();

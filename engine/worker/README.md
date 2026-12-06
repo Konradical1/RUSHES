@@ -48,7 +48,7 @@ At the tap, a job item with `inbox` (set by `use_inbox`) is read from this worke
 
 Each round prints one line: `{"inbox_round", "noted", "left_out", "failed", "usd", "ms"}` (and `"error"`, the app's short message, when it broke). Counts only.
 
-Not covered: a round never sees more than 60 items (the engine thins a bigger roll without saying which, and the round would fail), so keep `inbox_per_day` under 60.
+A round takes at most 60 of a person's waiting items, the first sent (the engine thins a bigger roll without saying which, and the round would then fail every item); the rest go in the next round. Items of the day before wait beside today's until 3 h past its end, and no round runs while jobs are being made, so a backlog can pass 60.
 
 ### Choosing WORKER_JOBS
 

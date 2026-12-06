@@ -744,6 +744,18 @@ test('a job that starts while the inbox is copying stops new copies; the ones un
   assert.equal(copies, 4); // the first four were under way; the other four wait for the next pass
 });
 
+test('a round takes at most 60 items, the first sent (the engine would thin more without saying which); the rest go in the next', async t => {
+  const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb();
+  const rows = Array.from({ length: 61 }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, user_id: U, status: 'stored', kind: 'photo', ext: 'jpg', taken_at: '2026-12-06T09:00:00+00:00', bytes: 10, wanted_at: null }));
+  for (const r of rows) bucket.set(`raw/${U}/inbox/${r.id}`, Buffer.alloc(10));
+  fakeInbox(db, rows);
+  const { run, rounds } = notesRun(engine, files => ({ notes: files.length, cached: 0, usd: 0.6, skipped: [] }));
+  const st = newState();
+  await inboxPass({ db, s3, run, engine, log: () => {} }, st);
+  assert.deepEqual(rounds[0].files.map(([f]) => f), rows.slice(0, 60).map(r => `${r.id}.jpg`));
+  assert.deepEqual(rows.map(r => r.status), [...Array(60).fill('noted'), 'stored']);
+});
+
 test('a round that breaks, or cannot say which item lost its notes, fails its items (the phone uploads them at the tap) and drops their copies; one a stop breaks keeps them stored, its cost counted', async t => {
   for (const [line, usd] of [[() => { throw new Error('rushes: could not make this reel: boom'); }, 0.02], [() => ({ notes: 3, cached: 0, usd: 0.06, skipped: [] }), 0.015]]) {
     const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb();

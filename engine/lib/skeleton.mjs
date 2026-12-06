@@ -50,6 +50,17 @@ const LAYOUTS = {
       : b.rewind ? 'software says "But first." before it: back to where the story starts, with this shot'
       : 'the next thing that happened, following from the line before ("so", "but then", "that night")',
   },
+  // The naturalist's lines are plain facts about their own shots, so the layout is the roast's without its frames: the hook not cut off, the
+  // species name (LABEL) on the hook, the payoff his shortest line. ponytail: the label sits on the hook, which nearly always shows a
+  // person (the payoff's clip or the liveliest clip with one); move it to the first beat with a subject if a hook with none comes up.
+  nature: {
+    angle: 'the one behaviour he watches through the reel, in plain words',
+    payCap: 5, hookCap: 7, open: true,
+    job: ({ role, b }) =>
+      role === 'hook' ? 'what they are doing now in this shot, never what comes next. label: the species name (LABEL), from what they do here'
+      : role === 'payoff' ? 'his shortest line: one plain fact of this shot, said quietly'
+      : `what this shot shows them doing, plainly; the behaviour of an earlier line seen again is named and counted${b.pause ? '. It may hold one pause, written "...", before its last words' : ''}`,
+  },
   // Code says the greeting and the frame round the charges ("I have been arrested for multiple crimes, including", "and"), so the lines
   // are the charges (the stamp's words too), one statement and the escape. A chat stays off the spine: a doubting chat as the statement is
   // left to the writer. ponytail: add it here if rolls with one read weaker on the skeleton.
@@ -289,6 +300,7 @@ export function skeleton(a, roll, id) {
     if (first) Object.assign(first, { rewind: true, cap: Math.min(first.cap, lineMax - 1) });
     Object.assign(beats.at(-1), { verdict: `Great ${word}.`, cap: payCap - 2 });
   }
+  if (id === 'nature') { beats[0].askLabel = true; if (spoken.length > 2) spoken.at(-2).pause = true; }
   if (limits.swears) {
     // lint wants a swear in ceil(beats / 3) lines: the payoff, cleveland losing it, then peter's lines from the latest back
     const needN = Math.ceil(beats.length / 3), order = [spoken.at(-1), spoken.findLast(b => b.who === 'cleveland'), ...spoken.filter(b => b.who === 'peter').reverse(), ...spoken.filter(b => b.who === 'cleveland').reverse()];
@@ -373,7 +385,7 @@ EVERY CAPTION
 - No "like a", no "as if", no "nobody" or "everyone", no list of three, no dash, no exclamation mark. No two captions start with the same word.
 Return title (two or three plain words) and, for every n above with a caption, text.
 Answer with the JSON only: {"title": "", "beats": [{"n": 1, "text": ""}]}`;
-  const perRow = spoken.some(b => b.sfxN), label = spoken.some(b => b.askLabel), sfx = limits.sfxNames.length ? (perRow ? ', sfx (as many names from SOUND EFFECTS as its row asks for, else [])' : ' and sfx ([] or one name from SOUND EFFECTS, on few beats)') : '';
+  const perRow = spoken.some(b => b.sfxN), label = spoken.find(b => b.askLabel)?.role, sfx = limits.sfxNames.length ? (perRow ? ', sfx (as many names from SOUND EFFECTS as its row asks for, else [])' : ' and sfx ([] or one name from SOUND EFFECTS, on few beats)') : '';
   return `THIS STEP: THE LINES ONLY. Software chose the story and the cut below from this roll and plays each line over its own shot. Write the words for it. Everything above still holds: TRUE, KIND, the style and its voice.${story}
 
 THE CUT (n. role, speaker | what is on screen | the most words | what the line does)
@@ -385,7 +397,7 @@ EVERY LINE
 - Never he, she, his, her, him: "they", "someone", "this one".
 - Never what anyone wears or how anyone looks (face, hair, filter): say what they do.${limits.swears ? '\n- A line marked SWEAR has one of damn, hell, crap, shit, ass (jackass, dumbass, asshole) or fuck in it, thrown at another speaker. Others may have one too.' : ''}
 - No "like a", no "as if", no "nobody" or "everyone", no list of three, no dash except a cut-off at the very end.
-Return title (two or three plain words) and, for every n above except the montage${spoken.some(b => b.fixed) ? ' and the lines software says' : ''}, say${sfx}${label ? ' and, on the payoff, label' : ''}.
+Return title (two or three plain words) and, for every n above except the montage${spoken.some(b => b.fixed) ? ' and the lines software says' : ''}, say${sfx}${label ? ` and, on the ${label}, label` : ''}.
 Answer with the JSON only: {"title": "", "beats": [{"n": 1, "say": ""${limits.sfxNames.length ? ', "sfx": []' : ''}${label ? ', "label": ""' : ''}}]}`;
 }
 

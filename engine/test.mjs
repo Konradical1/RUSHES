@@ -1603,6 +1603,9 @@ const ingestCache = (async () => {
   // a style with no layout, with the switch at 1; with it unset or 0, exactly the old calls and no path in the report
   process.env.RUSHES_STORY_SKELETON = '1';
   assert.equal((await story(roll, styles.tiktokvoice, { send: send(false) })).path.why, 'no layout for tiktokvoice');
+  // every call fails, so the plain cut: the report still says why the skeleton was not used
+  const cut = await story(roll, styles.roast, { send: async () => { throw new Error('529 overloaded'); } });
+  assert.deepEqual([cut.fallback, cut.path?.used, cut.path?.why], [true, 'writer', '529 overloaded']);
   // Quandale: the pick, then lines that are only the charges, framed by code; the recap: no pick, three caption calls, captions only
   sent.length = 0;
   const q = await story(roll, styles.quandale, { send: send(false) }), qc = q.beats.filter(x => x.label && x !== q.beats.at(-1));

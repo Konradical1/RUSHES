@@ -1184,6 +1184,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
   let usable = items.filter(i => i.desc && !i.desc.sensitive);
   if (!usable.length) throw new Error('nothing usable in this roll');
   const calls = [];
+  let path = null; // the skeleton's report (story_path), kept on the plain cut too
   if (usable.length > MAX_ITEMS) {
     usable = [...usable].sort((a, b) => b.desc.interest - a.desc.interest).slice(0, MAX_ITEMS).sort((a, b) => a.epoch - b.epoch);
   }
@@ -1221,7 +1222,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     const check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, { owner: b.limits.me || b.limits.owner, usable }) ?? [])]; // me: a tagged owner
     // A break code can fix (codeFix above) is fixed and the plan checked again, so it never asks for a rewrite.
     const settle = (p, list) => (on('LINT_CODEFIX') && list.some(x => MISCAST.test(x)) ? [codeFix(p), check(codeFix(p))] : [p, list]);
-    let plan, issues, firstIssues, first = null, path = null;
+    let plan, issues, firstIssues, first = null;
     let drafts = 1, rewrite = null; // what the rewrite broke when it was not kept, for the report
     // A second pass only when the rule check found something. (A draft written without thinking used to get one too: at medium effort
     // that is most drafts, and it doubled the cost, 8 cents against 4 on a real roll. `thought` is still in the report.)
@@ -1329,6 +1330,6 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     return { ...plan, issues, firstIssues, rewrite, drafts, thought: first?.thought ?? false, effort, calls, ...(path ? { path } : {}) };
   } catch (e) {
     console.error(`story failed (${String(e.message).split('\n')[0]}), using the plain cut`);
-    return { ...fallbackPlan(usable, style), issues: [], drafts: 0, fallback: true, calls };
+    return { ...fallbackPlan(usable, style), issues: [], drafts: 0, fallback: true, calls, ...(path ? { path } : {}) };
   }
 }

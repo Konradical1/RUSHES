@@ -1422,5 +1422,15 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   if (was === undefined) delete process.env.RUSHES_LINT_WINDUP; else process.env.RUSHES_LINT_WINDUP = was;
 }
 
+{ // RUSHES_LINT_ADDRESS: a speaker's name said to them between commas is not a list of three; a real list or "baby" still is
+  const lists = (...says) => says.map(say => lint({ title: '', end_card: '', beats: [{ who: 'peter', say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['peter', 'cleveland', 'stewie'], you: true }).filter(x => /a list of three/.test(x)).length);
+  const was = process.env.RUSHES_LINT_ADDRESS, says = ['Shut up, Stewie, the van is in the lake.', 'A ladder, Stewie, a dog, and a pizza.', 'Quiet, baby, the van is in the lake.'];
+  delete process.env.RUSHES_LINT_ADDRESS;
+  assert.deepEqual(lists(...says), [0, 1, 1]);
+  process.env.RUSHES_LINT_ADDRESS = '0';
+  assert.deepEqual(lists(...says), [1, 1, 1]);
+  if (was === undefined) delete process.env.RUSHES_LINT_ADDRESS; else process.env.RUSHES_LINT_ADDRESS = was;
+}
+
 console.log('ok');
 process.exit(0);

@@ -911,13 +911,17 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   const noted = ` ${usable.flatMap(i => [i.desc?.main_subject, i.desc?.summary, i.desc?.setting, i.desc?.people, ...(i.desc?.details ?? []), ...(i.desc?.moments ?? []).map(m => m.what), ...(i.desc?.faces ?? []).map(f => f.what), ...(i.desc?.heard ?? []).map(h => h.text), ...(i.desc?.said_in_chat ?? []), i.desc?.visible_text]).filter(Boolean).map(x => stems(x).join(' ')).join(' | ')} `;
   const soft = {};
   const opener = new RegExp(String.raw`^(?:(?:${[...cast, ...OPENERS].join('|')}),\s*)+`, 'i');
+  // A speaker's name said to them between commas ("Shut up, Stewie, the van's gone") is one aside, not a list. It was the list of three
+  // in 19 of 66 saved Family Guy first drafts (2026-12-05). RUSHES_LINT_ADDRESS=0: counted as before. ponytail: "a, Peter, b, and c" is still a list.
+  const aside = cast.length && on('LINT_ADDRESS') ? new RegExp(String.raw`,\s*(?:${cast.join('|')}),`, 'gi') : null;
   const check = (where, line, its) => {
     if (!line) return;
     const own = line.replace(/"[^"]*"|“[^”]*”/g, '""'); // a quote is someone else's words
     for (const [what, re, instead, once] of SLOP) {
       // A cartoon's wrong theory is meant to be absurd, an argument interrupts itself, and "nobody asked you" is a retort there.
       if (cast.length && /human job|dash/.test(what)) continue;
-      const m = re.exec(re === LIST3 ? own.replace(STAMPED, 'then').replace(opener, '').replace(CHAINED, '') : own);
+      const listed = re === LIST3 && own.replace(STAMPED, 'then').replace(opener, '').replace(CHAINED, '');
+      const m = re.exec(re === LIST3 ? (aside ? listed.replace(aside, ',') : listed) : own);
       if (!m || (cast.length && /^nobody asked/i.test(m[0])) || (/human job/.test(what) && noted.includes(` ${stems(m[0])[0]} `))) continue; // a ceremony the notes name is a ceremony
       if (!(once && (soft[what] = (soft[what] ?? 0) + 1) < 2)) out.push(`${where}: "${m[0].trim()}" is ${what}. ${instead}`);
     }

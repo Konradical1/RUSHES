@@ -33,6 +33,7 @@ create table public.inbox (
   bytes bigint, -- signed size; on a slot, the size the worker found
   status text not null default 'signed' check (status in ('signed', 'stored', 'noted', 'failed', 'dropped')),
   usd numeric, -- what its notes cost
+  usd_at timestamptz, -- when usd was last added: it counts toward that UTC day's cap
   until timestamptz not null, -- when its upload link runs out
   bound_at timestamptz, -- when it entered its day: counts toward the cap from then
   gone_at timestamptz, -- the worker deleted its object
@@ -47,19 +48,22 @@ create policy "read own" on public.inbox for select to authenticated using (user
 revoke all on public.inbox from anon, authenticated, service_role;
 grant select on public.inbox to authenticated, service_role;
 
--- Everyone together, today in UTC: jobs exactly as create_job summed them, plus each inbox item that entered its day
--- today, at what its notes cost or, while they are still to come, est_usd_per_item.
+-- Everyone together, today in UTC: jobs exactly as create_job summed them, plus what inbox notes cost if it was spent
+-- today (usd_at), plus est_usd_per_item for each item that entered its day today and whose notes are still to come.
 create function private.spent_today() returns numeric
 language sql stable security definer set search_path = '' as $$
-  with s as (select jsonb_object_agg(key, value) as v from public.settings)
+  with s as (select jsonb_object_agg(key, value) as v, date_trunc('day', now(), 'UTC') as d from public.settings)
   select coalesce((select sum(coalesce(j.usd, 0)
            + case when j.status in ('uploading', 'queued', 'running')
                   then jsonb_array_length(j.items) * (s.v->>'est_usd_per_item')::numeric + (s.v->>'est_usd_story')::numeric
                   else 0 end)
          from public.jobs j
          where j.status in ('uploading', 'queued', 'running', 'done', 'failed') and j.created_at >= date_trunc('day', now(), 'UTC')), 0)
-       + coalesce((select sum(coalesce(i.usd, case when i.status in ('signed', 'stored') then (s.v->>'est_usd_per_item')::numeric else 0 end))
-         from public.inbox i where i.bound_at >= date_trunc('day', now(), 'UTC')), 0)
+       + coalesce((select sum(case when i.usd_at >= s.d then i.usd
+                                   when i.usd is null and i.status in ('signed', 'stored') and i.bound_at >= s.d
+                                     then (s.v->>'est_usd_per_item')::numeric
+                                   else 0 end)
+         from public.inbox i where i.bound_at >= s.d or i.usd_at >= s.d), 0)
   from s
 $$;
 
@@ -371,7 +375,8 @@ begin
   update public.inbox i set
     status = s,
     bytes = case when it.status = 'signed' and s in ('stored', 'failed') and inbox_mark.bytes is not null then inbox_mark.bytes else i.bytes end,
-    usd = case when inbox_mark.usd is null then i.usd else coalesce(i.usd, 0) + inbox_mark.usd end
+    usd = case when inbox_mark.usd is null then i.usd else coalesce(i.usd, 0) + inbox_mark.usd end,
+    usd_at = case when inbox_mark.usd is null then i.usd_at else now() end
   where i.id = it.id;
   return s;
 end $$;
@@ -401,16 +406,17 @@ language sql security definer set search_path = '' as $$
   returning i.id, format('raw/%s/inbox/%s', i.user_id, i.id)
 $$;
 
--- The worker deleted these objects. Their rows stay till 3 days after their link ran out, so their notes still count
--- toward the cap of the UTC day they entered, a drop gives back neither the day's count (inbox_admit can take an item up
--- to 2 days after it entered) nor a slot whose link still works; then they go. Returns how many it marked.
+-- The worker deleted these objects. Their rows stay till 3 days after their link ran out and their notes were paid, so
+-- what they cost still counts toward the cap of the UTC day it was spent, a drop gives back neither the day's count
+-- (inbox_admit can take an item up to 2 days after it entered) nor a slot whose link still works; then they go.
+-- Returns how many it marked.
 create function public.inbox_gone(ids uuid[]) returns int
 language plpgsql security definer set search_path = '' as $$
 declare n int;
 begin
   update public.inbox i set gone_at = now() where i.id = any(inbox_gone.ids) and i.status = 'dropped' and i.gone_at is null;
   get diagnostics n = row_count;
-  delete from public.inbox i where i.gone_at is not null and i.until < now() - interval '3 days';
+  delete from public.inbox i where i.gone_at is not null and greatest(i.until, i.usd_at) < now() - interval '3 days';
   return n;
 end $$;
 

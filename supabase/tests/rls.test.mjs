@@ -652,3 +652,12 @@ test('inbox: a drop gives back neither the day\'s count nor slots, till the rows
   assert.equal(await mine(), 0);
   await setting('inbox_per_day', 24);
 });
+
+test('inbox: what notes cost counts toward the UTC day it was spent, not the day the item came', async () => {
+  const it = await inboxSign(hex('8'));
+  await sql(`update inbox set bound_at = date_trunc('day', now(), 'UTC') - interval '1 minute' where id = $1`, [it.id]); // came 23:59 UTC
+  const before = await spent(); // its estimate went to yesterday
+  assert.equal(await mark(it.id, 'stored', 1000), 'stored');
+  assert.equal(await mark(it.id, 'noted', null, 0.5), 'noted'); // the round ran after midnight
+  assert.equal(+(await spent() - before).toFixed(4), 0.5);
+});

@@ -70,7 +70,7 @@ import { addListener } from 'expo-media-library';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
-import { make, poll, sendDay } from '@/lib/make';
+import { forget, make, poll, sendDay } from '@/lib/make';
 import { scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
@@ -484,6 +484,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!booted) return;
     uidRef.current = uid;
+    forget(); // the day inbox's ledger is the last account's
     setLoaded(false);
     setHasProfile(null);
     if (!uid) {

@@ -102,7 +102,7 @@ const AsyncStorage = {
 };
 Object.assign(globalThis, { __DEV__: false, fake: { AppState, File, Directory: class { delete() {} }, Paths: { cache: '/cache' }, Photos, supabase, call, AsyncStorage } });
 
-const { make, prepareEarly, sendDay, stopDay } = await import('./make.ts');
+const { forget, make, prepareEarly, sendDay, stopDay } = await import('./make.ts');
 
 const clips = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${i + 1}`, uri: '', kind: 'video' as const, at: 1000 * (i + 1), duration: 1000 * (i + 1) }));
 const run = (items: ReturnType<typeof clips>) => make('daily', 'auto', items, '2026-12-05', () => {}, () => true);
@@ -269,6 +269,19 @@ test('send as you go turned off mid-pass: an item being signed is not sent and i
   await pass;
   assert.deepEqual([puts.length, puts[0].signal?.aborted], [1, true]);
   assert.equal(files.size, 0);
+});
+
+test("the next account on this phone does not point its make at the last one's day inbox", async () => {
+  reset();
+  const items = clips(2);
+  await day(items);
+  forget(); // signed out; someone else signs in, without send as you go
+  exports.length = 0;
+  prepareEarly(items);
+  await sleep(20);
+  assert.equal(exports.length, 2, 'the style screen gets them ready');
+  const job = await run(items);
+  assert.deepEqual([job.sent, rpcs.includes('use_inbox')], [2, false]);
 });
 
 test('an item taken out of the roll is dropped on the server; one that only left the pick stays', async () => {

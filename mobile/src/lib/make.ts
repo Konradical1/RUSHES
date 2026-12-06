@@ -237,6 +237,11 @@ export function stopDay() {
   supabase.rpc('inbox_drop', { ids: null }).then(() => {}, () => {});
 }
 
+/** Another account, or none: what this phone sent is not theirs to point a make at. It stays saved for its own account. */
+export function forget() {
+  ledger = null;
+}
+
 /** The style screen opened, with the yes to send as you go: the worker writes this person's notes first. */
 export function noteNow() {
   if (PREPARE_DAY) supabase.rpc('inbox_note_now').then(() => {}, () => {});

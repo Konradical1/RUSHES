@@ -16,7 +16,7 @@
  *   setPhoto(uri | null)     your profile picture: a square photo from the picker (made 512 px and uploaded), or null to
  *                            remove it; false when it failed. Everyone's pictures: usePhoto(id), which <Avatar> reads
  *   me                       you (Me in types.ts): this phone's onboarding state merged with your server profile
- *   setMe(patch)             merges and saves; style, likedStyles, termsAt, aiConsentAt also go to the server. Resolves false
+ *   setMe(patch)             merges and saves; style, likedStyles, termsAt, aiConsentAt, prepareAt also go to the server. Resolves false
  *                            (and puts them back) when the server refused. Never pass a birthday for someone under 13
  *   hasProfile               signed in: whether you have a profile yet; null while that is being read
  *   loaded                   true once friends, reels and styles have arrived for this sign in (false: still loading)
@@ -70,11 +70,11 @@ import { addListener } from 'expo-media-library';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
-import { make, poll } from '@/lib/make';
+import { make, poll, sendDay } from '@/lib/make';
 import { scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
-import { dayStart, isoDate, pickReel, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
+import { dayStart, isoDate, pickReel, PREPARE_DAY, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
 import { call, configured, google, hasGoogle, supabase } from '@/lib/supabase';
 import { channel, defaultChannel } from '@/theme';
 import { previews } from './previews';
@@ -184,10 +184,12 @@ export function reelTime(now: number): number {
 type Local = Omit<Me, 'id'> & { reported: string[]; blockedCards: Record<string, Omit<Person, 'id'>> };
 const fresh: Local = {
   onboarded: false, onboardingPage: 0, under13Lock: false, username: '', birthday: null, style: 'surprise', likedStyles: [],
-  termsAt: null, aiConsentAt: null, reported: [], blockedCards: {},
+  termsAt: null, aiConsentAt: null, prepareAt: null, reported: [], blockedCards: {},
 };
-/** The Me fields that live in profile_private, and their columns. */
-const COLUMNS = { style: 'style', likedStyles: 'liked_styles', termsAt: 'terms_at', aiConsentAt: 'ai_consent_at' } as const;
+/** The Me fields that live in profile_private, and their columns. prepare_at is read only with PREPARE_DAY on: a server
+ * without the inbox migration has no such column. */
+const COLUMNS = { style: 'style', likedStyles: 'liked_styles', termsAt: 'terms_at', aiConsentAt: 'ai_consent_at', prepareAt: 'prepare_at' } as const;
+const OWN: string = `birthday, style, liked_styles, terms_at, ai_consent_at${PREPARE_DAY ? ', prepare_at' : ''}`;
 
 const PLAIN: Record<string, string> = {
   daily_cap: "We've hit today's limit. Your reel will be ready tomorrow.",
@@ -318,7 +320,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   async function loadProfile(id: string) {
     const [card, own] = await Promise.all([
       supabase.from('profile_cards').select('*').eq('id', id).maybeSingle(),
-      supabase.from('profile_private').select('birthday, style, liked_styles, terms_at, ai_consent_at').eq('id', id).maybeSingle(),
+      supabase.from('profile_private').select<string, any>(OWN).eq('id', id).maybeSingle(),
     ]);
     if (card.error ?? own.error) throw card.error ?? own.error;
     if (uidRef.current !== id) return;
@@ -327,14 +329,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Read fine, but no profile: a session that ended without signOut (refresh token refused, account deleted
       // elsewhere) left the last account's onboarding here, which would skip this one past the username page. A new
       // user before create_profile has these unset already. Birthday and terms stay for createProfile.
-      setLocal((l) => ({ ...l, onboarded: false, username: '', aiConsentAt: null }));
+      setLocal((l) => ({ ...l, onboarded: false, username: '', aiConsentAt: null, prepareAt: null }));
       return;
     }
     addPeople([toUser(card.data)]);
     const p = own.data;
     setLocal((l) => ({
       ...l, username: card.data.username, birthday: p.birthday, style: p.style ?? 'surprise', likedStyles: p.liked_styles ?? [],
-      termsAt: p.terms_at, aiConsentAt: p.ai_consent_at,
+      termsAt: p.terms_at, aiConsentAt: p.ai_consent_at, prepareAt: p.prepare_at ?? null,
     }));
   }
 
@@ -520,10 +522,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [uid, booted]);
 
   // Back to the front: everything again.
+  const [front, setFront] = useState(0); // times the app came back, for the day inbox below
   useEffect(() => {
     let last = AppState.currentState;
     const app = AppState.addEventListener('change', (next) => {
-      if (last === 'background' && next === 'active') refresh();
+      if (last === 'background' && next === 'active') {
+        refresh();
+        setFront((f) => f + 1);
+      }
       last = next;
     });
     return () => app.remove();
@@ -559,6 +565,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const until = devDay ? dayStart(devDay, 1) : Infinity;
   const stack = week.filter((i) => i.at >= from && i.at < until);
   const picked = pickReel(stack, reelDay);
+
+  // PREPARE_DAY, with both yeses: today's picked items go ahead of the tap (make.ts sendDay) whenever the roll changes
+  // and when the app comes back; what left the roll or was edited is dropped on the server. Not for a dev's past day.
+  const sendAhead = PREPARE_DAY && !!uid && !!hasProfile && !!local.prepareAt && !!local.aiConsentAt && !devDay;
+  const rollKey = stack.map((i) => `${i.id}@${i.mod}`).join();
+  useEffect(() => {
+    if (sendAhead) sendDay(uid, stack, picked, startOfToday);
+  }, [sendAhead, uid, rollKey, front]);
 
   // ---------- the store ----------
 

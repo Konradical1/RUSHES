@@ -54,6 +54,7 @@ export type Me = {
   likedStyles: Style[];
   termsAt: string | null; // ISO; set at sign in
   aiConsentAt: string | null; // ISO; set on the consent page
+  prepareAt: string | null; // ISO; the yes to send as you go (rules.ts PREPARE_DAY), in Profile
 };
 
 /** A reel being made: gathered and uploaded by the phone, then rendered by the Dell worker. */

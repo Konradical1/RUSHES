@@ -145,7 +145,8 @@ export function skeleton(a, roll, id) {
   if (P.kind === 'video' && payStart >= 5 && room >= need(hookCap)) hook = { item: P.id, start: lead(P, Math.max(0, ...(P.desc.moments ?? []).map(m => m.t0).filter(t => t <= payStart - 5), 0), 1.5) };
   else {
     const lively = list => list.filter(i => i.id !== P.id && (i.desc.people_count ?? 0) > 0).sort((x, y) => funny(y) - funny(x))[0]?.id;
-    const alt = lively(spine.map(i => byId.get(i)).filter(i => i.kind === 'video')) ?? lively(usable.filter(i => i.kind === 'video')) ?? lively(usable.filter(i => !still(i)));
+    // Quandale's hook is under the booking photo: any spine clip will do, a person in it or not
+    const alt = (id === 'quandale' ? spine.find(i => i !== P.id && clip(i)) : null) ?? lively(spine.map(i => byId.get(i)).filter(i => i.kind === 'video')) ?? lively(usable.filter(i => i.kind === 'video')) ?? lively(usable.filter(i => !still(i)));
     if (alt && !spine.includes(alt)) { if (spine.length >= spineMax) spine.pop(); spine.push(alt); notes.push(`hook needed a clip: ${alt} on the spine`); }
     hook = alt ? { item: alt, start: lead(byId.get(alt), momentsOf(byId.get(alt))[0], 1.5) } : { item: P.id, start: 0 };
   }

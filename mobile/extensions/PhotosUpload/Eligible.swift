@@ -12,11 +12,15 @@ let DAY_CAP = 60 // items a day at most, so a 400-photo day does not send 1 GB
 struct Slot: Codable { let id: String; let url: URL; let until: Date }
 /// One asset given a slot. state: sent (job made), ok (PhotoKit says it went up), failed (`error` says why).
 /// sent: when the job was made; uploaded: R2's Date header on its answer to the PUT; done: when this extension saw it
-/// finished (a run after the upload).
+/// finished (a run after the upload). url, until: the slot's link and when it runs out, for a retry.
 struct Sent: Codable {
   let slot: String; let kind: String; let uti: String; let bytes: Int64?; let taken: Date; let mod: Date?; let sent: Date
+  var url: URL?; var until: Date?
   var state: String; var uploaded: Date?; var done: Date?; var error: String?
 }
+
+/// When the link a job was handed runs out, from the ledger: the app drops spent slots when it tops them up.
+func linkEnds(_ url: URL, _ ledger: [String: Sent]) -> Date? { ledger.values.first { $0.url == url }?.until }
 
 /// What may go before the tap, decided from facts alone (checked by eligible-check.swift).
 func eligible(video: Bool, seconds: Double, bytes: Int64?, screenshot: Bool, slowMo: Bool) -> Bool {

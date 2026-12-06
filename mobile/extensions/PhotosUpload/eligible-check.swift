@@ -1,4 +1,6 @@
 // Runs on the Mac (mobile/plugins/check-photos-upload.sh does): swiftc -parse-as-library Eligible.swift eligible-check.swift
+import Foundation
+
 @main
 struct Check {
   static func main() {
@@ -16,6 +18,10 @@ struct Check {
     assert(serverDate(["Date": "Sat, 05 Dec 2026 10:00:00 GMT"])?.timeIntervalSince1970 == 1_796_464_800, "R2's Date header")
     assert(serverDate(["date": "Sat, 05 Dec 2026 10:00:00 GMT"]) != nil, "in any case")
     assert(serverDate(["etag": "x"]) == nil && serverDate(nil) == nil, "no Date header, no time")
-    print("eligible: 13 checks passed")
+    let link = URL(string: "https://example.r2.cloudflarestorage.com/inbox/one")!, ends = Date(timeIntervalSince1970: 1_796_464_800)
+    let sent = Sent(slot: "s1", kind: "photo", uti: "public.heic", bytes: nil, taken: ends, mod: nil, sent: ends, url: link, until: ends, state: "sent")
+    assert(linkEnds(link, ["a1": sent]) == ends, "a failed job's link is found in the ledger, after the app dropped the spent slot")
+    assert(linkEnds(URL(string: "https://example.r2.cloudflarestorage.com/inbox/two")!, ["a1": sent]) == nil, "a link no item was given")
+    print("eligible: 15 checks passed")
   }
 }

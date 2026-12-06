@@ -55,18 +55,17 @@ final class PhotosUpload: PHBackgroundResourceUploadJobExtension {
     do {
       // 1. Failed jobs PhotoKit offers a retry for go once more with the same link, while it is still good.
       var retried = Set<String>()
-      let slotsByURL = Dictionary(shared.slots.map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
+      var ledger = shared.ledger
       let failed = PHAssetResourceUploadJob.fetchJobs(action: .retry, options: nil)
       for i in 0..<failed.count {
         let job = failed.object(at: i)
-        guard let url = job.destination.url, let slot = slotsByURL[url], slot.until > Date().addingTimeInterval(3600) else { continue }
+        guard let url = job.destination.url, let until = linkEnds(url, ledger), until > Date().addingTimeInterval(3600) else { continue }
         try await library.performChanges { PHAssetResourceUploadJobChangeRequest(for: job)?.retry(destination: nil) }
         retried.insert(job.localIdentifier)
         moved += 1
       }
       // 2. Finished jobs (not just retried) go into the ledger, then are acknowledged.
       let finished = PHAssetResourceUploadJob.fetchJobs(action: .acknowledge, options: nil)
-      var ledger = shared.ledger
       for i in 0..<finished.count {
         let job = finished.object(at: i)
         if retried.contains(job.localIdentifier) { continue }
@@ -130,7 +129,7 @@ final class PhotosUpload: PHBackgroundResourceUploadJobExtension {
       used.insert(slot.id)
       ledger[asset.localIdentifier] = Sent(slot: slot.id, kind: video ? "video" : "photo", uti: resource.uniformTypeIdentifier,
                                            bytes: bytes, taken: asset.creationDate ?? Date(), mod: asset.modificationDate,
-                                           sent: Date(), state: "sent")
+                                           sent: Date(), url: slot.url, until: slot.until, state: "sent")
       // Written after every job, so a run that is stopped midway still knows which slots are spent.
       shared.used = used
       shared.ledger = ledger

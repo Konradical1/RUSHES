@@ -34,6 +34,7 @@ create table public.inbox (
   status text not null default 'signed' check (status in ('signed', 'stored', 'noted', 'failed', 'dropped')),
   usd numeric, -- what its notes cost
   usd_at timestamptz, -- when usd was last added: it counts toward that UTC day's cap
+  used_at timestamptz, -- when use_inbox last pointed a job at it
   until timestamptz not null, -- when its upload link runs out
   bound_at timestamptz, -- when it entered its day: counts toward the cap from then
   gone_at timestamptz, -- the worker deleted its object
@@ -315,8 +316,10 @@ begin
       if item->>'inbox' = r.inbox::text then done := done || r.n; end if;
       continue;
     end if;
-    -- for share: inbox_trash skips a row this job is taking, and one it took first is no longer stored here.
-    select * into it from public.inbox i where i.id = r.inbox and i.user_id = me and i.status in ('stored', 'noted') for share;
+    -- A write, not only a lock: inbox_trash skips a row this job is taking, sees used_at on one this job took while
+    -- its statement ran (a lock alone is not rechecked), and one it took first is no longer stored here.
+    update public.inbox i set used_at = now() where i.id = r.inbox and i.user_id = me and i.status in ('stored', 'noted')
+    returning * into it;
     continue when not found or it.kind <> item->>'kind'
       or it.bytes + coalesce((select sum((x->>'bytes')::bigint) from jsonb_array_elements(j.items) x
                               where (x->>'n')::int = any(j.signed)), 0) > 1500000000;
@@ -399,6 +402,8 @@ language sql security definer set search_path = '' as $$
                       where j.user_id = x.user_id and j.status in ('uploading', 'queued', 'running')
                         and (j.status <> 'uploading' or j.created_at > now() - interval '1 day')
                         and j.items @> jsonb_build_array(jsonb_build_object('inbox', x.id)))
+      -- A job that took it this past hour may have committed after this statement's snapshot, which then misses it.
+      and (x.used_at is null or x.used_at < now() - interval '1 hour')
     order by x.created_at
     limit least(greatest(coalesce(inbox_trash.max, 100), 1), 1000)
     for update of x skip locked

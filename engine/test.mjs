@@ -1565,6 +1565,9 @@ const ingestCache = (async () => {
     const p = assemble(r, sk, { title: 'T', beats: sk.beats.map((x, i) => ({ n: i + 1, say: 'Unlicensed box lifting.' })) });
     assert.match(p.beats[1].say, /including unlicensed box lifting[,.]$/);
     assert.deepEqual([slips('recap', { beats: [{ text: 'monday, 10 pm. keys' }, { text: '7 pm drums' }] }).length, slips('recap', { beats: [{ text: 'monday, 10 pm. keys' }, { text: 'drums' }] }).length], [1, 0]);
+    // the payoff is a good clip when the roll has one, on every day's seed: never the chat second funniest; with no good clip, any item
+    const pr = [['video', 6], ['video', 5], ['screenshot', 8], ['video', 10]].map(([kind, f], k) => ({ id: `p${k}`, kind: kind === 'video' ? 'video' : 'photo', desc: { kind, funny_score: f, interest: 3, said_in_chat: kind === 'screenshot' ? ['bring the van'] : [] } }));
+    assert.deepEqual([...['familyguy', 'roast', 'story', 'nature', 'quandale', 'recap'].map(id => payoffOf(pr, 1, id)), payoffOf(pr.map(i => ({ ...i, desc: { ...i.desc, interest: i.kind === 'video' ? 1 : 3 } })), 1, 'roast')], ['p0', 'p0', 'p0', 'p0', 'p0', 'p0', 'p2']);
   }
 
   // story(): a stand-in API that answers the pick, the lines (at every cap, or with "he" in each), the patch and the writer's draft

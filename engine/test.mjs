@@ -1095,6 +1095,44 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   if (before === undefined) delete process.env.RUSHES_HWDEC; else process.env.RUSHES_HWDEC = before;
 }
 
+// speed, the ingest cache: an item read from it is the item a decode gives, with the same frame files byte for byte (and the 6 fps samples
+// where Apple Vision reads them), also under another id (the roll grew an earlier item); an entry with a frame gone or a broken item.json is
+// a miss, never an error; RUSHES_INGEST_CACHE=0 neither reads nor writes it. Runs beside the tests below (about 3 s of decoding).
+const ingestCache = (async () => {
+  const { ingest, swiftTool } = await import('./lib/ingest.mjs'), { ffmpeg } = await import('./lib/ff.mjs');
+  const { mkdir, readFile, utimes, unlink } = await import('node:fs/promises');
+  const top = await mkdtemp(path.join(os.tmpdir(), 'rushes-ingest-')), roll = path.join(top, 'roll'), cache = path.join(top, 'cache');
+  await mkdir(roll);
+  const make = (name, ...a) => ffmpeg([...a, path.join(roll, name)]);
+  await Promise.all([make('b.mp4', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=30:d=2', '-f', 'lavfi', '-i', 'sine=f=440:d=2', '-pix_fmt', 'yuv420p'), make('c.png', '-f', 'lavfi', '-i', 'testsrc=s=200x150', '-frames:v', '1')]);
+  const run = async name => ({ ...await ingest(roll, path.join(top, name), { cache }), dir: path.join(top, name, 'frames') });
+  const sixFps = await swiftTool('sense');
+  const files = async (r, it) => [...it.frames.flatMap(f => [f.file, f.small].filter(Boolean)), ...(sixFps && it.kind === 'video' ? (await readdir(path.join(r.dir, `${it.id}-6fps`))).map(f => path.join(r.dir, `${it.id}-6fps`, f)) : [])];
+  const seen = async r => Promise.all(r.items.map(async it => ({ it: JSON.stringify({ ...it, id: '' }).replaceAll(path.join(r.dir, it.id), 'F'), bytes: await Promise.all((await files(r, it)).map(f => readFile(f, 'base64'))) })));
+  const cold = await run('cold');
+  const day = new Date(Date.now() - 864e5);
+  await make('a.png', '-f', 'lavfi', '-i', 'color=c=red:s=160x120', '-frames:v', '1'); await utimes(path.join(roll, 'a.png'), day, day);
+  const warm = await run('warm');
+  assert.deepEqual([cold.cached, warm.cached, warm.items[0].name], [0, 2, 'a.png']);
+  assert.ok(cold.items.some(i => i.kind === 'video' && i.frames.length >= 3 && i.marks));
+  assert.deepEqual((await seen(warm)).slice(1), await seen(cold), 'the same items and frame files, read from the cache under new ids');
+  const entry = it => readdir(cache).then(es => path.join(cache, es.find(e => e.startsWith(it.hash))));
+  const [clip, photo] = ['video', 'photo'].map(k => cold.items.find(i => i.kind === k));
+  await unlink(path.join(await entry(clip), `x${clip.frames[1].file.slice(path.join(cold.dir, clip.id).length)}`));
+  await writeFile(path.join(await entry(photo), 'item.json'), '{"frames": [');
+  const half = await run('half');
+  assert.equal(half.cached, 1, 'a frame gone or a broken item.json: decoded again');
+  assert.deepEqual(await seen(half), await seen(warm));
+  const gone = await entry(photo), kept = path.join(await entry(warm.items[0]), 'item.json');
+  await rm(gone, { recursive: true });
+  process.env.RUSHES_INGEST_CACHE = '0';
+  const off = await run('off');
+  delete process.env.RUSHES_INGEST_CACHE;
+  assert.deepEqual([off.cached, existsSync(kept), existsSync(gone)], [0, true, false], 'off: a whole entry is not read, a missing one not written');
+  assert.deepEqual(await seen(off), await seen(warm));
+  await rm(top, { recursive: true, force: true });
+})();
+
 // speed, story: breaks in the premise alone ask for no rewrite; RUSHES_LINT_PREMISE=0 lets off only a premise that is too long
 {
   const { triggers } = await import('./lib/ai.mjs');
@@ -1574,5 +1612,6 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   await rm(dir, { recursive: true, force: true });
 }
 
+await ingestCache;
 console.log('ok');
 process.exit(0);

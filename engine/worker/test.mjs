@@ -247,14 +247,19 @@ test('handleJob gives the engine the person\'s own notes folder, keeps the day\'
   await mkdir(mine, { recursive: true }); await mkdir(other);
   const old = new Date(Date.now() - 25 * 3600_000);
   for (const f of [path.join(mine, 'old.json'), path.join(other, 'old.json')]) { await writeFile(f, '{}'); await utimes(f, old, old); }
+  const oldEntry = path.join(mine, 'old-ingest'); // the engine's ingest cache: a folder of frames per item, dropped with the notes
+  await mkdir(oldEntry); await writeFile(path.join(oldEntry, 'x-0.jpg'), 'jpg'); await utimes(oldEntry, old, old);
   const fake = fakeRun(engine);
   const run = async (cmd, args, opts) => {
-    if (cmd === process.execPath) await writeFile(path.join(opts.env.RUSHES_NOTES, 'today.json'), '{}');
+    if (cmd === process.execPath) {
+      await writeFile(path.join(opts.env.RUSHES_NOTES, 'today.json'), '{}');
+      await mkdir(path.join(opts.env.RUSHES_NOTES, 'today-ingest')); await writeFile(path.join(opts.env.RUSHES_NOTES, 'today-ingest', 'x-0.jpg'), 'jpg');
+    }
     return fake.run(cmd, args, opts);
   };
   await handleJob({ ...JOB, user_id: user, genre: 'recap' }, { db: fakeDb({ genres: [{ id: 'recap' }] }), s3: fakeS3().s3, run, engine });
   assert.deepEqual(await readdir(path.join(engine, 'cache', 'notes')), [user]); // someone else's day-old notes go too, and their empty folder
-  assert.deepEqual(await readdir(mine), ['today.json']);
+  assert.deepEqual((await readdir(mine)).sort(), ['today-ingest', 'today.json']);
 });
 
 test('handleJob takes not_running from finish_job (a lost reply, then a retry) as finished', async t => {

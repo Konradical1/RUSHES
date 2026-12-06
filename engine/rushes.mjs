@@ -152,7 +152,8 @@ const pipe = process.env.RUSHES_PIPELINE !== '0' && WARM() && cmd !== 'cast' ? {
 
 const t = timer();
 console.log('@stage ingest'); // one line as each stage starts: the worker shows it as the job's progress
-let { items, skipped } = await ingest(folder, work, pipe);
+// The ingest cache (RUSHES_INGEST_CACHE, lib/ingest.mjs) sits in the person's notes folder on the worker, so it goes with their notes.
+let { items, skipped, cached: ingestCached } = await ingest(folder, work, { ...pipe, cache: process.env.RUSHES_NOTES || path.join(here, 'cache', 'ingest') });
 // Who is who: only when asked for (opt-in), on the phone. The face numbers never leave castRoll; items get `people` (['p1']).
 const roster = cmd === 'cast' || tags ? await castRoll(items, work, { anchors }) : null;
 t.mark('ingest');
@@ -310,7 +311,7 @@ const total = Object.values(t.ms).reduce((a, b) => a + b, 0);
 const report = {
   out, style: styleId, sub: plan.sub, title: plan.title, premise: plan.premise, spine: plan.spine ?? null, seconds: tl.total, model,
   fits: fit, // null when the genre has no fits(); else { ok, why, sub }
-  items: items.length, items_in_roll: inRoll, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
+  items: items.length, items_in_roll: inRoll, ingested_from_cache: ingestCached, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
   shown: [...new Set(tl.shots.map(s => items.find(i => i.id === s.item)?.name).filter(Boolean))], // the files on screen: the worker's skip log marks them used
   ms: { ...t.ms, total }, render_steps: renderSteps, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
   describe_calls: describeCalls, // { n, warm_ms, wall_ms, slowest_ms, cache_reads, cache_writes, out_tokens } of this run's note calls (lib/ai.mjs)

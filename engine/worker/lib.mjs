@@ -205,7 +205,8 @@ const dropCache = (engine, since) => Promise.allSettled(['desc', 'tts'].map(asyn
 // A REMAKE DOES NOT PAY FOR THE NOTES AGAIN. The notes on a roll are most of what a reel costs, and a remake sends the same day's roll.
 // So each person's notes go in a folder of their own (cache/notes/<user id>, RUSHES_NOTES for the engine) and stay NOTES_KEEP_MS, long
 // enough for the day's remakes; dropNotes deletes older ones after every job and once an hour. They hold what the photos and videos
-// show and what was said in them, never the files themselves, and never leave this machine.
+// show and what was said in them, never the files themselves, and never leave this machine. The engine's ingest cache sits there too
+// (RUSHES_INGEST_CACHE: one folder per item, with the frames it took of it) and goes the same way.
 // ponytail: deleting the account does not reach this folder, so a deleted account's notes last up to a day; delete the folder from
 // the account deletion if that day is too long.
 const NOTES_KEEP_MS = 24 * 3600_000;
@@ -215,7 +216,7 @@ export async function dropNotes(engine, before = Date.now() - NOTES_KEEP_MS) {
   for (const u of await readdir(root).catch(() => [])) {
     const d = path.join(root, u);
     for (const f of await readdir(d).catch(() => [])) {
-      if ((await stat(path.join(d, f)).catch(() => null))?.mtimeMs < before) await rm(path.join(d, f), { force: true }).catch(() => {});
+      if ((await stat(path.join(d, f)).catch(() => null))?.mtimeMs < before) await rm(path.join(d, f), { recursive: true, force: true }).catch(() => {});
     }
     await rmdir(d).catch(() => {}); // goes only when empty
   }

@@ -2,7 +2,7 @@
 // Scan a camera-roll folder, read metadata, and grab small frames for the AI to look at.
 // Nothing here talks to the network. GPS coordinates never leave this file: they are
 // turned into vague labels ("place A", "place B, about 12 km from place A") and dropped.
-import { readdir, stat, mkdir, open, rm, readFile, copyFile } from 'node:fs/promises';
+import { readdir, stat, mkdir, open, rm, readFile, writeFile, copyFile, rename, cp } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -482,13 +482,57 @@ export function labelPlaces(items) {
   for (const it of items) delete it.gps; // coordinates stop here
 }
 
+// THE INGEST CACHE (RUSHES_INGEST_CACHE, on unless 0). What grab() finds out about an item (marks, faces, sounds, what was said, frames,
+// mirror verdict, look, shape) is kept beside its notes, in a folder named like its note (the same key) plus the file's size and a hash of
+// this file and the switches that change frames, so a remake reads it instead of decoding again. The probe still runs (the key needs a
+// clip's length) and nothing it found (GPS) is kept. In the worker's per-person notes folder (RUSHES_NOTES) dropNotes deletes it with the
+// notes, after a day; on a Mac it goes in cache/ingest and stays until deleted. An entry is written in a folder of its own and renamed, so it
+// is there whole or not at all; one that cannot be read whole (a frame gone) is a miss and the item is decoded as before.
+// The 6 fps samples of a clip are kept only where Apple Vision runs: findHands and castRoll read them there, and nothing reads them elsewhere.
+const SOURCE = createHash('sha1').update(await readFile(fileURLToPath(import.meta.url))).digest('hex');
+const cacheTag = () => createHash('sha1').update(`${SOURCE}|${process.env.RUSHES_ONEPASS !== '0'}|${HWACCEL()}`).digest('hex').slice(0, 10);
+const samples = async it => it.kind === 'video' && !!await swiftTool('sense');
+async function reuse(it, dir, entry) {
+  const got = JSON.parse(await readFile(path.join(entry, 'item.json'), 'utf8')), base = path.join(dir, it.id);
+  for (const f of got.frames) for (const k of ['file', 'small']) if (f[k]) { await copyFile(path.join(entry, `x${f[k]}`), base + f[k]); f[k] = base + f[k]; }
+  if (await samples(it)) await cp(path.join(entry, '6fps'), `${base}-6fps`, { recursive: true });
+  Object.assign(it, got);
+}
+async function keep(it, before, dir, entry) {
+  const base = path.join(dir, it.id), tmp = `${entry}.${process.pid}.${it.id}`;
+  const rel = f => { if (!f.startsWith(base)) throw new Error(`${f} is not named after ${it.id}`); return f.slice(base.length); };
+  try {
+    const got = Object.fromEntries(Object.entries(it).filter(([k, v]) => before[k] !== v)); // what grab() set or changed, in its order
+    got.frames = it.frames.map(f => ({ ...f, file: rel(f.file), ...(f.small && { small: rel(f.small) }) }));
+    await mkdir(tmp, { recursive: true });
+    for (const f of got.frames) for (const x of [f.file, f.small].filter(Boolean)) await copyFile(base + x, path.join(tmp, `x${x}`));
+    if (await samples(it)) await cp(`${base}-6fps`, path.join(tmp, '6fps'), { recursive: true });
+    await writeFile(path.join(tmp, 'item.json'), JSON.stringify(got));
+    await rename(tmp, entry); // fails when another run kept it first: that one stays
+  } finally { await rm(tmp, { recursive: true, force: true }); }
+}
+// true when the item came from the cache
+async function grabOrReuse(it, dir, entry) {
+  if (entry) {
+    try { await reuse(it, dir, entry); return true; } catch (e) {
+      if (e.path !== path.join(entry, 'item.json')) console.log(`ingest: ${it.id}'s kept ingest could not be read (${e.code ?? e.message}), so it is decoded again`);
+      await rm(path.join(dir, `${it.id}-6fps`), { recursive: true, force: true });
+    }
+  }
+  const before = { ...it };
+  await grab(it, dir);
+  if (entry) await keep(it, before, dir, entry).catch(() => {}); // not kept: the next make decodes it again
+  return false;
+}
+
 // probed(items): every file read, ids given, nothing decoded yet. clip(item): a clip that is done and will stay in the roll (see settled).
-export async function ingest(folder, workDir, { probed, clip } = {}) {
+// cache: the ingest cache's folder (above); none, or RUSHES_INGEST_CACHE=0: every item is decoded. Returns how many came from it (cached).
+export async function ingest(folder, workDir, { probed, clip, cache } = {}) {
   const dir = path.join(workDir, 'frames');
   await rm(dir, { recursive: true, force: true }); // never show the AI a frame left over from an earlier run
   await mkdir(dir, { recursive: true });
   const names = (await readdir(folder)).filter(n => !n.startsWith('.')).sort();
-  const skipped = [];
+  const skipped = [], tag = cache && process.env.RUSHES_INGEST_CACHE !== '0' && cacheTag(), entries = new Map(); // item -> its entry in the cache
   const found = await pool(names, 6, async name => {
     const file = path.join(folder, name);
     const ext = path.extname(name).toLowerCase();
@@ -504,6 +548,7 @@ export async function ingest(folder, workDir, { probed, clip } = {}) {
       // In a notes folder that belongs to one person (RUSHES_NOTES, set by the worker) a clip's notes are filed by when it was taken (the
       // worker dates each file so) and how long it is: the phone exports a clip anew for every reel, so a remake's bytes are not the same.
       if (kind === 'video' && process.env.RUSHES_NOTES) item.key = createHash('sha1').update(`${Math.round(st.mtimeMs / 1000)}|${item.dur.toFixed(1)}`).digest('hex').slice(0, 16);
+      if (tag) entries.set(item, path.join(cache, `${item.key ?? item.hash}-${st.size}-ingest-${tag}`));
       return item;
     } catch (e) {
       skipped.push({ name, why: e.code === 'ENOENT' ? 'file is missing' : e.message.split('\n')[0] });
@@ -516,8 +561,9 @@ export async function ingest(folder, workDir, { probed, clip } = {}) {
   // RUSHES_PIPELINE (on unless 0): the longest clips go in first, so the one that takes longest does not start last, and each clip is handed
   // on the moment it is done. The items keep their time order (and their ids). Off: in time order, and nothing is handed on.
   const pipe = process.env.RUSHES_PIPELINE !== '0', early = pipe && clip ? settled(items) : new Set();
+  let cached = 0;
   await pool(pipe ? [...items].sort((a, b) => b.dur - a.dur) : items, 6, async it => {
-    try { await grab(it, dir); } catch (e) { it.bad = `could not be decoded (${e.message.split('\n')[0].slice(0, 140)})`; }
+    try { if (await grabOrReuse(it, dir, entries.get(it))) cached++; } catch (e) { it.bad = `could not be decoded (${e.message.split('\n')[0].slice(0, 140)})`; }
     if (early.has(it) && !it.bad) clip(it);
   });
   for (const it of items) if (it.bad) skipped.push({ name: it.name, why: it.bad });
@@ -527,5 +573,5 @@ export async function ingest(folder, workDir, { probed, clip } = {}) {
   for (const { item, of } of twins) skipped.push({ name: item.name, why: `duplicate of ${of.name}` });
   items = items.filter(it => !twins.some(t => t.item === it));
   labelPlaces(items);
-  return { items, skipped };
+  return { items, skipped, cached };
 }

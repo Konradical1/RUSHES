@@ -1,7 +1,7 @@
 <!-- The app shows this same text in mobile/src/app/terms.tsx: change both together. -->
 # terms of use.
 
-> DRAFT, not in force yet. The owner must read and approve every line before launch, replace CONTACT_EMAIL and GOVERNING_LAW, and have it checked by someone who knows the law where RUSHES is offered. This is not legal advice.
+> DRAFT, not in force yet. The owner must read and approve every line before launch, replace GOVERNING_LAW, and have it checked by someone who knows the law where RUSHES is offered. This is not legal advice.
 
 Last updated 1 December 2026.
 
@@ -65,4 +65,4 @@ GOVERNING_LAW (placeholder: the owner writes which law governs these terms and w
 
 ## contact
 
-CONTACT_EMAIL (placeholder: the owner puts the real address here before launch)
+konrad@konradfischer.com

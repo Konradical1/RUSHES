@@ -4,9 +4,7 @@ import { Legal } from '@/components/friends/pieces';
 const TEXT = `
 # privacy policy.
 
-> DRAFT, not in force yet. The owner must read and approve every line before launch, replace CONTACT_EMAIL with a real address, and have it checked against the law where RUSHES is offered. This is not legal advice.
-
-Last updated 1 December 2026.
+Last updated 5 December 2026.
 
 ## the short version
 
@@ -14,7 +12,7 @@ RUSHES turns the photos and videos from your day into a 20 second reel for you a
 
 ## who we are
 
-RUSHES is a small independent app. "We" means the people who run it. You can reach us at CONTACT_EMAIL.
+RUSHES is a small independent app. "We" means the people who run it. You can reach us at konrad@konradfischer.com.
 
 ## what we collect
 
@@ -58,19 +56,19 @@ Before your first reel the app asks you to agree to this. If you don't, no reel 
 
 ## deleting your account
 
-In the app, go to Profile, then Delete account. It deletes your account, profile, reels, comments, likes, friends and everything you uploaded, and ends Sign in with Apple for RUSHES. It can't be undone. You can also ask us at CONTACT_EMAIL.
+In the app, go to Profile, then Delete account. It deletes your account, profile, reels, comments, likes, friends and everything you uploaded, and ends Sign in with Apple for RUSHES. It can't be undone. You can also ask us at konrad@konradfischer.com.
 
 ## age
 
-RUSHES is for people 13 and older. If you are under 13, please don't use it. If we learn that someone under 13 has an account, we delete it. A parent who thinks their child under 13 has an account can write to CONTACT_EMAIL.
+RUSHES is for people 13 and older. If you are under 13, please don't use it. If we learn that someone under 13 has an account, we delete it. A parent who thinks their child under 13 has an account can write to konrad@konradfischer.com.
 
 ## your choices and rights
 
-You can change your style and notifications in Profile, block anyone, and delete your account at any time. You can ask us for a copy of your information, or to correct or delete it, by writing to CONTACT_EMAIL. Depending on where you live, laws like the GDPR or the California Consumer Privacy Act may give you more rights, and you can complain to your local data protection authority.
+You can change your style and notifications in Profile, block anyone, and delete your account at any time. You can ask us for a copy of your information, or to correct or delete it, by writing to konrad@konradfischer.com. Depending on where you live, laws like the GDPR or the California Consumer Privacy Act may give you more rights, and you can complain to your local data protection authority.
 
 ## security
 
-Everything travels encrypted. Access rules in our database let people see only what is theirs or what was shared with them, and links to photos and reels stop working after an hour. No system is perfectly safe, so please tell us at CONTACT_EMAIL if you find a problem.
+Everything travels encrypted. Access rules in our database let people see only what is theirs or what was shared with them, and links to photos and reels stop working after an hour. No system is perfectly safe, so please tell us at konrad@konradfischer.com if you find a problem.
 
 ## changes
 
@@ -78,7 +76,7 @@ If we change this policy in a way that matters, we'll tell you in the app before
 
 ## contact
 
-CONTACT_EMAIL (placeholder: the owner puts the real address here before launch)
+konrad@konradfischer.com
 `;
 
 export default function Privacy() {

@@ -5,12 +5,16 @@
 //   lines  three calls at once write the words for that fixed cut; story() keeps the first with no break that asks for a second call
 // Everything here is pure: story() makes the calls, and every plan goes through its repair(), lint(), the genre's lint and the patch.
 // From work/speed2/code-plans-llm-jokes/skel.mjs (measured there: Family Guy 5.4 s against 40.8 s, the roast 4.5 s against 16.3 s).
+// The recap has no voice and no pick: code cuts the whole reel (recapCut) and the lines are its few captions.
 import { z } from 'zod';
 import { styles } from './styles.mjs';
+import { hourOf } from './ai.mjs'; // a cycle (ai.mjs imports this file), safe: used only when called
 
 // What each style's running joke is, for the pick, and the job of each kind of line, for the lines. From the style outlines, shortened.
+// cutaway: the pick names one. hook: the hook's line, said by code. silent: captions, no voice.
 const LAYOUTS = {
   familyguy: {
+    cutaway: true,
     angle: "peter's one loud, wrong theory of what is REALLY going on, which he keeps to the end",
     payCap: 4, hookCap: 10,
     job: ({ role, who, n, sub, chat, cutaway, last }) =>
@@ -35,6 +39,24 @@ const LAYOUTS = {
       : chat ? 'the short flat line: one line of the chat quoted whole, word for word, in quotation marks, then at most three words of your own. No "-ass" words'
       : `one roast of this shot in one breath, no commas: it opens "${['Look at you', 'Out here', 'Talking about'][k % 3]}", then exactly ${k % 2 ? 4 : 2} describing words made from the object, the activity or the hour, each ending in "-ass", then one plain fact`,
   },
+  // Code says the greeting and the frame round the charges ("I have been arrested for multiple crimes, including", "and"), so the lines
+  // are the charges (the stamp's words too), one statement and the escape. A chat stays off the spine: a doubting chat as the statement is
+  // left to the writer. ponytail: add it here if rolls with one read weaker on the skeleton.
+  quandale: {
+    angle: 'what he will be escaping: the thing in the payoff clip, in two or three words',
+    payCap: 14, hookCap: 7, hook: "What's up guys, it's Quandale Dingle here.",
+    job: ({ role, b }) =>
+      role === 'payoff' ? `the escape, one sentence: "I will be escaping", the thing from this shot (THE RUNNING JOKE), "${b.when}", then ", then" and one plan built from ${b.from}: a verb and what it acts on, from what that shows. label: the thing, exactly as the line says it`
+      : b.charge ? `the charge only, two or three words read out in court about the act or object in this shot${b.face ? ', built from what the face does here' : ''}, with a crime word no other charge uses (theft, loitering, forgery, failure to, unlicensed, reckless, in the first degree, without a permit). Software puts "${b.charge === 'first' ? 'I have been arrested for multiple crimes, including' : 'and'}" before it and stamps it over the shot. Never about a person`
+      : 'the statement: one flat fact of seven or eight words about this shot, as evidence read out in court: "Exhibit A is" and what it holds, or, with people in it, "My associates" and what they do',
+  },
+  recap: {
+    silent: true,
+    job: ({ role, b }) =>
+      role === 'hook' ? 'three to seven words built from real facts of this shot (its time, a count from FACTS, the place, the thing itself) that make the viewer want the outcome. Never what the payoff shows'
+      : b.setup ? 'the set-up: the one fact the payoff turns on, never a day or an hour, or "" when there is none'
+      : 'the one odd detail this picture cannot show, never a day or an hour, or ""',
+  },
 };
 
 // The switch: "1" every style, "familyguy,roast" just those; unset or "0" none. The style's id when the switch asks for it (one with no
@@ -48,30 +70,35 @@ export const hasLayout = id => id in LAYOUTS;
 // ---------- pick: the story's choices ----------
 // The answers are plain JSON (no schema), so the pick, the lines and the patch share one cached prefix: a schema is part of the prompt and
 // each one is a cache of its own.
-export const pickSchema = style => z.object({
+export const pickSchema = id => z.object({
   payoff: z.object({ item: z.string(), start: z.number() }), premise: z.string(), angle: z.string(), spine: z.array(z.string()), montage: z.array(z.string()),
-  ...(style.label ? { cutaway: z.string() } : {}),
+  ...(LAYOUTS[id].cutaway ? { cutaway: z.string() } : {}),
 });
-export const linesSchema = z.object({ title: z.string(), beats: z.array(z.object({ n: z.number(), say: z.string(), sfx: z.array(z.string()).optional() })) });
-export const JSON_P = label => `${label ? '\nA line that is only "This is worse than the time" is the cutaway: leave it as it is.' : ''}\nAnswer with the JSON only: {"beats": [{"n": 1, "say": "", "text": ""${label ? ', "label": ""' : ''}}], "title": "", "end_card": ""}`;
+export const linesSchema = z.object({ title: z.string(), beats: z.array(z.object({ n: z.number(), say: z.string().optional(), text: z.string().optional(), label: z.string().optional(), sfx: z.array(z.string()).optional() })) });
+export const JSON_P = (label, id) => `${LAYOUTS[id]?.cutaway ? '\nA line that is only "This is worse than the time" is the cutaway: leave it as it is.' : ''}\nAnswer with the JSON only: {"beats": [{"n": 1, "say": "", "text": ""${label ? ', "label": ""' : ''}}], "title": "", "end_card": ""}`;
 
 const funny = it => it.desc.funny_score ?? it.desc.interest ?? 3;
+const isChat = it => !!it.desc.said_in_chat?.length;
 // The payoff: one of the two funniest items (FIND THE STORY FIRST), clips first on a tie, taken in turn by the day's seed. Left to choose
 // without thinking, the pick took the same story in 6 of 6 runs on one roll. ponytail: every other day gets the second, however far behind
-// it is; skip the rotation when its score is much lower if those reels come out weak.
-export function payoffOf(usable, seed = 0) {
-  const two = [...usable].sort((x, y) => funny(y) - funny(x) || (y.kind === 'video') - (x.kind === 'video')).slice(0, 2);
+// it is; skip the rotation when its score is much lower if those reels come out weak. The recap's is a clip when the roll has one (the
+// music stops for its own sound); Quandale's never a chat (one is never on his spine).
+export function payoffOf(usable, seed = 0, id = '') {
+  const pool = id === 'recap' && usable.some(i => i.kind === 'video') ? usable.filter(i => i.kind === 'video') : id === 'quandale' && usable.some(i => !isChat(i)) ? usable.filter(i => !isChat(i)) : usable;
+  const two = [...pool].sort((x, y) => funny(y) - funny(x) || (y.kind === 'video') - (x.kind === 'video')).slice(0, 2);
   return two[seed % two.length].id;
 }
+// null: the style has no pick (the recap: code cuts it all).
 export function askPick({ style, limits, payoff }, id) {
-  const m = limits.spineMax;
+  if (LAYOUTS[id].silent) return null;
+  const m = limits.spineMax, cut = LAYOUTS[id].cutaway, mont = id !== 'quandale';
   return `THIS STEP: THE STORY ONLY. Software lays the reel out from your answer: the hook, the beats, which moment each one shows, the time order, the timing, the speakers and every count. A second step writes the lines. Here you only choose:
 - payoff: {item, start}: the item is ${payoff} (software chose it from the funniest items); start is the second its wind-up starts, from its moments or faces (0 for a picture).
 - premise: as in FIND THE STORY FIRST, at most 16 words, ending on ${payoff}. "They" for anyone, never he or she.
 - angle: ${LAYOUTS[id].angle}, in at most 10 words.
-- spine: the ${m === 2 ? '1 or 2' : `2 to ${m}`} items that tell the premise, the payoff first, then the others by importance. Never more than ${m}.
-- montage: two or three items off the spine that flash by without words, or [] for none.${style.label ? '\n- cutaway: a spine item other than the payoff for the one cutaway, or "" for none.' : ''}
-Answer with the JSON only: {"payoff": {"item": "${payoff}", "start": 0}, "premise": "", "angle": "", "spine": ["${payoff}"], "montage": []${style.label ? ', "cutaway": ""' : ''}}`;
+- spine: the ${m === 2 ? '1 or 2' : `2 to ${m}`} items that tell the premise, the payoff first, then the others by importance. Never more than ${m}.${mont ? '' : ' Never a chat.'}
+- montage: ${mont ? 'two or three items off the spine that flash by without words, or [] for none' : '[] (this style has none)'}.${cut ? '\n- cutaway: a spine item other than the payoff for the one cutaway, or "" for none.' : ''}
+Answer with the JSON only: {"payoff": {"item": "${payoff}", "start": 0}, "premise": "", "angle": "", "spine": ["${payoff}"], "montage": []${cut ? ', "cutaway": ""' : ''}}`;
 }
 
 // ---------- skeleton: code makes the pick obey the rules ----------
@@ -89,9 +116,15 @@ const need = w => Math.max(1.6, 0.6 + w / 2.5);
 // The premise and the running joke go to the lines as they are: no he or she in them (the first one said "he" and the lines copied it).
 const they = t => t.replace(/\b(he|she)'s\b/gi, "they're").replace(/\b(he|she)\b/gi, 'they').replace(/\bhim\b/gi, 'them').replace(/\b(his|her)\b/gi, 'their').replace(/\b(himself|herself)\b/gi, 'themself');
 
+const momentsOf = it => [...new Set([...(it.desc.faces ?? []).filter(f => f.funny >= 2).sort((x, y) => y.funny - x.funny).map(f => f.t0), it.desc.best_start ?? 0, ...(it.desc.moments ?? []).map(m => m.t0)])];
+const faceAt = (it, s) => Math.max(0, ...(it?.desc.faces ?? []).filter(f => f.t0 >= s - 0.5 && f.t0 <= s + 2.5).map(f => f.funny));
+
 // roll: { usable, style, limits (brief()'s), payoff (payoffOf) }; id: the layout's style id. Returns the cut the lines are written for.
-export function skeleton(a, { usable, style, limits, payoff }, id) {
-  const S = LAYOUTS[id], byId = new Map(usable.map(i => [i.id, i])), clip = i => byId.get(i)?.kind === 'video';
+export function skeleton(a, roll, id) {
+  if (LAYOUTS[id].silent) return recapCut(roll, id);
+  let { usable, style, limits, payoff } = roll;
+  if (id === 'quandale') usable = usable.filter(i => !isChat(i) || i.id === payoff); // never on his spine, so never a beat
+  const S = LAYOUTS[id], byId = new Map(usable.map(i => [i.id, i])), clip = i => byId.get(i)?.kind === 'video', mont = id !== 'quandale';
   const minB = limits.minBeats, spineMax = limits.spineMax, notes = [];
   const still = it => ['meme', 'screenshot'].includes(it.desc.kind), chat = i => !!byId.get(i)?.desc.said_in_chat?.length;
   // 1. the payoff is code's; the pick gives its start (one off every moment moves to the nearest), else its wind-up, a second before its best moment
@@ -108,7 +141,6 @@ export function skeleton(a, { usable, style, limits, payoff }, id) {
   const payDur = 0.5 + 0.6 + payCap / 2.5 + 1.2, room = P.kind === 'video' ? Math.min(payStart, P.dur - payDur) : 0;
   // 4. the hook (THE BEATS): the payoff's clip from 5 s or more before the payoff, when it has the seconds (P7), else the liveliest spine clip
   // with a person in it, on its funniest face (a picture with a person when the roll has no other clip)
-  const momentsOf = it => [...new Set([...(it.desc.faces ?? []).filter(f => f.funny >= 2).sort((x, y) => y.funny - x.funny).map(f => f.t0), it.desc.best_start ?? 0, ...(it.desc.moments ?? []).map(m => m.t0)])];
   let hook;
   if (P.kind === 'video' && payStart >= 5 && room >= need(hookCap)) hook = { item: P.id, start: lead(P, Math.max(0, ...(P.desc.moments ?? []).map(m => m.t0).filter(t => t <= payStart - 5), 0), 1.5) };
   else {
@@ -136,7 +168,7 @@ export function skeleton(a, { usable, style, limits, payoff }, id) {
     const ok = k => { let latest = -Infinity; for (const its of [...items.slice(0, k).map(i => [i]), m, ...items.slice(k).map(i => [i])]) { for (const i of its) { const t = time(byId.get(i)); if (t != null && t < latest) return false; } for (const i of its) { const t = time(byId.get(i)); if (t != null) latest = Math.max(latest, t); } } return true; };
     return [...Array(items.length + 1).keys()].filter(i => i > 0 || !items.length).find(ok); // k = how many middle items come before it
   };
-  let montage = byTime([...new Set(a.montage)].filter(i => byId.has(i) && !spine.includes(i) && i !== hook.item).slice(0, 3));
+  let montage = mont ? byTime([...new Set(a.montage)].filter(i => byId.has(i) && !spine.includes(i) && i !== hook.item).slice(0, 3)) : [];
   if (montage.length < 2) montage = [];
   if (montage.length && place(montage) == null) { notes.push('montage dropped: no place keeps time order'); montage = []; }
   const most = Math.max(spineMax >= 4 ? 4 : 3, limits.maxBeats - 4);
@@ -146,9 +178,10 @@ export function skeleton(a, { usable, style, limits, payoff }, id) {
   let windup = P.kind === 'video' && items.length > 0;
   // the roast's chat line is short (the quote and three words), so a roll with one gets a middle line more: one live roast came out 11.9 s
   const lines = () => Math.min(most, Math.max(items.length, minB - 2 - (montage.length ? 1 : 0)) + (id === 'roast' && items.some(chat) ? 1 : 0) - (windup ? 1 : 0));
-  if (windup && windMax < 4) { windup = false; notes.push('no wind-up: the payoff clip has too few seconds before its start'); }
+  // Quandale's wind-up is his statement, seven or eight words
+  if (windup && windMax < (id === 'quandale' ? 8 : 4)) { windup = false; notes.push('no wind-up: the payoff clip has too few seconds before its start'); }
   // two or more repeated lines needed and no montage: a wordless montage of spare items takes one of them (fewer lines over one clip)
-  if (!montage.length && lines() - items.length >= 2) {
+  if (mont && !montage.length && lines() - items.length >= 2) {
     const m = byTime(usable.filter(i => !spine.includes(i.id) && !still(i) && i.id !== hook.item).sort((x, y) => funny(y) - funny(x)).slice(0, 2).map(i => i.id));
     if (m.length === 2 && place(m) != null) { montage = m; notes.push('montage added instead of a repeated line'); }
   }
@@ -189,7 +222,7 @@ export function skeleton(a, { usable, style, limits, payoff }, id) {
     if (!clip(i)) return Array.from({ length: per[i] }, () => ({ item: i, start: 0 }));
     return slots(i, gap, rolling).slice(0, per[i]).sort((x, y) => x - y).map(t => ({ item: i, start: lead(it, t, 1.5) }));
   });
-  const midCap = capFor(mid.length + (windup ? 1 : 0)), windCap = Math.min(midCap, windMax);
+  const midCap = capFor(mid.length + (windup ? 1 : 0)), windCap = id === 'quandale' ? 8 : Math.min(midCap, windMax);
   // 7. the montage in its place
   const seq = mid.map(m => ({ kind: 'line', ...m }));
   if (montage.length) { const k = place(montage), i = seq.findIndex(b => items.indexOf(b.item) >= k); seq.splice(i < 0 ? seq.length : i, 0, { kind: 'montage', shots: montage }); }
@@ -205,7 +238,7 @@ export function skeleton(a, { usable, style, limits, payoff }, id) {
   if (id === 'familyguy') spoken.forEach((b, k) => { b.who = k === spoken.length - 1 ? 'peter' : k === spoken.length - 2 ? 'stewie' : k % 2 ? 'cleveland' : 'peter'; });
   else spoken.forEach((b, k) => { b.who = cast.length ? cast[k % cast.length] : ''; });
   beats.forEach((b, i) => { if (b.kind === 'montage') b.who = cast.find(c => c !== beats[i - 1]?.who && c !== beats[i + 1]?.who) ?? cast[0] ?? ''; });
-  if (style.label && a.cutaway) {
+  if (S.cutaway && a.cutaway) {
     const k = beats.findIndex((b, i) => i >= 2 && i <= beats.length - 3 && b.kind === 'line' && b.item === a.cutaway && !b.windup && !chat(b.item));
     if (k >= 0) beats[k].cutaway = true;
   }
@@ -213,39 +246,102 @@ export function skeleton(a, { usable, style, limits, payoff }, id) {
     b.cap = b.cutaway ? 6 : b.role === 'hook' ? hookCap : b.role === 'payoff' ? payCap : b.windup ? windCap : midCap;
     if (id === 'roast' && chat(b.item) && b.role !== 'hook' && b.role !== 'payoff') { b.cap = 3; b.quote = true; } // the flat line: the chat quoted, 3 words more
   });
+  // Quandale: the middle lines are the charges (three words each, code frames them), the statement is the wind-up, else the last of three
+  // or more; it goes when the word budget has no room for it (a thin roll). The payoff is said at the payoff clip's real hour.
+  if (id === 'quandale') {
+    const mids = spoken.slice(1, -1);
+    let st = mids.find(b => b.windup) ?? (mids.length >= 3 ? mids.at(-1) : null);
+    const charges = mids.filter(b => b !== st);
+    if (st && hookCap + 8 + 3 * charges.length + (charges.length > 1) + 8 + payCap > budget + 2) { beats.splice(beats.indexOf(st), 1); spoken.splice(spoken.indexOf(st), 1); notes.push('no statement: the word budget'); st = null; }
+    charges.forEach((b, k) => { b.charge = !k ? 'first' : k === charges.length - 1 ? 'last' : 'mid'; b.only = charges.length === 1; b.cap = 3; b.sfxN = 2; });
+    if (st) st.cap = 8;
+    Object.assign(beats[0], { fixed: S.hook });
+    Object.assign(beats.at(-1), { sfxN: 1, askLabel: true, when: P.taken ? `at ${hourOf(P.taken)}` : 'tonight', from: [...new Set(mids.map(b => b.item))].filter(i => i !== P.id).at(-1) ?? 'another spine item' });
+  }
   if (limits.swears) {
     // lint wants a swear in ceil(beats / 3) lines: the payoff, cleveland losing it, then peter's lines from the latest back
     const needN = Math.ceil(beats.length / 3), order = [spoken.at(-1), spoken.findLast(b => b.who === 'cleveland'), ...spoken.filter(b => b.who === 'peter').reverse(), ...spoken.filter(b => b.who === 'cleveland').reverse()];
     for (const b of [...new Set(order.filter(Boolean))].filter(b => !b.cutaway).slice(0, needN)) b.swear = true;
     const loses = spoken.findLast(b => b.who === 'cleveland' && b.swear); if (loses) loses.fuck = true;
   }
-  const fx = style.effects ?? [];
-  if (fx.includes('punch')) beats.at(-1).effects = [{ kind: 'punch', at: -1 }];
+  const fx = style.effects ?? [], face = b => faceAt(byId.get(b.item), b.start);
+  if (id === 'quandale') {
+    // a shake on each charge, a punch on the funniest face (a charge then built from it), else on the payoff
+    spoken.filter(b => b.charge).forEach(b => { b.effects = [{ kind: 'shake', at: -1 }]; });
+    const best = spoken.slice(1).sort((x, y) => face(y) - face(x))[0], to = face(best) >= 2 ? best : beats.at(-1);
+    to.effects = [...(to.effects ?? []), { kind: 'punch', at: -1 }];
+    if (to.charge) to.face = true;
+  } else if (fx.includes('punch')) beats.at(-1).effects = [{ kind: 'punch', at: -1 }];
   if (fx.includes('freeze')) {
-    const face = b => Math.max(0, ...(byId.get(b.item)?.desc.faces ?? []).filter(f => f.t0 >= b.start - 0.5 && f.t0 <= b.start + 2.5).map(f => f.funny));
     const best = beats.slice(1, -1).filter(b => b.kind === 'line').sort((x, y) => face(y) - face(x))[0];
     if (best && face(best) >= 3) best.effects = [{ kind: 'freeze', at: -1 }];
   }
   return { id, premise: they(a.premise), angle: they(a.angle), spine: [...new Set(beats.filter(b => b.kind === 'line').map(b => b.item))], beats, notes, caps: { hookCap, midCap, payCap, budget } };
 }
 
+// RECAP (no voice, so nothing to time but the holds): code cuts the whole reel and the lines are its captions. The payoff is the funniest
+// clip (payoffOf), from a second before its best moment, held 4 s with no caption. The hook is its wind-up 5 s or more before it, else the
+// liveliest other clip. Between them every other item in time order (the least interesting go past the brief's beats; short of them, more
+// moments of the clips), clips 1.8 to 2.6 s, photos 0.7 s (the fast run), a screenshot 2 s (a chat's words are glanced at). Captions: the hook's, the set-up's on the beat before the payoff
+// and one odd detail, each where the spine (only captioned items, lint) has room; at most half the beats (lint).
+function recapCut({ usable, limits, payoff }, id) {
+  const byId = new Map(usable.map(i => [i.id, i])), clip = it => it.kind === 'video', notes = [];
+  const P = byId.get(payoff), payStart = lead(P, (P.desc.best_start ?? 0) - 1, 3), still = it => ['meme', 'screenshot'].includes(it.desc.kind);
+  const alt = [it => clip(it) && (it.desc.people_count ?? 0) > 0, clip, it => !still(it)].map(ok => usable.filter(i => i !== P && ok(i)).sort((x, y) => funny(y) - funny(x))[0]).find(Boolean);
+  const hook = clip(P) && payStart >= 5 ? { item: P.id, start: lead(P, Math.max(0, ...(P.desc.moments ?? []).map(m => m.t0).filter(t => t <= payStart - 5)), 1.5) }
+    : alt ? { item: alt.id, start: lead(alt, momentsOf(alt)[0], 1.5) } : { item: P.id, start: 0 };
+  const min = limits.minBeats - 2, max = limits.maxBeats - 4; // limits.maxBeats is the brief's most and repair's 2 more
+  let shots = usable.filter(i => i !== P && i.id !== hook.item).sort((x, y) => (y.desc.interest ?? 3) - (x.desc.interest ?? 3) || funny(y) - funny(x)).slice(0, max)
+    .map(it => ({ item: it.id, start: clip(it) ? lead(it, momentsOf(it)[0], 1.5) : 0 }));
+  // short of beats: more moments of the clips with the most (the hook's clip too, off its second), 3 s apart
+  const taken = it => [...shots.filter(s => s.item === it.id).map(s => s.start), ...(hook.item === it.id ? [hook.start] : [])];
+  for (const it of usable.filter(i => i !== P && clip(i)).sort((x, y) => momentsOf(y).length - momentsOf(x).length)) {
+    for (const t of momentsOf(it)) if (shots.length < min && taken(it).every(u => Math.abs(u - t) >= 3)) shots.push({ item: it.id, start: lead(it, t, 1.5) });
+  }
+  if (shots.length < min) notes.push(`only ${shots.length} middle beats: too few moments`);
+  shots.sort((x, y) => (time(byId.get(x.item)) ?? -Infinity) - (time(byId.get(y.item)) ?? -Infinity) || x.start - y.start);
+  const beats = [{ kind: 'line', role: 'hook', ...hook, hold: 1.5, cap: 7 }, ...shots.map((s, k) => ({ kind: 'line', ...s, hold: clip(byId.get(s.item)) ? [2.2, 1.8, 2.6][k % 3] : still(byId.get(s.item)) ? 2 : 0.7 })), { kind: 'line', role: 'payoff', item: P.id, start: payStart, hold: 4 }];
+  beats.forEach((b, i) => { if (!b.role) b.role = i <= Math.floor(beats.length / 2) ? 'setup' : 'turn'; });
+  const spine = [...new Set([P.id, hook.item])], room = b => spine.includes(b.item) || (spine.length < limits.spineMax && spine.push(b.item));
+  const mid = beats.slice(1, -1), most = Math.max(2, Math.ceil(beats.length / 2));
+  if (mid.length && room(mid.at(-1))) Object.assign(mid.at(-1), { setup: true, cap: 6 });
+  const odd = mid.filter(b => !b.cap).sort((x, y) => (byId.get(y.item).desc.interest ?? 3) - (byId.get(x.item).desc.interest ?? 3))[0];
+  if (odd && beats.filter(b => b.cap).length < most && room(odd)) odd.cap = 5;
+  return { id, premise: '', angle: '', spine, beats, notes, caps: {} };
+}
+
 // ---------- lines: the words for the fixed cut ----------
 export function askLines({ usable, limits }, sk) {
-  const S = LAYOUTS[sk.id], byId = new Map(usable.map(i => [i.id, i])), spoken = sk.beats.filter(x => x.kind === 'line');
+  const S = LAYOUTS[sk.id], byId = new Map(usable.map(i => [i.id, i])), spoken = sk.beats.filter(x => x.kind === 'line'), silent = !!S.silent;
+  const when = it => (it.taken ? `${new Date(it.taken).toLocaleDateString('en-US', { weekday: 'long' })}, about ${hourOf(it.taken)}` : 'time unknown');
   const rows = sk.beats.map((b, i) => {
     const n = i + 1;
     if (b.kind === 'montage') return `${n}. montage: ${b.shots.join(', ')} flash by. No words: not listed in your answer.`;
     const it = byId.get(b.item), chat = it.desc.said_in_chat?.length ? it.desc.said_in_chat : null;
-    const shows = chat ? `${b.item}, a chat: ${chat.map(l => `"${l}"`).join(' / ')}` : `${b.item}${it.kind === 'video' ? ` from ${b.start} s` : ''}: ${at(it, b.start)}`;
-    const job = S.job({ role: b.role, who: b.who, n, k: spoken.filter(x => x.role !== 'hook' && x.role !== 'payoff').indexOf(b), sub: limits.subs[0], chat, cutaway: b.cutaway, last: b === sk.beats.filter(x => x.who === 'cleveland').at(-1) });
+    const shows = chat ? `${b.item}, a chat: ${chat.map(l => `"${l}"`).join(' / ')}` : `${b.item}${it.kind === 'video' ? ` from ${b.start} s` : ''}: ${at(it, b.start)}${silent && b.cap ? ` (taken ${when(it)})` : ''}`;
+    if (b.fixed) return `${n}. ${b.role} | shows ${shows} | software says "${b.fixed}": not in your answer.`;
+    if (silent && !b.cap) return `${n}. ${b.role} | shows ${shows} | no caption: not in your answer.`;
+    const job = S.job({ role: b.role, who: b.who, n, k: spoken.filter(x => x.role !== 'hook' && x.role !== 'payoff').indexOf(b), sub: limits.subs[0], chat, cutaway: b.cutaway, last: b === sk.beats.filter(x => x.who === 'cleveland').at(-1), b });
     // who the line is said to: the speaker before it, the hook to the one who answers it
     const k = spoken.indexOf(b), to = limits.cast.length ? (k ? spoken[k - 1].who : spoken[1]?.who) : '';
-    return `${n}. ${b.role}${b.who ? `, ${b.who}${to && to !== b.who ? ` to ${to}` : ''}` : ''} | shows ${shows} | at most ${b.cap} words${b.quote ? ' besides the quote' : ''} | ${job}${b.swear ? ` | SWEAR${b.fuck ? ': this is the reel\'s one "fuck"' : ''}` : ''}`;
+    return `${n}. ${b.role}${b.who ? `, ${b.who}${to && to !== b.who ? ` to ${to}` : ''}` : ''} | shows ${shows} | at most ${b.cap} words${b.quote ? ' besides the quote' : ''} | ${job}${b.swear ? ` | SWEAR${b.fuck ? ': this is the reel\'s one "fuck"' : ''}` : ''}${b.sfxN ? ` | ${b.sfxN} sound effect${b.sfxN > 1 ? 's' : ''}` : ''}`;
   });
-  return `THIS STEP: THE LINES ONLY. Software chose the story and the cut below from this roll and plays each line over its own shot. Write the words for it. Everything above still holds: TRUE, KIND, the style and its voice.
+  const story = sk.premise ? `\n\nTHE STORY: ${sk.premise}\nTHE RUNNING JOKE: ${sk.angle}` : '';
+  if (silent) return `THIS STEP: THE CAPTIONS ONLY. Software cut this reel from the roll and shows each caption over its own shot. Write the words for it. Everything above still holds: TRUE, KIND, the style and its voice.${story}
 
-THE STORY: ${sk.premise}
-THE RUNNING JOKE: ${sk.angle}
+THE CUT (n. role | what is on screen | the most words | what the caption does)
+${rows.join('\n')}
+
+EVERY CAPTION
+- About its own shot: that item's main_subject, summary, details and the moment shown; never anything its cannot_tell lists.
+- At most the words given, lowercase. A day or an hour only as its own shot was taken.
+- Never he, she, his, her, him: "they", "someone", "this one".
+- Never what anyone wears or how anyone looks (face, hair, filter): say what they do.
+- No "like a", no "as if", no "nobody" or "everyone", no list of three, no dash, no exclamation mark. No two captions start with the same word.
+Return title (two or three plain words) and, for every n above with a caption, text.
+Answer with the JSON only: {"title": "", "beats": [{"n": 1, "text": ""}]}`;
+  const perRow = spoken.some(b => b.sfxN), label = spoken.some(b => b.askLabel), sfx = limits.sfxNames.length ? (perRow ? ', sfx (as many names from SOUND EFFECTS as its row asks for, else [])' : ' and sfx ([] or one name from SOUND EFFECTS, on few beats)') : '';
+  return `THIS STEP: THE LINES ONLY. Software chose the story and the cut below from this roll and plays each line over its own shot. Write the words for it. Everything above still holds: TRUE, KIND, the style and its voice.${story}
 
 THE CUT (n. role, speaker | what is on screen | the most words | what the line does)
 ${rows.join('\n')}
@@ -256,43 +352,58 @@ EVERY LINE
 - Never he, she, his, her, him: "they", "someone", "this one".
 - Never what anyone wears or how anyone looks (face, hair, filter): say what they do.${limits.swears ? '\n- A line marked SWEAR has one of damn, hell, crap, shit, ass (jackass, dumbass, asshole) or fuck in it, thrown at another speaker. Others may have one too.' : ''}
 - No "like a", no "as if", no "nobody" or "everyone", no list of three, no dash except a cut-off at the very end.
-Return title (two or three plain words) and, for every n above except the montage, say${limits.sfxNames.length ? ' and sfx ([] or one name from SOUND EFFECTS, on few beats)' : ''}.
-Answer with the JSON only: {"title": "", "beats": [{"n": 1, "say": ""${limits.sfxNames.length ? ', "sfx": []' : ''}}]}`;
+Return title (two or three plain words) and, for every n above except the montage${spoken.some(b => b.fixed) ? ' and the lines software says' : ''}, say${sfx}${label ? ' and, on the payoff, label' : ''}.
+Answer with the JSON only: {"title": "", "beats": [{"n": 1, "say": ""${limits.sfxNames.length ? ', "sfx": []' : ''}${label ? ', "label": ""' : ''}}]}`;
 }
 
 // The plan in the writer's own form (planSchema), so repair() and lint() treat it like any draft. A montage clip starts on its best moment;
-// the roast has at most two sound effects, never on the payoff.
+// the roast has at most two sound effects, never on the payoff. A Quandale charge is framed here and is its own label.
 export function assemble({ usable, style, limits }, sk, got) {
-  const by = new Map(got.beats.map(x => [x.n, x])), byId = new Map(usable.map(i => [i.id, i]));
+  const by = new Map(got.beats.map(x => [x.n, x])), byId = new Map(usable.map(i => [i.id, i])), bare = s => (s ?? '').replace(/[.,;:!?\s]+$/, '');
   let effects = 0;
   return {
     premise: sk.premise, spine: sk.spine, sub: limits.subs[0], title: got.title,
     beats: sk.beats.map((x, i) => {
       const line = by.get(i + 1), last = i === sk.beats.length - 1;
       // the cutaway's line is the outline's own words, so it carries no made-up "time" (the first one written without thinking was sexual)
-      let say = x.kind === 'montage' ? '' : x.cutaway ? 'This is worse than the time' : line?.say ?? '';
-      if (x.role === 'hook' && say && !/[—–-]\s*$/.test(say)) say = `${say.replace(/[.!?,;:\s]+$/, '')}—`; // the hook is cut off
-      let sfx = (line?.sfx ?? []).filter(s => s !== 'bass-drop' || last).slice(0, 1);
+      let say = x.kind === 'montage' ? '' : x.fixed ?? (x.cutaway ? 'This is worse than the time' : line?.say ?? ''), label = x.cutaway ? 'cutaway' : x.askLabel ? bare(line?.label) : '';
+      if (x.charge) {
+        label = bare(say.replace(/^.*\bincluding\s+/i, '').replace(/^and\s+/i, '')).replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase()); // mid-sentence
+        say = !label ? '' : x.charge === 'first' ? `I have been arrested for multiple crimes, including ${label}${x.only ? '.' : ','}` : x.charge === 'last' ? `and ${label}.` : `${label},`;
+      }
+      if (x.role === 'hook' && say && !x.fixed && !/[—–-]\s*$/.test(say)) say = `${say.replace(/[.!?,;:\s]+$/, '')}—`; // the hook is cut off
+      let sfx = (line?.sfx ?? []).filter(s => s !== 'bass-drop' || last).slice(0, x.sfxN ?? 1);
       if (sk.id === 'roast' && sfx.length && (last || ++effects > 2)) sfx = [];
       const start = it => (it.kind === 'video' ? Math.max(0, Math.min(it.desc.best_start ?? 0, it.dur - 2)) : 0);
       return {
-        role: x.role, link: x.kind === 'montage' || i < 2 ? '' : x.role === 'turn' ? 'but' : 'therefore', who: x.who ?? '', sfx, say, text: '', hold: x.kind === 'montage' ? 2.5 : 2,
+        role: x.role, link: x.kind === 'montage' || i < 2 ? '' : x.role === 'turn' ? 'but' : 'therefore', who: x.who ?? '', sfx, say: LAYOUTS[sk.id].silent ? '' : say,
+        text: LAYOUTS[sk.id].silent && x.cap ? line?.text ?? '' : '', hold: x.kind === 'montage' ? 2.5 : x.hold ?? 2,
         shots: x.kind === 'montage' ? x.shots.map(item => ({ item, start: start(byId.get(item)) })) : [{ item: x.item, start: x.start }],
         ...(style.effects?.length ? { effects: x.effects ?? [] } : {}),
         ...(Object.keys(style.cards ?? {}).length ? { card: { kind: '', text: '' } } : {}),
-        ...(style.label ? { label: x.cutaway ? 'cutaway' : '' } : {}),
+        ...(style.label ? { label } : {}),
       };
     }),
     end_card: '',
   };
 }
 
-// Stand-in lines at every word cap (a swear where one is asked for): what the layout's counts come to before any line is paid for.
+// Stand-in lines at every word cap (a swear where one is asked for): what the layout's counts come to before any line is paid for. A
+// caption starts one word further on than the one before, so no two start alike.
 const FILL = 'that secret keyboard plays notes for the boss upstairs again tonight and then some more after that one'.split(' ');
-export const filler = sk => ({ title: 'Keys', beats: sk.beats.map((x, i) => ({ n: i + 1, say: x.kind === 'montage' ? '' : `${[...(sk.id === 'familyguy' ? [x.who === 'peter' ? 'Cleveland,' : 'Peter,'] : []), ...(x.swear ? ['damn'] : []), ...FILL].slice(0, x.cap).join(' ')}.` })) });
+export const filler = sk => ({ title: 'Keys', beats: sk.beats.map((x, i) => {
+  const words = `${[...(sk.id === 'familyguy' ? [x.who === 'peter' ? 'Cleveland,' : 'Peter,'] : []), ...(x.swear ? ['damn'] : []), ...FILL.slice(LAYOUTS[sk.id].silent ? i : 0)].slice(0, x.cap).join(' ')}.`;
+  return { n: i + 1, say: x.kind === 'montage' ? '' : words, text: words, ...(x.askLabel ? { label: FILL.slice(0, 2).join(' ') } : {}) };
+}) });
 
 // The style's own counts that lint does not make: only to choose between answers, and reported.
 export function slips(id, plan) {
+  // the recap's outline: a day or an hour in one caption at most (lint counts that only in spoken lines)
+  if (id === 'recap') return plan.beats.filter(b => /\b\d{1,2}\s*[ap]\.?m\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\bnoon\b|\bmidnight\b/i.test(b.text)).length > 1 ? ['two captions say a day or an hour'] : [];
+  if (id === 'quandale') {
+    const pay = plan.beats.at(-1);
+    return [...(/\bescaping\b/i.test(pay.say) && pay.label ? [] : ['the payoff is not "I will be escaping" with a label']), ...plan.beats.filter(b => b.shots.length && b.label && b !== pay && b.label.split(' ').length > 4).map(b => `the charge "${b.label}" is over four words`)];
+  }
   if (id !== 'roast') return [];
   const out = [], n = plan.beats.length, chain = say => (say.match(/-ass\b/gi) ?? []).length;
   plan.beats.forEach((b, i) => {

@@ -1517,7 +1517,7 @@ const ingestCache = (async () => {
 { // RUSHES_STORY_SKELETON: on invented rolls of 3 to 24 items (clips minutes apart or within one, a chat now and then, untimed items, picks
   // that ignore the brief), the layout with lines at every word cap passes the whole rule check, or is a beat short on a roll with too few
   // moments, which story() sends to the writer; story() takes the skeleton when its lines are clean and the writer when it cannot be
-  const { skeleton, assemble, filler, payoffOf } = await import('./lib/skeleton.mjs');
+  const { skeleton, assemble, filler, payoffOf, slips } = await import('./lib/skeleton.mjs');
   const { story, triggers, codeFix } = await import('./lib/ai.mjs');
   let s = 7;
   const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, some = (xs, n) => xs.filter(() => rnd() < n / xs.length);
@@ -1532,25 +1532,42 @@ const ingestCache = (async () => {
         desc: { kind: chat ? 'screenshot' : clip ? 'video' : 'photo', main_subject: 'someone carries a box up the stairs', summary: 'A box goes up the stairs.', details: ['a brown box'], people: 'one person', people_count: chat ? 0 : 1, setting: 'a stairwell', moments, faces, funny_score: 1 + Math.floor(rnd() * 10), interest: 3, best_start: moments[0]?.t0 ?? 0, said_in_chat: chat ? ['bring the van at nine', 'no way that sofa fits'] : [], heard: [], visible_text: '', cannot_tell: [] } };
     });
   };
+  // Quandale's and the recap's too: no montage there; every Quandale charge framed by code and stamped with its own words, the greeting
+  // said by code, a shake on each charge and one punch; the recap's captions on spine items only, the payoff a clip held 4 s with none
   let cases = 0, montage = 0, short = null, shortN = 0;
-  for (let size = 3; size <= 24; size++) for (const id of ['familyguy', 'roast']) for (let seed = 0; seed < 6; seed++) {
-    const usable = fake(size), style = styles[id], b = brief(usable, style, { seed }), roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed) }, ids = usable.map(i => i.id);
+  const shortOf = {};
+  for (let size = 3; size <= 24; size++) for (const id of ['familyguy', 'roast', 'quandale', 'recap']) for (let seed = 0; seed < 6; seed++) {
+    const usable = fake(size), style = styles[id], b = brief(usable, style, { seed }), roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed, id) }, ids = usable.map(i => i.id);
     const a = { payoff: { item: rnd() < 0.8 ? roll.payoff : ids[Math.floor(rnd() * size)], start: +(rnd() * 20).toFixed(1) }, premise: 'p', angle: 'x', spine: some(ids, 3), montage: some(ids, 2), cutaway: ids[Math.floor(rnd() * size)] };
     const sk = skeleton(a, roll, id), check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, {}) ?? [])];
     let plan = repair(assemble(roll, sk, filler(sk)), usable, b.limits), breaks = check(plan);
     if (breaks.some(x => / is a (?:hook|payoff) in the middle/.test(x))) breaks = check(plan = codeFix(plan));
     assert.equal(plan.beats.length, sk.beats.length, 'repair keeps every beat of the layout');
     assert.deepEqual(triggers(breaks).filter(x => !/^the plan has \d+ beats/.test(x)), [], `${id}, ${size} items: ${breaks.join(' | ')}`);
-    if (breaks.length) { assert.ok(sk.notes.some(x => /too few moments/.test(x)), sk.notes.join('; ')); shortN++; short ??= { usable, id }; }
+    if (breaks.length) { assert.ok(sk.notes.some(x => /too few moments/.test(x)), sk.notes.join('; ')); shortN++; shortOf[id] = (shortOf[id] ?? 0) + 1; short ??= { usable, id }; }
     cases++; montage += sk.beats.some(x => x.kind === 'montage');
+    if (id === 'quandale') {
+      const charges = plan.beats.filter(x => x.label && x !== plan.beats.at(-1)), fx = plan.beats.flatMap(x => x.effects.map(e => e.kind));
+      assert.ok(plan.beats[0].say === "What's up guys, it's Quandale Dingle here." && /^I have been arrested for multiple crimes, including that secret keyboard[,.]$/.test(charges[0].say) && charges.every(x => x.label === 'that secret keyboard' && x.say.includes(x.label)), JSON.stringify(plan.beats));
+      assert.ok(charges.length >= Math.min(2, sk.beats.length - 2) && fx.filter(k => k === 'shake').length === charges.length && fx.filter(k => k === 'punch').length === 1 && !plan.beats.some(x => usable.find(i => i.id === x.shots[0].item).desc.said_in_chat.length));
+    }
+    if (id === 'recap') assert.ok(plan.beats[0].text && !plan.beats.at(-1).text && plan.beats.at(-1).hold === 4 && (usable.find(i => i.id === roll.payoff).kind === 'video' || !usable.some(i => i.kind === 'video')) && !sk.beats.some(x => x.kind === 'montage') && sk.beats.every(x => usable.find(i => i.id === x.item).desc.kind !== 'screenshot' || x.hold >= 2));
   }
-  assert.deepEqual([cases, montage > 40, cases - montage > 40, shortN <= 12], [264, true, true, true], `${montage} with a montage, ${shortN} a beat short`);
+  assert.deepEqual([cases, montage > 40, cases - montage > 40, shortN <= 16], [528, true, true, true], `${montage} with a montage, ${shortN} a beat short: ${JSON.stringify(shortOf)}`);
+  { // a charge written with a capital is lowercased mid-sentence (the stamp prints capitals anyway); two recap captions with a time slip
+    const usable = fake(8), payoff = payoffOf(usable, 0, 'quandale'), r = { usable, style: styles.quandale, limits: brief(usable, styles.quandale).limits, payoff };
+    const sk = skeleton({ payoff: { item: payoff, start: 0 }, premise: 'p', angle: 'x', spine: [], montage: [] }, r, 'quandale');
+    const p = assemble(r, sk, { title: 'T', beats: sk.beats.map((x, i) => ({ n: i + 1, say: 'Unlicensed box lifting.' })) });
+    assert.match(p.beats[1].say, /including unlicensed box lifting[,.]$/);
+    assert.deepEqual([slips('recap', { beats: [{ text: 'monday, 10 pm. keys' }, { text: '7 pm drums' }] }).length, slips('recap', { beats: [{ text: 'monday, 10 pm. keys' }, { text: 'drums' }] }).length], [1, 0]);
+  }
 
   // story(): a stand-in API that answers the pick, the lines (at every cap, or with "he" in each), the patch and the writer's draft
   const roll = fake(8), was = process.env.RUSHES_STORY_SKELETON, sent = [];
-  const plain = (n, he) => ({ title: 'Box', beats: [...n.matchAll(/^(\d+)\. (?!montage)[^|]*\| shows [^|]*\| at most (\d+) words/gm)].map(([, k, cap]) => ({ n: +k, say: `${he ? 'he ' : ''}${'that box goes up the stairs again before the van comes back'.split(' ').slice(0, cap - (he ? 1 : 0)).join(' ')}` })) });
+  const W = 'that box goes up the stairs again before the van comes back'.split(' ');
+  const plain = (n, he) => ({ title: 'Box', beats: [...n.matchAll(/^(\d+)\. (?!montage)[^|]*\| shows [^|]*\| at most (\d+) words/gm)].map(([, k, cap]) => ({ n: +k, say: `${he ? 'he ' : ''}${W.slice(0, cap - (he ? 1 : 0)).join(' ')}`, text: W.slice(k - 1, k - 1 + +cap).join(' '), label: 'that box' })) });
   const send = he => async body => {
-    const last = body.messages[0].content.at(-1).text, kind = last.startsWith('THIS STEP: THE STORY') ? 'pick' : last.startsWith('THIS STEP: THE LINES') ? 'lines' : last.startsWith('YOUR DRAFT') ? 'patch' : 'draft';
+    const last = body.messages[0].content.at(-1).text, kind = last.startsWith('THIS STEP: THE STORY') ? 'pick' : /^THIS STEP: THE (?:LINES|CAPTIONS)/.test(last) ? 'lines' : last.startsWith('YOUR DRAFT') ? 'patch' : 'draft';
     sent.push({ kind, body });
     const pick = { payoff: { item: /the item is (c\d+)/.exec(last)?.[1], start: 0 }, premise: 'A box goes up, then the van leaves.', angle: 'the box', spine: ['c02', 'c05'], montage: [], cutaway: '' };
     const data = kind === 'pick' ? pick : kind === 'lines' ? plain(last, he) : kind === 'patch' ? { beats: [{ n: 2, say: 'he lifts it', text: '' }], title: '', end_card: '' } : { ...fallbackPlan(roll, styles.roast), premise: 'p', spine: [], beats: fallbackPlan(roll, styles.roast).beats.map((x, i, all) => ({ ...x, role: i ? (i === all.length - 1 ? 'payoff' : 'setup') : 'hook', link: '', say: 'one box', effects: [], label: '' })) };
@@ -1573,7 +1590,14 @@ const ingestCache = (async () => {
   assert.ok(thin.path.used === 'writer' && /cannot meet the counts/.test(thin.path.why) && !sent.some(x => x.kind === 'lines'), JSON.stringify(thin.path));
   // a style with no layout, with the switch at 1; with it unset or 0, exactly the old calls and no path in the report
   process.env.RUSHES_STORY_SKELETON = '1';
-  assert.equal((await story(roll, styles.recap, { send: send(false) })).path.why, 'no layout for recap');
+  assert.equal((await story(roll, styles.nature, { send: send(false) })).path.why, 'no layout for nature');
+  // Quandale: the pick, then lines that are only the charges, framed by code; the recap: no pick, three caption calls, captions only
+  sent.length = 0;
+  const q = await story(roll, styles.quandale, { send: send(false) }), qc = q.beats.filter(x => x.label && x !== q.beats.at(-1));
+  assert.deepEqual([q.path.used, q.calls[0].kind, q.beats[0].say, qc[0].say.startsWith('I have been arrested for multiple crimes, including that box goes'), qc.at(-1).say, q.beats.at(-1).label], ['skeleton', 'skeleton-pick', "What's up guys, it's Quandale Dingle here.", true, 'and that box goes.', 'that box'], JSON.stringify(q.beats));
+  assert.ok(/I will be escaping/.test(sent.find(x => x.kind === 'lines').body.messages[0].content.at(-1).text));
+  const rc = await story(roll, styles.recap, { send: send(false) });
+  assert.deepEqual([rc.path.used, rc.calls.map(c => c.kind), rc.beats.every(x => !x.say), rc.beats[0].text.length > 0, rc.beats.at(-1).text], ['skeleton', ['skeleton-lines', 'skeleton-lines', 'skeleton-lines'], true, true, ''], JSON.stringify(rc));
   for (const v of [undefined, '0']) {
     if (v === undefined) delete process.env.RUSHES_STORY_SKELETON; else process.env.RUSHES_STORY_SKELETON = v;
     const old = await story(roll, styles.roast, { send: send(false) });

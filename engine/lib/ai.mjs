@@ -1232,7 +1232,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       const list = triggers(issues);
       if (!patchable(list)) return false;
       try {
-        const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: last, plain: last, content: [...pictures, last ? brief1 : { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) + (last ? JSON_P(b.limits.label) : '') }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send: via(last ? 'skeleton-patch' : 'patch') });
+        const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: last, plain: last, content: [...pictures, last ? brief1 : { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) + (last ? JSON_P(b.limits.label, sid) : '') }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send: via(last ? 'skeleton-patch' : 'patch') });
         const redone = repair(splice(plan, fix.data), usable, b.limits);
         // The shots stay the draft's: repair ran on them already, and run again on a middle payoff codeFix made a turn it would move its
         // start by the payoff's longer lead (3 s against 1.5).
@@ -1246,6 +1246,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // RUSHES_STORY_SKELETON (lib/skeleton.mjs; README, "Speed switches"): off unless set. A style with a layout: one call without thinking
     // picks the story around the payoff code chose, code lays out every beat and count, three calls without thinking write the lines at once
     // and the first with no break that asks for a second call wins (the others are stopped), and the patch above fixes words still broken.
+    // A caption style (the recap) has no pick: code cuts it all and the three calls write its captions.
     // All four read one cached prefix (the pictures and the brief) and answer in plain JSON. A style without a layout, a layout that cannot
     // meet the counts (checked on stand-in lines before any line is paid for), a hard or structural break left, or any failure: the writer
     // below, as before. `path` says which ran and why, for the report (story_path).
@@ -1255,8 +1256,8 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       path = { used: 'writer', why: hasLayout(sid) ? null : `no layout for ${sid || 'this style'}`, ms: null, notes: [], lines: null };
       if (hasLayout(sid)) try {
         const call = (kind, text, schema, max_tokens, signal = null) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, plain: true, content: [...pictures, brief1, { type: 'text', text }], schema, effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens, signal, send: via(kind) });
-        const roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed) };
-        const sk = skeleton((await call('skeleton-pick', askPick(roll, sid), pickSchema(style), 1500)).data, roll, sid);
+        const roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed, sid) }, pick = askPick(roll, sid); // no pick: the recap's cut is all code's
+        const sk = skeleton(pick && (await call('skeleton-pick', pick, pickSchema(sid), 1500)).data, roll, sid);
         path.notes = sk.notes;
         const score = got => {
           const p = assemble(roll, sk, got);

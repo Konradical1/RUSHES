@@ -214,7 +214,7 @@ async function pass(uid: string, roll: RollItem[], picked: RollItem[], since: nu
         supabase.rpc('inbox_drop', { ids: [r.id] }).then(() => {}, () => {});
         break;
       }
-      l.items[item.id] = { key, id: r.id, state: r.url ? 'signed' : 'sent' }; // no url: the server has it already
+      l.items[item.id] = { key, id: r.id, state: r.url ? 'signed' : 'sent', bytes: got.ready.file.size }; // no url: the server has it already
       await save();
       if (r.url) {
         const res = await got.ready.file.upload(r.url, { httpMethod: 'PUT', headers: r.headers, sessionType: 'background', signal: stop });
@@ -371,6 +371,9 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       })
     : Promise.resolve([]);
   const taken: RollItem[] = []; // what came from the inbox
+  // What those take of the job's 1.5 GB if use_inbox takes them all (it and sign_item count them): kept out of the room
+  // from the start, and given back for each one it does not take, which is then got ready here.
+  const held = new Map([...refs.keys()].map((id) => [id, ledger?.items[id]?.bytes ?? 0]));
 
   try {
     // Pick, read, and pick again from what is left to stand in for anything skipped, until there are enough. Only the
@@ -378,7 +381,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     // roll.picked, which `items` then is), because the sheet promises nothing else leaves the phone.
     const max = kind === 'first' ? DAY_ITEMS : items.length;
     let pool = items;
-    let left = MAX_JOB_BYTES;
+    let left = MAX_JOB_BYTES - [...held.values()].reduce((a, b) => a + b, 0);
     // ponytail: once one item could not come off iCloud (offline or too slow), the rest of this make stays off the
     // network, so a bad connection costs one stall and not one per item.
     let network = true;
@@ -389,6 +392,8 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
         set({ sent: job.sent + 1, ready: { done: ready.length + taken.length, of: max } });
         return;
       }
+      left += held.get(item.id) ?? 0; // not from the inbox after all
+      held.delete(item.id);
       const before = away;
       // Got ready on the style screen: taken as it came out, unless it failed (the app was left mid-export, say) or did
       // not come off iCloud (offline then): asked for again here, with this make's network and retry, as with no early start.

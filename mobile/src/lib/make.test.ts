@@ -89,10 +89,10 @@ const supabase = {
     return { data: null, error: null };
   },
 };
-let sign: () => void; // throws to answer POST /media/upload-url with an error
-const call = async (route: string, body: { job_id: string; n: number; client_key: string }) =>
+let sign: (body: { bytes: number }) => void; // throws to answer POST /media/upload-url with an error
+const call = async (route: string, body: { job_id: string; n: number; client_key: string; bytes: number }) =>
   route === 'media/inbox-url' ? (await signing, { id: `row-${body.client_key}`, status: 'signed', url: `inbox/${body.client_key}`, headers: {} })
-  : route === 'media/upload-url' ? (sign(), { url: `${body.job_id}/${body.n}`, headers: {} })
+  : route === 'media/upload-url' ? (sign(body), { url: `${body.job_id}/${body.n}`, headers: {} })
   : { urls: created.map((_, i) => ({ n: i + 1, url: `created/${i + 1}`, headers: {} })) };
 const stored = new Map<string, string>();
 const AsyncStorage = {
@@ -245,6 +245,21 @@ test('the opened job drawing a no after the inbox gave it items: those are got r
   assert.deepEqual([job.sent, job.total, puts.map((p) => p.url).sort()], [3, 3, ['created/1', 'created/2', 'created/3']]);
   assert.deepEqual([reports[0].fallback, reports[0].inbox], ['sign:job_too_big', { asked: 3, took: 0, why: null }]);
   assert.equal(files.size, 0);
+});
+
+test("at the tap, what the inbox gives the job counts toward its 1.5 GB as use_inbox and sign_item count it: no job_too_big", async () => {
+  reset();
+  let held = 0; // the job's bytes as the server counts them: the inbox's items, then each one signed
+  exported = (_, max) => ((held += max), max); // every clip comes out at the most it may be
+  const items = clips(12);
+  await day(items.slice(0, 3), items); // three go ahead, the rest wait for the tap
+  exported = (_, max) => max;
+  sign = ({ bytes }) => {
+    if ((held += bytes) > 1.5e9) throw new Error('job_too_big');
+  };
+  const job = await run(items);
+  assert.deepEqual([reports[0].fallback, rpcs.includes('create_job'), reports[0].inbox], [null, false, { asked: 3, took: 3, why: null }]);
+  assert.ok(job.skipped.big > 0, 'the clips that do not fit beside the inbox are left out, as with no inbox');
 });
 
 test('send as you go turned off mid-pass: an item being signed is not sent and its row is dropped; a PUT under way is stopped', async () => {

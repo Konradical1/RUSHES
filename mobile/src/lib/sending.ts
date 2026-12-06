@@ -123,9 +123,10 @@ export function repick<T extends { id: string }>(started: Iterable<string>, item
 /**
  * The day inbox (rules.ts PREPARE_DAY): what this phone sent before the tap, by roll id, for user `uid`. key: the
  * item's clientKey when it went; id: its inbox row; state: signed (a link was handed out, the upload not known to be
- * done), sent (up, or the server had it already), no (refused: it goes at the tap as before).
+ * done), sent (up, or the server had it already), no (refused: it goes at the tap as before). bytes: the size it went
+ * at, which use_inbox and sign_item count toward the job's 1.5 GB.
  */
-export type Ledger = { uid: string; items: Record<string, { key: string; id: string | null; state: 'signed' | 'sent' | 'no' }> };
+export type Ledger = { uid: string; items: Record<string, { key: string; id: string | null; state: 'signed' | 'sent' | 'no'; bytes?: number }> };
 
 /**
  * The inbox's client_key for one version of an asset: 32 lowercase hex from its roll id and when Photos last changed

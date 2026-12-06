@@ -171,7 +171,7 @@ export function skeleton(a, { usable, style, limits, payoff }, id) {
     let n = Object.values(per).reduce((s, x) => s + x, 0);
     for (; n < lines(); n++) {
       const free = i => slots(i, gap, rolling).length - per[i];
-      const i = items.filter(x => free(x) > 0).sort((x, y) => per[x] - per[y] || free(y) - free(x))[0];
+      const i = items.filter(x => free(x) > 0).sort((x, y) => (per[x] && !clip(x)) - (per[y] && !clip(y)) || per[x] - per[y] || free(y) - free(x))[0]; // a still's second line last: it holds the picture (a chat 7 s)
       if (!i) break;
       per[i]++;
     }

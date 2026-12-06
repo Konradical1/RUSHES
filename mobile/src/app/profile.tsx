@@ -303,6 +303,7 @@ export default function Profile() {
                 ])
               }
             />
+            <Row label="Background upload" chevron onPress={() => router.push('/background-upload')} />
           </Group>
         )}
 

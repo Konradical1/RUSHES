@@ -1463,5 +1463,73 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   if (was === undefined) delete process.env.RUSHES_ROAST_HOOK; else process.env.RUSHES_ROAST_HOOK = was;
 }
 
+{ // RUSHES_STORY_SKELETON: on invented rolls of 3 to 24 items (clips minutes apart or within one, a chat now and then, untimed items, picks
+  // that ignore the brief), the layout with lines at every word cap passes the whole rule check, or is a beat short on a roll with too few
+  // moments, which story() sends to the writer; story() takes the skeleton when its lines are clean and the writer when it cannot be
+  const { skeleton, assemble, filler, payoffOf } = await import('./lib/skeleton.mjs');
+  const { story, triggers, codeFix } = await import('./lib/ai.mjs');
+  let s = 7;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, some = (xs, n) => xs.filter(() => rnd() < n / xs.length);
+  const fake = n => {
+    let t = 0;
+    return Array.from({ length: n }, (_, k) => {
+      const clip = rnd() < 0.6, dur = clip ? +(3 + rnd() * 45).toFixed(1) : 0, chat = !clip && rnd() < 0.2;
+      t += rnd() < 0.3 ? 1 : Math.round(rnd() * 180); // minutes after the one before
+      const moments = clip ? Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => +(rnd() * (dur - 1)).toFixed(1)).sort((a, b) => a - b).map(t0 => ({ t0, t1: +Math.min(dur, t0 + 1 + rnd() * 3).toFixed(1), what: 'lifts a box' })) : [];
+      const faces = some(moments, 1.5).map(m => ({ t0: m.t0, t1: m.t1, what: 'grins at the lens', funny: 1 + Math.floor(rnd() * 5) }));
+      return { id: `c${String(k + 1).padStart(2, '0')}`, kind: clip ? 'video' : 'photo', dur, epoch: k, origin: 'camera', hasAudio: clip, taken: rnd() < 0.1 ? null : new Date(Date.UTC(2026, 10, 28, 8) + t * 6e4).toISOString().slice(0, 16),
+        desc: { kind: chat ? 'screenshot' : clip ? 'video' : 'photo', main_subject: 'someone carries a box up the stairs', summary: 'A box goes up the stairs.', details: ['a brown box'], people: 'one person', people_count: chat ? 0 : 1, setting: 'a stairwell', moments, faces, funny_score: 1 + Math.floor(rnd() * 10), interest: 3, best_start: moments[0]?.t0 ?? 0, said_in_chat: chat ? ['bring the van at nine', 'no way that sofa fits'] : [], heard: [], visible_text: '', cannot_tell: [] } };
+    });
+  };
+  let cases = 0, montage = 0, short = null, shortN = 0;
+  for (let size = 3; size <= 24; size++) for (const id of ['familyguy', 'roast']) for (let seed = 0; seed < 6; seed++) {
+    const usable = fake(size), style = styles[id], b = brief(usable, style, { seed }), roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed) }, ids = usable.map(i => i.id);
+    const a = { payoff: { item: rnd() < 0.8 ? roll.payoff : ids[Math.floor(rnd() * size)], start: +(rnd() * 20).toFixed(1) }, premise: 'p', angle: 'x', spine: some(ids, 3), montage: some(ids, 2), cutaway: ids[Math.floor(rnd() * size)] };
+    const sk = skeleton(a, roll, id), check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, {}) ?? [])];
+    let plan = repair(assemble(roll, sk, filler(sk)), usable, b.limits), breaks = check(plan);
+    if (breaks.some(x => / is a (?:hook|payoff) in the middle/.test(x))) breaks = check(plan = codeFix(plan));
+    assert.equal(plan.beats.length, sk.beats.length, 'repair keeps every beat of the layout');
+    assert.deepEqual(triggers(breaks).filter(x => !/^the plan has \d+ beats/.test(x)), [], `${id}, ${size} items: ${breaks.join(' | ')}`);
+    if (breaks.length) { assert.ok(sk.notes.some(x => /too few moments/.test(x)), sk.notes.join('; ')); shortN++; short ??= { usable, id }; }
+    cases++; montage += sk.beats.some(x => x.kind === 'montage');
+  }
+  assert.deepEqual([cases, montage > 40, cases - montage > 40, shortN <= 12], [264, true, true, true], `${montage} with a montage, ${shortN} a beat short`);
+
+  // story(): a stand-in API that answers the pick, the lines (at every cap, or with "he" in each), the patch and the writer's draft
+  const roll = fake(8), was = process.env.RUSHES_STORY_SKELETON, sent = [];
+  const plain = (n, he) => ({ title: 'Box', beats: [...n.matchAll(/^(\d+)\. (?!montage)[^|]*\| shows [^|]*\| at most (\d+) words/gm)].map(([, k, cap]) => ({ n: +k, say: `${he ? 'he ' : ''}${'that box goes up the stairs again before the van comes back'.split(' ').slice(0, cap - (he ? 1 : 0)).join(' ')}` })) });
+  const send = he => async body => {
+    const last = body.messages[0].content.at(-1).text, kind = last.startsWith('THIS STEP: THE STORY') ? 'pick' : last.startsWith('THIS STEP: THE LINES') ? 'lines' : last.startsWith('YOUR DRAFT') ? 'patch' : 'draft';
+    sent.push({ kind, body });
+    const pick = { payoff: { item: /the item is (c\d+)/.exec(last)?.[1], start: 0 }, premise: 'A box goes up, then the van leaves.', angle: 'the box', spine: ['c02', 'c05'], montage: [], cutaway: '' };
+    const data = kind === 'pick' ? pick : kind === 'lines' ? plain(last, he) : kind === 'patch' ? { beats: [{ n: 2, say: 'he lifts it', text: '' }], title: '', end_card: '' } : { ...fallbackPlan(roll, styles.roast), premise: 'p', spine: [], beats: fallbackPlan(roll, styles.roast).beats.map((x, i, all) => ({ ...x, role: i ? (i === all.length - 1 ? 'payoff' : 'setup') : 'hook', link: '', say: 'one box', effects: [], label: '' })) };
+    return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 1 }, content: [{ type: 'text', text: `${body.output_config.format ? '' : 'Here: '}${JSON.stringify(data)}` }] };
+  };
+  process.env.RUSHES_STORY_SKELETON = 'roast';
+  const done = await story(roll, styles.roast, { send: send(false) });
+  assert.deepEqual([done.path.used, done.path.why, done.calls.map(c => c.kind).slice(0, 2), done.calls.filter(c => c.kind === 'skeleton-lines').length, done.issues.filter(x => !/^the premise/.test(x))], ['skeleton', null, ['skeleton-pick', 'skeleton-lines'], 3, []]);
+  // the pick and the lines: no schema, no thinking, one cached prefix (the pictures and the brief), so the lines read what the pick stored
+  const [p1, l1] = [sent.find(x => x.kind === 'pick').body, sent.find(x => x.kind === 'lines').body];
+  assert.deepEqual([p1.output_config.format, l1.thinking, p1.system, p1.messages[0].content.slice(0, -1)], [undefined, { type: 'between_tools' }, l1.system, l1.messages[0].content.slice(0, -1)]);
+  assert.ok(p1.messages[0].content.at(-2).cache_control);
+  // a hard break the patch cannot fix: the writer writes the plan, and the report says why
+  const he = await story(roll, styles.roast, { send: send(true) }), kinds = he.calls.map(c => c.kind);
+  assert.deepEqual([he.path.used, /cannot fix/.test(he.path.why), kinds.slice(kinds.indexOf('skeleton-patch'), kinds.indexOf('skeleton-patch') + 2)], ['writer', true, ['skeleton-patch', 'draft']]);
+  // a roll the layout cannot meet the counts on: the writer, and no line is paid for
+  sent.length = 0;
+  process.env.RUSHES_STORY_SKELETON = short.id;
+  const thin = await story(short.usable, styles[short.id], { send: send(false) });
+  assert.ok(thin.path.used === 'writer' && /cannot meet the counts/.test(thin.path.why) && !sent.some(x => x.kind === 'lines'), JSON.stringify(thin.path));
+  // a style with no layout, with the switch at 1; with it unset or 0, exactly the old calls and no path in the report
+  process.env.RUSHES_STORY_SKELETON = '1';
+  assert.equal((await story(roll, styles.recap, { send: send(false) })).path.why, 'no layout for recap');
+  for (const v of [undefined, '0']) {
+    if (v === undefined) delete process.env.RUSHES_STORY_SKELETON; else process.env.RUSHES_STORY_SKELETON = v;
+    const old = await story(roll, styles.roast, { send: send(false) });
+    assert.deepEqual([old.path, old.calls[0].kind], [undefined, 'draft']);
+  }
+  if (was === undefined) delete process.env.RUSHES_STORY_SKELETON; else process.env.RUSHES_STORY_SKELETON = was;
+}
+
 console.log('ok');
 process.exit(0);

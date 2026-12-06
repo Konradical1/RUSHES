@@ -319,7 +319,8 @@ const report = {
   sound_credits: [...new Set(tl.fx.filter(e => e.t < tl.total).map(e => soundCredit(e.file)).filter(Boolean))], // a CC BY recording the reel played, shown with the music's
   narrator: voiceUse.by || null, narrator_credits: voiceUse.credits,
   story_drafts: plan.drafts, story_effort: plan.effort ?? null, story_thought: plan.thought ?? null, rule_breaks_left: plan.issues ?? [], rule_breaks_first: plan.firstIssues ?? null, rewrite_dropped_with: plan.rewrite ?? null,
-  story_calls: plan.calls ?? null, rule_breaks_first_n: plan.firstIssues?.length ?? null, rule_breaks_left_n: plan.issues?.length ?? null, // { kind: draft|rewrite|patch|aborted (a stream given up on after it began, paid in spend), ms, first_token_ms, out_tokens, thinking_tokens, hedged } per writer call (lib/ai.mjs story)
+  story_calls: plan.calls ?? null, rule_breaks_first_n: plan.firstIssues?.length ?? null, rule_breaks_left_n: plan.issues?.length ?? null, // { kind: draft|rewrite|patch|aborted (a stream given up on after it began, paid in spend)|skeleton-pick|skeleton-lines|skeleton-patch, ms, first_token_ms, out_tokens, thinking_tokens, hedged } per writer call (lib/ai.mjs story)
+  story_path: plan.path ?? null, // RUSHES_STORY_SKELETON set: { used: skeleton|writer, why (the writer ran though asked for), ms, notes (the layout's), lines (which of the three line calls won) }
   script: plan.beats.map(b => `${b.who ? b.who + ': ' : ''}${b.say || b.text}`).filter(Boolean), end_card: plan.end_card,
   sound_effects: tl.fx.map(e => `${e.t.toFixed(1)}s ${e.name}`), riser: !!tl.riser, music_stop: tl.music.some(m => m.gain === 0),
   shot_effects: tl.shots.flatMap(s => (s.effects ?? []).map(e => `${(s.t0 + e.at).toFixed(1)}s ${e.kind}${e.hard ? ' (pace)' : ''}`)),

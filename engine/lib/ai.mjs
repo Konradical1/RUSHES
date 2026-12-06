@@ -13,6 +13,7 @@ import { blurRects, nameParts } from './ingest.mjs';
 import { nameIssues, castBrief, namedIn, bleepNames } from './cast.mjs';
 import { WRITER as DEFAULT_WRITER } from './styles.mjs';
 import { planPace, REEL } from './pace.mjs';
+import { asked, hasLayout, payoffOf, askPick, pickSchema, skeleton, askLines, linesSchema, assemble, filler, slips, JSON_P } from './skeleton.mjs';
 
 export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
 // $ per million tokens [input, output], and what a cache read costs as a share of input. Source: platform.claude.com/docs/en/about-claude/pricing,
@@ -38,22 +39,25 @@ const DEADLINE = 600_000; // all tries of one call together: a stall is retried 
 
 // raw: the API's own reply, whatever it says (the describe warm-up below stops at max_tokens on purpose).
 // send: what makes the request in place of the SDK's create (story() streams its calls through it, and the tests answer with no API).
-async function ask(stage, { model, system, content, schema, effort, think = true, cache = false, max_tokens = 8000, raw = false, send = null }) {
+// plain: no schema in the request (the prompt asks for the JSON), so calls with different answers share one cached prefix; the answer is
+// still checked against `schema`. signal: stops the call (story()'s skeleton stops the line calls it no longer needs).
+async function ask(stage, { model, system, content, schema, effort, think = true, cache = false, max_tokens = 8000, raw = false, send = null, plain = false, signal = null }) {
   const req = {
     model, max_tokens,
     // The writer's rules are identical for every user, so they are marked for caching (it only takes effect once the rules are long enough for the model's minimum).
     system: cache ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system,
     messages: [{ role: 'user', content }],
-    output_config: { effort, format: zodOutputFormat(schema) },
+    output_config: { effort, ...(plain ? {} : { format: zodOutputFormat(schema) }) },
   };
+  const opts = { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(DEADLINE)]) : AbortSignal.timeout(DEADLINE) };
   let res;
   if (model === MODELS.haiku) {
     // Haiku 5.5 has no server-side refusal fallback. Thinking off keeps the per-item pass fast.
-    res = await api().messages.create(think ? req : { ...req, thinking: { type: 'disabled' } }, { signal: AbortSignal.timeout(DEADLINE) });
+    res = await api().messages.create(think ? req : { ...req, thinking: { type: 'disabled' } }, opts);
   } else {
     // If a safety classifier declines, Anthropic re-runs the request on its recommended fallback model.
     // Sonnet 5.5 has no "disabled": between_tools is its thinking-off.
-    const body = { ...req, ...(!think && model === MODELS.sonnet ? { thinking: { type: 'between_tools' } } : {}), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, opts = { signal: AbortSignal.timeout(DEADLINE) };
+    const body = { ...req, ...(!think && model === MODELS.sonnet ? { thinking: { type: 'between_tools' } } : {}), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' };
     res = await (send ? send(body, opts) : api().beta.messages.create(body, opts));
   }
   track(stage, res);
@@ -64,7 +68,7 @@ async function ask(stage, { model, system, content, schema, effort, think = true
   if (res.stop_reason === 'max_tokens') throw final('answer was cut off (max_tokens)');
   const text = res.content.filter(b => b.type === 'text').map(b => b.text).join('');
   let data;
-  try { data = schema.parse(JSON.parse(text)); } catch (e) { throw final(`answer did not fit the schema: ${String(e.message).split('\n')[0]}`); }
+  try { data = schema.parse(JSON.parse(plain ? text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1) : text)); } catch (e) { throw final(`answer did not fit the schema: ${String(e.message).split('\n')[0]}`); }
   // `thought`: did the model stop to think before answering? Story drafts written without thinking are the weak ones.
   return { data, thought: res.content.some(b => b.type === 'thinking' || b.type === 'redacted_thinking'), usage: res.usage };
 }
@@ -1148,8 +1152,8 @@ const within = (p, ms) => { let t; return Promise.race([p, new Promise(r => (t =
 // usage the caller pays (story's via). ponytail: their output tokens are only known at message_delta, so mostly what they read is counted,
 // and a hedge's loser aborted before its message_start is not counted at all; nothing in the stream says what the API billed for it.
 export async function guarded(body, opts, info = {}, { open = (b, o) => api().beta.messages.stream(b, o), old = (b, o) => api().beta.messages.create(b, o), first = FIRST_MS, silent = SILENT_MS } = {}) {
-  const t0 = Date.now(), { parse, ...format } = body.output_config.format; // the stream's own parse would throw on a bad answer before ask() can say what was wrong
-  const sb = { ...body, output_config: { ...body.output_config, format } }, sent = [], fire = () => sent[sent.push(attempt(open, sb, opts, silent)) - 1];
+  const t0 = Date.now(), { parse, ...format } = body.output_config.format ?? {}; // the stream's own parse would throw on a bad answer before ask() can say what was wrong
+  const sb = body.output_config.format ? { ...body, output_config: { ...body.output_config, format } } : body, sent = [], fire = () => sent[sent.push(attempt(open, sb, opts, silent)) - 1];
   const waste = won => { info.wasted = sent.filter(x => x !== won && x.snap?.usage).map(x => x.snap); };
   try {
     for (let tries = 0; ; tries++) {
@@ -1208,19 +1212,14 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       return res;
     };
     // think false: no thinking, so effort stays at high at most (as the patch's). The request is the same as before when it thinks.
-    const draft = (extra, eff, max, think = true) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: think || ['low', 'medium', 'high'].includes(eff) ? eff : 'high', max_tokens: max, think, send: via(extra ? 'rewrite' : 'draft') });
+    const brief1 = { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } };
+    const draft = (extra, eff, max, think = true) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, brief1, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: think || ['low', 'medium', 'high'].includes(eff) ? eff : 'high', max_tokens: max, think, send: via(extra ? 'rewrite' : 'draft') });
     const write = (extra, eff, think) => draft(extra, eff, 32000, think);
-    // RUSHES_DRAFT_THINK=0: the first draft answers without thinking, in every style (1,100 to 3,800 thinking tokens a draft, 72 to 85%
-    // of its output). Drafts written without thinking were the weak ones (ask() above), so this is Konrad's call and thinks unless asked.
-    const first = await write('', effort, on('DRAFT_THINK'));
-    let plan = repair(first.data, usable, b.limits);
     // A genre may add its own rule check (style.lint), run with the engine's every time.
     const check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, { owner: b.limits.me || b.limits.owner, usable }) ?? [])]; // me: a tagged owner
-    let issues = check(plan);
-    const firstIssues = issues;
     // A break code can fix (codeFix above) is fixed and the plan checked again, so it never asks for a rewrite.
     const settle = (p, list) => (on('LINT_CODEFIX') && list.some(x => MISCAST.test(x)) ? [codeFix(p), check(codeFix(p))] : [p, list]);
-    [plan, issues] = settle(plan, issues);
+    let plan, issues, firstIssues, first = null, path = null;
     let drafts = 1, rewrite = null; // what the rewrite broke when it was not kept, for the report
     // A second pass only when the rule check found something. (A draft written without thinking used to get one too: at medium effort
     // that is most drafts, and it doubled the cost, 8 cents against 4 on a real roll. `thought` is still in the report.)
@@ -1228,22 +1227,76 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // Breaks only in the words (patchable above) first get the patch: thinking is off, so effort stays at high at most, and nothing is
     // cached since another schema and thinking setting miss the draft's cache. Kept only if strictly cleaner and no break that asks for a
     // second call is left (a patch that fixed one stock phrase of two would put the other in the reel); else the whole rewrite runs.
-    const patched = async () => {
+    // last: the skeleton's patch (below), which has no rewrite after it: plain JSON behind the skeleton's cached prefix, kept if cleaner.
+    const patched = async (last = false) => {
       const list = triggers(issues);
       if (!patchable(list)) return false;
       try {
-        const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, content: [...pictures, { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send: via('patch') });
+        const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: last, plain: last, content: [...pictures, last ? brief1 : { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) + (last ? JSON_P(b.limits.label) : '') }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send: via(last ? 'skeleton-patch' : 'patch') });
         const redone = repair(splice(plan, fix.data), usable, b.limits);
         // The shots stay the draft's: repair ran on them already, and run again on a middle payoff codeFix made a turn it would move its
         // start by the payoff's longer lead (3 s against 1.5).
         if (redone.beats.length === plan.beats.length) redone.beats.forEach((x, i) => { x.shots = plan.beats[i].shots; });
         const [again, left] = settle(redone, check(redone));
-        if (!triggers(left).length && cleaner(left, issues) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; return true; }
-        console.error(`story: the patch left ${left.length} rule breaks against ${issues.length}, so the whole plan is rewritten`);
-      } catch (e) { console.error(`story: the patch failed (${String(e.message).split('\n')[0]}), so the whole plan is rewritten`); }
+        if ((last || !triggers(left).length) && cleaner(left, issues) && again.beats.length >= plan.beats.length - 1) { plan = again; issues = left; return true; }
+        console.error(`story: the patch left ${left.length} rule breaks against ${issues.length}${last ? '' : ', so the whole plan is rewritten'}`);
+      } catch (e) { console.error(`story: the patch failed (${String(e.message).split('\n')[0]})${last ? '' : ', so the whole plan is rewritten'}`); }
       return false;
     };
-    if (triggers(issues).length && !(on('STORY_PATCH') && await patched())) {
+    // RUSHES_STORY_SKELETON (lib/skeleton.mjs; README, "Speed switches"): off unless set. A style with a layout: one call without thinking
+    // picks the story around the payoff code chose, code lays out every beat and count, three calls without thinking write the lines at once
+    // and the first with no break that asks for a second call wins (the others are stopped), and the patch above fixes words still broken.
+    // All four read one cached prefix (the pictures and the brief) and answer in plain JSON. A style without a layout, a layout that cannot
+    // meet the counts (checked on stand-in lines before any line is paid for), a hard or structural break left, or any failure: the writer
+    // below, as before. `path` says which ran and why, for the report (story_path).
+    const sid = asked(style);
+    if (sid != null) {
+      const t0 = Date.now(), stuck = list => triggers(list).filter(x => hard([x]) || !WORDING.test(x));
+      path = { used: 'writer', why: hasLayout(sid) ? null : `no layout for ${sid || 'this style'}`, ms: null, notes: [], lines: null };
+      if (hasLayout(sid)) try {
+        const call = (kind, text, schema, max_tokens, signal = null) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, plain: true, content: [...pictures, brief1, { type: 'text', text }], schema, effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens, signal, send: via(kind) });
+        const roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed) };
+        const sk = skeleton((await call('skeleton-pick', askPick(roll, sid), pickSchema(style), 1500)).data, roll, sid);
+        path.notes = sk.notes;
+        const score = got => {
+          const p = assemble(roll, sk, got);
+          if (on('ROAST_HOOK')) p.beats[0].say = roastHook(p.beats[0].say);
+          const r = repair(p, usable, b.limits), [q, list] = settle(r, check(r));
+          return { plan: q, issues: list, slips: slips(sid, q) };
+        };
+        const dry = stuck(score(filler(sk)).issues);
+        if (dry.length) throw new Error(`the layout cannot meet the counts: ${dry[0]}`);
+        const stop = new AbortController(), got = [], errs = [], ask3 = askLines(roll, sk);
+        const won = await new Promise(done => {
+          let left = 3;
+          for (let k = 1; k <= 3; k++) {
+            call('skeleton-lines', ask3, linesSchema, 3000, stop.signal).then(r => { const s = { k, ...score(r.data) }; got.push(s); if (!triggers(s.issues).length && !s.slips.length) done(s); })
+              .catch(e => errs.push(String(e.message).split('\n')[0])).finally(() => { if (!--left) done(null); });
+          }
+        });
+        stop.abort();
+        if (!got.length) throw new Error(`no lines came back (${errs[0]})`);
+        // none clean: the cleanest by the keep rule; as clean, the one with fewer slips of the style's own counts
+        const best = won ?? got.reduce((p, q) => (cleaner(q.issues, p.issues) || (!cleaner(p.issues, q.issues) && q.slips.length < p.slips.length) ? q : p));
+        ({ plan, issues } = best);
+        firstIssues = issues; path.lines = best.k;
+        if (triggers(issues).length && on('STORY_PATCH')) await patched(true);
+        const left = stuck(issues);
+        if (left.length) throw new Error(`a break the patch cannot fix was left: ${left[0]}`);
+        path.used = 'skeleton';
+      } catch (e) { path.why = String(e.message).split('\n')[0]; console.error(`story: the skeleton was not used (${path.why}), so the writer writes the plan`); }
+      path.ms = Date.now() - t0;
+    }
+    if (path?.used !== 'skeleton') {
+      // RUSHES_DRAFT_THINK=0: the first draft answers without thinking, in every style (1,100 to 3,800 thinking tokens a draft, 72 to 85%
+      // of its output). Drafts written without thinking were the weak ones (ask() above), so this is Konrad's call and thinks unless asked.
+      first = await write('', effort, on('DRAFT_THINK'));
+      plan = repair(first.data, usable, b.limits);
+      issues = check(plan);
+      firstIssues = issues;
+      [plan, issues] = settle(plan, issues);
+    }
+    if (path?.used !== 'skeleton' && triggers(issues).length && !(on('STORY_PATCH') && await patched())) {
       const todo = `IT BROKE THESE RULES. Fix exactly these, keep everything that worked, and return the whole plan again.\n${issues.map(x => `- ${x}`).join('\n')}`;
       try {
         // RUSHES_REWRITE_THINK=0: the rewrite, handed the draft and its exact breaks, answers without thinking (1,600 to 2,300 thinking
@@ -1269,7 +1322,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     }
     // RUSHES_ROAST_HOOK=0: the roast's hook as the writer left it (roastHook above). It changes no word the rule check reads but "-ass".
     if (on('ROAST_HOOK') && plan.beats[0]?.say) plan = { ...plan, beats: plan.beats.map((x, i) => (i ? x : { ...x, say: roastHook(x.say) })) };
-    return { ...plan, issues, firstIssues, rewrite, drafts, thought: first.thought, effort, calls };
+    return { ...plan, issues, firstIssues, rewrite, drafts, thought: first?.thought ?? false, effort, calls, ...(path ? { path } : {}) };
   } catch (e) {
     console.error(`story failed (${String(e.message).split('\n')[0]}), using the plain cut`);
     return { ...fallbackPlan(usable, style), issues: [], drafts: 0, fallback: true, calls };

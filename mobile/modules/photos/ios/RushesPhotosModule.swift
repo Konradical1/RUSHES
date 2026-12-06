@@ -250,8 +250,8 @@ private let soundBitRate = 128_000
 private func encode(_ session: AVAssetExportSession, _ e: Encoding, to url: URL, maxBytes: Double, stall: Stall) async throws {
   guard session.videoComposition == nil else { throw fail("encode:composition") }
   let asset = session.asset
-  let video = try await asset.loadTracks(withMediaType: .video)
-  let audio = try await asset.loadTracks(withMediaType: .audio)
+  let video = try await enabled(asset, .video)
+  let audio = try await enabled(asset, .audio)
   guard let track = video.first else { throw fail("encode:video") }
   let (natural, turn) = try await track.load(.naturalSize, .preferredTransform)
   let duration = try await asset.load(.duration)
@@ -357,6 +357,14 @@ private func encode(_ session: AVAssetExportSession, _ e: Encoding, to url: URL,
   await writer.finishWriting()
   guard writer.status == .completed else { throw fail("encode:\(codes(writer.error))") }
   guard fileBytes(url) <= maxBytes else { throw fail("encode:big") }
+}
+
+/// The tracks of `type` a player plays and the presets export. A disabled one is an alternate (a Spatial Audio clip
+/// keeps a second sound track beside its stereo one), and mixed in it would double the sound.
+private func enabled(_ asset: AVAsset, _ type: AVMediaType) async throws -> [AVAssetTrack] {
+  var on: [AVAssetTrack] = []
+  for t in try await asset.loadTracks(withMediaType: type) where try await t.load(.isEnabled) { on.append(t) }
+  return on
 }
 
 /// `encode`'s reading and writing, all on `queue` (so unlocked): resumes the wait once every input has had all of its

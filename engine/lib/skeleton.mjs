@@ -144,7 +144,8 @@ export function skeleton(a, { usable, style, limits, payoff }, id) {
   // the most words the wind-up has seconds for: its line and 1 s, after the hook's when the hook is on the clip too (P6, P7)
   const windMax = Math.floor((room - (hook.item === P.id ? need(hookCap) : 0) - 1 - 0.6) * 2.5);
   let windup = P.kind === 'video' && items.length > 0;
-  const lines = () => Math.min(most, Math.max(items.length, minB - 2 - (montage.length ? 1 : 0)) - (windup ? 1 : 0));
+  // the roast's chat line is short (the quote and three words), so a roll with one gets a middle line more: one live roast came out 11.9 s
+  const lines = () => Math.min(most, Math.max(items.length, minB - 2 - (montage.length ? 1 : 0)) + (id === 'roast' && items.some(chat) ? 1 : 0) - (windup ? 1 : 0));
   if (windup && windMax < 4) { windup = false; notes.push('no wind-up: the payoff clip has too few seconds before its start'); }
   // two or more repeated lines needed and no montage: a wordless montage of spare items takes one of them (fewer lines over one clip)
   if (!montage.length && lines() - items.length >= 2) {

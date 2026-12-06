@@ -7,19 +7,19 @@ import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { ClipPreview, ClipStack } from '@/components/camera/Clips';
-import { MAX_CLIP_S, Shutter } from '@/components/camera/Shutter';
+import { MAX_CLIP_S, MAX_LOCKED_S, Shutter } from '@/components/camera/Shutter';
 import { Caps, Glow, Grain, Poster, Shade } from '@/components/film';
 import { Glass, GlassButton } from '@/components/Glass';
 import { BigWords, Button, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
-import { holdAudio, shutter } from '@/lib/feedback';
+import { holdAudio, lock, shutter } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, videoChrome } from '@/theme';
 
 const STACK_W = 48;
 const SIDE = 52; // the slots either side of the shutter
 
 export default function CameraScreen() {
-  const { clips, addClip, removeClip, roll, genres, error, clearError } = useStore();
+  const { clips, addClip, addFromRoll, removeClip, roll, genres, error, clearError } = useStore();
   const { width, height, fontScale } = useWindowDimensions();
   const [cam, requestCam, getCam] = useCameraPermissions();
   const [mic, requestMic, getMic] = useMicrophonePermissions();
@@ -33,6 +33,9 @@ export default function CameraScreen() {
   const [noCamera, setNoCamera] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const lockedRef = useRef(false);
+  const heldLimit = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [viewing, setViewing] = useState(false);
 
   const live = focused && appState === 'active';
@@ -101,19 +104,39 @@ export default function CameraScreen() {
     if (recording) return;
     holding.current = true;
     setRecording(true);
+    // Recorded up to the locked limit; a clip still held at 15 s is stopped here, a locked one runs on to 60 s.
+    heldLimit.current = setTimeout(() => !lockedRef.current && camera.current?.stopRecording(), MAX_CLIP_S * 1000);
     try {
-      const clip = await camera.current?.recordAsync({ maxDuration: MAX_CLIP_S, progressUpdateInterval: 0.25 });
+      const clip = await camera.current?.recordAsync({ maxDuration: MAX_LOCKED_S, progressUpdateInterval: 0.25 });
       if (clip) addClip({ uri: clip.uri, kind: 'video' });
     } catch {
       Alert.alert("That clip didn't save", 'Try again.');
     } finally {
+      clearTimeout(heldLimit.current);
+      holding.current = false;
+      lockedRef.current = false;
+      setLocked(false);
       setRecording(false);
     }
   };
 
   const endClip = () => {
+    if (lockedRef.current) return; // locked: only Stop ends it
     holding.current = false;
-    if (recording) camera.current?.stopRecording();
+    camera.current?.stopRecording();
+  };
+
+  // Slid onto the lock: the finger can let go and the clip keeps rolling until Stop.
+  const lockClip = () => {
+    lockedRef.current = true;
+    setLocked(true);
+    lock();
+  };
+
+  const stopClip = () => {
+    lockedRef.current = false;
+    holding.current = false;
+    camera.current?.stopRecording();
   };
 
   // Released (or interrupted) before the camera had started: stop now that it has.
@@ -214,6 +237,12 @@ export default function CameraScreen() {
             <Shade height="42%" />
             <SafeAreaView edges={{ top: true, bottom: true }} style={s.chrome}>
               <View style={s.top}>
+                {/* Any day's photos and videos join today's reel. Hidden while a clip rolls. */}
+                {!recording && (
+                  <View style={s.addRow}>
+                    <GlassButton label="Add photos and videos from any day" title="Add photos" icon="photo.badge.plus" onPress={addFromRoll} />
+                  </View>
+                )}
                 {notice && (
                   <Glass style={s.notice}>
                     <View style={s.noticeText}>
@@ -252,11 +281,16 @@ export default function CameraScreen() {
                   </Animated.View>
                   <Shutter
                     recording={recording}
+                    locked={locked}
                     canRecord={canRecord}
                     disabled={!ready}
+                    // The lock sits over the clip stack's slot, which is hidden while recording.
+                    reach={width / 2 - space.xxl - SIDE / 2}
                     onPhoto={takePhoto}
                     onHoldStart={startClip}
                     onHoldEnd={endClip}
+                    onLock={lockClip}
+                    onStop={stopClip}
                   />
                   <View style={s.side}>
                     {!recording && (
@@ -296,6 +330,7 @@ const s = StyleSheet.create({
   chrome: { flex: 1, justifyContent: 'space-between' },
   glow: { position: 'absolute' },
   top: { alignItems: 'center', gap: space.s, paddingTop: space.s, paddingHorizontal: space.side },
+  addRow: { alignSelf: 'stretch', flexDirection: 'row', justifyContent: 'flex-end' },
   bold: { fontWeight: '600' },
   notice: { alignSelf: 'stretch', borderRadius: radius.card, paddingTop: space.m, paddingHorizontal: space.l, paddingBottom: space.xs },
   noticeText: { gap: space.xs },

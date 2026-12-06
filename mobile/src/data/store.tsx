@@ -46,6 +46,8 @@
  *   clips                    today's own, oldest first
  *   addClip({ uri, kind })   saves a capture to Photos, then refreshes the roll
  *   removeClip(id)           roll.removeFromRoll(id)
+ *   addFromRoll()            iOS's photo picker, any day: the picks join today's reel (and clips) whatever day they were
+ *                            taken; resolves to how many were added (0 when cancelled or none could be read)
  *   job                      the reel being made (Job in types.ts), or null; stays after it ends until the next make
  *   makeReel(kind, genre?)   'first' uses the last 7 days, 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
  *   devMake(run)             dev tools: a pretend make on timers, no network ('normal', 'instant', 'slow', 'fail'); false while a real one runs
@@ -74,7 +76,7 @@ import { make, poll } from '@/lib/make';
 import { scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
-import { dayStart, isoDate, pickReel, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
+import { dayStart, isoDate, MAX_ITEMS, pickReel, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
 import { call, configured, google, hasGoogle, supabase } from '@/lib/supabase';
 import { channel, defaultChannel } from '@/theme';
 import { previews } from './previews';
@@ -138,6 +140,7 @@ export type Store = {
     removeFromRoll: (id: string) => void;
   };
   clips: RollItem[];
+  addFromRoll: () => Promise<number>;
   addClip: (clip: { uri: string; kind: RollItem['kind'] }) => Promise<void>;
   removeClip: (id: string) => void;
   job: Job | null;
@@ -250,6 +253,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [genres, setGenres] = useState<Genre[]>([]);
   const [reels, setReels] = useState<Reel[]>([]);
   const [week, setWeek] = useState<RollItem[]>([]);
+  const [added, setAdded] = useState<RollItem[]>([]); // picked by hand from any day for today's reel (roll.pickFromRoll)
   const [access, setAccess] = useState<roll.Access>('undetermined');
   const [job, setJob] = useState<Job | null>(null);
   const [photos, setPhotos] = useState<Record<string, Photo>>({});
@@ -313,6 +317,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const a = await roll.getAccess();
     setAccess(a);
     if (a === 'all' || a === 'limited') setWeek(await roll.load(7));
+    setAdded(await roll.loadAdded(isoDate(new Date())));
   }
 
   async function loadProfile(id: string) {
@@ -558,7 +563,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const from = devDay ? dayStart(devDay) : loaded ? dayStart(reelFrom(todayIso, reels.filter((r) => r.userId === uid))) : startOfToday;
   const until = devDay ? dayStart(devDay, 1) : Infinity;
   const stack = week.filter((i) => i.at >= from && i.at < until);
-  const picked = pickReel(stack, reelDay);
+  // Added by hand from other days: always in, before the roll's own pick, 24 at most in all.
+  const extra = devDay ? [] : added.filter((a) => !stack.some((i) => i.id === a.id)).slice(0, MAX_ITEMS);
+  const base = pickReel(stack, reelDay);
+  const picked = [...extra, ...base.slice(base.length - Math.min(base.length, MAX_ITEMS - extra.length))].sort((a, b) => a.at - b.at);
+  const items = [...stack, ...extra].sort((a, b) => a.at - b.at);
 
   // ---------- the store ----------
 
@@ -588,6 +597,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const removeFromRoll = (id: string) => {
+    if (added.some((i) => i.id === id)) {
+      const next = added.filter((i) => i.id !== id);
+      setAdded(next);
+      roll.saveAdded(todayIso, next).catch(fail);
+      if (!week.some((i) => i.id === id)) return;
+    }
     const item = week.find((i) => i.id === id);
     if (!item) return;
     setWeek((w) => w.filter((i) => i.id !== id));
@@ -781,10 +796,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     genres,
     genre: (id) => genres.find((g) => g.id === id) ?? toGenre({ id }),
     roll: {
-      items: stack,
+      items,
       picked,
       day: reelDay,
-      days: new Set(stack.map((i) => isoDate(new Date(i.at)))).size,
+      days: new Set(stack.map((i) => isoDate(new Date(i.at)))).size, // added ones are not a missed day
       weekCount: week.length,
       access,
       askAccess: async () => {
@@ -795,7 +810,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       pickMore: () => roll.pickMore().catch(fail),
       removeFromRoll,
     },
-    clips: today,
+    clips: [...today, ...extra],
+    addFromRoll: async () => {
+      try {
+        const got = await roll.pickFromRoll();
+        if (!got?.length) return 0;
+        const fresh = got.filter((g) => !added.some((a) => a.id === g.id) && !stack.some((i) => i.id === g.id));
+        const next = [...added, ...fresh];
+        setAdded(next);
+        await roll.saveAdded(todayIso, next);
+        return fresh.length;
+      } catch (e) {
+        fail(e);
+        return 0;
+      }
+    },
     addClip: ({ uri }) => roll.save(uri).then(loadRoll).catch(fail),
     removeClip: removeFromRoll,
 

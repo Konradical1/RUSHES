@@ -13,6 +13,8 @@ export type Fetched = { uri: string; ext: string; bytes: number; w: number; h: n
 type Photos = {
   /** "1.0.0 (12)": this build's version and build number. */
   app: string;
+  /** Lets haptics play while the camera records sound. Absent from a build older than the slide-to-lock. */
+  allowHapticsWhileRecording?: () => void;
   /** Null when the item is no longer in Photos. Never touches the network. */
   describe(id: string): Described | null;
   /**

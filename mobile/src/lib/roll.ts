@@ -7,6 +7,8 @@ import {
   type PermissionResponse,
 } from 'expo-media-library';
 
+import { launchImageLibraryAsync, UIImagePickerPreferredAssetRepresentationMode } from 'expo-image-picker';
+
 import type { RollItem } from '@/data/types';
 import { isoDate } from './rules';
 
@@ -69,3 +71,46 @@ export function remove(item: RollItem): Promise<void> {
 
 /** Saves a capture (the camera's file uri) to Photos, where the roll picks it up. */
 export const save = (uri: string) => Asset.create(uri);
+
+// ---------- added from other days ----------
+// For testing with thin days: photos and videos picked by hand from anywhere in the camera roll join that day's reel,
+// whatever day they were taken. Kept for the day they were added on only (a new day starts empty).
+
+const ADDED = 'rushes.added.v1';
+
+/** The items added to `day`'s reel (YYYY-MM-DD), in the order they were added. */
+export async function loadAdded(day: string): Promise<RollItem[]> {
+  try {
+    const saved = JSON.parse((await AsyncStorage.getItem(ADDED)) ?? 'null') as { day: string; items: RollItem[] } | null;
+    return saved?.day === day ? saved.items : [];
+  } catch {
+    return [];
+  }
+}
+
+export const saveAdded = (day: string, items: RollItem[]) => AsyncStorage.setItem(ADDED, JSON.stringify({ day, items }));
+
+/**
+ * iOS's photo picker, any day, several at once. Null when cancelled. Items Photos cannot name (no asset id: the picker
+ * was given no library access) are left out, since the make reads every item straight from Photos.
+ */
+export async function pickFromRoll(): Promise<RollItem[] | null> {
+  const got = await launchImageLibraryAsync({
+    mediaTypes: ['images', 'videos'],
+    allowsMultipleSelection: true,
+    selectionLimit: 12,
+    orderedSelection: true,
+    // Only the asset id is used: Current skips transcoding a video the make exports again from Photos anyway.
+    preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Current,
+  });
+  if (got.canceled) return null;
+  const items = await Promise.all(
+    got.assets.map(async (a): Promise<RollItem | null> => {
+      if (!a.assetId) return null;
+      const id = a.assetId.startsWith('ph://') ? a.assetId : `ph://${a.assetId}`;
+      const at = await new Asset(id).getCreationTime().catch(() => null);
+      return { id, uri: id, kind: a.type === 'video' ? 'video' : 'photo', at: at ?? Date.now(), duration: a.duration ?? null };
+    }),
+  );
+  return items.filter((i): i is RollItem => !!i);
+}

@@ -3,6 +3,8 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
 
+import Photos from '../../modules/photos';
+
 // ---------- sounds ----------
 
 // Players are made once, when the app starts, and kept. `downloadFirst` puts the file on disk before the player gets
@@ -88,6 +90,14 @@ export const land = () => impact('Rigid');
 /** Something worked and has no sound of its own (a request accepted, onboarding finished). */
 export const success = () => {
   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+};
+
+/** A held clip locked to keep recording (the camera's slide to the lock). Plays mid-recording. */
+export const lock = () => {
+  try {
+    Photos.allowHapticsWhileRecording?.();
+  } catch {}
+  impact('Heavy');
 };
 
 // ---------- events with a sound ----------

@@ -3,7 +3,7 @@ import { router, useIsFocused } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
-  AccessibilityInfo, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance,
+  AccessibilityInfo, Alert, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance,
 } from 'react-native';
 import Animated, {
   Extrapolation, interpolate, LayoutAnimationConfig, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring,
@@ -61,6 +61,7 @@ export function DayPage(props: Props) {
 
 const TOP = 56;
 const BUTTON = 56;
+const FEW_CLIPS = 6; // fewer going in, and Make my reel first offers clips from other days
 type Clock = { to: number; hour: boolean }; // the 9 pm being counted to, and whether it is under an hour away
 const clockOf = (now: number): Clock => {
   const to = reelTime(now);
@@ -108,7 +109,7 @@ const NINE = new Date(2000, 0, 1, 21).toLocaleTimeString(undefined, { hour: 'num
 function Day({ height, insets, active, friendsBelow, making }: Props & { making: boolean }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
-  const { roll } = useStore();
+  const { roll, addFromRoll } = useStore();
   const reduced = useReducedMotion();
   const focused = useIsFocused();
   // On screen: the page in front and Home not under another tab or screen. The slow loops pause otherwise.
@@ -125,10 +126,27 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
   const early = isEarly(clock.to);
   // The style pick opens by growing its button out of this one, so it is told where this one is on the screen.
   const action = useRef<ComponentRef<typeof View>>(null);
-  const pick = () => {
+  const open = () => {
     const r = action.current?.getBoundingClientRect();
     const from = r && [r.x, r.y, r.width - BUTTON - space.m, r.height].map(Math.round).join(',');
     router.navigate({ pathname: '/style', params: from ? { from } : {} });
+  };
+  // A thin day is offered clips from any other day first (a test: people may have little from today).
+  const pick = () => {
+    const n = roll.picked.length;
+    if (n >= FEW_CLIPS) return open();
+    const add = async () => {
+      if (await addFromRoll()) open();
+    };
+    Alert.alert(
+      n ? `Only ${n} ${n === 1 ? 'clip' : 'clips'} today` : 'Nothing from today yet',
+      'Add some from this week? Any photos or videos from your camera roll work, just for fun.',
+      [
+        { text: 'Add clips', onPress: add, isPreferred: true },
+        ...(n ? [{ text: 'Make it anyway', onPress: open }] : []),
+        { text: 'Cancel', style: 'cancel' as const },
+      ],
+    );
   };
 
   return (
@@ -170,7 +188,6 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
           <Button
             title={early ? 'Make it early' : 'Make my reel'}
             onPress={pick}
-            disabled={!roll.items.length}
             accessibilityHint="Pick a style first"
             style={s.grow}
           />

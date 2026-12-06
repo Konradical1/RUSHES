@@ -39,6 +39,12 @@ public class RushesPhotosModule: Module {
       return "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
     }
 
+    // iOS mutes haptics while the microphone records unless the audio session allows them: the camera's slide-to-lock
+    // ticks mid-clip, so it calls this first. A session flag, kept across the camera's own category changes.
+    Function("allowHapticsWhileRecording") {
+      try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
+    }
+
     // The original as Photos keeps it, without the network: its type, length, pixel size and bytes. Null when gone.
     Function("describe") { (id: String) -> Described? in
       guard let asset = find(id) else { return nil }

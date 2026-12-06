@@ -1108,7 +1108,7 @@ const ingestCache = (async () => {
   const run = async name => ({ ...await ingest(roll, path.join(top, name), { cache }), dir: path.join(top, name, 'frames') });
   const sixFps = await swiftTool('sense');
   const files = async (r, it) => [...it.frames.flatMap(f => [f.file, f.small].filter(Boolean)), ...(sixFps && it.kind === 'video' ? (await readdir(path.join(r.dir, `${it.id}-6fps`))).map(f => path.join(r.dir, `${it.id}-6fps`, f)) : [])];
-  const seen = async r => Promise.all(r.items.map(async it => ({ it: JSON.stringify({ ...it, id: '' }).replaceAll(path.join(r.dir, it.id), 'F'), bytes: await Promise.all((await files(r, it)).map(f => readFile(f, 'base64'))) })));
+  const seen = async r => Promise.all(r.items.map(async it => ({ it: JSON.stringify({ ...it, id: '' }).replaceAll(JSON.stringify(path.join(r.dir, it.id)).slice(1, -1), 'F'), bytes: await Promise.all((await files(r, it)).map(f => readFile(f, 'base64'))) })));
   const cold = await run('cold');
   const day = new Date(Date.now() - 864e5);
   await make('a.png', '-f', 'lavfi', '-i', 'color=c=red:s=160x120', '-frames:v', '1'); await utimes(path.join(roll, 'a.png'), day, day);

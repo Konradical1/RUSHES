@@ -146,6 +146,7 @@ export function dropEarly() {
 const LEDGER = 'rushes.inbox.v1';
 let ledger: Ledger | null = null;
 let passing = false; // a pass is running: its file may be in the cache folder
+let halt = new AbortController(); // stopDay cancels the pass's upload under way
 let again: Parameters<typeof pass> | null = null;
 let passes = Promise.resolve();
 
@@ -179,6 +180,7 @@ async function pass(uid: string, roll: RollItem[], picked: RollItem[], since: nu
     ledger = saved?.uid === uid ? saved : { uid, items: {} };
   }
   const l = ledger;
+  const stop = halt.signal;
   const save = () => (ledger === l ? AsyncStorage.setItem(LEDGER, JSON.stringify(l)).catch(() => {}) : undefined); // not once stopDay
   const { drop, send } = dayPlan(l.items, roll, picked, since, LONG_CLIP_S);
   if (drop.length) {
@@ -203,10 +205,14 @@ async function pass(uid: string, roll: RollItem[], picked: RollItem[], since: nu
       const r = await call<{ id: string; status: string; url?: string; headers?: Record<string, string> }>('media/inbox-url', {
         client_key: key, kind: item.kind, ext: got.ready.ext, bytes: got.ready.file.size, taken_at: new Date(item.at).toISOString(),
       });
+      if (ledger !== l) { // stopDay meanwhile, whose drop may have come before this row
+        supabase.rpc('inbox_drop', { ids: [r.id] }).then(() => {}, () => {});
+        break;
+      }
       l.items[item.id] = { key, id: r.id, state: r.url ? 'signed' : 'sent' }; // no url: the server has it already
       await save();
       if (r.url) {
-        const res = await got.ready.file.upload(r.url, { httpMethod: 'PUT', headers: r.headers, sessionType: 'background' });
+        const res = await got.ready.file.upload(r.url, { httpMethod: 'PUT', headers: r.headers, sessionType: 'background', signal: stop });
         if (res.status >= 200 && res.status < 300) {
           l.items[item.id].state = 'sent';
           await save();
@@ -225,6 +231,8 @@ async function pass(uid: string, roll: RollItem[], picked: RollItem[], since: nu
 /** The yes to send as you go was taken back: what went is dropped on the server, and this phone forgets it. */
 export function stopDay() {
   ledger = null;
+  halt.abort();
+  halt = new AbortController();
   AsyncStorage.removeItem(LEDGER).catch(() => {});
   supabase.rpc('inbox_drop', { ids: null }).then(() => {}, () => {});
 }

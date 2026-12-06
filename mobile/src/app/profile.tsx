@@ -70,10 +70,12 @@ export default function Profile() {
     setNotif(await Notifications.getPermissionsAsync());
   };
 
-  // Asked once, in plain words, before anything goes ahead; off drops everything sent (make.ts stopDay).
+  // Asked once, in plain words, before anything goes ahead; off stops sending at once and drops everything sent (make.ts
+  // stopDay), before the server hears it, so nothing goes meanwhile.
   const sendAhead = (on: boolean) => {
     if (!on) {
-      setMe({ prepareAt: null }).then((saved) => saved && stopDay());
+      stopDay();
+      setMe({ prepareAt: null });
       return;
     }
     Alert.alert('Send as you go?', SEND_AHEAD, [

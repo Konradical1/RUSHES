@@ -24,7 +24,9 @@ registerHooks({
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const files = new Map<string, number>(); // the cache copies by uri: their size
 const exports: { id: string; network: boolean }[] = [];
-const puts: { url: string; state: string }[] = [];
+const puts: { url: string; state: string; signal?: AbortSignal }[] = [];
+let signing: Promise<void> | null = null; // holds POST /media/inbox-url's answer while set
+let uploading: Promise<void> | null = null; // holds every PUT while set
 const rpcs: string[] = [];
 let created: unknown[] = [];
 let exported: (id: string, maxBytes: number, network: boolean) => number; // the size a clip comes out at; throws a code
@@ -50,8 +52,10 @@ class File {
   delete() {
     if (!files.delete(this.uri)) throw new Error('gone');
   }
-  async upload(url: string) {
-    puts.push({ url, state: AppState.currentState });
+  async upload(url: string, o?: { signal?: AbortSignal }) {
+    puts.push({ url, state: AppState.currentState, signal: o?.signal });
+    await uploading;
+    if (o?.signal?.aborted) throw new Error('The operation was aborted.');
     return { status: 200 };
   }
 }
@@ -87,7 +91,7 @@ const supabase = {
 };
 let sign: () => void; // throws to answer POST /media/upload-url with an error
 const call = async (route: string, body: { job_id: string; n: number; client_key: string }) =>
-  route === 'media/inbox-url' ? { id: `row-${body.client_key}`, status: 'signed', url: `inbox/${body.client_key}`, headers: {} }
+  route === 'media/inbox-url' ? (await signing, { id: `row-${body.client_key}`, status: 'signed', url: `inbox/${body.client_key}`, headers: {} })
   : route === 'media/upload-url' ? (sign(), { url: `${body.job_id}/${body.n}`, headers: {} })
   : { urls: created.map((_, i) => ({ n: i + 1, url: `created/${i + 1}`, headers: {} })) };
 const stored = new Map<string, string>();
@@ -109,6 +113,7 @@ const reset = () => {
   created = [];
   exported = (_, max) => Math.min(30e6, max);
   sign = () => {};
+  signing = uploading = null;
   inbox = { open: true, take: (refs) => ({ data: refs.map((r) => r.n) }) };
   AppState.currentState = 'active';
 };
@@ -239,6 +244,30 @@ test('the opened job drawing a no after the inbox gave it items: those are got r
   assert.equal(created.length, 3);
   assert.deepEqual([job.sent, job.total, puts.map((p) => p.url).sort()], [3, 3, ['created/1', 'created/2', 'created/3']]);
   assert.deepEqual([reports[0].fallback, reports[0].inbox], ['sign:job_too_big', { asked: 3, took: 0, why: null }]);
+  assert.equal(files.size, 0);
+});
+
+test('send as you go turned off mid-pass: an item being signed is not sent and its row is dropped; a PUT under way is stopped', async () => {
+  reset();
+  let answer!: () => void;
+  signing = new Promise((r) => (answer = r));
+  let pass = day(clips(1));
+  await sleep(20);
+  stopDay();
+  answer();
+  await pass;
+  assert.equal(puts.length, 0);
+  assert.deepEqual([dropped.length, dropped[0], (dropped[1] as string[]).length], [2, null, 1]); // all, then the row signed meanwhile
+
+  reset();
+  let done!: () => void;
+  uploading = new Promise((r) => (done = r));
+  pass = day(clips(1));
+  await sleep(20);
+  stopDay();
+  done();
+  await pass;
+  assert.deepEqual([puts.length, puts[0].signal?.aborted], [1, true]);
   assert.equal(files.size, 0);
 });
 

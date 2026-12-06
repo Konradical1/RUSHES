@@ -1445,5 +1445,20 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   if (was === undefined) delete process.env.RUSHES_LINT_SLIPS; else process.env.RUSHES_LINT_SLIPS = was;
 }
 
+{ // RUSHES_ROAST_HOOK: story() gives the roast's hook its cut-off and unchains its words; a hook that runs on is left as written
+  const { story, roastHook } = await import('./lib/ai.mjs');
+  const runOn = ["Boy, if you don't get your sad keys-ass piano-ass fingers off that", "Boy, if you don't get your keys-ass self off that bench, dumb ass."];
+  assert.deepEqual(["Boy if you don't get your late-night-ass keys-ass", "Boy, if you don't get your ten pm keyboard ass -", ...runOn].map(roastHook), ["Boy, if you don't get your late-night keys ass—", "Boy, if you don't get your ten pm keyboard ass—", ...runOn]);
+  const beat = (role, item, say, start = 0) => ({ role, link: '', who: '', sfx: [], say, text: '', hold: 2, shots: [{ item, start }] });
+  const draft = { premise: 'Someone tries the jump all day, but it ends in the pool.', spine: ['c02', 'c03'], sub: 'chain', title: 'The jump', end_card: '', beats: [beat('hook', 'c03', "Boy if you don't get your late-night-ass keys-ass"), beat('turn', 'c02', 'One slip on the wet edge.'), beat('payoff', 'c03', 'Straight into the pool.', 12)] };
+  const send = async () => ({ model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(draft) }] });
+  const was = process.env.RUSHES_ROAST_HOOK, hook = async () => (await story(items.slice(0, 3), styles.roast, { send })).beats[0].say;
+  delete process.env.RUSHES_ROAST_HOOK;
+  assert.equal(await hook(), "Boy, if you don't get your late-night keys ass—");
+  process.env.RUSHES_ROAST_HOOK = '0';
+  assert.equal(await hook(), "Boy if you don't get your late-night-ass keys-ass");
+  if (was === undefined) delete process.env.RUSHES_ROAST_HOOK; else process.env.RUSHES_ROAST_HOOK = was;
+}
+
 console.log('ok');
 process.exit(0);

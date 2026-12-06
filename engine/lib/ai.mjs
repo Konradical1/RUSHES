@@ -1089,6 +1089,16 @@ export const triggers = list => list.filter(x => (on('LINT_PREMISE') ? !/^the pr
 // and how long the beat holds).
 const MISCAST = / is a (?:hook|payoff) in the middle of the reel\./;
 export const codeFix = plan => ({ ...plan, beats: plan.beats.map((b, i) => (i && i < plan.beats.length - 1 && ['hook', 'payoff'].includes(b.role) ? { ...b, role: 'turn' } : b)) });
+// The roast's hook is a fixed frame, cut off: "Boy, if you don't get your <words> ass—". story() mends a hook that left off the dash (the
+// voice then cuts nothing and the next line waits a breath) or chained its words: "Boy if you don't get your late-night-ass keys-ass" ->
+// "Boy, if you don't get your late-night keys ass—". Only a hook of one to four words that ends on "ass"; any other is left as written.
+// From speed2/code-plans-llm-jokes roastHook(), which kept only the last two words ("ten pm keys" -> "pm keys") and mended hooks that ran on.
+export function roastHook(say) {
+  const m = /^boy,? if you don'?t get your (.+?)[\s.!?,;:—–-]*$/i.exec(say.trim());
+  if (!m || !/[\s‑-]ass$/i.test(m[1])) return say;
+  const words = m[1].replace(/\s+ass$/i, '').split(/\s+/).map(w => w.replace(/[‑-]ass$/i, ''));
+  return words.length <= 4 && words.every(w => /^[\p{L}\p{N}'’‑-]+$/u.test(w)) ? `Boy, if you don't get your ${words.join(' ')} ass—` : say;
+}
 // When every break that asks for a second call is in the words of a line, the title or the end card (RUSHES_STORY_PATCH), one small call
 // without thinking rewrites just those words, and the shots, the order and every other line stay as the first draft had them. WORDING is
 // the breaks a new line fixes; anything else (time order, the spine, a slideshow, shots, beats, a card) is structure, which gets the whole
@@ -1256,6 +1266,8 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       bleepNames(plan, usable, { tags, owner: b.limits.me || b.limits.owner }); // a stray name becomes [bleep], a misplaced one "someone"
       issues = check(plan);
     }
+    // RUSHES_ROAST_HOOK=0: the roast's hook as the writer left it (roastHook above). It changes no word the rule check reads but "-ass".
+    if (on('ROAST_HOOK') && plan.beats[0]?.say) plan = { ...plan, beats: plan.beats.map((x, i) => (i ? x : { ...x, say: roastHook(x.say) })) };
     return { ...plan, issues, firstIssues, rewrite, drafts, thought: first.thought, effort, calls };
   } catch (e) {
     console.error(`story failed (${String(e.message).split('\n')[0]}), using the plain cut`);

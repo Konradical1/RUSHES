@@ -517,6 +517,7 @@ async function grabOrReuse(it, dir, entry) {
     try { await reuse(it, dir, entry); return true; } catch (e) {
       if (e.path !== path.join(entry, 'item.json')) console.log(`ingest: ${it.id}'s kept ingest could not be read (${e.code ?? e.message}), so it is decoded again`);
       await rm(path.join(dir, `${it.id}-6fps`), { recursive: true, force: true });
+      await rm(entry, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); // so keep() can write it anew: a rename never replaces a folder
     }
   }
   const before = { ...it };

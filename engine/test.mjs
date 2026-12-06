@@ -1123,6 +1123,7 @@ const ingestCache = (async () => {
   const half = await run('half');
   assert.equal(half.cached, 1, 'a frame gone or a broken item.json: decoded again');
   assert.deepEqual(await seen(half), await seen(warm));
+  assert.equal((await run('mended')).cached, 3, 'and kept again whole, so the next make reads it');
   const gone = await entry(photo), kept = path.join(await entry(warm.items[0]), 'item.json');
   await rm(gone, { recursive: true });
   process.env.RUSHES_INGEST_CACHE = '0';

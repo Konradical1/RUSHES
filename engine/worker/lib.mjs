@@ -314,7 +314,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
       // An inbox item this worker already holds whole is not downloaded again; else, or if it cannot be placed, it comes from R2 as any item.
       const copy = it.inbox && await inboxCopy(engine, job.user_id, it.inbox, it.ext, it.bytes);
       if (copy && await place(copy, file).then(() => true, () => false)) inbox.local++;
-      else if (await s3.get(rawKey(job, it), file, it.inbox ? Number(it.bytes) : undefined) === false) throw new Error('an inbox item is not the size it was checked in at');
+      else if (await s3.get(rawKey(job, it), file, it.inbox ? Number(it.bytes) : undefined) === false) throw new Error('an item in storage is not the file that was sent');
       each += Date.now() - t;
       const { size } = await stat(file); // not `bytes += await ...`, which reads bytes before the wait and loses the files landing meanwhile
       bytes += size;

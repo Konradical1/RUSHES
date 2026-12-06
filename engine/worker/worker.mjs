@@ -46,9 +46,11 @@ const url = key => `${env.S3_ENDPOINT.replace(/\/+$/, '')}/${env.S3_BUCKET}/${ke
 const ok = res => { if (!res.ok) throw new Error(`storage answered ${res.status}`); return res; };
 const s3 = {
   // bytes: false, before a byte is read, for an object of any other size (an inbox slot's blind link can change it after check-in).
+  // False too for an object stored with a Content-Encoding: fetch would unpack it on the way to disk, past any size the uploader signed for
+  // (a small gzip file can unpack to gigabytes), and the phone never sends one.
   get: async (key, file, bytes) => {
     const res = ok(await aws.fetch(url(key)));
-    if (bytes != null && res.headers.get('content-length') !== String(bytes)) { await res.body?.cancel(); return false; }
+    if (res.headers.get('content-encoding') || (bytes != null && res.headers.get('content-length') !== String(bytes))) { await res.body?.cancel(); return false; }
     await pipeline(res.body, createWriteStream(file));
     return true;
   },

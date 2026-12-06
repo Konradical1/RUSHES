@@ -15,15 +15,16 @@ import { WRITER as DEFAULT_WRITER } from './styles.mjs';
 import { planPace, REEL } from './pace.mjs';
 
 export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
-// $ per million tokens [input, output]. Source: Anthropic price list as cached 2026-11-03.
-const PRICE = { 'claude-haiku-5-5': [0.1, 0.5], 'claude-sonnet-5-5': [2, 10], 'claude-opus-5-5': [4, 20] };
+// $ per million tokens [input, output], and what a cache read costs as a share of input. Source: platform.claude.com/docs/en/about-claude/pricing,
+// checked 2026-12-05: Sonnet 5.5 and Opus 5.5 read the cache at 0.05x, Haiku 5.5 at 0.1x (prompts under 100,000 tokens, which all of ours are).
+const PRICE = { 'claude-haiku-5-5': [0.1, 0.5, 0.1], 'claude-sonnet-5-5': [2, 10, 0.05], 'claude-opus-5-5': [4, 20, 0.05] };
 
 export const spend = { usd: 0, stages: {} };
 function track(stage, res) {
-  const [pin, pout] = PRICE[res.model] ?? PRICE[MODELS.opus];
+  const [pin, pout, hit] = PRICE[res.model] ?? PRICE[MODELS.opus];
   const u = res.usage, made = u.cache_creation_input_tokens ?? 0, read = u.cache_read_input_tokens ?? 0;
-  // cache writes cost 1.25x input, cache reads 0.1x
-  const usd = (u.input_tokens * pin + made * pin * 1.25 + read * pin * 0.1 + u.output_tokens * pout) / 1e6;
+  // cache writes (5 minutes) cost 1.25x input
+  const usd = (u.input_tokens * pin + made * pin * 1.25 + read * pin * hit + u.output_tokens * pout) / 1e6;
   const s = (spend.stages[stage] ??= { calls: 0, in: 0, out: 0, cached: 0, usd: 0 });
   s.calls++; s.in += u.input_tokens + made + read; s.out += u.output_tokens; s.cached += read; s.usd += usd;
   if (!s.models?.includes(res.model)) s.models = [...(s.models ?? []), res.model]; // the model that answered: a refusal is re-run on a fallback model
@@ -313,7 +314,7 @@ const DESC_ASK = { system: DESCRIBE, cache: true, schema: Desc, effort: 'low', t
 
 // THE WARM-UP (RUSHES_DESCRIBE_WARM, on unless 0). Every note starts with the same ~7,600 tokens (the rules above and the notes' schema),
 // which Anthropic keeps for five minutes once sent. One call that is the exact note request with the word "warmup" for an item and room for
-// one token of answer stores them in about 1.7 s, so every new item can then go at once and read them at a tenth of the price.
+// one token of answer stores them in about 1.7 s, so every new item can then go at once and read them at a twentieth of the price (Sonnet 5.5).
 // (max_tokens 0 is refused alongside the schema, and without the schema it stores a shorter prefix the notes never read.) Measured on 4 clips:
 // describe 29.1 s -> 13.7 s, about 0.003 cents more a reel. rushes.mjs starts it during ingest (RUSHES_PIPELINE) so it is done by the first note.
 // Off, or when the warm-up fails: the first new item goes alone and the rest wait for its whole note, as before.
@@ -400,7 +401,7 @@ export async function describe(items, { cacheDir, fresh = false, model = DESCRIB
     await pool(todo, 16, one(true));
   } else {
     // The rules are the same for every item and Anthropic keeps them for a few minutes once sent: one call goes first, so the rest
-    // read them at a tenth of the price instead of all paying to store them at once.
+    // read them at a twentieth of the price (Sonnet 5.5) instead of all paying to store them at once.
     await pool(todo.slice(0, 1), 1, one(true));
     await pool(todo.slice(1), 16, one(true));
   }
@@ -1193,8 +1194,8 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       await still(fr.file, "scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", small, 5);
       pictures.push({ type: 'text', text: `Picture of ${it.id}:` }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await readFile(small)).toString('base64') } });
     }
-    // The pictures and the brief are cached too: more than half of all reels get a rewrite, which then reads them at a tenth of the price
-    // (a quarter more on the first draft, so about 0.7 cents a reel saved on average).
+    // The pictures and the brief are cached too: more than half of all reels get a rewrite, which then reads them at a twentieth of the price
+    // (a quarter more on the first draft; about 0.7 cents a reel saved on average when reads were counted at a tenth).
     // RUSHES_STORY_GUARD streams every writer call (guarded). Each call that answers is written down for the report (story_calls): numbers only, never the words.
     // A streamed attempt given up on after its answer began (info.wasted, guarded) was billed for what it read: it is paid here and listed as 'aborted'.
     const via = kind => async (body, opts) => {

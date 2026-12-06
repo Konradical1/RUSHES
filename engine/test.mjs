@@ -1169,6 +1169,9 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   const { spend } = await import('./lib/ai.mjs'), usd = spend.usd, ok = { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(draft('One slip on the wet edge.')) }] };
   const paid = await story(items.slice(0, 3), styles.roast, { send: async (body, opts, info) => { info.wasted = [{ model: 'claude-sonnet-5-5', usage: { input_tokens: 1e6, output_tokens: 0 } }]; return ok; } });
   assert.deepEqual([paid.calls.map(c => c.kind), +(spend.usd - usd).toFixed(6)], [['aborted', 'draft'], 2]);
+  // a cache read costs 0.05x the input price on Sonnet 5.5 and Opus 5.5, 0.1x on Haiku 5.5 (pricing page, 2026-12-05)
+  const read = async model => { const was = spend.usd, p = await story(items.slice(0, 3), styles.roast, { send: async () => ({ ...ok, model, usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 1e6 } }) }); return +((spend.usd - was) / p.calls.length).toFixed(6); };
+  assert.deepEqual([await read('claude-sonnet-5-5'), await read('claude-opus-5-5'), await read('claude-haiku-5-5')], [0.1, 0.2, 0.01]);
 }
 
 // speed, story: drafts are compared hard breaks first, then structure, then words, then the premise (RUSHES_KEEP_RANKED); off, by the count

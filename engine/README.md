@@ -296,6 +296,8 @@ From the reports of the day's runs on two real rolls (6 and 15 items, notes cach
 
 So a typical reel on an already described roll is about 5 cents, and 9 to 13 when its plan is rewritten.
 
+Until 2026-12-05 the reports counted a cache read at a tenth of the input price; Sonnet 5.5 and Opus 5.5 charge a twentieth (Haiku 5.5 a tenth), so reports from before then are high by about 3% (a median 0.15 cents, at most 0.7, recomputed from the cached tokens in 33 saved reports).
+
 ## Measured, 2026-11-26
 
 Full demo roll (15 items), notes already cached, Sonnet at high effort:
@@ -312,7 +314,7 @@ Full demo roll (15 items), notes already cached, Sonnet at high effort:
 - With `--effort medium` the same roll took 19.2 s (funny) and 22.7 s (nature) on the Dell on an earlier build, with stories of 13 to 15 s.
 - A thin roll (3 items) takes about 16 s to write at high effort and 18 to 20 s in total.
 - Describing 15 new items took 4 to 6 s and under a cent with the first notes (Haiku, small frames). Since 2026-11-29 it is Sonnet on full-size frames: about 18 s and 53 cents for 15 new items (3.5 cents an item, once).
-- Notes v6 (2026-12-01), measured on two real rolls: 2.2 cents an item on a roll of long clips (11,060 input tokens; v5 took 21,716 and 5.3 cents) and 1.6 cents on a roll of mostly photos (v5: 2.5). The rules are cached by Anthropic, so every item after the first reads them at a tenth of the price. Haiku on the same 21 items cost 0.1 cent an item but made about 12 false claims (a kick that never happens, a cat that never jumps down, words completed on a medal) where Sonnet made none found, so Sonnet stays.
+- Notes v6 (2026-12-01), measured on two real rolls: 2.2 cents an item on a roll of long clips (11,060 input tokens; v5 took 21,716 and 5.3 cents) and 1.6 cents on a roll of mostly photos (v5: 2.5). The rules are cached by Anthropic, so every item after the first reads them at a twentieth of the price. Haiku on the same 21 items cost 0.1 cent an item but made about 12 false claims (a kick that never happens, a cat that never jumps down, words completed on a medal) where Sonnet made none found, so Sonnet stays.
 - With the senses wired in (2026-12-01, two real rolls of 6 and 15 items, notes cached, Sonnet at medium effort): the story took 16 to 17 s and cost 4 cents in one draft, 8 cents when it was rewritten once. Render took 3 s for a plain style and 7 to 10 s for nature (its grain and grade run on every frame). A 15 s nature reel cost 33 ElevenLabs credits.
 - Medium effort became the default on 2026-12-01. One real roll (15 items), fight, same brief: high wrote 2,551 output tokens in 21 s for 5.6 cents; medium 578 in 5 s for 3.6 cents (19,408 input tokens both, 4,622 of them cached). A plan is rewritten only when the rule check finds something: medium usually answers without thinking, and rewriting every such draft had cost 8.4 cents and two calls.
 - Notes v7 (2026-12-01, the same two rolls, Sonnet): about 1.5 to 3 cents an item, 39 cents for all 21 items including one re-run of a part. Hand pose adds about 24 ms a frame, so it runs only on items the describer flagged. Finding and printing faces for the cast list adds about a second per roll; SFace adds about half a second more (loading the model, then about 15 ms a face).

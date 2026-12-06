@@ -176,8 +176,13 @@ export function sendDay(uid: string, roll: RollItem[], picked: RollItem[], since
 async function pass(uid: string, roll: RollItem[], picked: RollItem[], since: number) {
   if (!roll.length) return; // not read yet, or no access: not a reason to drop everything
   if (ledger?.uid !== uid) {
-    const saved: Ledger | null = JSON.parse((await AsyncStorage.getItem(LEDGER).catch(() => null)) ?? 'null');
-    ledger = saved?.uid === uid ? saved : { uid, items: {} };
+    let saved: Ledger | null = null;
+    try {
+      saved = JSON.parse((await AsyncStorage.getItem(LEDGER).catch(() => null)) ?? 'null');
+    } catch {
+      // a torn write: started again
+    }
+    ledger = saved?.uid === uid && typeof saved.items === 'object' && saved.items ? saved : { uid, items: {} };
   }
   const l = ledger;
   const stop = halt.signal;

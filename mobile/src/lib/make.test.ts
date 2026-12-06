@@ -284,6 +284,17 @@ test("the next account on this phone does not point its make at the last one's d
   assert.deepEqual([job.sent, rpcs.includes('use_inbox')], [2, false]);
 });
 
+test('a saved ledger that does not read is started again, not a reason to stop sending', async () => {
+  reset();
+  for (const torn of ['{"uid":"u1","items":', '{"uid":"u1"}']) {
+    forget();
+    stored.set('rushes.inbox.v1', torn);
+    puts.length = 0;
+    await day(clips(1));
+    assert.equal(puts.length, 1, torn);
+  }
+});
+
 test('an item taken out of the roll is dropped on the server; one that only left the pick stays', async () => {
   reset();
   const items = clips(3);

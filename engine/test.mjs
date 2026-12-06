@@ -1,4 +1,4 @@
-// node test.mjs  — fails loudly if the edit maths or the plan safety net breaks. No network, no ffmpeg.
+// node test.mjs  — fails loudly if the edit maths or the plan safety net breaks. No network; ffmpeg only to check the frames of the render's speed switches.
 import './test-senses.mjs';
 import './test-senses2.mjs';
 import assert from 'node:assert/strict';
@@ -1529,6 +1529,40 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
     assert.deepEqual([old.path, old.calls[0].kind], [undefined, 'draft']);
   }
   if (was === undefined) delete process.env.RUSHES_STORY_SKELETON; else process.env.RUSHES_STORY_SKELETON = was;
+}
+
+// speed, sprites converted once (RUSHES_SPRITE_YUVA): the switch changes the graph, never a frame (ffmpeg's framemd5, on and off). Sprites
+// held, looped, with exit frames, faded over less than a frame (yuva420p) and over nature's 0.18 s (kept rgba: there the conversion's
+// rounding of alpha shows), in the whole reel and in a part, over a 60 fps clip read from its source.
+{
+  const { pictureGraph } = await import('./lib/render.mjs');
+  const { ffmpeg } = await import('./lib/ff.mjs');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'rushes-frames-'));
+  const made = (name, lavfi, out) => ffmpeg(['-f', 'lavfi', '-i', lavfi, ...out, path.join(dir, name)]).then(() => path.join(dir, name));
+  const clip = "testsrc2=s=1440x810:r=60:d=1", alpha = "format=rgba,geq=r='mod(X*3+N*20\\,256)':g='mod(Y*5\\,256)':b='mod(X+Y\\,256)':a='mod(X*2+Y+N*31\\,256)'";
+  const sprite = (name, n, more) => made(`${name}%02d.png`, `color=black:s=121x47:r=30:d=1,${alpha}`, ['-frames:v', String(n)]).then(pattern => ({ pattern, w: 121, h: 47, padX: 0, padY: 0, intro: n - 1, exit: 0, cycle: 0, ...more }));
+  const [c60, held, looped, leaving] = await Promise.all([
+    made('c60.mkv', clip, ['-c:v', 'ffv1']),
+    sprite('held', 4), sprite('looped', 5, { cycle: 5 }), sprite('leaving', 8, { intro: 2, exit: 4 })]);
+  const same = async (name, args) => {
+    const before = process.env[name], runs = [];
+    for (const v of [undefined, '0']) {
+      if (v === undefined) delete process.env[name]; else process.env[name] = v;
+      const a = args();
+      runs.push({ graph: a.join(' '), md5: ffmpeg([...a, '-f', 'framemd5', '-']).then(r => r.stdout.split('\n').filter(l => l && !l.startsWith('#'))) });
+    }
+    if (before === undefined) delete process.env[name]; else process.env[name] = before;
+    const [on, off] = await Promise.all(runs.map(r => r.md5));
+    assert.ok(runs[0].graph !== runs[1].graph && on.length > 10, `${name} changes the graph and makes frames`);
+    assert.deepEqual(on, off, `${name}: the same frames`);
+  };
+  const tl = { total: 1, shots: [{ kind: 'video', t0: 0, dur: 1, start: 0.1, src: c60, direct: { take: 0.9 }, len: 0.9, w: 1080, h: 608 }], faces: [] };
+  const parts = { layers: [{ sp: looped, x: -13, y: 300, t0: 0, t1: 1, over: false }, { sp: leaving, x: 501, y: 1700, t0: 0.2, t1: 0.8, over: true }], pics: {}, cards: [{ ...held, x: 101, y: 1201, t0: 0.1, t1: 0.7 }, { ...held, x: 33, y: 7, t0: 0.8, t1: 1 }], tints: [] };
+  const reel = (look, opt) => () => { const g = pictureGraph(tl, look, parts, opt); return [...g.inputs, '-filter_complex', g.graph.join(';'), '-map', `[${g.last}]`, '-frames:v', '30']; };
+  await Promise.all([
+    ...[styles.familyguy.look, styles.nature.look].flatMap(look => [{}, { from: 9, to: 30, pin: true }].map(opt => same('RUSHES_SPRITE_YUVA', reel(look, opt)))),
+  ]);
+  await rm(dir, { recursive: true, force: true });
 }
 
 console.log('ok');

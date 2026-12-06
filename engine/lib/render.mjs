@@ -515,15 +515,20 @@ function layout(src, tag, w, h, ow, oh) {
 // The first frame a sprite shows on, and the frame its exit frames start on.
 const framesOf = ({ t0, t1 }) => { const n0 = Math.round(t0 * FPS); return [n0, Math.max(n0 + 1, Math.round(t1 * FPS))]; };
 // part: the first frame of the part of the reel this graph makes (RUSHES_CHUNKS); a sprite that started before it starts that many frames in.
+// RUSHES_SPRITE_YUVA (on unless 0): a sprite's drawn frames are converted to the overlay's own format (yuva420p) as they are read, instead
+// of kept as rgba, which overlay then converted again on every frame the sprite is held or looped. The same frames (test.mjs), except
+// under a fade: the conversion turns alpha 128-254 into one more, so fading before or after it differs by 1 in some pixels of a frame
+// shown part faded. A fade of a frame or more (nature's 0.18 s) shows such frames and keeps rgba; one shorter (0.02, 0.03 s) shows none.
 function overlay(sp, k, from, to, { x, y, t0, t1, fadeOut = 0 }, part = 0) {
   const [n0, n1] = framesOf({ t0, t1 });
   const at = n => (n / FPS).toFixed(4), hold = Math.max(0, n1 - n0 - sp.intro - 1);
   const fade = fadeOut > 0 ? `,fade=t=out:st=${at(Math.max(n0, n1 - fadeOut * FPS))}:d=${fadeOut}:alpha=1` : '';
+  const fmt = process.env.RUSHES_SPRITE_YUVA === '0' || fadeOut * FPS >= 1 ? 'rgba' : 'yuva420p';
   return [
     // The frame at rest is held without the loop filter: ffmpeg 9's loop repeats the frame before `start`, which held every caption on a blurred moving frame.
     // With nothing after it, tpad repeats the last frame; with exit frames after it, they are moved later and fps fills the gap with the frame at rest.
     // One spare frame past the window (never shown): a sprite that ended on the reel's last frame was dropped from it, so a looping reel flashed bare.
-    `[${k}:v]format=rgba,${sp.cycle ? `loop=loop=${Math.ceil((n1 - n0) / sp.cycle)}:size=${sp.cycle}:start=0,trim=end_frame=${n1 - n0}` : sp.exit ? `setpts='if(lte(N,${sp.intro}),N,N+${hold})/${FPS}/TB',fps=${FPS}` : `tpad=stop_mode=clone:stop=${hold}`},tpad=stop_mode=clone:stop=1,setpts=(N+${n0})/${FPS}/TB${fade}${part > n0 ? `,trim=start_frame=${part - n0}` : ''}[s${to}]`,
+    `[${k}:v]format=${fmt},${sp.cycle ? `loop=loop=${Math.ceil((n1 - n0) / sp.cycle)}:size=${sp.cycle}:start=0,trim=end_frame=${n1 - n0}` : sp.exit ? `setpts='if(lte(N,${sp.intro}),N,N+${hold})/${FPS}/TB',fps=${FPS}` : `tpad=stop_mode=clone:stop=${hold}`},tpad=stop_mode=clone:stop=1,setpts=(N+${n0})/${FPS}/TB${fade}${part > n0 ? `,trim=start_frame=${part - n0}` : ''}[s${to}]`,
     `[${from}][s${to}]overlay=${x}:${y}:eof_action=pass:enable='between(t,${at(n0 - 0.5)},${at(n1 + sp.exit - 0.5)})'[${to}]`,
   ];
 }

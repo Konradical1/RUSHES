@@ -605,7 +605,7 @@ const inboxRows = (statuses, bucket) => [['1', 'jpg', 'photo', '09'], ['2', 'mov
   if (r.status === 'stored') bucket.set(`raw/${U}/inbox/${r.id}`, Buffer.alloc(r.bytes));
   return r;
 });
-const newState = () => ({ since: new Map(), tried: new Set(), last: new Map(), trashed: 0 });
+const newState = () => ({ since: new Map(), tried: new Set(), last: new Map(), trashed: 0, heads: new Map() });
 // `rushes.mjs notes` prints `line(roundFiles)` (after recording the round: its args, notes folder and files with their dates); a make goes to fakeRun.
 function notesRun(engine, line, make = fakeRun(engine)) {
   const rounds = [];
@@ -742,6 +742,20 @@ test('a job that starts while the inbox is copying stops new copies; the ones un
   release();
   assert.equal((await job).ok, true);
   assert.equal(copies, 4); // the first four were under way; the other four wait for the next pass
+});
+
+test('an item still signed is looked for every pass at first, then less often as it waits (at most every 30 s)', async t => {
+  const engine = await tmpEngine(t), bucket = new Map(), { s3, log } = fakeS3(bucket), db = fakeDb();
+  const rows = inboxRows(['signed', 'signed', 'signed', 'signed'], bucket), st = newState();
+  fakeInbox(db, rows);
+  const deps = { db, s3, run: notesRun(engine, () => null).run, engine, log: () => {} }, looked = () => log.head.map(k => k.split('/').at(-1));
+  await inboxPass(deps, st); // all four are new: each is looked for
+  st.heads.get(ID(1)).first -= 3600_000; // the first has waited an hour: not again for 30 s; the others still every pass
+  await inboxPass(deps, st);
+  assert.deepEqual(looked(), [ID(1), ID(2), ID(3), ID(4), ID(2), ID(3), ID(4)]);
+  st.heads.get(ID(1)).last -= 30_000;
+  await inboxPass(deps, st);
+  assert.equal(looked().filter(id => id === ID(1)).length, 2);
 });
 
 test('a round takes at most 60 items, the first sent (the engine would thin more without saying which); the rest go in the next', async t => {

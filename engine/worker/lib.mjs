@@ -446,10 +446,19 @@ const EST_USD_PER_ITEM = 0.02; // ponytail: mirrors settings.est_usd_per_item, a
 
 // One look at the inbox. st (kept between passes): since (inbox id -> when its copy came), tried (ids a round left out: stay stored, not
 // tried again), last (user -> their wanted_at when their last round started: the database's clock, as wanted_at), trashed (when
-// inbox_trash was last asked).
+// inbox_trash was last asked), heads (inbox id -> when it was first and last looked for).
 export async function inboxPass({ db, s3, run, engine, signal, log = console.log }, st) {
   const rows = ((await rpc(db, 'inbox_todo', { max: 500 })) ?? []).filter(r => UUID.test(r?.id ?? '') && UUID.test(r?.user_id ?? '') && /^[a-z0-9]{1,5}$/i.test(r?.ext ?? ''));
-  await pool(rows.filter(r => r.status === 'signed'), 4, async r => {
+  // A signed item is looked for again once a tenth of its wait has gone by, at most every 30 s: a bound slot keeps its 7-day link, so one
+  // whose upload never comes would be HEADed (an R2 Class B operation) every 2 s until inbox_trash drops it, up to two days.
+  const now0 = Date.now(), look = rows.filter(r => {
+    if (r.status !== 'signed') return false;
+    const h = st.heads.get(r.id) ?? st.heads.set(r.id, { first: now0, last: 0 }).get(r.id);
+    if (now0 - h.last < Math.min(30_000, (now0 - h.first) / 10)) return false;
+    h.last = now0;
+    return true;
+  });
+  await pool(look, 4, async r => {
     const size = await s3.head(inboxKey(r.user_id, r.id)); // null: not there yet. The server fails it an hour after its link ran out
     if (size != null && await rpc(db, 'inbox_mark', { id: r.id, status: 'stored', bytes: size }) === 'stored') Object.assign(r, { status: 'stored', bytes: size });
   });
@@ -533,7 +542,7 @@ async function noteRound({ db, run, engine, signal, log }, st, user, rows) {
 }
 
 async function inboxLoop(deps) {
-  const st = { since: new Map(), tried: new Set(), last: new Map(), trashed: 0 }; // ponytail: grows by a few ids a day until a restart
+  const st = { since: new Map(), tried: new Set(), last: new Map(), trashed: 0, heads: new Map() }; // ponytail: grows by a few ids a day until a restart
   let fails = 0;
   while (!deps.signal?.aborted) {
     try { await inboxPass(deps, st); fails = 0; } catch (e) {

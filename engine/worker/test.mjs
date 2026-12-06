@@ -548,7 +548,12 @@ test('serve makes WORKER_JOBS jobs side by side, and Ctrl+C puts every running o
     if (++inEngine === 2) ac.abort(); // Ctrl+C once both are running
   });
   const lines = [];
+  // What a worker that died mid-round leaves (its links and the engine's work folder for it) goes at the start; the owner's own runs stay.
+  const round = path.join(engine, 'cache', 'inbox-round'), frames = path.join(engine, 'work', 'inbox-33333333-3333-4333-8333-333333333333-notes', 'frames');
+  for (const d of [round, frames, path.join(engine, 'work', 'demo-recap')]) await mkdir(d, { recursive: true });
   await serve({ db, s3: fakeS3().s3, run, engine, worker: 'w', jobs: 2, signal: ac.signal, log: l => lines.push(JSON.parse(l)) });
+  await gone(round);
+  assert.deepEqual(await readdir(path.join(engine, 'work')), ['demo-recap']);
   assert.deepEqual(lines.map(l => [l.job, l.requeued]).sort(), [[JOB.id, true], [JOB2, true]]);
   const back = db.calls.filter(c => c.ops?.some(([op, v]) => op === 'update' && v.status === 'queued')).map(c => c.ops.find(([op]) => op === 'eq')[2]);
   assert.deepEqual(back.sort(), [JOB.id, JOB2]);

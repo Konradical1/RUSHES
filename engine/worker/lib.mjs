@@ -548,6 +548,11 @@ async function inboxLoop(deps) {
 // ponytail: two slots polling every second is ~170,000 claim_job calls a day; Realtime on jobs would push instead if that ever counts.
 const pollMs = () => Math.max(250, speed('RUSHES_POLL_MS', 1000) || 5000); // never under 250 ms, so a typo cannot flood Supabase
 export async function serve({ jobs = 1, worker, signal, log = console.log, ...deps }) {
+  // A worker that died mid-round left that round's links and the engine's work folder for it (frames and sound of someone's clips):
+  // noteRound deletes both only once its round ends, so they go here, on or off.
+  const work = path.join(deps.engine, 'work');
+  await Promise.allSettled([rm(path.join(deps.engine, 'cache', 'inbox-round'), { recursive: true, force: true }),
+    ...(await readdir(work).catch(() => [])).filter(d => /^inbox-[0-9a-f-]{36}-notes$/i.test(d)).map(d => rm(path.join(work, d), { recursive: true, force: true }))]);
   const mine = new Set(); // claim_job hands a job out again after 10 minutes: one still being made here is not made twice side by side
   const slot = async () => {
     let fails = 0;

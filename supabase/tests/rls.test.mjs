@@ -612,12 +612,40 @@ test('inbox: the worker checks items in and notes them; at the tap a job points 
   await assert.rejects(inboxSign(hex('9')), /failed/);
   assert.equal((await q('service', 'select inbox_gone($1) as n', [trash.map((t) => t.id)]))[0].n, 3);
   assert.deepEqual(await q('service', 'select * from inbox_trash()'), []);
-  // The rows stay till their UTC day is over, so what their notes cost still counts toward it; then they go.
+  // The rows stay till 3 days after their link ran out, so what their notes cost still counts and a drop frees no count; then they go.
   assert.equal((await sql('select count(*)::int as n from inbox where gone_at is not null'))[0].n, 3);
-  await sql(`update inbox set bound_at = bound_at - interval '2 days', created_at = created_at - interval '2 days' where gone_at is not null`);
+  await sql(`update inbox set until = until - interval '4 days' where gone_at is not null`);
   await q('service', 'select inbox_gone($1)', [[]]);
   assert.equal((await sql('select count(*)::int as n from inbox where gone_at is not null'))[0].n, 0);
   // A job still queued a day later was abandoned or lost: it holds e no longer.
   await sql(`update jobs set created_at = now() - interval '25 hours' where id = $1`, [j.id]);
   assert.deepEqual((await q('service', 'select id from inbox_trash()')).map((t) => t.id), [e.id]);
+});
+
+test('inbox: a drop gives back neither the day\'s count nor slots, till the rows go 3 days after their links ran out', async () => {
+  const me = crypto.randomUUID();
+  await sql('insert into auth.users (id) values ($1)', [me]);
+  await q(me, `select create_profile('inbox.two', '2000-01-01', 'America/Los_Angeles')`);
+  await sql('update profile_private set ai_consent_at = now(), prepare_at = now() where id = $1', [me]);
+  const mine = async () => (await sql('select count(*)::int as n from inbox where user_id = $1', [me]))[0].n;
+  await setting('inbox_per_day', 2);
+  await inboxSign(hex('1'), 'video', 'mov', 1000, undefined, me);
+  await inboxSign(hex('2'), 'video', 'mov', 1000, undefined, me);
+  assert.equal((await q(me, 'select * from inbox_slots()')).length, 40);
+  assert.equal((await q(me, 'select inbox_drop(null) as n'))[0].n, 42);
+  await assert.rejects(inboxSign(hex('3'), 'video', 'mov', 1000, undefined, me), /inbox_full/);
+  assert.equal((await q(me, 'select * from inbox_slots()')).length, 0); // the dropped slots' links still work
+  // Deleted from R2, the rows stay past the end of their UTC day.
+  const trash = await q('service', 'select id from inbox_trash(1000)');
+  await q('service', 'select inbox_gone($1)', [trash.map((t) => t.id)]);
+  await sql(`update inbox set bound_at = bound_at - interval '1 day', created_at = created_at - interval '1 day' where user_id = $1`, [me]);
+  await q('service', 'select inbox_gone($1)', [[]]);
+  assert.equal(await mine(), 42);
+  await assert.rejects(inboxSign(hex('3'), 'video', 'mov', 1000, undefined, me), /inbox_full/);
+  assert.equal((await q(me, 'select * from inbox_slots()')).length, 0);
+  // 3 days after their links ran out they go.
+  await sql(`update inbox set until = now() - interval '3 days 1 minute' where user_id = $1`, [me]);
+  await q('service', 'select inbox_gone($1)', [[]]);
+  assert.equal(await mine(), 0);
+  await setting('inbox_per_day', 24);
 });

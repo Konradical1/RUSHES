@@ -158,14 +158,15 @@ begin
 end $$;
 
 -- An item entering its day (inbox_sign, inbox_bind): taken today or yesterday in the owner's zone, under inbox_per_day
--- for that day (dropped items aside), and the daily cap with its notes' estimate on top. Returns the day.
+-- for that day (dropped items too: a drop gives no count back), and the daily cap with its notes' estimate on top.
+-- Returns the day.
 -- The caller holds the create_job lock, so two at once cannot both pass the count or the cap.
 create function private.inbox_admit(me uuid, lim int, taken_at timestamptz) returns date
 language plpgsql stable security definer set search_path = '' as $$
 declare d date := (inbox_admit.taken_at at time zone (select p.tz from public.profile_private p where p.id = me))::date;
 begin
   if d is null or d not between private.today(me) - 1 and private.today(me) then raise exception 'bad_day'; end if;
-  if (select count(*) from public.inbox i where i.user_id = me and i.day = d and i.status <> 'dropped') >= lim then
+  if (select count(*) from public.inbox i where i.user_id = me and i.day = d) >= lim then
     raise exception 'inbox_full';
   end if;
   if private.spent_today() + (select (k.value)::numeric from public.settings k where k.key = 'est_usd_per_item')
@@ -212,6 +213,7 @@ end $$;
 
 -- Blind slots for the background upload spike: tops the caller's unbound, unexpired slots up to settings.inbox_slots and
 -- returns the new ones (none when full). Each is a row with nothing but an id and until (7 days, R2's longest link).
+-- A dropped slot still counts till its link runs out: the link still works.
 create function public.inbox_slots() returns setof public.inbox
 language plpgsql security definer set search_path = '' as $$
 declare me uuid := (select auth.uid());
@@ -223,7 +225,7 @@ begin
   select me, now() + interval '7 days'
   from generate_series(1, (select (k.value)::int from public.settings k where k.key = 'inbox_slots')
                           - (select count(*)::int from public.inbox i
-                             where i.user_id = me and i.kind is null and i.status = 'signed' and i.until > now()))
+                             where i.user_id = me and i.kind is null and i.until > now()))
   returning *;
 end $$;
 
@@ -399,15 +401,16 @@ language sql security definer set search_path = '' as $$
   returning i.id, format('raw/%s/inbox/%s', i.user_id, i.id)
 $$;
 
--- The worker deleted these objects. Their rows stay till the UTC day they entered is over, so their notes still count
--- toward that day's cap, then go. Returns how many it marked.
+-- The worker deleted these objects. Their rows stay till 3 days after their link ran out, so their notes still count
+-- toward the cap of the UTC day they entered, a drop gives back neither the day's count (inbox_admit can take an item up
+-- to 2 days after it entered) nor a slot whose link still works; then they go. Returns how many it marked.
 create function public.inbox_gone(ids uuid[]) returns int
 language plpgsql security definer set search_path = '' as $$
 declare n int;
 begin
   update public.inbox i set gone_at = now() where i.id = any(inbox_gone.ids) and i.status = 'dropped' and i.gone_at is null;
   get diagnostics n = row_count;
-  delete from public.inbox i where i.gone_at is not null and coalesce(i.bound_at, i.created_at) < date_trunc('day', now(), 'UTC');
+  delete from public.inbox i where i.gone_at is not null and i.until < now() - interval '3 days';
   return n;
 end $$;
 

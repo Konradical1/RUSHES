@@ -567,8 +567,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const picked = pickReel(stack, reelDay);
 
   // PREPARE_DAY, with both yeses: today's picked items go ahead of the tap (make.ts sendDay) whenever the roll changes
-  // and when the app comes back; what left the roll or was edited is dropped on the server. Not for a dev's past day.
-  const sendAhead = PREPARE_DAY && !!uid && !!hasProfile && !!local.prepareAt && !!local.aiConsentAt && !devDay;
+  // and when the app comes back; what left the roll or was edited is dropped on the server. Not for a dev's past day, and
+  // not before the reels are read: until then the stack is today's alone, and a missed day's items would be dropped.
+  const sendAhead = PREPARE_DAY && !!uid && !!hasProfile && loaded && !!local.prepareAt && !!local.aiConsentAt && !devDay;
   const rollKey = stack.map((i) => `${i.id}@${i.mod}`).join();
   useEffect(() => {
     if (sendAhead) sendDay(uid, stack, picked, startOfToday);

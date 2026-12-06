@@ -26,6 +26,13 @@ test('presetsFor: LONG_CLIP_S sends a clip over 45 s at 720p; 120 is the old thr
   assert.deepEqual(presetsFor(200, 45), presetsFor(200, 120)); // past 120 s nothing changes
 });
 
+test('presetsFor: with LONG_CLIP_KBPS a long clip asks for the module\'s own HEVC encode first, the presets after it', () => {
+  assert.deepEqual(presetsFor(45, 45, 2500), presetsFor(45, 45)); // a short clip: the presets, as before
+  assert.deepEqual(presetsFor(112, 45, 2500), ['RushesHEVC1280x720@2500', ...presetsFor(112, 45)]);
+  assert.deepEqual(presetsFor(3600, 45, 4000, '1920x1080'), ['RushesHEVC1920x1080@4000', ...presetsFor(3600, 45)]);
+  assert.deepEqual(presetsFor(112, 45, 0), presetsFor(112, 45)); // 0: the presets as before
+});
+
 test('quickFirst: photos, then clips shortest first, the long transcode last; equals keep their order', () => {
   const at = (kind: 'photo' | 'video', duration: number | null, name: string) => ({ kind, duration, name });
   const roll = [at('video', 112, 'long'), at('photo', null, 'p1'), at('video', 3, 'short'), at('video', 21, 'mid'), at('photo', null, 'p2'), at('video', null, 'unknown')];
@@ -94,6 +101,10 @@ test('handed: a 310 MB 4K clip exported small is sent; one ended at the limit is
   assert.equal(handed(e, { ...fetched(40 * MB), cloud: false }, 150 * MB).cloud, false);
   assert.equal(entry('video', clip).cloud, null);
   assert.equal(handed(e, fetched(149.9 * MB), 150 * MB).why, 'cut');
+  // The module's own encode gave way to a preset: the report says why; a build that does not say, or null, adds nothing.
+  assert.deepEqual(handed(e, { ...fetched(40 * MB, 'mov', 'AVAssetExportPreset1280x720'), fallback: 'encode:composition' }, 150 * MB).export,
+    { preset: 'AVAssetExportPreset1280x720', bytes_out: 40 * MB, ms: 3457, fallback: 'encode:composition' });
+  assert.deepEqual(handed(e, { ...fetched(40 * MB), fallback: null }, 150 * MB).export, ok.export);
   const photo = entry('photo', { ...clip, ext: 'dng', seconds: 0 });
   assert.equal(handed(photo, fetched(70 * MB, 'dng', null), 150 * MB).outcome, 'format');
   assert.equal(handed(photo, fetched(9 * MB, 'HEIC', null), 150 * MB).outcome, 'sent');

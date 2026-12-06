@@ -11,6 +11,18 @@
 export const LONG_CLIP_S = 45;
 
 /**
+ * A clip over LONG_CLIP_S is encoded on the phone (RushesPhotosModule `encode`) as HEVC at LONG_CLIP_SIZE, 30 fps, SDR,
+ * at this many kbit/s, instead of the 720p preset, which takes no bit rate and saved no bytes (a 112 s clip: 149.0 MB
+ * before, 149.2 MB after). On a Mac a 116 s 1080p clip came out 37.9 MB instead of 107-160 MB, in 0.55x the preset's
+ * time for HDR 60 fps and 1.06x for SDR 30 fps, one just-noticeable step softer. A clip it cannot do (Cinematic, a
+ * filter, too long for 150 MB at this rate, a failed encode) goes through the presets, and the phone's report says why
+ * (export.fallback). 0: the presets as before.
+ */
+export const LONG_CLIP_KBPS = 2500;
+/** For 1080p at 4 Mbit/s instead (59.5 MB for the 116 s clip, no visible loss, about twice the encode time), '1920x1080' and 4000. */
+export const LONG_CLIP_SIZE = '1280x720';
+
+/**
  * Items are got ready photos first, then clips shortest first, so the longest transcodes start last. Photos holds back
  * an export asked for while a long one transcodes until that one is done (a 3 s clip and a 21 s copy each took 34 s
  * behind a 112 s slow-motion clip), so asking for the quick ones first gets them, and their uploads, going sooner.

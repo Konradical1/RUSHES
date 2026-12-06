@@ -21,7 +21,8 @@ export type ReportItem = {
   bytes_in: number | null;
   outcome: Outcome;
   why: string | null;
-  export: { preset: string | null; bytes_out: number; ms: number } | null; // preset null: a photo, sent as it is
+  // preset null: a photo, sent as it is. fallback: why the module's own encode (rules.ts LONG_CLIP_KBPS) gave way to the preset.
+  export: { preset: string | null; bytes_out: number; ms: number; fallback?: string } | null;
   upload_ms: number | null;
   cloud: boolean | null; // Photos had to download it from iCloud; null when the module did not say (or never handed it over)
 };
@@ -57,14 +58,16 @@ const H264_540 = 'AVAssetExportPreset960x540';
  * AVFoundation presets for a clip of `seconds`, best first; the module takes the first the clip can use. A reel is
  * 1080x1920, so 1080p HEVC (about 1 MB a second) is all an ordinary clip needs, and H.264 stands in on a source HEVC
  * cannot take. A clip over `long` seconds (rules.ts LONG_CLIP_S) goes at 720p, and longer ones step down further so
- * they stay under an item's 150 MB; the module's byte limit still ends a file that would go over. ponytail: guessed
- * bitrates; the reports' bytes_out per second say where the steps belong.
+ * they stay under an item's 150 MB; the module's byte limit still ends a file that would go over. With `kbps` (rules.ts
+ * LONG_CLIP_KBPS) a long clip first asks for the module's own HEVC encode at that rate and `size`, the presets after it
+ * as the fallback. ponytail: guessed bitrates; the reports' bytes_out per second say where the steps belong.
  */
-export function presetsFor(seconds: number, long: number): string[] {
+export function presetsFor(seconds: number, long: number, kbps = 0, size = '1280x720'): string[] {
   if (seconds <= long) return [HEVC_1080, H264_1080, H264_720];
-  if (seconds <= 240) return [H264_720, H264_540];
-  if (seconds <= 480) return [H264_540, 'AVAssetExportPresetMediumQuality'];
-  return ['AVAssetExportPresetMediumQuality', 'AVAssetExportPresetLowQuality'];
+  const own = kbps > 0 ? [`RushesHEVC${size}@${kbps}`] : [];
+  if (seconds <= 240) return [...own, H264_720, H264_540];
+  if (seconds <= 480) return [...own, H264_540, 'AVAssetExportPresetMediumQuality'];
+  return [...own, 'AVAssetExportPresetMediumQuality', 'AVAssetExportPresetLowQuality'];
 }
 
 /**
@@ -137,7 +140,8 @@ export function handed(e: ReportItem, f: Fetched, limit: number): ReportItem {
   const outcome = !EXTS.has(f.ext.toLowerCase()) ? 'format' : f.bytes > limit ? 'big' : 'sent';
   // The module stops writing a clip at `limit`, so one that ends right at it was cut short.
   const why = outcome === 'sent' && e.kind === 'video' && f.bytes > limit * 0.97 ? 'cut' : null;
-  return { ...e, outcome, why, export: { preset: f.preset, bytes_out: f.bytes, ms: Math.round(f.ms) }, cloud: f.cloud ?? null };
+  const fallback = f.fallback ? { fallback: f.fallback.slice(0, 40) } : {};
+  return { ...e, outcome, why, export: { preset: f.preset, bytes_out: f.bytes, ms: Math.round(f.ms), ...fallback }, cloud: f.cloud ?? null };
 }
 
 /** The entry when the module rejected: not getting an item off iCloud (offline, too slow) is 'cloud', the rest 'failed'. */

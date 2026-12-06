@@ -8,7 +8,7 @@ import { AppState } from 'react-native';
 
 import Photos from '../../modules/photos';
 import type { Job, RollItem } from '@/data/types';
-import { DAY_ITEMS, LONG_CLIP_S, pickItems, PIPELINE_UPLOADS, PREPARE_EARLY, QUICK_FIRST } from './rules';
+import { DAY_ITEMS, LONG_CLIP_KBPS, LONG_CLIP_S, LONG_CLIP_SIZE, pickItems, PIPELINE_UPLOADS, PREPARE_EARLY, QUICK_FIRST } from './rules';
 import { entry, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, repick, why, type ReportItem } from './sending';
 import { call, supabase } from './supabase';
 
@@ -59,7 +59,7 @@ async function prepare(item: RollItem, left: number, network: boolean): Promise<
     // The clip is asked for 2% under the limit: AVFoundation may end a file slightly past its fileLengthLimit (its own
     // header says so), and a clip over `limit` is left out whole.
     got = item.kind === 'video'
-      ? await Photos.exportVideo(item.id, presetsFor(d.seconds, LONG_CLIP_S), Math.floor(limit * 0.98), network, STALL_MS)
+      ? await Photos.exportVideo(item.id, presetsFor(d.seconds, LONG_CLIP_S, LONG_CLIP_KBPS, LONG_CLIP_SIZE), Math.floor(limit * 0.98), network, STALL_MS)
       : await Photos.fetchPhoto(item.id, network, STALL_MS);
   } catch (e) {
     return { entry: rejected(first, (e as { code?: unknown })?.code) };

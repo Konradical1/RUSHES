@@ -181,13 +181,22 @@ test('handleJob makes a reel end to end', async t => {
   await gone(path.join(engine, 'worker', 'jobs', JOB.id));
 });
 
-test('the worker\'s stage times are laps that add up to worker_ms, so a slow stage write shows (in prep_ms) instead of falling between them', async t => {
-  const engine = await tmpEngine(t), db = fakeDb({ genres: [{ id: 'recap' }] }, 'queued', { slowStage: ['ingest', 150] });
-  assert.equal((await handleJob({ ...JOB, genre: 'recap' }, { db, s3: fakeS3().s3, run: fakeRun(engine).run, engine })).ok, true);
-  const s = db.calls.find(c => c.rpc === 'finish_job').args.report.stages;
-  const laps = ['claim_ms', 'download_ms', 'prep_ms', 'engine_ms', 'report_ms', 'upload_ms'].reduce((a, k) => a + s[k], 0);
-  assert.ok(s.prep_ms >= 150 && s.stage_write_max_ms >= 150, JSON.stringify(s));
-  assert.ok(laps <= s.worker_ms && s.worker_ms - laps < 1000, JSON.stringify(s)); // what is left is the wait for ffprobe's facts
+test('the stage times are laps that add up to worker_ms; a slow stage write holds up nothing (RUSHES_STAGE_ASYNC), and with 0 it shows in prep_ms', async t => {
+  withEnv(t, { RUSHES_STAGE_ASYNC: '1' });
+  for (const quiet of ['1', '0']) {
+    process.env.RUSHES_STAGE_ASYNC = quiet;
+    const engine = await tmpEngine(t), db = fakeDb({ genres: [{ id: 'recap' }] }, 'queued', { slowStage: ['ingest', 150] });
+    assert.equal((await handleJob({ ...JOB, genre: 'recap' }, { db, s3: fakeS3().s3, run: fakeRun(engine).run, engine })).ok, true);
+    const s = db.calls.find(c => c.rpc === 'finish_job').args.report.stages;
+    const laps = ['claim_ms', 'download_ms', 'prep_ms', 'engine_ms', 'report_ms', 'upload_ms'].reduce((a, k) => a + s[k], 0);
+    assert.ok(laps <= s.worker_ms && s.worker_ms - laps < 1000, JSON.stringify(s)); // what is left is the wait for ffprobe's facts
+    assert.ok(quiet === '1' ? s.prep_ms < 150 : s.prep_ms >= 150 && s.stage_write_max_ms >= 150, `${quiet} ${JSON.stringify(s)}`);
+    await sleep(200); // the writes nothing waited for
+    const writes = db.calls.filter(c => c.ops?.some(([op, v]) => op === 'update' && 'stage' in v));
+    assert.deepEqual(writes.map(c => c.ops[0][1].stage), ['download', 'ingest', 'describe', 'render', 'upload']);
+    // Only a running job's stage moves, so a write that lands after finish_job or a requeue changes nothing; 0 writes as before.
+    assert.ok(writes.every(c => c.ops.some(([op, k, v]) => op === 'eq' && k === 'status' && v === 'running') === (quiet === '1')), quiet);
+  }
 });
 
 test('handleJob fails with a safe message and keeps the raw clips until the job fails for good', async t => {

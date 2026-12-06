@@ -19,7 +19,7 @@ export const backoff = fails => Math.min(60_000, 5000 * 2 ** fails); // 10 s, 20
 export const speed = (name, on) => { const v = Number(process.env[name] || on); return Number.isFinite(v) && v >= 0 ? v : on; };
 // The worker's own switches from engine/.env, the only settings worker.mjs puts in process.env. An engine switch is left to the engine, which
 // reads .env again on every run and never over a variable already set, so one copied here would stay as it was when the worker started.
-export const ownSwitches = file => Object.fromEntries(Object.entries(file).filter(([k]) => /^RUSHES_(DOWNLOAD_POOL|POLL_MS|LIVE_STAGE|PUT_POOL)$/.test(k)));
+export const ownSwitches = file => Object.fromEntries(Object.entries(file).filter(([k]) => /^RUSHES_(DOWNLOAD_POOL|POLL_MS|LIVE_STAGE|PUT_POOL|STAGE_ASYNC)$/.test(k)));
 
 // Calls fn until it works, waiting longer each time. Used when Supabase is unreachable.
 export async function retry(fn, tries = Infinity) {
@@ -231,16 +231,23 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
   let genre = job.genre, report = null, ran = false, eng = null, probing = null, ts = t0;
   // ms: each worker step is a lap from where the last one ended, so they add up to worker_ms (the claim to the report) and no time falls
   // between them: claim_ms (the job's lookups and the first stage write), download_ms, prep_ms (the download's end to the engine's spawn:
-  // the ingest stage write and the last jobs' cache clean-up), engine_ms (the whole run), report_ms (finding and reading its report) and
+  // the ingest stage write unless RUSHES_STAGE_ASYNC, and the last jobs' cache clean-up), engine_ms (the whole run), report_ms (finding and reading its report) and
   // upload_ms. Also the engine's own stages once it has written its report, download_mb, download_sum_ms (each file's GET added up: above
   // download_ms when files come in side by side), startup_ms (the engine's spawn to its first "@stage" line: node and the imports) and
   // stage_write_max_ms (the slowest jobs.stage write done by then, waited for or not).
   const stages = {};
   const lap = k => { const now = Date.now(); stages[k] = now - ts; ts = now; };
+  // RUSHES_STAGE_ASYNC: the download, ingest and upload stage writes join the ordered chain the "@stage" writes use, and nothing waits for
+  // them (each is a round trip to Supabase); every write then applies only while the job is running, so one that lands after finish_job or
+  // a requeue changes nothing. 0: those three are waited for, as before.
+  const quiet = speed('RUSHES_STAGE_ASYNC', 1) > 0;
+  let writes = Promise.resolve();
   const setStage = stage => { // progress only: never fails a job
     const t = Date.now(), took = () => { stages.stage_write_max_ms = Math.max(stages.stage_write_max_ms ?? 0, Date.now() - t); };
-    return db.from('jobs').update({ stage }).eq('id', job.id).then(took, took);
+    const q = db.from('jobs').update({ stage }).eq('id', job.id);
+    return (quiet ? q.eq('status', 'running') : q).then(took, took);
   };
+  const stageTo = stage => { if (!quiet) return setStage(stage); writes = writes.then(() => setStage(stage)); };
   // A retry whose earlier call went through but lost its reply finds the job no longer running: that is finished.
   const finish = args => retry(() => rpc(db, 'finish_job', { job: job.id, ...args }).catch(e => { if (!/not_running/.test(e.message)) throw e; }), 5);
   // The report finish_job keeps, also for a failed job (those are the ones worth reading): the reel's fields once there are any, the
@@ -274,7 +281,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     genre = pickGenre({ job, likedStyles: priv.data?.liked_styles, publicGenres: (pub.data ?? []).map(g => g.id) });
     if (!Object.hasOwn(styles, genre)) throw new Error('unknown style');
 
-    await setStage('download');
+    await stageTo('download');
     lap('claim_ms');
     await mkdir(media, { recursive: true });
     let bytes = 0, each = 0;
@@ -303,8 +310,8 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     // What each file is, read while the engine runs. Never rejects: a file ffprobe cannot read gets nulls.
     probing = pool(items, 4, it => probe(path.join(media, `${nn(it)}.${it.ext}`)).then(p => factsOf(p, it.kind), () => null));
 
-    await setStage('ingest');
-    let stage = 'ingest', live = false, writes = Promise.resolve();
+    await stageTo('ingest');
+    let stage = 'ingest', live = false;
     // RUSHES_LIVE_STAGE: each "@stage" line is written as it comes, one write after another so two stages a moment apart land in order,
     // and nothing waits for them (setStage never rejects). Once one came, the table rows at the end are not written: they would take
     // the stage back to ingest. An engine that prints no "@stage" line, or 0 here, keeps the table rows as before.
@@ -342,7 +349,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     lap('report_ms');
     await run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-ss', '1', '-i', mp4, '-frames:v', '1', '-q:v', '3', jpg], { timeout: 60_000 });
 
-    await setStage('upload');
+    await stageTo('upload');
     const id = randomUUID();
     const reel = {
       id, genre, variant: report.variant, title: report.title, seconds: report.seconds,

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rm, rmdir, stat, utimes } from 'node:fs/promises';
+import { copyFile, link, mkdir, readdir, readFile, rename, rm, rmdir, stat, utimes } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { styles } from '../lib/styles.mjs';
 import { probe, pool } from '../lib/ff.mjs';
@@ -19,7 +19,7 @@ export const backoff = fails => Math.min(60_000, 5000 * 2 ** fails); // 10 s, 20
 export const speed = (name, on) => { const v = Number(process.env[name] || on); return Number.isFinite(v) && v >= 0 ? v : on; };
 // The worker's own switches from engine/.env, the only settings worker.mjs puts in process.env. An engine switch is left to the engine, which
 // reads .env again on every run and never over a variable already set, so one copied here would stay as it was when the worker started.
-export const ownSwitches = file => Object.fromEntries(Object.entries(file).filter(([k]) => /^RUSHES_(DOWNLOAD_POOL|POLL_MS|LIVE_STAGE|PUT_POOL|STAGE_ASYNC)$/.test(k)));
+export const ownSwitches = file => Object.fromEntries(Object.entries(file).filter(([k]) => /^RUSHES_(DOWNLOAD_POOL|POLL_MS|LIVE_STAGE|PUT_POOL|STAGE_ASYNC|INBOX)$/.test(k)));
 
 // Calls fn until it works, waiting longer each time. Used when Supabase is unreachable.
 export async function retry(fn, tries = Infinity) {
@@ -180,13 +180,18 @@ export function run(cmd, args, { cwd, signal, timeout = 300_000, onLine, env } =
 }
 
 const nn = it => String(it.n).padStart(2, '0');
-const rawKey = (job, it) => `raw/${job.user_id}/${job.id}/${nn(it)}.${it.ext}`;
+// An item the phone sent early (the day inbox, below) points at its inbox object instead (use_inbox), which stays when the job ends.
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const inboxKey = (user, id) => `raw/${user}/inbox/${id}`;
+const rawKey = (job, it) => (it.inbox ? inboxKey(job.user_id, it.inbox) : `raw/${job.user_id}/${job.id}/${nn(it)}.${it.ext}`);
 // Items come from the phone: a bad ext could walk out of the media folder or the job's raw/ prefix.
-const validItem = it => Number.isInteger(it?.n) && it.n >= 0 && it.n < 100 && /^[a-z0-9]{1,5}$/i.test(it.ext ?? '') && Number.isFinite(it.bytes) && it.bytes > 0;
+const validItem = it => Number.isInteger(it?.n) && it.n >= 0 && it.n < 100 && /^[a-z0-9]{1,5}$/i.test(it.ext ?? '') && Number.isFinite(it.bytes) && it.bytes > 0
+  && (it.inbox == null || UUID.test(it.inbox));
 
 // Jobs running at once on this worker (WORKER_JOBS) share one engine folder. A job's own files carry its id (worker/jobs/<id>,
 // work/<id>-<style>, out/<id>-*), so only two things are shared: the cache folders (dropCache) and the GPU encoder.
-const shared = { jobs: 0, since: 0, cleaning: null, gpu: false };
+// round: the inbox's notes round while one runs ({ user, done }), which a job of that person waits for (handleJob).
+const shared = { jobs: 0, since: 0, cleaning: null, gpu: false, round: null };
 
 // The engine's notes on each photo and video (cache/desc: what it shows, overheard speech, on-screen text) and its spoken lines (cache/tts)
 // would outlive the user's account, so the files written while jobs run are deleted. Jobs running together share these folders, and one
@@ -211,8 +216,8 @@ const dropCache = (engine, since) => Promise.allSettled(['desc', 'tts'].map(asyn
 // the account deletion if that day is too long.
 const NOTES_KEEP_MS = 24 * 3600_000;
 const notesDir = (engine, userId) => path.join(engine, 'cache', 'notes', /^[0-9a-f-]{36}$/i.test(userId ?? '') ? userId : 'none');
-export async function dropNotes(engine, before = Date.now() - NOTES_KEEP_MS) {
-  const root = path.join(engine, 'cache', 'notes');
+// root: the inbox's copies (cache/inbox, below) go the same way.
+export async function dropNotes(engine, before = Date.now() - NOTES_KEEP_MS, root = path.join(engine, 'cache', 'notes')) {
   for (const u of await readdir(root).catch(() => [])) {
     const d = path.join(root, u);
     for (const f of await readdir(d).catch(() => [])) {
@@ -221,6 +226,15 @@ export async function dropNotes(engine, before = Date.now() - NOTES_KEEP_MS) {
     await rmdir(d).catch(() => {}); // goes only when empty
   }
 }
+
+// The worker's copy of each inbox object: cache/inbox/<user id>/<inbox id>.<ext>, dated when it was taken. inboxCopy: its path when it is
+// there whole (bytes long), else null. place: a hard link costs nothing and the job folder going takes only the link; a copy where it cannot.
+const inboxDir = (engine, user) => path.join(engine, 'cache', 'inbox', UUID.test(user ?? '') ? user : 'none');
+const inboxCopy = async (engine, user, id, ext, bytes) => {
+  const f = path.join(inboxDir(engine, user), `${id}.${ext}`);
+  return (await stat(f).catch(() => null))?.size === bytes ? f : null;
+};
+const place = (from, to) => link(from, to).catch(() => copyFile(from, to));
 
 // One job, start to end. deps: { db (service-role supabase client), s3 { get, put, del }, run, engine (folder), signal, venc (RUSHES_VENC) }.
 // Returns the job's log line. Throws only when Supabase cannot be told the outcome; the 10-minute reclaim covers that.
@@ -253,12 +267,18 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
   // The report finish_job keeps, also for a failed job (those are the ones worth reading): the reel's fields once there are any, the
   // engine's call timings (callsOf), when the job was claimed (this machine's clock: jobs.claimed_at is the heartbeat's), the skip log and
   // the stage times. A run that failed wrote no report, so its error line gives what it can.
+  // inbox: the items the phone sent early, how many of those this worker had already (the rest came from R2), how long the job waited for
+  // that person's notes round, and the cache hits that followed in the engine.
+  const inbox = { items: valid.filter(it => it.inbox).length, local: 0 };
   const reportOf = async e => {
     const items = skipLog(valid, await probing, eng ?? { skipped: skippedFrom(e?.message) });
-    return { ...report, ...callsOf(eng), claimed_at: new Date(t0).toISOString(), items, stages: { ...stages, worker_ms: Date.now() - t0, ...engineStages(eng?.ms) } };
+    return {
+      ...report, ...callsOf(eng), claimed_at: new Date(t0).toISOString(), items, stages: { ...stages, worker_ms: Date.now() - t0, ...engineStages(eng?.ms) },
+      ...(inbox.items && { inbox: { ...inbox, ...nums(eng, ['ingested_from_cache', 'described_from_cache']) } }),
+    };
   };
   // ponytail: a failed delete leaves the object behind; a bucket lifecycle rule on raw/ is the backstop
-  const dropRaw = () => Promise.all(valid.map(it => s3.del(rawKey(job, it)).catch(() => {})));
+  const dropRaw = () => Promise.all(valid.filter(it => !it.inbox).map(it => s3.del(rawKey(job, it)).catch(() => {}))); // inbox_trash deletes the inbox's
   if (!shared.jobs++) shared.since = t0; // counted out in finally
   // claim_job hands a running job out again once its claimed_at is 10 minutes old, and long clips can take longer than that:
   // without this, another slot would make the same job too (paid twice, two runs in one folder). Renewed every minute while
@@ -288,7 +308,10 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     const fetchItem = async it => {
       signal?.throwIfAborted();
       const file = path.join(media, `${nn(it)}.${it.ext}`), t = Date.now();
-      await s3.get(rawKey(job, it), file);
+      // An inbox item this worker already holds whole is not downloaded again; else, or if it cannot be placed, it comes from R2 as any item.
+      const copy = it.inbox && await inboxCopy(engine, job.user_id, it.inbox, it.ext, it.bytes);
+      if (copy && await place(copy, file).then(() => true, () => false)) inbox.local++;
+      else await s3.get(rawKey(job, it), file);
       each += Date.now() - t;
       const { size } = await stat(file); // not `bytes += await ...`, which reads bytes before the wait and loses the files landing meanwhile
       bytes += size;
@@ -317,6 +340,9 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     // the stage back to ingest. An engine that prints no "@stage" line, or 0 here, keeps the table rows as before.
     const liveStage = speed('RUSHES_LIVE_STAGE', 1) > 0;
     await shared.cleaning; // the last stretch's cache files are gone before this engine run can reuse one of them
+    // A notes round for this person is writing the very notes and ingest this run would otherwise pay for and decode again: wait for it
+    // (at most its ROUND_MS). Nobody else's round is waited for.
+    if (shared.round?.user === job.user_id) { const w = Date.now(); await shared.round.done; inbox.wait_ms = Date.now() - w; }
     // h264_nvenc: a GeForce card opens only a few encoder sessions at once, the engine's cut alone opens up to four, and its render has
     // no software fallback. So one job at a time encodes on the GPU and the others on the CPU (the engine reads RUSHES_VENC; the
     // environment wins over its .env).
@@ -408,6 +434,113 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
   }
 }
 
+// THE DAY INBOX (RUSHES_INBOX, off unless 1; the server's side is supabase/migrations/20261205000001_inbox.sql). With the person's yes the
+// phone sends the day's picked items before the tap; this loop, beside the job slots, finds each one in R2 (inbox_todo, a HEAD of ~80 ms,
+// inbox_mark 'stored'), keeps a copy (cache/inbox) and writes its notes and its ingest cache in rounds with `rushes.mjs notes`, so at the tap
+// the job takes the copy and the engine finds both in the person's notes folder. A round goes when ROUND_ITEMS wait, the oldest has waited
+// ROUND_WAIT_MS, or the app said the tap is near (inbox_note_now): one note alone pays again for the ~7,600-token prompt the notes share,
+// which Anthropic keeps for five minutes. One round at a time, never started while a job is being made here, and no download meanwhile
+// either (a job takes what it needs from R2 itself). Every minute it deletes what inbox_trash lists, in R2 and here.
+const ROUND_ITEMS = 4, ROUND_WAIT_MS = 10 * 60_000, ROUND_MS = 120_000, TRASH_MS = 60_000, INBOX_POLL_MS = 2000;
+const EST_USD_PER_ITEM = 0.02; // ponytail: mirrors settings.est_usd_per_item, as handleJob's failure estimate does
+
+// One look at the inbox. st (kept between passes): since (inbox id -> when its copy came), tried (ids a round left out: stay stored, not
+// tried again), last (user -> their wanted_at when their last round started: the database's clock, as wanted_at), trashed (when
+// inbox_trash was last asked).
+export async function inboxPass({ db, s3, run, engine, signal, log = console.log }, st) {
+  const rows = ((await rpc(db, 'inbox_todo', { max: 500 })) ?? []).filter(r => UUID.test(r?.id ?? '') && UUID.test(r?.user_id ?? '') && /^[a-z0-9]{1,5}$/i.test(r?.ext ?? ''));
+  await pool(rows.filter(r => r.status === 'signed'), 4, async r => {
+    const size = await s3.head(inboxKey(r.user_id, r.id)); // null: not there yet. The server fails it an hour after its link ran out
+    if (size != null && await rpc(db, 'inbox_mark', { id: r.id, status: 'stored', bytes: size }) === 'stored') Object.assign(r, { status: 'stored', bytes: size });
+  });
+  if (!shared.jobs) {
+    // A copy is dated when it was taken, as handleJob dates a job's file (a clip's notes and ingest are filed by that and its length),
+    // and written under a dot name (which the engine skips) until it is whole.
+    const want = [];
+    for (const r of rows) if (r.status === 'stored' && !await inboxCopy(engine, r.user_id, r.id, r.ext, Number(r.bytes))) want.push(r);
+    await pool(want, 4, async r => {
+      const dir = inboxDir(engine, r.user_id), part = path.join(dir, `.${r.id}.part`), file = path.join(dir, `${r.id}.${r.ext}`);
+      try {
+        await mkdir(dir, { recursive: true });
+        await s3.get(inboxKey(r.user_id, r.id), part);
+        if ((await stat(part)).size !== Number(r.bytes)) { await rm(part, { force: true }); await rpc(db, 'inbox_mark', { id: r.id, status: 'failed' }); return; }
+        const taken = new Date(r.taken_at);
+        if (!isNaN(taken)) await utimes(part, taken, taken);
+        await rename(part, file);
+        st.since.set(r.id, Date.now());
+      } catch (e) { console.error(JSON.stringify({ inbox: 'a copy failed, tried again next time', error: String(e?.message ?? e).slice(0, 200) })); }
+    });
+    const waiting = new Map(); // user -> their items with a copy and no round yet, in inbox_todo's order (whoever asked last first)
+    for (const r of rows) {
+      if (r.status === 'stored' && !st.tried.has(r.id) && await inboxCopy(engine, r.user_id, r.id, r.ext, Number(r.bytes))) waiting.set(r.user_id, [...(waiting.get(r.user_id) ?? []), r]);
+    }
+    const now = Date.now();
+    const due = [...waiting].find(([u, rs]) => rs.length >= ROUND_ITEMS || rs.some(r => now - (st.since.get(r.id) ?? 0) >= ROUND_WAIT_MS) || Date.parse(rs[0].wanted_at) > (st.last.get(u) ?? 0));
+    if (due && !shared.jobs) await noteRound({ db, run, engine, signal, log }, st, ...due); // a job may have started during the copies
+  }
+  if (Date.now() - st.trashed >= TRASH_MS) {
+    st.trashed = Date.now();
+    const gone = [];
+    await pool((await rpc(db, 'inbox_trash', { max: 100 })) ?? [], 4, async ({ id, key }) => {
+      const user = String(key).split('/')[1];
+      if (!UUID.test(id ?? '') || !UUID.test(user ?? '') || key !== inboxKey(user, id)) return;
+      try {
+        await s3.del(key); // a 404 is done too
+        const dir = inboxDir(engine, user);
+        for (const f of await readdir(dir).catch(() => [])) if (f.startsWith(`${id}.`) || f === `.${id}.part`) await rm(path.join(dir, f), { force: true });
+        gone.push(id);
+      } catch (e) { console.error(JSON.stringify({ inbox: 'a delete failed, listed again next time', error: String(e?.message ?? e).slice(0, 200) })); }
+    });
+    if (gone.length) await rpc(db, 'inbox_gone', { ids: gone });
+  }
+}
+
+// One notes round: the person's waiting items (hard links in a folder of their own) through `rushes.mjs notes` with their notes folder.
+// The line it prints says how many items have notes and which it left out (outranked, a repeat, unreadable). Those stay stored and usable at
+// the tap; the rest are noted, or all failed when it broke or an item could not be described (the line does not say which), and the phone
+// then uploads them at the tap as before. What it cost is split over its items (inbox_mark adds it to the day's spend).
+async function noteRound({ db, run, engine, signal, log }, st, user, rows) {
+  const t0 = Date.now(), dir = path.join(engine, 'cache', 'inbox-round'), names = rows.map(r => `${r.id}.${r.ext}`);
+  st.last.set(user, Date.parse(rows[0].wanted_at) || 0);
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  for (const n of names) await place(path.join(inboxDir(engine, user), n), path.join(dir, n));
+  let out = null;
+  const done = run(process.execPath, ['rushes.mjs', 'notes', dir, '--name', `inbox-${user}`, '--clean'], {
+    cwd: engine, signal, timeout: ROUND_MS, env: { ...process.env, RUSHES_NOTES: notesDir(engine, user) },
+    onLine: l => { try { const j = JSON.parse(l); if (Number.isFinite(j?.notes)) out = j; } catch { /* the engine's other lines */ } },
+  }).then(() => null, e => e);
+  shared.round = { user, done };
+  const err = await done;
+  shared.round = null;
+  await rm(dir, { recursive: true, force: true }).catch(() => {});
+  if (signal?.aborted) return; // stopping: its items stay stored for the next start
+  const skipped = new Set((Array.isArray(out?.skipped) ? out.skipped : []).map(s => s?.name));
+  const whole = !err && out?.notes === names.filter(n => !skipped.has(n)).length;
+  const usd = +((Number.isFinite(out?.usd) && out.usd >= 0 ? out.usd : EST_USD_PER_ITEM * rows.length) / rows.length).toFixed(6);
+  const got = await Promise.all(rows.map(async (r, k) => {
+    const status = !whole ? 'failed' : skipped.has(names[k]) ? 'stored' : 'noted'; // stored again: its status stays, its usd is added
+    await rpc(db, 'inbox_mark', { id: r.id, status, usd });
+    if (status === 'stored') st.tried.add(r.id);
+    if (status === 'failed') await rm(path.join(inboxDir(engine, user), names[k]), { force: true }).catch(() => {}); // or the next round pays for it again
+    return status;
+  }));
+  log(JSON.stringify({ inbox_round: rows.length, noted: got.filter(s => s === 'noted').length, left_out: got.filter(s => s === 'stored').length,
+    failed: got.filter(s => s === 'failed').length, usd: +(usd * rows.length).toFixed(5), ms: Date.now() - t0, ...(err && { error: userSafeError(err) }) }));
+}
+
+async function inboxLoop(deps) {
+  const st = { since: new Map(), tried: new Set(), last: new Map(), trashed: 0 }; // ponytail: grows by a few ids a day until a restart
+  let fails = 0;
+  while (!deps.signal?.aborted) {
+    try { await inboxPass(deps, st); fails = 0; } catch (e) {
+      fails++;
+      console.error(JSON.stringify({ inbox: String(e?.message ?? e).slice(0, 200), retry_in_s: backoff(fails) / 1000 }));
+    }
+    await delay(fails ? backoff(fails) : INBOX_POLL_MS, null, { signal: deps.signal }).catch(() => {});
+  }
+}
+
 // The worker loop: `jobs` slots side by side, each asking claim_job for a job, making it and asking again at once. With nothing queued a
 // slot asks again in RUSHES_POLL_MS (1 s; 0 is the old 5 s, which left a queued job waiting 2.5 s on average); while Supabase cannot be
 // reached it waits 10, 20, 40, then 60 s. Once signal aborts (Ctrl+C) every running job goes back in the queue (handleJob), waiting slots
@@ -435,7 +568,11 @@ export async function serve({ jobs = 1, worker, signal, log = console.log, ...de
       await delay(fails ? backoff(fails) : pollMs(), null, { signal }).catch(() => {});
     }
   };
-  dropNotes(deps.engine);
-  const sweep = setInterval(() => dropNotes(deps.engine), 3600_000); // a quiet queue still lets the day's notes go
-  try { await Promise.all(Array.from({ length: jobs }, slot)); } finally { clearInterval(sweep); }
+  // The inbox's copies go by the same sweep, on or off, two days after they were taken: inbox_trash normally takes them within 27 hours,
+  // but not those of a deleted account (its rows go with it).
+  const drop = () => { dropNotes(deps.engine); dropNotes(deps.engine, Date.now() - 2 * NOTES_KEEP_MS, path.join(deps.engine, 'cache', 'inbox')); };
+  drop();
+  const sweep = setInterval(drop, 3600_000); // a quiet queue still lets the day's notes go
+  const inbox = speed('RUSHES_INBOX', 0) > 0 && inboxLoop({ ...deps, signal, log });
+  try { await Promise.all([...Array.from({ length: jobs }, slot), inbox]); } finally { clearInterval(sweep); }
 }

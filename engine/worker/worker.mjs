@@ -51,6 +51,7 @@ const s3 = {
     headers: { 'content-type': type, 'content-length': String((await stat(file)).size) },
   })),
   del: async key => { const res = await aws.fetch(url(key), { method: 'DELETE' }); if (!res.ok && res.status !== 404) ok(res); },
+  head: async key => { const res = await aws.fetch(url(key), { method: 'HEAD' }); if (res.status === 404) return null; return Number(ok(res).headers.get('content-length')); }, // the size, or null when it is not there
 };
 
 // Leftovers of a crash: job folders older than a day hold someone's clips and are never needed again.

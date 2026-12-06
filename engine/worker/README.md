@@ -20,7 +20,7 @@ In `engine/.env` (never committed), next to the engine's own keys:
 
 ### Speed switches
 
-Each is on by default, and its off value runs the code that was there before. Set one in `engine/.env` or the environment; 0 is off. These five are read from `engine/.env` when the worker starts, so a change there needs a restart; the engine's own switches (`engine/README.md`) are left to the engine, which reads `.env` again for every job.
+Each is on by default but `RUSHES_INBOX`, and its off value runs the code that was there before. Set one in `engine/.env` or the environment; 0 is off. These six are read from `engine/.env` when the worker starts, so a change there needs a restart; the engine's own switches (`engine/README.md`) are left to the engine, which reads `.env` again for every job.
 
 | Name | Default | Off restores |
 |---|---|---|
@@ -29,6 +29,24 @@ Each is on by default, and its off value runs the code that was there before. Se
 | `RUSHES_LIVE_STAGE` | 1: `jobs.stage` follows the engine's `@stage` lines as each stage starts | 0: only the engine's stage table at its end moves it, so the app shows `ingest` for most of the run |
 | `RUSHES_PUT_POOL` | 2: the reel and its poster upload at the same time; one that fails is sent again alone | 1 or 0: the reel, then the poster, and a failed one fails the job |
 | `RUSHES_STAGE_ASYNC` | 1: the `download`, `ingest` and `upload` stage writes go in order beside the work and nothing waits for them, and a stage write moves only a running job (one landing after `finish_job` or a requeue changes nothing) | 0: the job waits for each of those three writes, a Supabase round trip (about 90-120 ms from the Mac), before it goes on |
+| `RUSHES_INBOX` | **0 (off)**: no inbox call is made at all | 1: the day inbox loop runs beside the job slots (below). Off by default because the server's inbox ships closed (`settings.inbox_per_day` 0) and none of it has run against the real server yet |
+
+## The day inbox
+
+With the person's yes (`profile_private.prepare_at`) the phone sends the day's picked items before the tap (`supabase/migrations/20261205000001_inbox.sql`). With `RUSHES_INBOX=1` a loop beside the job slots, every 2 s:
+
+1. asks `inbox_todo`, sends a HEAD (about 80 ms) for each item still `signed` and marks the ones found `stored` with their size (`inbox_mark`; the server fails a wrong size);
+2. copies each stored item to `cache/inbox/{user_id}/{inbox_id}.{ext}`, dated when it was taken as a job's file is (a clip's notes and ingest are filed by that and its length), under a dot name until it is whole;
+3. runs a notes round for one person when 4 of their items wait, the oldest has waited 10 minutes, or the app said the tap is near (`inbox_note_now`, newer than their last round): `node rushes.mjs notes` over a folder of just those items (hard links), with their notes folder. One note alone would pay again for the ~7,600-token prompt the notes share, which Anthropic keeps for five minutes, hence rounds. The round's cost is split over its items (`inbox_mark` adds it to the day's spend). Items it noted become `noted`; items it left out (outranked, a repeat, unreadable) stay `stored`, still usable at the tap, and are not tried again until a restart; when it breaks, times out (2 minutes) or has fewer notes than items it kept (it does not say which item lost its notes), all its items become `failed` with their copies deleted, and the phone uploads them at the tap as before;
+4. every minute deletes what `inbox_trash` lists (taken out, or 3 h past the end of their day) from R2 and from `cache/inbox`, then calls `inbox_gone`. A copy two days past when it was taken goes with the hourly notes sweep anyway, on or off (a deleted account's rows go with it, so `inbox_trash` never lists them).
+
+One round at a time. While any job is being made here no round starts and nothing is copied (the HEADs and `stored` marks go on): a job never waits on another person's inbox. A job whose person's round is running waits for it before the engine starts (in `prep_ms`), since the round is writing the very notes and ingest that run would otherwise pay for and decode again.
+
+At the tap, a job item with `inbox` (set by `use_inbox`) is read from this worker's copy when it is there whole, else from `raw/{user_id}/inbox/{inbox_id}`; it is saved as `NN.ext` and dated as any item, so the engine finds its notes and ingest in the person's notes folder, and the job never deletes it (`inbox_trash` does). This part does not depend on the switch: the server only points items at the inbox once `inbox_per_day` is raised, and a worker that cannot read them fails the job.
+
+Each round prints one line: `{"inbox_round", "noted", "left_out", "failed", "usd", "ms"}` (and `"error"`, the app's short message, when it broke). Counts only.
+
+Not covered: a round never sees more than 60 items (the engine thins a bigger roll without saying which, and the round would fail), so keep `inbox_per_day` under 60.
 
 ### Choosing WORKER_JOBS
 
@@ -77,10 +95,11 @@ One JSON line per job: `{"job", "ok", "genre", "seconds", "usd", "ms", "finish_m
 - `items`: one row per uploaded item, `{ n, kind, ext, codec, w, h, fps, seconds, bytes, hdr, audio, used, why }`. The facts come from ffprobe on the downloaded file (null when it was never downloaded or cannot be read; `bytes` is then what the phone declared). `used`: the reel shows it. `why`: the engine's reason as a short code, `not_media`, `missing`, `empty`, `too_small`, `unreadable`, `no_video_track`, `too_short`, `undecodable`, `duplicate`, `outranked` (a big roll's weaker items, never studied), `undescribed`, `sensitive` or `other`; null for a usable item the story left out. A run that found nothing usable writes no report, so its error line gives the reasons: of up to five items when ingest could use none, of every item when describe left them all out.
 - From an engine that gives them, its call timings: `describe_calls` `{ n, warm_ms, wall_ms, slowest_ms, cache_reads, cache_writes, out_tokens }`, `story_calls` `[{ kind, ms, first_token_ms, out_tokens, thinking_tokens, hedged }]`, `rule_breaks_first_n` and `rule_breaks_left_n` (how many rule breaks the story's first draft had and its last one left). Numbers only: `kind` is kept only as a short code, `hedged` only as true or false, and any other field (a rule break's text, a file name) stays behind.
 - `claimed_at`: when the worker took the job, by the worker's clock (`jobs.claimed_at` is not that: the heartbeat moves it every minute).
+- `inbox`, for a job with items from the day inbox: `{ items, local, wait_ms, ingested_from_cache, described_from_cache }`: how many items pointed at the inbox, how many of those were this worker's copies (the rest came from R2), how long the job waited for that person's notes round (only when it did), and the engine's cache hits that followed (ingest and notes, when it finished).
 - `stages`: milliseconds. The worker's steps are laps, each from where the one before ended, so `claim_ms` (the claim to the download: the job's lookups and the first stage write), `download_ms`, `prep_ms` (the download's end to the engine's spawn: the `ingest` stage write when it is waited for, and the wait for the last jobs' cache clean-up), `engine_ms` (the whole engine run), `report_ms` (finding and reading the engine's report) and `upload_ms` (poster and both uploads) add up to `worker_ms` (the claim to this report) less the wait for ffprobe's facts, normally nothing. Also `download_mb` and `download_sum_ms` (each file's GET added up, above `download_ms` when files come in side by side), `startup_ms` (the engine's spawn to its first `@stage` line: node and its imports, from an engine that prints them), `stage_write_max_ms` (the slowest `jobs.stage` write done by then, waited for or not), and the engine's own `ingest_ms` to `render_ms` when it finished. The time after the report (the `finish_job` call) is `finish_ms` in the log line.
 
 The engine's report has server paths and file names in it; only the item number `n` (the worker names each file `NN.ext`) and the codes above leave the worker.
 
 ## Check
 
-`npm test` runs `test.mjs`: the genre pick, the engine flags, the report and its skip log (no names leak), the error messages, one whole job with fake Supabase, bucket and engine, two jobs side by side (each keeps to its own files, the GPU is taken in turn, the cache stays until both are done), and Ctrl+C putting both back. No network, no keys. It needs the engine's own `npm ci` (the worker loads the engine's styles).
+`npm test` runs `test.mjs`: the genre pick, the engine flags, the report and its skip log (no names leak), the error messages, one whole job with fake Supabase, bucket and engine, two jobs side by side (each keeps to its own files, the GPU is taken in turn, the cache stays until both are done), Ctrl+C putting both back, and the day inbox with a fake server (an item looked for until it arrives, copied, noted in a round of four, used at the tap, deleted; no round while a job runs; a job arriving mid-round; a broken round; no inbox call with the switch off). No network, no keys. It needs the engine's own `npm ci` (the worker loads the engine's styles).

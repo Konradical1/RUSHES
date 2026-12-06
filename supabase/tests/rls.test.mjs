@@ -620,10 +620,12 @@ test('inbox: the worker checks items in and notes them; at the tap a job points 
   // A job queued a day ago still waits for a worker (the Dell was off): it keeps e. One still uploading a day on was
   // abandoned by the app: it holds e no longer.
   await sql(`update jobs set created_at = now() - interval '25 hours' where id = $1`, [j.id]);
+  await sql(`update inbox set used_at = used_at - interval '61 minutes' where id = $1`, [e.id]); // only the job holds e here
   assert.deepEqual(await q('service', 'select id from inbox_trash()'), []);
   await sql(`update jobs set status = 'uploading' where id = $1`, [j.id]);
   // use_inbox took e within the hour, so it stays even where the job is not seen (as by a trash statement whose snapshot
   // came before the job's commit); an hour on it goes.
+  await sql(`update inbox set used_at = used_at + interval '61 minutes' where id = $1`, [e.id]); // use_inbox's own time again
   assert.deepEqual(await q('service', 'select id from inbox_trash()'), []);
   await sql(`update inbox set used_at = used_at - interval '61 minutes' where id = $1`, [e.id]);
   assert.deepEqual((await q('service', 'select id from inbox_trash()')).map((t) => t.id), [e.id]);

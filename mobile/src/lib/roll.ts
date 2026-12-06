@@ -3,7 +3,7 @@
 // expo-media-library 58's Query API: the legacy getAssetsAsync throws in SDK 58.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  Asset, AssetField, getPermissionsAsync, MediaType, presentPermissionsPicker, Query, requestPermissionsAsync,
+  Asset, AssetField, getPermissionsAsync, MediaSubtype, MediaType, presentPermissionsPicker, Query, requestPermissionsAsync,
   type PermissionResponse,
 } from 'expo-media-library';
 
@@ -48,7 +48,11 @@ export async function load(days: number): Promise<RollItem[]> {
   return rows.flatMap((r): RollItem[] =>
     r.creationTime == null || removed[isoDate(new Date(r.creationTime))]?.includes(r.id)
       ? []
-      : [{ id: r.id, uri: r.id.startsWith('ph://') ? r.id : `ph://${r.id}`, kind: r.mediaType === MediaType.VIDEO ? 'video' : 'photo', at: r.creationTime, duration: r.duration }],
+      : [{
+          id: r.id, uri: r.id.startsWith('ph://') ? r.id : `ph://${r.id}`, kind: r.mediaType === MediaType.VIDEO ? 'video' : 'photo', at: r.creationTime,
+          duration: r.duration, mod: r.modificationTime,
+          screen: !!r.mediaSubtypes?.some((s) => s === MediaSubtype.SCREENSHOT || s === MediaSubtype.SCREEN_RECORDING),
+        }],
   );
 }
 

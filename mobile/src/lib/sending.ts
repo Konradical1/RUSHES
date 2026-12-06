@@ -32,12 +32,14 @@ export type ReportItem = {
  * (PIPELINE_UPLOADS); fallback: why a make that set out to do so sent them all at once after all; early: how many
  * items it took as the style screen had got them ready (PREPARE_EARLY); created_ms and first_upload_ms: when the job
  * was created and when the first upload started, in ms from the tap; away: how many times and how long the app was in
- * the background meanwhile.
+ * the background meanwhile. inbox (PREPARE_DAY): of the items the day inbox had, how many the make asked use_inbox for,
+ * how many came from it in the end (0 when the make went the old way after all), and use_inbox's no, if it said one.
  */
 export type MakeFacts = {
   piped?: boolean;
   fallback?: string | null;
   early?: number;
+  inbox?: { asked: number; took: number; why: string | null };
   created_ms?: number | null;
   first_upload_ms?: number | null;
   away?: { count: number; ms: number };
@@ -116,6 +118,55 @@ export function repick<T extends { id: string }>(started: Iterable<string>, item
   const picked = new Set(items.map((i) => i.id));
   const have = new Set(started);
   return { gone: [...have].filter((id) => !picked.has(id)), todo: items.filter((i) => !have.has(i.id)) };
+}
+
+/**
+ * The day inbox (rules.ts PREPARE_DAY): what this phone sent before the tap, by roll id, for user `uid`. key: the
+ * item's clientKey when it went; id: its inbox row; state: signed (a link was handed out, the upload not known to be
+ * done), sent (up, or the server had it already), no (refused: it goes at the tap as before).
+ */
+export type Ledger = { uid: string; items: Record<string, { key: string; id: string | null; state: 'signed' | 'sent' | 'no' }> };
+
+/**
+ * The inbox's client_key for one version of an asset: 32 lowercase hex from its roll id and when Photos last changed
+ * it, so an edited item is a new one, and the id itself never leaves the phone. ponytail: four seeded 32-bit FNV-1a
+ * hashes, not a cryptographic one; keys only need to differ among one person's few dozen items a day.
+ */
+export function clientKey(i: { id: string; mod?: number | null }): string {
+  const s = `${i.id}|${i.mod ?? 0}`;
+  return [0x811c9dc5, 0x050c5d1f, 0x9e3779b9, 0x85ebca6b]
+    .map((seed) => {
+      let h = seed;
+      for (let k = 0; k < s.length; k++) h = Math.imul(h ^ s.charCodeAt(k), 0x01000193);
+      return (h >>> 0).toString(16).padStart(8, '0');
+    })
+    .join('');
+}
+
+type DayItem = { id: string; kind: 'photo' | 'video'; at: number; duration: number | null; mod?: number | null; screen?: boolean };
+
+/**
+ * One pass of the day inbox. drop: roll ids in the ledger that are no longer in `roll` (taken out, deleted from Photos)
+ * or have changed since they went (edited: another key). send: the `picked` items taken since `since` (today's start)
+ * that may go early, photos and clips up to `long` seconds that are not screenshots or screen recordings, unless they
+ * went already or were refused (a link handed out but not known to be used is tried again). One that only fell out
+ * of the pick stays: it is still in `roll`.
+ */
+export function dayPlan<T extends DayItem>(ledger: Ledger['items'], roll: T[], picked: T[], since: number, long: number) {
+  const now = new Map(roll.map((i) => [i.id, clientKey(i)]));
+  const drop = Object.keys(ledger).filter((id) => now.get(id) !== ledger[id].key);
+  const send = picked.filter((i) => {
+    const e = ledger[i.id];
+    const may = i.at >= since && !i.screen && (i.kind === 'photo' || (i.duration != null && i.duration <= long * 1000));
+    return may && !(e && e.key === now.get(i.id) && e.state !== 'signed');
+  });
+  return { drop, send };
+}
+
+/** The inbox row a make can point item `i` at instead of sending it: one that went, of the asset as it is now. */
+export function fromInbox(ledger: Ledger['items'] | undefined, i: { id: string; mod?: number | null }): string | null {
+  const e = ledger?.[i.id];
+  return e?.state === 'sent' && e.id && e.key === clientKey(i) ? e.id : null;
 }
 
 /** A first report entry for an item, from what Photos says of the original; null (gone from Photos) is 'failed'. */

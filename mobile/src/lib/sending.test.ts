@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { entry, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, repick, why } from './sending.ts';
+import { clientKey, dayPlan, entry, fromInbox, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, repick, why } from './sending.ts';
 
 const MB = 1024 * 1024;
 const clip = { ext: 'MOV', seconds: 42.04, w: 3840, h: 2160, bytes: 310 * MB };
@@ -75,6 +75,53 @@ test('repick: a changed pick drops what left it and starts only what is new; the
   assert.deepEqual(repick(new Map([['a', 1]]).keys(), [item('a')]), { gone: [], todo: [] });
   assert.deepEqual(repick([], [item('x'), item('y')]), { gone: [], todo: [item('x'), item('y')] });
   assert.deepEqual(repick(['a'], []), { gone: ['a'], todo: [] }); // nothing picked: all of it goes
+});
+
+test('clientKey: 32 lowercase hex the inbox takes, the same for the same asset, another once Photos changed it', () => {
+  const a = { id: 'A1B2C3D4-0000-4000-8000-000000000001/L0/001', mod: 1_700_000_000_000 };
+  assert.match(clientKey(a), /^[0-9a-f]{32}$/);
+  assert.equal(clientKey(a), clientKey({ ...a }));
+  assert.notEqual(clientKey({ ...a, mod: a.mod + 1 }), clientKey(a));
+  assert.notEqual(clientKey({ ...a, id: a.id.replace('001/', '002/') }), clientKey(a));
+  assert.ok(!clientKey(a).includes('a1b2c3d4')); // the roll id itself does not go
+  assert.equal(new Set(Array.from({ length: 500 }, (_, i) => clientKey({ id: `x${i}`, mod: null }))).size, 500);
+});
+
+test('dayPlan: sends today\'s picked photos and short clips once; drops what left the roll or changed; keeps what only left the pick', () => {
+  const since = Date.UTC(2026, 11, 5, 8);
+  const it = (id: string, kind: 'photo' | 'video', at: number, more: { duration?: number | null; mod?: number; screen?: boolean } = {}) =>
+    ({ id, kind, at: since + at, duration: kind === 'video' ? 10_000 : null, mod: 1, ...more });
+  const photo = it('p', 'photo', 1000);
+  const short = it('s', 'video', 2000, { duration: 45_000 });
+  const long = it('l', 'video', 3000, { duration: 45_001 });
+  const shot = it('x', 'photo', 4000, { screen: true });
+  const unknown = it('u', 'video', 5000, { duration: null });
+  const yesterday = it('y', 'photo', -1000);
+  const roll = [yesterday, photo, short, long, shot, unknown];
+  assert.deepEqual(dayPlan({}, roll, roll, since, 45).send.map((i) => i.id), ['p', 's']);
+
+  const row = (i: typeof photo, state: 'signed' | 'sent' | 'no', id: string | null = `row-${i.id}`) => ({ key: clientKey(i), id, state });
+  // Sent or refused: not again. A link handed out but not known to be used: again (the server gives the same row).
+  assert.deepEqual(dayPlan({ p: row(photo, 'sent'), s: row(short, 'no', null) }, roll, roll, since, 45).send, []);
+  assert.deepEqual(dayPlan({ p: row(photo, 'signed') }, roll, roll, since, 45).send.map((i) => i.id), ['p', 's']);
+
+  // Taken out of the roll (× in the review sheet, or deleted from Photos): dropped. Edited: dropped and sent anew.
+  const edited = { ...photo, mod: 2 };
+  const plan = dayPlan({ p: row(photo, 'sent'), s: row(short, 'sent'), gone: { key: 'k', id: 'row-gone', state: 'sent' } }, [edited, short], [edited, short], since, 45);
+  assert.deepEqual(plan.drop.sort(), ['gone', 'p']);
+  assert.deepEqual(plan.send.map((i) => i.id), ['p']);
+  // Only out of the pick (a busier day spread it out): stays, so it is there if it comes back.
+  assert.deepEqual(dayPlan({ s: row(short, 'sent') }, roll, [photo], since, 45), { drop: [], send: [photo] });
+});
+
+test('fromInbox: a make takes an item from the inbox only once it went, and only as it is now', () => {
+  const i = { id: 'c1', mod: 5 };
+  const sent = { c1: { key: clientKey(i), id: 'row-1', state: 'sent' as const } };
+  assert.equal(fromInbox(sent, i), 'row-1');
+  assert.equal(fromInbox(sent, { ...i, mod: 6 }), null); // edited since
+  assert.equal(fromInbox({ c1: { ...sent.c1, state: 'signed' } }, i), null); // not known to be up
+  assert.equal(fromInbox({ c1: { ...sent.c1, state: 'no', id: null } }, i), null);
+  assert.equal(fromInbox(undefined, i), null); // no ledger read yet: the tap sends it as before
 });
 
 test('entry: what Photos says of the original; a gone item is failed', () => {

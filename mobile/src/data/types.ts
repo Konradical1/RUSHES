@@ -29,7 +29,15 @@ export type Reel = {
   comments: Comment[]; // oldest first
 };
 /** A photo or video from the camera roll. `uri` is `ph://<id>`, which expo-image and expo-video both play. */
-export type RollItem = { id: string; uri: string; kind: 'photo' | 'video'; at: number /* taken, epoch ms */; duration: number | null /* ms */ };
+export type RollItem = {
+  id: string;
+  uri: string;
+  kind: 'photo' | 'video';
+  at: number; // taken, epoch ms
+  duration: number | null; // ms
+  mod?: number | null; // when Photos last changed it (an edit), epoch ms
+  screen?: boolean; // a screenshot or a screen recording
+};
 
 /** You: what this phone keeps (onboarding) merged with your profile on the server. */
 export type Me = {

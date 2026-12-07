@@ -864,6 +864,9 @@ function clock(where, line, its) {
   const out = [];
   const wrong = said => out.push(`${where}: says "${said}" but its picture was taken ${real}. Use the real one or leave it out`);
   if (/\b\d{1,2}:\d{2}\b/.test(line)) out.push(`${where}: write the time the way people say it ("1 am", "7 am"), never with a colon`);
+  // A clock read off a status bar ("7 51", "seven fifty one"): to the minute is a machine's time; quarters pass.
+  const exact = /(?<![:\d.,])\b\d{1,2} (?!00|15|30|45)[0-5]\d\b(?![.,]\d)/.exec(line) ?? new RegExp(String.raw`\b${HOUR_WORD} (?:oh|twenty|thirty|forty|fifty)[ -](?:one|two|three|four|five|six|seven|eight|nine)\b`, 'i').exec(line);
+  if (exact) out.push(`${where}: says "${exact[0]}", a clock read to the minute. Say the time the way people say it ("about 8 pm", "sunday night")`);
   const hours = known.map(i => Number(i.taken.slice(11, 13)) + Number(i.taken.slice(14, 16)) / 60);
   for (const m of line.matchAll(/(?<![:\d])\b(\d{1,2})\s*([ap])\.?m\b/gi)) { // within an hour of the truth is right
     const said = (Number(m[1]) % 12) + (m[2].toLowerCase() === 'p' ? 12 : 0);

@@ -129,6 +129,9 @@ const cap1 = text => ({ title: '', end_card: '', beats: [{ say: '', text, hold: 
 assert.deepEqual(lint(cap1('wednesday at 8 pm they did this'), usable, { silent: true }), []);
 assert.match(lint(cap1('friday they did this'), usable, { silent: true }).join(), /says "friday"/);
 assert.match(lint(cap1('19:40 they did this'), usable, { silent: true }).join(), /never with a colon/);
+assert.match(lint(cap1('7 51 they did this'), usable, { silent: true }).join(), /read to the minute/);
+assert.match(lint(cap1('seven fifty one, they did this'), usable, { silent: true }).join(), /read to the minute/);
+assert.doesNotMatch(lint(cap1('eleven thirty, 3 15 they did this'), usable, { silent: true }).join(), /read to the minute/, 'a quarter is how people say it');
 const signed = usable.map(i => (i.id === 'c03' ? { ...i, desc: { ...i.desc, visible_text: '"TAKE US TO YOUR NEXT GATHERING" (poster)' } } : i));
 assert.deepEqual(lint(cap1('the poster says "take us to your next gathering"'), signed, { silent: true }), [], 'words read off a sign are not about anyone');
 // lint: a stated gap must be the real one between this picture and the one before it; a fight needs its swearing

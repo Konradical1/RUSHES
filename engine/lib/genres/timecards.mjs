@@ -197,7 +197,7 @@ export default {
   subs: [
     { id: 'chapters', name: 'chapters', shape: 'One effort timed: the payoff\'s wind-up and who is trying what, a card back to where it starts, the attempts in time order with the real gaps on cards (two or three cards in all), at most one absurd card counted in the effort\'s own unit, then the payoff he marvels at or gives up on.' },
     // The plain fallback, written only when fits() says time is not this roll's story (or --sub asks for it), never by the day's rotation.
-    { id: 'scene', name: 'scene', fallback: true, shape: 'Time is not the story of this roll, so no chapters: the payoff\'s one scene told plainly. The hook is the payoff\'s wind-up, then at most one earlier beat that belongs with it, then the payoff. One card at most, read aloud: the real gap into the payoff\'s scene. No montage and no absurd card.' },
+    { id: 'scene', name: 'scene', fallback: true, shape: 'Time is not the story of this roll, so no chapters: the payoff\'s one scene told plainly. The hook is the payoff\'s wind-up, then one or two earlier beats from the same hour or place, then the payoff. One card at most, read aloud: the real gap into the payoff\'s scene. No montage and no absurd card.' },
   ],
   fits,
   // At speed 0.9 the cartoon narrator says about 1.6 to 1.9 words a second (measured on his cached lines), so eight words is a 4 to 5 s beat.

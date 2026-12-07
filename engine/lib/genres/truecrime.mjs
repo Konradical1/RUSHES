@@ -128,7 +128,7 @@ export default {
   subs: [
     { id: 'case', name: 'case', shape: 'The hook on the payoff\'s wind-up with its day, the silent case file card, one or two pieces of evidence in time order, and the payoff line with the real gap from the doubt.' },
     // The plain fallback, written only when fits() says the roll is not a case (or --sub asks for it), never by the day's rotation.
-    { id: 'record', name: 'record', fallback: true, shape: 'Not a case: no card. The hook on the payoff\'s wind-up says when and where, at most one earlier beat that belongs to it, then the payoff with one plain line about what happens.' },
+    { id: 'record', name: 'record', fallback: true, shape: 'Not a case: no card. The hook on the payoff\'s wind-up says when and where, one or two earlier beats from the same hour or place, then the payoff with one plain line about what happens.' },
   ],
   fits,
   target: k.target, beats: k.beats,

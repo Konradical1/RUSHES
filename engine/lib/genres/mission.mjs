@@ -251,7 +251,7 @@ export default {
   subs: [
     { id: 'job', name: 'job', shape: 'The call over the payoff clip\'s wind-up passes on what someone in the roll asked, dared or doubted; the chat that set it, on its own; one or two steps or detours, each line ending on an order; the payoff shows whether it got done.' },
     // the plain fallback: written only when fits() names it (a roll with no task) or --sub asks for it, never by the day's rotation
-    { id: 'roam', name: 'free roam', fallback: true, shape: 'The plain fallback: no job, no mission name, no orders, no end screen. The contact checks in on the one thing the player does in the payoff clip and says it plainly; the clip plays out after his last word.' },
+    { id: 'roam', name: 'free roam', fallback: true, shape: 'The plain fallback: no job, no mission name, no orders, no end screen. The contact checks in on what the player is up to that hour, over one or two clips from it, then on the one thing they do in the payoff clip, said plainly; the clip plays out after his last word.' },
   ],
   fits,
   lint,

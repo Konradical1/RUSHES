@@ -563,14 +563,15 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
   // It rotates over the whole list and skips avoided ones, so the day's seed means the same variant whatever is avoided.
   const order = style.subs.map((_, i) => style.subs[(seed + i) % style.subs.length]);
   const offered = [forced ?? order.find(s => fits(s) && !avoid.includes(s.id)) ?? order.find(fits) ?? order[0]];
-  // A fallback reel is one moment told well: the payoff, at most one set-up that belongs to it, a montage only if it helps.
+  // A fallback reel is one moment told well: the payoff, one or two set-ups from its hour or place, a montage only if it helps. With one
+  // set-up at most, eight of 26 fallback reels on two rolls came out as the same two lines in 12 s (2026-12-07).
   const fallback = !!offered[0].fallback;
   const [minBeats, maxBeats] = fallback ? [2, Math.min(4, style.beats[size][1])] : style.beats[size];
   // The word budget is set per roll size in the genre and does not grow with the reel: a longer reel is more clip time, not more talk.
   const words = style.words?.[size] ?? 0;
   const cast = Object.keys(style.cast ?? {});
   // One story told with a few items (writing research 2026-12-01): the writer was told "about N shots", N up to every item, and used them all.
-  const spineMax = fallback ? 2 : SPINE[size];
+  const spineMax = fallback ? 3 : SPINE[size];
   const dates = [...new Set(usable.filter(i => i.taken).map(i => i.taken.slice(0, 10)))].sort();
   const span = dates.length === 0 ? 'unknown dates'
     : dates.length === 1 ? `one day (${whenOf(dates[0] + 'T12:00').slice(0, 3)} ${dateOf(dates[0] + 'T12:00')})`
@@ -640,7 +641,7 @@ ${style.label}`,
 
   const text = `VARIANTS
 Write the "${offered[0].id}" variant.
-${variants}${fallback ? `\nThis is the plain variant: nothing in the roll sets up the full one, so the reel is one moment told well. The payoff is the roll's best clip. Before it comes at most one set-up beat that truly belongs to it (the same place, thing or hour), and a wordless montage only if it helps. The hook line may simply say when and where, plainly: no riddle, nothing held back. No clip shows in more than two beats.` : ''}
+${variants}${fallback ? `\nThis is the plain variant: nothing in the roll sets up the full one, so the reel is one moment told well. The payoff is the roll's best clip. Before it come one or two set-up beats that truly belong to it (the same hour, place or thing, never another day), and a wordless montage only if it helps. The hook line may simply say when and where, plainly: no riddle, nothing held back. No clip shows in more than two beats.` : ''}
 
 THIS REEL
 - The roll covers ${span}.

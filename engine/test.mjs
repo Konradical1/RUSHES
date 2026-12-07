@@ -942,7 +942,7 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
 {
   const tc = styles.truecrime, fb = brief(roll, tc, { sub: 'record' });
   assert.deepEqual([0, 1, 2, 3].map(seed => brief(roll, tc, { seed }).limits.subs[0]), ['case', 'case', 'case', 'case']);
-  assert.deepEqual([fb.limits.fallback, fb.limits.minBeats, fb.limits.spineMax], [true, 2, 2]);
+  assert.deepEqual([fb.limits.fallback, fb.limits.minBeats, fb.limits.spineMax], [true, 2, 3]);
   assert.match(fb.text, /plain variant[\s\S]*may simply say when and where/);
   for (const [id, s] of Object.entries(styles)) if (s.fits) assert.ok(s.subs.find(v => v.id === s.fits([]).sub)?.fallback, `${id}: its fallback is marked fallback`);
   const vs = [1, 2, 3].map(k => ({ id: `v${k}`, kind: 'video', dur: 6, file: `v${k}.mov`, taken: `2026-11-2${k}T10:00`, epoch: k, origin: 'camera', desc: desc({ kind: 'video', moments: [{ t0: 1, t1: 4, what: 'swings' }] }) }));

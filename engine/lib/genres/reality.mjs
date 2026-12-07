@@ -201,7 +201,7 @@ export default {
   subs: [
     { id: 'previously', name: 'previously', shape: 'Previously on over the cold open, one or two plain recap beats that lead to the last scene, in time order, a doubting chat as a text card, and "But then..." over the payoff, cut off by the sting.' },
     // only when fits() names it (one scene, nobody in it, too small, nothing to turn on) or --sub asks for it: never picked by rotation
-    { id: 'tonight', name: 'tonight', fallback: true, shape: 'For a roll with nothing to turn on: "Tonight, on <Name>\'s week..." over the cold open, at most one plain beat that leads into the payoff\'s scene, and the payoff with a short plain line of what happens next, cut off by the sting.' },
+    { id: 'tonight', name: 'tonight', fallback: true, shape: 'For a roll with nothing to turn on: "Tonight, on <Name>\'s week..." over the cold open, one or two plain beats from the same hour or place that lead into the payoff\'s scene, and the payoff with a short plain line of what happens next, cut off by the sting.' },
   ],
   fits,
   target: k.target, beats: k.beats, // room to read: 30 to 40 s beats a rushed 20

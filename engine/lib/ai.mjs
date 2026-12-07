@@ -964,6 +964,10 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     // the owner's name inside a quote ("someone yells "Sam, stop"") pins it on a person in a picture just the same
     if (ownerSlip(line, owner)) out.push(`${where}: uses the name "${owner}" about someone. The name is only for the roll itself, as "${owner}'s week", "${owner}'s camera roll", "${owner}'s life"`);
     out.push(...clock(where, line, its));
+    // Every digit of a big number, quoted or not: the voice reads all of it (an 8-word line took 8.9 s and held a screenshot for 10 s).
+    // A round one ("12,000", "1500") is said as easily as written.
+    const big = [...line.matchAll(/\b\d{1,3}(?:,\d{3})+\b|\b(?!(?:19|20)\d\d\b)\d{4,}\b/g)].find(m => m[0].replace(/,/g, '').replace(/0+$/, '').length > 2);
+    if (big && where !== 'the premise') out.push(`${where}: says "${big[0]}". Round a big number the way people say it ("over a hundred thousand"), never every digit`);
   };
   const whereOf = i => (i === 0 ? 'the hook' : i === plan.beats.length - 1 ? 'the payoff' : `beat ${i + 1}`);
   plan.beats.forEach((b, i) => {
@@ -1258,7 +1262,9 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // and why, for the report (story_path).
     const sid = asked(style);
     if (sid != null) {
-      const t0 = Date.now(), stuck = list => triggers(list).filter(x => hard([x]) || !WORDING.test(x) || /: has no spoken line/.test(x));
+      // P8 (lines in a row over one still) is left to the reel's report here: the layout gives a still a second line only when the roll is
+      // short of clips. ponytail: the writer fixes it, the skeleton does not.
+      const t0 = Date.now(), stuck = list => triggers(list).filter(x => !/over the still/.test(x) && (hard([x]) || !WORDING.test(x) || /: has no spoken line/.test(x)));
       path = { used: 'writer', why: hasLayout(sid) ? null : `no layout for ${sid || 'this style'}`, ms: null, notes: [], lines: null };
       if (hasLayout(sid)) try {
         const call = (kind, text, schema, max_tokens, signal = null) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, plain: true, content: [...pictures, brief1, { type: 'text', text }], schema, effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens, signal, send: via(kind) });

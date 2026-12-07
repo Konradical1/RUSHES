@@ -1556,7 +1556,7 @@ const ingestCache = (async () => {
   // said by code, a shake on each charge and one punch; the recap's captions on spine items only, the payoff a clip held 4 s with none;
   // one line's two captions only, the header and the payoff's three words, its clips held under 2 s; storytime's hook not cut off, "But
   // first." on the line after it and the verdict on the payoff; nature's hook not cut off and the one species name on it
-  let cases = 0, montage = 0, short = null, shortN = 0;
+  let cases = 0, montage = 0, short = null, shortN = 0, stillRuns = 0;
   const shortOf = {};
   for (let size = 3; size <= 24; size++) for (const id of ['familyguy', 'roast', 'quandale', 'recap', 'oneline', 'story', 'nature']) for (let seed = 0; seed < 6; seed++) {
     const usable = fake(size), style = styles[id], b = brief(usable, style, { seed }), roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed, id) }, ids = usable.map(i => i.id);
@@ -1565,6 +1565,10 @@ const ingestCache = (async () => {
     let plan = repair(assemble(roll, sk, filler(sk)), usable, b.limits), breaks = check(plan);
     if (breaks.some(x => / is a (?:hook|payoff) in the middle/.test(x))) breaks = check(plan = codeFix(plan));
     assert.equal(plan.beats.length, sk.beats.length, 'repair keeps every beat of the layout');
+    // P8 (lines in a row over one still) is the writer's to fix: a layout short of clips gives a still its second line, and story() sends
+    // that to the writer like a beat short. ponytail: counted, not prevented, in the layout.
+    stillRuns += breaks.some(x => /over the still/.test(x));
+    breaks = breaks.filter(x => !/over the still/.test(x));
     assert.deepEqual(triggers(breaks).filter(x => !/^the plan has \d+ beats/.test(x)), [], `${id}, ${size} items: ${breaks.join(' | ')}`);
     if (breaks.length) { assert.ok(sk.notes.some(x => /too few moments/.test(x)), sk.notes.join('; ')); shortN++; shortOf[id] = (shortOf[id] ?? 0) + 1; short ??= { usable, id }; }
     cases++; montage += sk.beats.some(x => x.kind === 'montage');
@@ -1684,6 +1688,19 @@ const ingestCache = (async () => {
     ...[[c60, ''], [vfr, ''], [hlg, HLG]].flatMap(([f, sdr]) => [[], ['-ss', '0.217', '-t', '0.6']].map(win => same('RUSHES_FPS_FIRST', () => [...win, '-i', f, '-vf', cutFilters(sdr)]))),
   ]);
   await rm(dir, { recursive: true, force: true });
+}
+
+{ // 2026-12-07: a sung lyric is no thread; every digit of a big number is sent back, a round one is not; lines in a row over one still (P8)
+  const { threadOf, sung } = await import('./lib/looks.mjs'), { planPace } = await import('./lib/pace.mjs');
+  const song = { id: 'c01', kind: 'video', dur: 8, desc: { heard: [{ t0: 0, t1: 3, text: "can't stop now" }], sounds: [{ label: 'singing', t0: 1, t1: 2 }] } };
+  const after = { id: 'c02', kind: 'video', dur: 5, desc: {} }, said = { ...song, desc: { ...song.desc, sounds: [{ label: 'speech', t0: 0, t1: 3 }] } };
+  assert.deepEqual([sung(song, song.desc.heard[0]), !!threadOf([song, after]), !!threadOf([said, after])], [true, false, true]);
+  const one = say => lint({ title: 'T', end_card: '', beats: [{ say, text: '', shots: [{ item: 'c02', start: 0 }] }] }, [after], {}).filter(x => /every digit/.test(x)).length;
+  assert.deepEqual([one('A screen said 101,377 minutes.'), one('A screen said "101377".'), one('Twelve thousand, or 12,000.'), one('Back in 2019.')], [1, 1, 0, 0]);
+  const still = { id: 'p1', kind: 'photo', desc: {} }, b = (say, item) => ({ say, role: 'setup', shots: [{ item, start: 0 }] });
+  const p8 = beats => planPace({ beats }, [still, song, after, { ...after, id: 'c03' }], {}).filter(x => /over the still/.test(x)).length;
+  const long = 'one two three four five six seven eight nine';
+  assert.deepEqual([p8([b('hi', 'c01'), b(long, 'p1'), b(long, 'p1'), b('end', 'c02')]), p8([b('hi', 'c01'), b('A selfie.', 'p1'), b('Not it.', 'p1'), b('end', 'c02')])], [1, 0]);
 }
 
 await ingestCache;

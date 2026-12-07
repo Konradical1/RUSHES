@@ -1,5 +1,5 @@
 // PACING (research: pacing.md, which rules every time number). Fast eyes, slow words. Two checks, both in plain sentences:
-//   planPace(plan, usable, limits)  the plan before any voice (P1 to P7). lint() in ai.mjs adds them, so the writer gets one rewrite.
+//   planPace(plan, usable, limits)  the plan before any voice (P1 to P8). lint() in ai.mjs adds them, so the writer gets one rewrite.
 //   pace(tl, look)                  the finished timeline (T1 to T10), and how long every text was up against how long it needed.
 // timeline() in render.mjs builds each beat to these rules and repairs what it can (talk share, length) by laying the reel out again;
 // pace() reports what is left. Nothing is fixed silently.
@@ -29,6 +29,19 @@ export function planPace(plan, usable, { silent = false, maxBeats = 0, spineMax 
     if (b.say && b.role !== 'montage' && (b.shots ?? []).length > fit) out.push(`${where(i)}: ${b.shots.length} shots under a line spoken in about ${est.toFixed(1)} s. Each shot needs 1.6 s: list ${fit}`);
     if (i && i < beats.length - 1 && b.role && !['setup', 'turn', 'montage'].includes(b.role)) out.push(`${where(i)}: is a ${b.role} in the middle of the reel. A middle beat is a setup, a turn or the montage; if it is none, cut it`);
   });
+  // P8 lines in a row over one still: a photo that sits while the voice talks on is a slideshow (one photo stayed under four lines for 10 s,
+  // 2026-12-07). Two short lines on one picture (a set-up and its reveal) fit. A chat is drawn as a
+  // thread and timed for reading, so it is left out. A roll with no clip left out of the plan has no other picture to give, so it is let be.
+  const spare = usable.some(u => u.kind === 'video' && !beats.some(b => b.shots?.some(s => s.item === u.id)));
+  const stillOf = b => { const x = b?.say && b.shots?.length === 1 && usable.find(u => u.id === b.shots[0].item); return x && x.kind !== 'video' && !x.desc?.said_in_chat?.length ? x : null; };
+  for (let i = 0; spare && i < beats.length; i++) {
+    const x = stillOf(beats[i]);
+    if (!x) continue;
+    let j = i, est = 0;
+    while (j < beats.length && stillOf(beats[j])?.id === x.id) est += 0.6 + words(beats[j++].say) / WPS;
+    if (j - i > 1 && est > 6) out.push(`${where(i)} to ${where(j - 1)}: ${j - i} lines of about ${est.toFixed(1)} s over the still ${x.id}. A still holds about 5 s: give a line a clip of its own, or cut one`);
+    i = j - 1;
+  }
   // P6 the beat before the payoff plays the payoff's clip, which the timeline rolls into the payoff, but the payoff starts too early in
   // it for that beat to have footage of its own, so the clip would jump back. ponytail: 1 s of breaths over the line's estimate.
   const pay = beats.at(-1)?.shots?.[0], prev = beats.length > 2 && beats.at(-2), clip = usable.find(x => x.id === pay?.item);

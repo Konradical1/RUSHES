@@ -1599,8 +1599,8 @@ const ingestCache = (async () => {
 
   // story(): a stand-in API that answers the pick, the lines (at every cap, or with "he" in each), the patch and the writer's draft
   const roll = fake(8), was = process.env.RUSHES_STORY_SKELETON, sent = [];
-  const W = 'that box goes up the stairs again before the van comes back'.split(' ');
-  const plain = (n, he) => ({ title: 'Box', beats: [...n.matchAll(/^(\d+)\. (?!montage)[^|]*\| shows [^|]*\| at most (\d+) words/gm)].map(([, k, cap]) => ({ n: +k, say: `${he ? 'he ' : ''}${W.slice(0, cap - (he ? 1 : 0)).join(' ')}`, text: W.slice(k - 1, k - 1 + +cap).join(' '), label: 'that box' })) });
+  const W = 'that box goes up the stairs again before the van comes back'.split(' '), T = 'nine minutes after the van left the light stayed on all evening'.split(' '); // a caption that names its picture is sent back
+  const plain = (n, he) => ({ title: 'Box', beats: [...n.matchAll(/^(\d+)\. (?!montage)[^|]*\| shows [^|]*\| at most (\d+) words/gm)].map(([, k, cap]) => ({ n: +k, say: `${he ? 'he ' : ''}${W.slice(0, cap - (he ? 1 : 0)).join(' ')}`, text: T.slice(k - 1, k - 1 + +cap).join(' '), label: 'that box' })) });
   const send = he => async body => {
     const last = body.messages[0].content.at(-1).text, kind = last.startsWith('THIS STEP: THE STORY') ? 'pick' : /^THIS STEP: THE (?:LINES|CAPTIONS)/.test(last) ? 'lines' : last.startsWith('YOUR DRAFT') ? 'patch' : 'draft';
     sent.push({ kind, body });
@@ -1702,6 +1702,11 @@ const ingestCache = (async () => {
   const long = 'one two three four five six seven eight nine';
   assert.deepEqual([p8([b('hi', 'c01'), b(long, 'p1'), b(long, 'p1'), b('end', 'c02')]), p8([b('hi', 'c01'), b('A selfie.', 'p1'), b('Not it.', 'p1'), b('end', 'c02')]),
     p8([b('hi', 'p1'), b(long, 'c01'), b(long, 'c01'), b(long, 'c01'), b('end', 'c02')]), p8([b('hi', 'p1'), b(long, 'c01'), b('Not it.', 'c01'), b('end', 'c02')])], [1, 0, 1, 0]);
+  // a caption that only names its picture (a time passes), a time stamp said with "around", and two lines opening with "then"
+  const { narrates } = await import('./lib/ai.mjs'), seen = [{ desc: { summary: 'Someone sings with their head tilted back and eyes shut.' } }];
+  assert.deepEqual([narrates('eyes shut, head tilted back', seen), narrates('monday, 11 am, eyes shut', seen), narrates('ten days, mostly fine', seen)], [true, false, false]);
+  const plan = says => ({ title: 'T', end_card: '', beats: says.map(say => ({ say, text: '', shots: [{ item: 'c02', start: 0 }] })) }), of = (says, re) => lint(plan(says), [after], {}).filter(x => re.test(x)).length;
+  assert.deepEqual([of(['Monday, around eleven, two people sang.'], /list of three/), of(['Then they sang.', 'Then they hopped.'], /start with "then"/), of(['So they sang.', 'Then they hopped.'], /start with "then"/)], [0, 1, 0]);
 }
 
 await ingestCache;

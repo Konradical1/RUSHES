@@ -821,7 +821,9 @@ const STOCK = /\b(?:no regrets|no notes|no further questions|has seen things|did
 // stamp ("Monday, 10 pm,") is made one word and an opening "Peter," or "Yeah," is taken off. ponytail: misses "a, b and c".
 const LIST3 = /\b[\w'-]+(?: [\w'-]+){0,2}, [\w'-]+(?: [\w'-]+){0,2}, (?:and |or )?[\w'-]+/i;
 const CHAINED = /,(?=\s+[\w'-]+-ass\b)|(?<=-ass),/gi; // the commas round a roast's chained "-ass" words are one insult, not a list
-const STAMPED = new RegExp(String.raw`\b(?:${DAYS_RE},? (?:at )?)?\d{1,2}\s*[ap]\.?m\b`, 'gi');
+// "Monday, around eleven," and "about 11 am" are one time stamp too (both were sent back as lists, 2026-12-07).
+const HOUR_WORD = '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight)';
+const STAMPED = new RegExp(String.raw`\b(?:${DAYS_RE},? )?(?:(?:at|about|around) )?\d{1,2}\s*[ap]\.?m\b|\b(?:${DAYS_RE},? )?(?:at|about|around) ${HOUR_WORD}\b`, 'gi');
 const OPENERS = ['yeah', 'okay', 'ok', 'so', 'well', 'oh', 'ahh?', 'hey', 'look', 'listen', 'wait', 'fine', 'right', 'no'];
 const SLOP = [
   ['a simile', /\b(?<!would |['’]d )like an?\b|\bas (?:if|though)\b/i, 'Say the plain fact instead'],
@@ -835,6 +837,15 @@ const SLOP = [
 ];
 // What anyone wears, in any line, label or card: never teased, whatever the style (moved here from Family Guy's own check).
 const CLOTHES = /\b(hoodies?|hood|hooded|garments?|fleece|sweaters?|jumpers?|jackets?|coats?|shirts?|t-shirts?|pants|trousers|jeans|shorts|outfits?|clothes|clothing|onesies?|dress|skirts?|hats?|caps?|beanies?|shoes|socks|sleeves?)\b/i;
+// A caption that only names what its picture shows ("eyes shut, head tilted back", "talks straight to the camera"): most of its words are
+// in that item's own notes. A caption with a time, a day or a number in it adds what the picture cannot show, so it passes.
+const SMALL = /^(?:a|an|the|and|or|but|of|to|in|on|at|by|up|for|with|from|their|them|they|it|its|one|two|someone|is|are|was|were|this|that|then|again|still|just|very|so|no|not|morning|night|afternoon|evening|today|tonight|day|week|am|pm)$/;
+export function narrates(text, its) {
+  if (/\d/.test(text) || new RegExp(String.raw`\b${DAYS_RE}|\b(?:at|about|around) ${HOUR_WORD}\b`, 'i').test(text)) return false;
+  const words = stems(text).filter(w => !SMALL.test(w));
+  const notes = ` ${its.flatMap(i => [i.desc?.main_subject, i.desc?.summary, ...(i.desc?.details ?? []), ...(i.desc?.moments ?? []).map(m => m.what), ...(i.desc?.faces ?? []).map(f => f.what)]).filter(Boolean).map(x => stems(x).join(' ')).join(' ')} `;
+  return words.length >= 2 && words.filter(w => notes.includes(` ${w} `)).length / words.length >= 0.6;
+}
 // A line that says a clock time or a day: two a reel at most, the rest are gaps ("eleven hours later") that tie the beats together.
 const CLOCK = new RegExp(String.raw`(?<![:\d])\b\d{1,2}\s*[ap]\.?m\b|\b(?:noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (?:o'clock|in the (?:morning|afternoon|evening)|at night))\b|\b${DAYS_RE}`, 'i');
 // How someone looks, in any line, label or card, quoted or not: hair and build words, a size or a filter's distortion next to a face,
@@ -988,6 +999,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (b.text.includes('!')) out.push(`${where}: no exclamation marks on screen`);
     if (silent && captions === 'all' && !b.text && !card) out.push(`${where}: has no caption`);
     if (silent && captionWords(b.text) > captionMax) out.push(`${where}: the caption is ${captionWords(b.text)} words. ${captionMax} is the limit`);
+    if (silent && b.text && narrates(b.text, itemsOf(shown))) out.push(`${where}: the caption "${b.text}" only says what is on screen. Say what the picture cannot (the time, how long, what came before), or leave it off`);
     // Words on screen are read in silence: a card, a chat, and the wordless montage need no line.
     if (!silent && !b.say && !card && b.role !== 'montage' && !itemsOf(b).some(x => x.desc?.said_in_chat?.length)) out.push(`${where}: has no spoken line. Give it one, or make it the montage`);
     const own = wordsOf(b.say.replace(/"[^"]*"|“[^”]*”/g, '""')); // a quote is the roll's own words: only the writer's count
@@ -999,6 +1011,9 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
       if (other && !allowed.has(other.toLowerCase())) out.push(`${where}: says the name "${other}", who is not one of the speakers. Say it to ${cast.join(', ')} or nobody`);
     }
   });
+  // Lines that open with "then" only follow each other in time: two of them are a list of what happened (rule 5 of WRITER, as a count).
+  const thens = plan.beats.filter(b => /^(?:and )?(?:then|next)\b/i.test(String(b.say || b.text || '').trim())).length;
+  if (thens >= 2) out.push(`${thens} lines start with "then": that is a list of what happened. Join a beat to the one before by but or so, or cut it`);
   // One story (writing research 2026-12-01): words only over spine items, at most one wordless montage in a voiced style, and each
   // beat that moves to a new item joined to the one before by "but" or "therefore". A plan saved before the spine existed skips these.
   const spine = plan.spine ?? [];
@@ -1115,7 +1130,7 @@ export function roastHook(say) {
 // without thinking rewrites just those words, and the shots, the order and every other line stay as the first draft had them. WORDING is
 // the breaks a new line fixes; anything else (time order, the spine, a slideshow, shots, beats, a card) is structure, which gets the whole
 // rewrite. A break in the premise or a card is left to the rewrite too: the patch returns only lines, the title and the end card.
-const WORDING = /" is (?:a simile|a lazy extreme|a list of what is not there|a "not this, it is that" contrast|a list of three|a dash in the middle of a line|a thing given a human job|a stock line)\.|" is \d+ sentences\.|: (?:names|says|quotes|uses the name|says the name|quotes the name) "|: (?:copies the style's example|mentions how someone looks|no exclamation marks|has no caption|the caption is \d+ words|has no spoken line|the line is \d+ words|the montage has words|the label "|calls someone)|" is stock bait|the way people say it|" only says what is on screen|^only \d+ of \d+ lines have a swear|^the narration is \d+ words|^\d+ lines say a day or an hour|^\d+ of \d+ beats have a caption|^two captions start with|^the hook has no text|^nobody says whose roll it is|" comes up \d+ times/;
+const WORDING = /" is (?:a simile|a lazy extreme|a list of what is not there|a "not this, it is that" contrast|a list of three|a dash in the middle of a line|a thing given a human job|a stock line)\.|" is \d+ sentences\.|: (?:names|says|quotes|uses the name|says the name|quotes the name) "|: (?:copies the style's example|mentions how someone looks|no exclamation marks|has no caption|the caption is \d+ words|has no spoken line|the line is \d+ words|the montage has words|the label "|calls someone)|" is stock bait|the way people say it|" only says what is on screen|^only \d+ of \d+ lines have a swear|^the narration is \d+ words|^\d+ lines say a day or an hour|^\d+ of \d+ beats have a caption|^two captions start with|^\d+ lines start with "then"|^the hook has no text|^nobody says whose roll it is|" comes up \d+ times/;
 export const patchable = list => list.length > 0 && list.every(x => WORDING.test(x) && !/^the premise|\(card\)/.test(x));
 const patchSchema = label => z.object({ beats: z.array(z.object({ n: z.number(), say: z.string(), text: z.string(), ...(label ? { label: z.string() } : {}) })), title: z.string(), end_card: z.string() });
 // The beats the breaks name (the hook is 1), so a call without thinking does not forget one of them; a count over the whole plan names none.

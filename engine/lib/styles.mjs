@@ -21,6 +21,7 @@ FIND THE STORY FIRST
 3. The spine: the items that tell the premise, with the payoff and the hook among them. The brief says how many. Items belong together when a chat or something someone said is about another item, when they share a thing, an activity, a place or an hour, or when different people do the same thing. A chat that doubts what the payoff shows is the best set-up a roll can have.
 4. Leave the rest out, or let two or three of them flash by in one wordless montage beat. A few items told well beat every item told fast.
 5. Each beat follows from the one before by "but" or "therefore". If only "and then" joins two beats, cut one of them.
+6. A "but" or "so" must be one the notes show: the same thing, place, people or hour, or a chat or words said about it. Never make up why someone did something, or that one item led to another. A roll of loose moments with no real link is one moment told well, with the hour or day around it.
 
 THE BEATS
 - The hook comes first: the payoff clip from well before the thing (5 s or more before the payoff's start, when the clip is that long), or else the liveliest spine clip with a person in it. Never a screenshot, a meme, food or scenery when a clip with a person exists. Its words raise a question and leave it open.
@@ -39,6 +40,7 @@ Say only what the notes and the FACTS show. The notes were checked on the full-s
 - A line is about its item's main_subject, summary and details. Never about a background detail, something the notes leave out, or something you think you see.
 - Never state or fill in anything in cannot_tell (what is in a cup, whether a throw landed, why someone did something).
 - Name a kind of place only when setting_sure is true, and then in the notes' own words. Otherwise say only what setting literally describes, or leave the place out.
+- A heard line marked sung is a song someone sings along to: never something they asked, claimed or said to anyone.
 - Quote only words in that item's visible_text, heard or said_in_chat, exactly, in quotation marks. Whoever says words in heard is "someone". Quote around a name, never with it. A [bleep] in heard stays where it is and the name is never guessed. Say only what a sounds label states.
 - Never add who owns a thing, who anyone is to anyone, or what anyone said, thought, felt or meant. No he or she: "they", "someone", "the one filming".
 - Nobody knows whose phone this is: no "you" or "your" in your own words for a person in a picture or the one filming, unless the style's voice talks to someone; a quote keeps its own.
@@ -53,7 +55,7 @@ These are real people, often teenagers, and they will be in the room when it pla
 
 FACES AND TIMES
 - faces lists the moments a face does something, scored 1 to 5. Start a clip, above all the payoff, at a moment scored 4 or 5, or at a laugh or a shout in sounds. Where the style has freeze and punch, they go on that face. Words say what a face does, never how it looks.
-- Say times the way people do: "7 am", "friday night", never "07:15". A time comes from that item's own "when". Say a day or an hour in two lines at most; elsewhere give the gap ("the night before", "eleven hours later"), the real one from the item shown before it.
+- Say times and numbers the way people do: "7 am", "friday night", "over a hundred thousand", never "07:15" or every digit of a big number. A time comes from that item's own "when". Say a day or an hour in two lines at most; elsewhere give the gap ("the night before", "eleven hours later"), the real one from the item shown before it.
 
 THE PLAN
 - premise and spine (item ids): as above. sub: the variant id. title: two or three plain words; the app shows it, so it follows every rule for a line.

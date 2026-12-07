@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GlobalFonts } from '@napi-rs/canvas';
-import { VOICED, ASK, threadOf, knobs } from '../looks.mjs';
+import { VOICED, ASK, threadOf, spoken, knobs } from '../looks.mjs';
 import { text, panel, createCanvas, tint, W, SAFE, FPS } from '../dress.mjs';
 import { readTime, shareTime, reads, shown, saysOf, sentences } from '../text.mjs';
 
@@ -98,7 +98,7 @@ function band(h, peak) {
 
 // A job needs a task: something someone said or wrote that was then done or not done. A chat or a heard line that asks, dares or doubts,
 // with a clip after it that shows how it went.
-const asks = it => [...(it?.desc?.said_in_chat ?? []), ...(it?.desc?.heard ?? []).map(h => h.text)].some(s => ASK.test(s));
+const asks = it => [...(it?.desc?.said_in_chat ?? []), ...spoken(it ?? {}).map(h => h.text)].some(s => ASK.test(s));
 function fits(usable) {
   const clips = usable.filter(i => i.kind === 'video').length, task = threadOf(usable, asks);
   if (usable.length < 3 || !clips) return { ok: false, why: `${usable.length} items and ${clips} clips are too few for a job with steps`, sub: 'roam' };

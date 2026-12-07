@@ -30,5 +30,10 @@ export const one = (id, shape) => [{ id, name: id, fits: 'any roll', shape }];
 // The thread a genre's full framing needs (fits()): a chat, or words said aloud that ask, dare, doubt or claim, with a clip after it that can
 // answer. A place or a face filter that merely comes back is no thread. Items are in time order.
 export const ASK = /\b(never|no way|can'?t|cannot|won'?t|bet|dare|have to|has to|need to|needs to|gotta|got to|must|don'?t forget|remember to|make sure|you should|try to|go get|let'?s)\b/i;
-const says = i => !!i.desc?.said_in_chat?.length || (i.desc?.heard ?? []).some(h => ASK.test(h.text));
+// Words heard while the phone's sound labels hear singing are a song's, not something anyone asked or claimed: a lyric with "can't" in
+// it set up a fake job and a fake case on a roll of someone singing along (2026-12-07).
+const SUNG = /^(singing|choir_singing|rapping|humming)$/;
+export const sung = (i, h) => (i.desc?.sounds ?? []).some(s => SUNG.test(s.label) && s.t0 < h.t1 && s.t1 > h.t0);
+export const spoken = i => (i.desc?.heard ?? []).filter(h => !sung(i, h));
+const says = i => !!i.desc?.said_in_chat?.length || spoken(i).some(h => ASK.test(h.text));
 export const threadOf = (usable, sets = says) => usable.find((i, k) => sets(i) && usable.slice(k + 1).some(j => j.kind === 'video'));

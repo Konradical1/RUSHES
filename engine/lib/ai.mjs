@@ -13,6 +13,7 @@ import { blurRects, nameParts } from './ingest.mjs';
 import { nameIssues, castBrief, namedIn, bleepNames } from './cast.mjs';
 import { WRITER as DEFAULT_WRITER } from './styles.mjs';
 import { planPace, REEL } from './pace.mjs';
+import { sung } from './looks.mjs';
 import { asked, hasLayout, payoffOf, askPick, pickSchema, skeleton, askLines, linesSchema, assemble, filler, slips, JSON_P } from './skeleton.mjs';
 
 export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
@@ -595,7 +596,7 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
     ...(it.desc.mirrored && it.desc.mirrored !== 'no' ? { mirrored: it.desc.mirrored } : {}),
     ...(it.desc.visible_text ? { visible_text: it.desc.visible_text.slice(0, 200) } : {}),
     // What the phone heard and saw by itself (notes v6): words said, word for word; sound labels; faces that do something; a chat's lines.
-    ...(it.desc.heard?.length ? { heard: it.desc.heard.map(h => ({ t0: h.t0, t1: h.t1, text: h.text })) } : {}),
+    ...(it.desc.heard?.length ? { heard: it.desc.heard.map(h => ({ t0: h.t0, t1: h.t1, text: h.text, ...(sung(it, h) ? { sung: true } : {}) })) } : {}),
     ...(it.desc.sounds?.length ? { sounds: it.desc.sounds.slice(0, 8).map(x => `${x.t0}-${x.t1} s ${x.label}`) } : {}),
     ...(it.desc.faces?.length ? { faces: it.desc.faces.map(({ t0, t1, what, funny }) => ({ t0, t1, what, funny })) } : {}),
     ...(it.desc.said_in_chat?.length ? { said_in_chat: it.desc.said_in_chat } : {}),

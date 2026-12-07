@@ -30,23 +30,23 @@ const LAYOUTS = {
   roast: {
     angle: 'the object the payoff names: the hook says "Boy, if you don\'t get your ... ass" and the payoff finishes "off that <object>"',
     payCap: 7, hookCap: 10,
-    // code picks each chain's length (2, then 4, ...): the outline's "two, or four or more, never three" is a count.
+    // every chain is two words: four compounds in a row could not be read at the voice's speed (2026-12-07).
     // A chat is the outline's short flat line, its words quoted whole: a line that reads the chat out plays over it, where any other line
     // waits for its bubbles to be read first (lib/render.mjs), which held one chat about 8 s.
     job: ({ role, k, chat }) =>
       role === 'hook' ? '"Boy, if you don\'t get your" plus two describing words built from the hour and the action, then "ass" and a dash: "Boy, if you don\'t get your <word> <word> ass—". Only the last word is ass, and nothing comes after it'
       : role === 'payoff' ? 'finishes the hook\'s sentence: "Off that" and the object (THE RUNNING JOKE), then exactly two describing words each ending in "-ass". Nothing after them'
       : chat ? 'the short flat line: one line of the chat quoted whole, word for word, in quotation marks, then at most three words of your own. No "-ass" words'
-      : `one roast of this shot in one breath, no commas: it opens "${['Look at you', 'Out here', 'Talking about'][k % 3]}", then exactly ${k % 2 ? 4 : 2} describing words made from the object, the activity or the hour, each ending in "-ass", then one plain fact`,
+      : `one roast of this shot in one breath, no commas: it opens "${['Look at you', 'Out here', 'Talking about'][k % 3]}", then exactly two describing words made from the object, the activity or the hour, each ending in "-ass", then one plain fact`,
   },
-  // Code says "But first." before the first line after the hook and the verdict after the payoff's ("Great night."): the outline's frame.
+  // Code says "But first." before the first line after the hook: the outline's frame.
   // open: the hook starts mid-thought and is not cut off.
   story: {
     angle: 'what everyone is waiting to see in the payoff clip, which the hook is already in the middle of',
     payCap: 7, hookCap: 8, open: true,
     job: ({ role, b }) =>
       role === 'hook' ? 'starts mid-thought, fast and casual, the way someone starts a story they have waited to tell, over what is building in this shot; never how it ends'
-      : role === 'payoff' ? `hands over to this clip: what happens, plain. Software then says "${b.verdict}"`
+      : role === 'payoff' ? 'hands over to this clip in a few plain words, then stops: no verdict or sign-off'
       : b.rewind ? 'software says "But first." before it: back to where the story starts, with this shot'
       : 'the next thing that happened, following from the line before ("so", "but then", "that night")',
   },
@@ -289,18 +289,15 @@ export function skeleton(a, roll, id) {
     Object.assign(beats[0], { fixed: S.hook });
     Object.assign(beats.at(-1), { sfxN: 1, askLabel: true, when: P.taken ? `at ${hourOf(P.taken)}` : 'tonight', from: [...new Set(mids.map(b => b.item))].filter(i => i !== P.id).at(-1) ?? 'another spine item' });
   }
-  // Storytime: "But first." on the first line after the hook, and the verdict after the payoff: "Great" and the word for the roll's dates
-  // (night or day for one or two days by the payoff's hour, week for seven days at most, else the month). A thin roll's budget (18 words)
-  // has no room for the frame and every line: a middle line goes, the latest first, then the hook gets shorter.
+  // Storytime: "But first." on the first line after the hook (the "Great night." verdict after the payoff read as a format tic and is gone,
+  // 2026-12-07). A thin roll's budget (18 words) has no room for the frame and every line: a middle line goes, the latest first, then the
+  // hook gets shorter.
   if (id === 'story') {
     const words = () => spoken.reduce((s, b) => s + b.cap, 0) + 2, over = () => words() - budget - 2;
     while (over() > 0 && spoken.length > 3 && beats.length > minB) { const b = spoken.at(-2); beats.splice(beats.indexOf(b), 1); spoken.splice(spoken.indexOf(b), 1); notes.push('a line fewer: the word budget'); }
     if (over() > 0) beats[0].cap = Math.max(4, beats[0].cap - over());
-    const days = [...new Set(usable.filter(i => i.taken).map(i => i.taken.slice(0, 10)))].sort(), h = +(P.taken?.slice(11, 13) ?? 12);
-    const word = days.length <= 2 ? (h >= 18 || h < 5 ? 'night' : 'day') : Date.parse(days.at(-1)) - Date.parse(days[0]) <= 7 * 864e5 ? 'week' : new Date(`${days.at(-1)}T12:00`).toLocaleString('en-US', { month: 'long' });
     const first = spoken[1] !== beats.at(-1) ? spoken[1] : null;
     if (first) Object.assign(first, { rewind: true, cap: Math.min(first.cap, lineMax - 1) });
-    Object.assign(beats.at(-1), { verdict: `Great ${word}.`, cap: payCap - 2 });
   }
   if (id === 'nature') { beats[0].askLabel = true; if (spoken.length > 2) spoken.at(-2).pause = true; }
   if (limits.swears) {
@@ -404,8 +401,8 @@ Answer with the JSON only: {"title": "", "beats": [{"n": 1, "say": ""${limits.sf
 }
 
 // The plan in the writer's own form (planSchema), so repair() and lint() treat it like any draft. A montage clip starts on its best moment;
-// the roast has at most two sound effects, never on the payoff. A Quandale charge is framed here and is its own label; so are storytime's
-// "But first." and verdict.
+// the roast has at most two sound effects, never on the payoff. A Quandale charge is framed here and is its own label; so is storytime's
+// "But first.".
 export function assemble({ usable, style, limits }, sk, got) {
   const by = new Map(got.beats.map(x => [x.n, x])), byId = new Map(usable.map(i => [i.id, i])), bare = s => (s ?? '').replace(/[.,;:!?\s]+$/, '');
   let effects = 0;
@@ -420,7 +417,6 @@ export function assemble({ usable, style, limits }, sk, got) {
         say = !label ? '' : x.charge === 'first' ? `I have been arrested for multiple crimes, including ${label}${x.only ? '.' : ','}` : x.charge === 'last' ? `and ${label}.` : `${label},`;
       }
       if (x.rewind && say) say = `But first. ${say}`;
-      if (x.verdict && say) say = `${say.replace(/[,;:\s]+$/, '').replace(/[^.!?]$/, '$&.')} ${x.verdict}`;
       if (x.role === 'hook' && say && !x.fixed && !LAYOUTS[sk.id].open && !/[—–-]\s*$/.test(say)) say = `${say.replace(/[.!?,;:\s]+$/, '')}—`; // the hook is cut off
       let sfx = (line?.sfx ?? []).filter(s => s !== 'bass-drop' || last).slice(0, x.sfxN ?? 1);
       if (sk.id === 'roast' && sfx.length && (last || ++effects > 2)) sfx = [];
@@ -460,7 +456,7 @@ export function slips(id, plan) {
     if (!b.say) return;
     if (i === 0 && !/^boy, if you don'?t get your \S+ \S+ ass\s*[—–-]$/i.test(b.say.trim())) out.push(`the hook is not "Boy, if you don't get your <word> <word> ass—"`);
     else if (i === n - 1 && !(/^off that\b/i.test(b.say.trim()) && chain(b.say) === 2)) out.push('the payoff is not "Off that <object>" and a two-word chain');
-    else if (i && i < n - 1 && !/["“]/.test(b.say) && (chain(b.say) === 3 || chain(b.say) < 2)) out.push(`beat ${i + 1}: a chain of ${chain(b.say)}`); // a quoted chat is the flat line
+    else if (i && i < n - 1 && !/["“]/.test(b.say) && chain(b.say) !== 2) out.push(`beat ${i + 1}: a chain of ${chain(b.say)}`); // a quoted chat is the flat line
   });
   return out;
 }

@@ -4,7 +4,7 @@
 // WANTED poster with the escape time. Everything is drawn here; the character picture is a local file that is never committed.
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { VOICED, one } from '../looks.mjs';
+import { VOICED, one, knobs } from '../looks.mjs';
 import { text, panel, createCanvas, loadImage, W, H, FPS, SAFE } from '../dress.mjs';
 import { shareTime, groupWords, fitter, readTime, saysOf } from '../text.mjs';
 
@@ -264,34 +264,21 @@ async function dress({ total, shots, lines, owner, plan, facts }) {
   return [...under, ...over.filter(o => o.image), ...caps, ...over.filter(o => o.frames), ...edge];
 }
 
+const k = knobs(import.meta.url); // the quick knobs, in quandale.json (the Studio edits them)
+
 export default {
   name: 'Quandale Dingle',
   // The model lines leave out the fixed frames (the greeting, "I have been arrested...", "I will be escaping"): the rule check sends back
   // any line that repeats seven words of an example, and the frames are meant to repeat.
-  outline: `STYLE: QUANDALE DINGLE
-
-The meme: a deep, calm announcer reads out his own criminal record as an official statement, with total confidence. He is a character speaking in the first person, never anyone in the pictures. Each charge is stamped in red over its shot. who is "". Everything is in say: text is "" and end_card is "".
-
-1. The hook over the payoff's wind-up, exactly: "What's up guys, it's Quandale Dingle here."
-2. "I have been arrested for multiple crimes, including" and the first charge, ending on a comma.
-3. One or two more charges, one spine item and shot each, in time order; the last starts with "and" and ends on a full stop.
-4. One statement over a spine item in its place in time order, a flat fact of seven to nine words: the evidence ("Exhibit A is"), his associates (the people in a picture), or a doubting chat ("A friend says" and the exact words).
-5. The payoff: where and when he will be escaping (the payoff clip's thing and real time), then one plan built from another spine item.
-
-A charge is two to four words that sound read out in court, about the act or object in its own shot, each with a different crime word (theft, loitering, forgery, failure to, unlicensed, reckless, in the first degree, without a permit). Never about a person. The funniest face gets a charge built from what it does.
-
-- effects: a shake on each charge, a punch on the funniest face. sfx: two on each charge, one on the payoff.
-- Never "you", questions, relatives, weapons, drugs, alcohol, death, violence, anything sexual, or anything a viewer could believe about a real person.
-
-From other rolls, never reuse: "pancake forgery," "After that, I will befriend the goose."`,
+  outline: k.outline,
   label: `The words the red stamp prints over the shot. On each charge beat: the charge exactly as the line says it, without "and" (two to four words). On the payoff: what he escapes, exactly as the line says it ("the trampoline"). "" on every other beat, the hook included.`,
   subs: one('arrest', 'The greeting over his booking photo, two or three charges stamped over spine items, one flat statement, the escape plan on the payoff.'),
-  target: { thin: 11, short: 17, full: 20 }, beats: { thin: [3, 4], short: [5, 6], full: [6, 7] },
-  words: { thin: 30, short: 42, full: 50 }, lineMax: 16,
+  target: k.target, beats: k.beats,
+  words: k.words, lineMax: k.lineMax,
   // Words a second (trimmed) of one reel's six lines: at 1.15 median 4.27, the escape line 4.75, over the 4.5 cap; at 1.0 median 4.1 and
   // the escape line 4.19. A four-word charge stays near 4.7 at any speed (Fish rushes fragments).
-  voice: { voice: 'am_onyx', speed: 1.25, age: 0.86, fish: { id: '6b5d8dab6de149a88eff4db5cadd3147', speed: 1 } },
-  bed: 'quandale', captions: 'none', sfx: 'overload', owner: true,
+  voice: k.voice,
+  bed: k.bed, captions: k.captions, sfx: k.sfx, owner: true,
   effects: ['punch', 'shake'], effectsMax: 6,
   sounds: {
     stamp: { synth: "aevalsrc='0.55*sin(2*PI*52*t)*exp(-10*t)+0.3*sin(2*PI*104*t)*exp(-16*t)+0.4*(2*random(0)-1)*exp(-55*t)':s=48000", secs: 0.6, vol: 1 }, // fired by the stamp on screen
@@ -301,5 +288,5 @@ From other rolls, never reuse: "pancake forgery," "After that, I will befriend t
   dress,
   // the voice stays on top of the effects; dress draws the captions; the payoff holds 2.4 s so AT LARGE SINCE 7 PM is read; a charge is
   // stamped when the line says it, so a long one the line does not say sends the plan back (P2), and the voice never waits for it
-  look: { ...VOICED, outro: 2.4, clipVol: 0.25, voVol: 2.8, fxVol: 0.6, bedVol: 0.2, subtitles: false, punch: { zoom: 0.3 }, labelRead: 'said' },
+  look: { ...VOICED, outro: 2.4, clipVol: 0.25, voVol: 2.8, fxVol: 0.6, bedVol: k.look.bedVol, subtitles: false, punch: { zoom: 0.3 }, labelRead: 'said' },
 };

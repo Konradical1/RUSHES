@@ -5,7 +5,7 @@
 // band on the freeze. Each graphic is one entrance (its parts two frames apart), eases out, holds still and reads in time; the lines of
 // a graphic are stacked by their ink, 16 px apart.
 import { fileURLToPath } from 'node:url';
-import { VOICED } from '../looks.mjs';
+import { VOICED, knobs } from '../looks.mjs';
 import { text, plate, createCanvas, stagger, tint, W, H, SAFE, FPS } from '../dress.mjs';
 import { clearOf } from '../text.mjs';
 import { soundFile } from '../sounds.mjs';
@@ -206,24 +206,11 @@ const SOUNDS = {
   roar: { file: 'crowd-roar.m4a', vol: 0.45 },
 };
 
+const k = knobs(import.meta.url); // the quick knobs, in fight.json (the Studio edits them)
+
 export default {
   name: 'Fight night',
-  outline: `STYLE: FIGHT NIGHT
-
-The roll is one bout on a TV fight-night broadcast, called by a ring announcer: one person against what stands in their way. When a chat doubts them, the opponent is the doubt itself (A friend's doubt), never a name or the thing doubted; otherwise it is the one thing they keep at (a pull-up bar, a hill). The joke is a real broadcast taken seriously for something small, and an honest result.
-
-The premise names the opponent and how the bout ends. The spine is the bout and nothing else: the clips where the person goes at the opponent, and a chat that doubts them. Leave every other item out, however funny.
-
-The announcer says only his calls, one short line each, and never the owner's name.
-- The hook is the walkout: the bout clip before the first real attempt, as the person squares up. Line: "In the red corner..."
-- Then a card of kind "tape" with shots [], its text the opponent in one to three words. Line: "And in the blue corner... <the opponent>."
-- A chat that doubts the person comes next, shown silent: the pre-fight talk.
-- Then one round per real attempt, in time order, one shot each: a second clip of the bout, or a later moment of the same clip. When the opponent is a doubt, only what was filmed after the chat is an attempt: what came before it is not in the bout. A round's line is only its call: the word round and its number in words, or final round for the last of two or more. One attempt is an exhibition: no round call, the walkout goes to the result. The last round is the payoff clip a few seconds before its moment.
-- The payoff is the moment the bout is decided, with effects [{"kind": "freeze", "at": -1}]. Its line calls the result in a few plain words and says the words of its label.
-
-Start every clip after any heard words that hold a name or a swear.
-
-From other rolls, never reuse: "A draw. The canoe stays on the car." "Winner by knockout, the red corner!"`,
+  outline: k.outline,
   label: `Only on the payoff beat, "" on every other: the result the broadcast prints on the frozen frame. The winner, one comma, then two to four plain words for what the payoff shows. The winner is RED CORNER when the payoff shows the person doing what they went at, the opponent as on the card when it shows the opponent on top. Against a doubt that they never would, a payoff that shows them at it at all is RED CORNER, and the words after the comma say only what is seen. When it shows neither, DRAW, or NO CONTEST when something else stops it: never invent a winner.`,
   subs: [
     { id: 'match', name: 'match', shape: 'The walkout on the bout clip, the tale-of-the-tape card naming the opponent, the doubting chat shown silent if the roll has one, one round per real attempt in time order, and the result frozen on the payoff.' },
@@ -232,18 +219,18 @@ From other rolls, never reuse: "A draw. The canoe stays on the car." "Winner by 
   ],
   fits,
   // The announcer (am_onyx slowed) says about 2.2 words a second with breaths: a call of two words is a 2.5 s beat, the blue-corner line 3.5 s.
-  target: { thin: 16, short: 22, full: 26 }, beats: { thin: [4, 5], short: [4, 6], full: [4, 7] },
-  words: { thin: 18, short: 22, full: 24 }, lineMax: 8, owner: true,
+  target: k.target, beats: k.beats,
+  words: k.words, lineMax: k.lineMax, owner: true,
   cards: { tape: 'the tale of the tape, right after the hook: its text is the opponent, one to three words; the announcer names it' }, cardMax: 1,
   // Fish Audio: an arcade announcer that reads as a ring announcer; safeFish is the plain low-risk pick for --safe-voices. The local stand-in is deep and slowed.
-  voice: { voice: 'am_onyx', speed: 1.05, age: 0.86, fish: { id: '88872b3d83694d8490b55d75480205a0', speed: 1.0 }, safeFish: { id: '4c6a6762e4ac4bdebdb4fa8525d054a2', speed: 1.0 } },
-  bed: 'fight', captions: 'none',
+  voice: k.voice,
+  bed: k.bed, captions: k.captions,
   effects: ['freeze'], effectsMax: 1,
   sounds: SOUNDS,
   drawCard, dress, mix, lint,
   // 0.7 s of breath round every call. The result frame holds to the end (FROZEN): gap/2 + outro <= 0.3 + freeze hold keeps a funny face at
   // the very end of the payoff clip on the freeze frame (test.mjs), and the result band gets about 3.5 s.
-  look: { ...VOICED, lead: 0.8, gap: 1.4, outro: 2.6, subtitles: false, still: 4, clipVol: 0.5, voVol: 2.6, bedVol: 0.42, fxVol: 1, cardGrain: 0,
+  look: { ...VOICED, lead: 0.8, gap: k.look.gap, outro: 2.6, subtitles: false, still: 4, clipVol: 0.5, voVol: 2.6, bedVol: k.look.bedVol, fxVol: 1, cardGrain: 0,
     freeze: { hold: FROZEN, grey: false }, grade: { saturation: 1.06, contrast: 1.06 },
     chat: { bg: ['#111216', INK], font: 'Barlow Condensed', weight: '600', caption: 'PRE-FIGHT', captionStyle: { font: 'Barlow Condensed', weight: '600', size: 36, spacing: 4, color: BRASS } } },
 };

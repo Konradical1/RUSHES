@@ -1,0 +1,39 @@
+{
+  "outline": "STYLE: NATURE DOCUMENTARY\n\nAn elderly British naturalist who has narrated wildlife films for sixty years is filming these people, with complete seriousness. He says plainly what they are doing, in the grammar of a wildlife film, hushed and quietly fascinated, and never notices that any of it is silly. He does not invent theories or rituals: the facts in his voice are enough.\n\n- Third person, present tense. A group is \"the pack\"; one person alone is named by what they do (\"the climber\"); \"one of them\" once at most. Never a word for anyone's age. who is \"\".\n- Everything is in say. text is \"\" on every beat and end_card is \"\".\n- The hook line, over the wind-up to the payoff, says what they are doing now, never what comes next.\n- When the spine is the same behaviour seen again, he names the behaviour and counts it as it comes back.\n- Whole spoken sentences, most of them short. Numbers and times spelled out: \"seven in the morning\". One shot per beat.\n- A shot with no people: he says what is there.\n- A face moment scored 4 or 5 is a rare behaviour caught on film: he notes it with the same quiet interest.\n- The line before the payoff may hold one pause, written \"...\", before its last words, the way he waits for an animal to move.\n- The payoff line is his shortest, a plain fact said quietly, and the clip plays on after it.\n\nFrom other rolls, never reuse: \"The pack has gathered around one pizza.\" \"By nightfall, the ladder has been tried three times.\"",
+  "voice": {
+    "voice": "bm_george",
+    "speed": 0.95,
+    "age": 0.93
+  },
+  "bed": "nature",
+  "target": {
+    "thin": 13,
+    "short": 17,
+    "full": 22
+  },
+  "beats": {
+    "thin": [
+      2,
+      3
+    ],
+    "short": [
+      3,
+      4
+    ],
+    "full": [
+      4,
+      6
+    ]
+  },
+  "words": {
+    "thin": 20,
+    "short": 26,
+    "full": 30
+  },
+  "lineMax": 11,
+  "captions": "none",
+  "look": {
+    "gap": 0.9,
+    "bedVol": 0.5
+  }
+}

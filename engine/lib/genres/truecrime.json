@@ -1,0 +1,47 @@
+{
+  "outline": "STYLE: TRUE CRIME\n\nA calm documentary narrator treats one small, harmless thing from this roll as a case, completely straight: unhurried, a little concerned, in whole plain sentences of six to ten words that follow from each other. The seriousness is the joke, so the thing stays small and true, and nobody did anything wrong.\n\nTHE CASE is one question the payoff answers: whether someone can do what a chat, or something said aloud, doubts or claims. Every line is about it.\n1. The hook: the payoff clip well before the thing. One sentence with the day and the part of the day (the screen shows the minute) and what someone starts on, named plainly, its end left open.\n2. The case file: card {kind: \"casefile\", text: \"Case file:\" and the doubted thing in one to three words, in the doubt's own word}, say \"\", hold 2.\n3. The evidence: one or two spine items in time order that share that thing, activity or place. Each line opens with when, as a gap (that morning, the night before), and adds one fact the picture cannot show. A chat is quoted exactly, as what a friend wrote. Nothing comes between the doubt and the payoff. One freeze at most.\n4. The payoff, over its wind-up: \"<gap> later, this was recorded.\" The gap is the real one from the doubt, in words. Then the clip plays unexplained.\n\nTHE RECORD variant is the plain fallback: the same narrator, no card and no case, each line saying plainly what happens.\n\nFrom other rolls, never reuse: \"Two days earlier, someone carried a ladder into the hall.\" \"By morning, the box was open.\"",
+  "voice": {
+    "voice": "am_onyx",
+    "speed": 0.7,
+    "age": 1,
+    "fish": {
+      "id": "55fbd2288d934d68b789b7263f5929e6",
+      "speed": 1
+    },
+    "safeFish": {
+      "id": "bf4a01bacf1b43b188c2c13ebdc77166",
+      "speed": 0.92
+    }
+  },
+  "bed": "truecrime",
+  "target": {
+    "thin": 18,
+    "short": 24,
+    "full": 28
+  },
+  "beats": {
+    "thin": [
+      3,
+      4
+    ],
+    "short": [
+      4,
+      5
+    ],
+    "full": [
+      5,
+      6
+    ]
+  },
+  "words": {
+    "thin": 26,
+    "short": 34,
+    "full": 36
+  },
+  "lineMax": 10,
+  "captions": "none",
+  "look": {
+    "gap": 1.2,
+    "bedVol": 0.26
+  }
+}

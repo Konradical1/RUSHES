@@ -1,7 +1,7 @@
 // F. Family Guy: three cartoon idiots argue about what is REALLY going on in the roll, each wrong in his own way, until the payoff shuts them up.
 // Dressed with our own drawings: three original cartoon speakers (none of them the show's), big at the bottom corners. A speaker pops in with
 // squash and stretch, flaps while talking and shakes on a swear; the one they argue with stays across from them. One cutaway, framed and tagged.
-import { VOICED } from '../looks.mjs';
+import { VOICED, knobs } from '../looks.mjs';
 import { text, createCanvas, W, H, FPS } from '../dress.mjs';
 import { clearOf } from '../text.mjs';
 
@@ -180,39 +180,20 @@ export function lint(plan, { owner = '' } = {}) {
   return out;
 }
 
+const k = knobs(import.meta.url); // the quick knobs, in familyguy.json (the Studio edits them)
+
 export default {
   name: 'Family Guy',
-  outline: `STYLE: FAMILY GUY
-
-Three cartoon idiots watch this camera roll and argue about what its people are REALLY up to. Nobody describes the pictures: every line is a wrong theory or an attack on one, built on a true detail of a spine item, so the real story still comes through.
-
-THE THREE ("who" is "peter", "cleveland" or "stewie")
-- peter leaps to one loud, idiotic theory in the hook and keeps it: every spine item is new evidence for it, and corrected, he makes it bigger. Drops his g's.
-- cleveland argues calmly, just as wrong, and loses it once.
-- stewie, a baby with a cold British vocabulary, despises both and late on blurts the real story, the premise, never what is on screen. The next line ignores him.
-
-SHAPE (never the same speaker twice in a row)
-1. The hook: peter's theory over the payoff's wind-up, cut off with a dash.
-2. With an owner named, the next line throws it at him: Peter, this is <Name>'s camera roll, not a <his theory>.
-3. The spine in time order. A chat that doubts something is peter's best evidence, and the fight turns on its words: one beat on the chat, whose line quotes it.
-4. At most one cutaway: "This is worse than the time" over the next spine clip, label "cutaway".
-5. The payoff, unless the variant says otherwise: one to four words, a stunned swear or peter's hook called back.
-
-HOW THEY TALK
-- One sentence a line, at most 12 words, naming who it hits ("Peter, ..."); two end cut off on a dash.
-- A swear in one line in three, climbing to one "fuck" late, at each other, never at anyone in the pictures.
-- "you" is only cartoon to cartoon. Never a believable lie about a real person.
-
-From other rolls, never reuse: "Cleveland, that one's shakin' the vending machine to free a hostage!" "Peter, it's a sack race, you absolute walnut."`,
+  outline: k.outline,
   // Two fights over one theory, so two nights in a row do not get the same reel: pass the last one's id in --avoid. (A third, "sides",
   // argued three unrelated theories and lost the story; it is gone.)
   subs: [
     { id: 'wrong', name: 'wrong', fits: 'any roll', shape: 'peter\'s one theory swallows every spine item and grows; stewie says the real story and is ignored; the payoff proves stewie right and the last line is peter refusing to admit it.' },
     { id: 'rush', name: 'rush', fits: 'any roll', shape: 'peter\'s one theory grows faster than anyone can answer it; the payoff itself cuts somebody off mid-theory, so the last line ends on a dash.' },
   ],
-  target: { thin: 14, short: 18, full: 22 }, beats: { thin: [5, 7], short: [7, 8], full: [7, 9] },
-  words: { thin: 45, short: 55, full: 65 }, lineMax: 12, swears: true, // the rule check wants a swear in a third of the lines
-  voice: { voice: 'am_michael', speed: 1.15, age: 1 },
+  target: k.target, beats: k.beats,
+  words: k.words, lineMax: k.lineMax, swears: true, // the rule check wants a swear in a third of the lines
+  voice: k.voice,
   // Each speaker: the Fish Audio voice and a caption colour (the colour they are drawn in).
   cast: {
     peter: { fish: { id: '6a7ffdb16f624ba49b8aa17ff46bcfaf', speed: 1.2 }, kokoro: 'am_michael', color: SKIN.peter },
@@ -221,7 +202,7 @@ From other rolls, never reuse: "Cleveland, that one's shakin' the vending machin
     // cleveland's 3.3); the one line voiced at 1.0 so far ran 2.4, so a few more are needed before this is settled.
     stewie: { fish: { id: '8848a5c41d4341adbb4021686e5d8256', speed: 1 }, kokoro: 'bm_lewis', color: SKIN.stewie },
   },
-  bed: 'familyguy', captions: 'none', sfx: 'some', you: true, owner: true, // "you" is one cartoon talking to another; with --owner they may say "Sam's week"
+  bed: k.bed, captions: k.captions, sfx: k.sfx, you: true, owner: true, // "you" is one cartoon talking to another; with --owner they may say "Sam's week"
   effects: ['punch', 'freeze'], effectsMax: 3,
   label: 'The cutaway tag: the one word "cutaway" on the one beat that is the cutaway (see SHAPE), "" on every other beat.',
   sounds: { cutaway: { synth: 'anoisesrc=d=0.5:c=pink:r=48000:a=0.8,highpass=f=500,lowpass=f=7000,volume=3,afade=t=in:d=0.22:curve=exp,afade=t=out:st=0.22:d=0.28', secs: 0.5, vol: 0.7 } }, // the cutaway plays it by itself
@@ -229,7 +210,7 @@ From other rolls, never reuse: "Cleveland, that one's shakin' the vending machin
   dress,
   // The payoff clip plays on alone after the last line (outro). A cut-off line overlaps the next by `overlap` seconds. Captions sit low,
   // their bottom just above the speakers' heads. The speakers are drawn by dress, so a local picture the engine finds is parked off the frame.
-  look: { ...VOICED, gap: 0.06, overlap: 0.04, outro: 2.6, caption: CAPTION, face: { height: 4, feet: -4000 } },
+  look: { ...VOICED, gap: k.look.gap, overlap: 0.04, outro: 2.6, caption: CAPTION, face: { height: 4, feet: -4000 } },
 };
 
 // node lib/genres/familyguy.mjs: the description check catches the old script and lets theories through.

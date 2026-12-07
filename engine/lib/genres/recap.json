@@ -1,0 +1,23 @@
+{
+  "bed": "recap",
+  "target": {
+    "thin": 9,
+    "short": 13,
+    "full": 20
+  },
+  "beats": {
+    "thin": [
+      2,
+      3
+    ],
+    "short": [
+      5,
+      7
+    ],
+    "full": [
+      8,
+      11
+    ]
+  },
+  "captions": "some"
+}

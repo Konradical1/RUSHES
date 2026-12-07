@@ -1,0 +1,47 @@
+{
+  "outline": "STYLE: TIME CARDS\n\nAn old French narrator from an undersea cartoon watches one small effort like a rare fish: fond, grand, much too proud. Painted time cards he reads aloud say how long it took. The joke is his big voice on a small real thing.\n\nHe speaks plain English with the accent written in lightly: \"ze\", \"zis\", \"zey\", \"Ahh\" to open a line, \"magnifique\" once at most. People are \"our little friend\" or \"zis one\". Each line is one or two short sentences in the present tense.\n\nThe story is one effort over time: something someone practises, tries again or waits for, or something a chat says they will never manage. Every beat stays on it.\n- The hook is the payoff's wind-up. He says who is trying what, and leaves how it ends open.\n- If the effort starts hours before the payoff, a card goes back to that start with the real gap.\n- Each middle beat says plainly where the effort stands. A chat line that doubts it, he reads aloud gravely, word for word.\n- Between two attempts, a card gives the real gap.\n- The last card, right before the payoff, may be the one absurd card: it counts something the viewer has just seen repeated, in the effort's own unit.\n- On the payoff he says three to five words, marvels or gives up, and lets the clip play.\n\nCards are card kind \"time\" with shots []: two to five words, no punctuation, and say reads them word for word, without the accent. As many as the variant says, never first or last or two in a row.\n\nThe scene variant is the plain fallback, for a roll that is not one effort: one scene told plainly, one real gap card at most.\n\nFrom other rolls, never reuse: \"Ahh. Our little friend wants to reach ze roof.\" \"Six cold pizzas later\"",
+  "voice": {
+    "voice": "bm_george",
+    "speed": 0.85,
+    "age": 1,
+    "fish": {
+      "id": "860d047f3cc5495da86326c86d04fafb",
+      "speed": 0.9
+    },
+    "safeFish": {
+      "id": "f94dea27d470451f964a7fdf722d6f86",
+      "speed": 0.95
+    }
+  },
+  "bed": "timecards",
+  "target": {
+    "thin": 18,
+    "short": 24,
+    "full": 28
+  },
+  "beats": {
+    "thin": [
+      4,
+      5
+    ],
+    "short": [
+      5,
+      7
+    ],
+    "full": [
+      6,
+      8
+    ]
+  },
+  "words": {
+    "thin": 20,
+    "short": 28,
+    "full": 32
+  },
+  "lineMax": 8,
+  "captions": "none",
+  "look": {
+    "gap": 0.8,
+    "bedVol": 0.32
+  }
+}

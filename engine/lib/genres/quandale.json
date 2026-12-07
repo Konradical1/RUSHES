@@ -1,0 +1,43 @@
+{
+  "outline": "STYLE: QUANDALE DINGLE\n\nThe meme: a deep, calm announcer reads out his own criminal record as an official statement, with total confidence. He is a character speaking in the first person, never anyone in the pictures. Each charge is stamped in red over its shot. who is \"\". Everything is in say: text is \"\" and end_card is \"\".\n\n1. The hook over the payoff's wind-up, exactly: \"What's up guys, it's Quandale Dingle here.\"\n2. \"I have been arrested for multiple crimes, including\" and the first charge, ending on a comma.\n3. One or two more charges, one spine item and shot each, in time order; the last starts with \"and\" and ends on a full stop.\n4. One statement over a spine item in its place in time order, a flat fact of seven to nine words: the evidence (\"Exhibit A is\"), his associates (the people in a picture), or a doubting chat (\"A friend says\" and the exact words).\n5. The payoff: where and when he will be escaping (the payoff clip's thing and real time), then one plan built from another spine item.\n\nA charge is two to four words that sound read out in court, about the act or object in its own shot, each with a different crime word (theft, loitering, forgery, failure to, unlicensed, reckless, in the first degree, without a permit). Never about a person. The funniest face gets a charge built from what it does.\n\n- effects: a shake on each charge, a punch on the funniest face. sfx: two on each charge, one on the payoff.\n- Never \"you\", questions, relatives, weapons, drugs, alcohol, death, violence, anything sexual, or anything a viewer could believe about a real person.\n\nFrom other rolls, never reuse: \"pancake forgery,\" \"After that, I will befriend the goose.\"",
+  "voice": {
+    "voice": "am_onyx",
+    "speed": 1.25,
+    "age": 0.86,
+    "fish": {
+      "id": "6b5d8dab6de149a88eff4db5cadd3147",
+      "speed": 1
+    }
+  },
+  "bed": "quandale",
+  "target": {
+    "thin": 11,
+    "short": 17,
+    "full": 20
+  },
+  "beats": {
+    "thin": [
+      3,
+      4
+    ],
+    "short": [
+      5,
+      6
+    ],
+    "full": [
+      6,
+      7
+    ]
+  },
+  "words": {
+    "thin": 30,
+    "short": 42,
+    "full": 50
+  },
+  "lineMax": 16,
+  "captions": "none",
+  "sfx": "overload",
+  "look": {
+    "bedVol": 0.2
+  }
+}

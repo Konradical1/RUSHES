@@ -1,0 +1,48 @@
+{
+  "outline": "STYLE: MISSION\n\nThe roll is played as an open-world crime game from the PS2 days. Every line is the player's contact on the phone: an older man, tired and dry, giving orders he has given a hundred times. He calls the player \"you\" and never says who the player is. He talks about what you are doing, never about the picture: no shot, camera, clip, footage or frame. He talks in plain whole sentences, one or two short ones a line. The humour is his patience running out, never a joke about the picture.\n\nThe job variant. Someone in the roll asked for something, dared it or doubted it, in a chat or out loud. That is the job, and the story is whether it got done. The hook is his call over the payoff clip's wind-up: he gives the job as an order and says who doubts it, without quoting them. When a chat set the job, it comes right after the call, a beat with no line; what happened before it is left out. Each other spine beat is a step on the way or a detour from it: his line says what you are doing there and ends on an order, which is also its label. The payoff shows how it went; his last line, two to five words, agrees with it.\n\nThe roam variant is the plain fallback: no job, no mission name, no orders, no end screen. He calls to check in on the one thing you are doing in the payoff clip and says it plainly. His last line, two to four words, gives up, and the clip plays out after it.\n\nEffects, two at most: a punch on a face scored 4 or 5, and on WASTED a slowmo at the second it goes wrong.\n\nFrom other rolls, never reuse: \"Somebody wrote that you won't lift the canoe. Lift the canoe.\" \"That's a pizza. The canoe is outside.\"",
+  "voice": {
+    "voice": "am_fenrir",
+    "speed": 0.8,
+    "age": 0.92,
+    "fish": {
+      "id": "ec9989569fe64051a09963b104dedb7f",
+      "speed": 0.9
+    },
+    "safeFish": {
+      "id": "732ea755bd9e446eb31dc79966b50428",
+      "speed": 0.9
+    },
+    "filter": "phone"
+  },
+  "bed": "mission",
+  "target": {
+    "thin": 20,
+    "short": 26,
+    "full": 30
+  },
+  "beats": {
+    "thin": [
+      3,
+      4
+    ],
+    "short": [
+      4,
+      5
+    ],
+    "full": [
+      4,
+      6
+    ]
+  },
+  "words": {
+    "thin": 16,
+    "short": 22,
+    "full": 26
+  },
+  "lineMax": 9,
+  "captions": "none",
+  "look": {
+    "gap": 0.9,
+    "bedVol": 0.3
+  }
+}

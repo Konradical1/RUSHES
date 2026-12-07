@@ -1,5 +1,7 @@
 // A. Music, the clips' own sound, a few captions.
-import { CAPTION_VOICE, MUSIC_LED, one } from '../looks.mjs';
+import { CAPTION_VOICE, MUSIC_LED, one, knobs } from '../looks.mjs';
+
+const k = knobs(import.meta.url); // the quick knobs, in recap.json (the Studio edits them)
 
 export default {
   name: 'Recap',
@@ -15,7 +17,7 @@ ${CAPTION_VOICE}
 - A day or an hour goes in one caption at most; the others say the odd detail or nothing.
 - end_card is "".`,
   subs: one('cut', 'Hook on the wind-up, time order with uneven holds and a fast run of stills, payoff last with no words.'),
-  target: { thin: 9, short: 13, full: 20 }, beats: { thin: [2, 3], short: [5, 7], full: [8, 11] },
-  voice: null, bed: 'recap', captions: 'some', payoffSilent: true, captionMax: 7,
+  target: k.target, beats: k.beats,
+  voice: null, bed: k.bed, captions: k.captions, payoffSilent: true, captionMax: 7,
   look: { ...MUSIC_LED },
 };

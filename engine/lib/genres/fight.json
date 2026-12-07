@@ -1,0 +1,47 @@
+{
+  "outline": "STYLE: FIGHT NIGHT\n\nThe roll is one bout on a TV fight-night broadcast, called by a ring announcer: one person against what stands in their way. When a chat doubts them, the opponent is the doubt itself (A friend's doubt), never a name or the thing doubted; otherwise it is the one thing they keep at (a pull-up bar, a hill). The joke is a real broadcast taken seriously for something small, and an honest result.\n\nThe premise names the opponent and how the bout ends. The spine is the bout and nothing else: the clips where the person goes at the opponent, and a chat that doubts them. Leave every other item out, however funny.\n\nThe announcer says only his calls, one short line each, and never the owner's name.\n- The hook is the walkout: the bout clip before the first real attempt, as the person squares up. Line: \"In the red corner...\"\n- Then a card of kind \"tape\" with shots [], its text the opponent in one to three words. Line: \"And in the blue corner... <the opponent>.\"\n- A chat that doubts the person comes next, shown silent: the pre-fight talk.\n- Then one round per real attempt, in time order, one shot each: a second clip of the bout, or a later moment of the same clip. When the opponent is a doubt, only what was filmed after the chat is an attempt: what came before it is not in the bout. A round's line is only its call: the word round and its number in words, or final round for the last of two or more. One attempt is an exhibition: no round call, the walkout goes to the result. The last round is the payoff clip a few seconds before its moment.\n- The payoff is the moment the bout is decided, with effects [{\"kind\": \"freeze\", \"at\": -1}]. Its line calls the result in a few plain words and says the words of its label.\n\nStart every clip after any heard words that hold a name or a swear.\n\nFrom other rolls, never reuse: \"A draw. The canoe stays on the car.\" \"Winner by knockout, the red corner!\"",
+  "voice": {
+    "voice": "am_onyx",
+    "speed": 1.05,
+    "age": 0.86,
+    "fish": {
+      "id": "88872b3d83694d8490b55d75480205a0",
+      "speed": 1
+    },
+    "safeFish": {
+      "id": "4c6a6762e4ac4bdebdb4fa8525d054a2",
+      "speed": 1
+    }
+  },
+  "bed": "fight",
+  "target": {
+    "thin": 16,
+    "short": 22,
+    "full": 26
+  },
+  "beats": {
+    "thin": [
+      4,
+      5
+    ],
+    "short": [
+      4,
+      6
+    ],
+    "full": [
+      4,
+      7
+    ]
+  },
+  "words": {
+    "thin": 18,
+    "short": 22,
+    "full": 24
+  },
+  "lineMax": 8,
+  "captions": "none",
+  "look": {
+    "gap": 1.4,
+    "bedVol": 0.42
+  }
+}

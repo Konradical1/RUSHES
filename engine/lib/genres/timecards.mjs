@@ -3,7 +3,7 @@
 // (research: genre-timecards.md): a hand-painted tapa-tile ground in one hue family, flat single-ink capitals (Londrina Solid) that cut
 // in on a steel-guitar sting from the reel's own 78s and hold still while the ground pushes in slowly under them; one bubble wipe a reel;
 // the narrator's lines as plain cream subtitles; a warm grade.
-import { VOICED, threadOf } from '../looks.mjs';
+import { VOICED, threadOf, knobs } from '../looks.mjs';
 import { text, plate, createCanvas, seeded, IN, W, H, SAFE, FPS } from '../dress.mjs';
 import { clearOf, sentences } from '../text.mjs';
 
@@ -189,27 +189,11 @@ const GRADE = { saturation: 1.15, contrast: 1.06, brightness: 0.015, filter: 'co
 // centre so they stay put; drawn at twice the size so it moves in half-pixel steps.
 const push = dur => `scale=${W * 2}:${H * 2},zoompan=z='1+0.025*on/${Math.max(1, Math.round(dur * FPS))}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)*${(MID / H).toFixed(4)}':d=1:s=${W}x${H}:fps=${FPS}`;
 
+const k = knobs(import.meta.url); // the quick knobs, in timecards.json (the Studio edits them)
+
 export default {
   name: 'Time cards',
-  outline: `STYLE: TIME CARDS
-
-An old French narrator from an undersea cartoon watches one small effort like a rare fish: fond, grand, much too proud. Painted time cards he reads aloud say how long it took. The joke is his big voice on a small real thing.
-
-He speaks plain English with the accent written in lightly: "ze", "zis", "zey", "Ahh" to open a line, "magnifique" once at most. People are "our little friend" or "zis one". Each line is one or two short sentences in the present tense.
-
-The story is one effort over time: something someone practises, tries again or waits for, or something a chat says they will never manage. Every beat stays on it.
-- The hook is the payoff's wind-up. He says who is trying what, and leaves how it ends open.
-- If the effort starts hours before the payoff, a card goes back to that start with the real gap.
-- Each middle beat says plainly where the effort stands. A chat line that doubts it, he reads aloud gravely, word for word.
-- Between two attempts, a card gives the real gap.
-- The last card, right before the payoff, may be the one absurd card: it counts something the viewer has just seen repeated, in the effort's own unit.
-- On the payoff he says three to five words, marvels or gives up, and lets the clip play.
-
-Cards are card kind "time" with shots []: two to five words, no punctuation, and say reads them word for word, without the accent. As many as the variant says, never first or last or two in a row.
-
-The scene variant is the plain fallback, for a roll that is not one effort: one scene told plainly, one real gap card at most.
-
-From other rolls, never reuse: "Ahh. Our little friend wants to reach ze roof." "Six cold pizzas later"`,
+  outline: k.outline,
   subs: [
     { id: 'chapters', name: 'chapters', shape: 'One effort timed: the payoff\'s wind-up and who is trying what, a card back to where it starts, the attempts in time order with the real gaps on cards (two or three cards in all), at most one absurd card counted in the effort\'s own unit, then the payoff he marvels at or gives up on.' },
     // The plain fallback, written only when fits() says time is not this roll's story (or --sub asks for it), never by the day's rotation.
@@ -217,12 +201,12 @@ From other rolls, never reuse: "Ahh. Our little friend wants to reach ze roof." 
   ],
   fits,
   // At speed 0.9 the cartoon narrator says about 1.6 to 1.9 words a second (measured on his cached lines), so eight words is a 4 to 5 s beat.
-  target: { thin: 18, short: 24, full: 28 }, beats: { thin: [4, 5], short: [5, 7], full: [6, 8] },
-  words: { thin: 20, short: 28, full: 32 }, lineMax: 8,
+  target: k.target, beats: k.beats,
+  words: k.words, lineMax: k.lineMax,
   // Fish Audio: the cartoon narrator the owner chose, and a generic French-accented narrator for --safe-voices. Kokoro is the free stand-in,
   // slowed to about the real voice's pace so free renders time out like the real ones.
-  voice: { voice: 'bm_george', speed: 0.85, age: 1, fish: { id: '860d047f3cc5495da86326c86d04fafb', speed: 0.9 }, safeFish: { id: 'f94dea27d470451f964a7fdf722d6f86', speed: 0.95 } },
-  bed: 'timecards', captions: 'none', owner: true,
+  voice: k.voice,
+  bed: k.bed, captions: k.captions, owner: true,
   cards: { time: 'a painted time card he reads aloud: the real gap from the beat before (or back to where the effort starts); the one absurd card counts something seen repeated' }, cardMax: 3,
   sounds: {
     // The card stings are the last bars of two of the beds' own steel-guitar records (assets/sfx/timecards/CREDITS.md); they play whole,
@@ -237,7 +221,7 @@ From other rolls, never reuse: "Ahh. Our little friend wants to reach ze roof." 
   mix(tl) { for (const s of tl.shots) if (s.card?.kind === 'time') tl.music.push({ t0: s.t0, t1: s.t0 + s.dur, gain: 0.5, fade: 0.1 }); },
   look: {
     // gap 0.8: he starts 0.4 s after each cut and leaves 0.4 s after his last word, so a card he reads stays up its line plus 0.8 s.
-    ...VOICED, subtitles: null, lead: 0.08, gap: 0.8, outro: 2.6, still: 6, voVol: 2.4, bedVol: 0.32, clipVol: 0.2,
+    ...VOICED, subtitles: null, lead: 0.08, gap: k.look.gap, outro: 2.6, still: 6, voVol: 2.4, bedVol: k.look.bedVol, clipVol: 0.2,
     chat: { bg: [SEA, SEA], bubble: CREAM, color: INK, label: 'rgba(255,246,226,0.85)', size: 84 }, // a chat is drawn as cream bubbles under the sea
     cardUnder: null, // the sea and the painted cards are the ground, not the footage
     gradeOf: s => (s.kind !== 'card' ? GRADE : s.card?.kind === 'time' ? { filter: push(s.dur) } : null), // footage warm; a time card pushes in

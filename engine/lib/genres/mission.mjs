@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GlobalFonts } from '@napi-rs/canvas';
-import { VOICED, ASK, threadOf } from '../looks.mjs';
+import { VOICED, ASK, threadOf, knobs } from '../looks.mjs';
 import { text, panel, createCanvas, tint, W, SAFE, FPS } from '../dress.mjs';
 import { readTime, shareTime, reads, shown, saysOf, sentences } from '../text.mjs';
 
@@ -242,19 +242,11 @@ const kick = a => `gte(t,${a})*sin(2*PI*(50*(t-${a})+5*(1-exp(-30*(t-${a})))))*e
 const CHORD = [233.08, 293.66, 349.23, 440];
 const STAB = `aevalsrc='0.10*(${[...stab(0, 0.14, 6, CHORD), ...stab(0.2, 0.34, 6, CHORD), ...stab(0.42, 2.35, 1.6, [...CHORD, 523.25])].join('+')})+0.9*(${[0, 0.2, 0.42].map(kick).join('+')})+0.22*(2*random(0)-1)*gte(t,0.42)*exp(-2.2*(t-0.42))':s=48000,lowpass=f=3200,aecho=0.8:0.55:90|160:0.25|0.15,volume=5.5dB`;
 
+const k = knobs(import.meta.url); // the quick knobs, in mission.json (the Studio edits them)
+
 export default {
   name: 'Mission (open-world game job)',
-  outline: `STYLE: MISSION
-
-The roll is played as an open-world crime game from the PS2 days. Every line is the player's contact on the phone: an older man, tired and dry, giving orders he has given a hundred times. He calls the player "you" and never says who the player is. He talks about what you are doing, never about the picture: no shot, camera, clip, footage or frame. He talks in plain whole sentences, one or two short ones a line. The humour is his patience running out, never a joke about the picture.
-
-The job variant. Someone in the roll asked for something, dared it or doubted it, in a chat or out loud. That is the job, and the story is whether it got done. The hook is his call over the payoff clip's wind-up: he gives the job as an order and says who doubts it, without quoting them. When a chat set the job, it comes right after the call, a beat with no line; what happened before it is left out. Each other spine beat is a step on the way or a detour from it: his line says what you are doing there and ends on an order, which is also its label. The payoff shows how it went; his last line, two to five words, agrees with it.
-
-The roam variant is the plain fallback: no job, no mission name, no orders, no end screen. He calls to check in on the one thing you are doing in the payoff clip and says it plainly. His last line, two to four words, gives up, and the clip plays out after it.
-
-Effects, two at most: a punch on a face scored 4 or 5, and on WASTED a slowmo at the second it goes wrong.
-
-From other rolls, never reuse: "Somebody wrote that you won't lift the canoe. Lift the canoe." "That's a pizza. The canoe is outside."`,
+  outline: k.outline,
   label: `The game's own text. Job variant: on the hook, the mission's name, one to three words for what was asked ("Canoe Day"); on each step or detour, the order his line ends on, at most four words and 20 letters ("Lift the canoe."); on the payoff, exactly PASSED when it got done, WASTED only when the clip plainly shows it going harmlessly wrong, BUSTED only when someone plainly catches the player at it. A chat beat has "". Roam variant: "" on every beat.`,
   subs: [
     { id: 'job', name: 'job', shape: 'The call over the payoff clip\'s wind-up passes on what someone in the roll asked, dared or doubted; the chat that set it, on its own; one or two steps or detours, each line ending on an order; the payoff shows whether it got done.' },
@@ -263,12 +255,12 @@ From other rolls, never reuse: "Somebody wrote that you won't lift the canoe. Li
   ],
   fits,
   lint,
-  target: { thin: 20, short: 26, full: 30 }, beats: { thin: [3, 4], short: [4, 5], full: [4, 6] },
-  words: { thin: 16, short: 22, full: 26 }, lineMax: 9, you: true, // the contact talks to the player (decision 17)
+  target: k.target, beats: k.beats,
+  words: k.words, lineMax: k.lineMax, you: true, // the contact talks to the player (decision 17)
   // Fish "Frank" (Fish Official, an older New York voice) through a phone's band; "Beau" (Fish Official) for --safe-voices. Slowed: the
   // old voice ran 3.4 words a second against 1.8 to 2.6 (pacing notes).
-  voice: { voice: 'am_fenrir', speed: 0.8, age: 0.92, fish: { id: 'ec9989569fe64051a09963b104dedb7f', speed: 0.9 }, safeFish: { id: '732ea755bd9e446eb31dc79966b50428', speed: 0.9 }, filter: 'phone' },
-  bed: 'mission', captions: 'none', owner: true,
+  voice: k.voice,
+  bed: k.bed, captions: k.captions, owner: true,
   effects: ['punch', 'slowmo'], effectsMax: 2,
   sounds: {
     ring: { synth: RINGTONE, secs: 1.2, vol: 0.6 },
@@ -280,7 +272,7 @@ From other rolls, never reuse: "Somebody wrote that you won't lift the canoe. Li
   },
   dress,
   look: {
-    ...VOICED, subtitles: false, lead: LEAD, gap: 0.9, outro: 4, clipVol: 0.22, bedVol: 0.3, voVol: 2, fxVol: 1, still: 4,
+    ...VOICED, subtitles: false, lead: LEAD, gap: k.look.gap, outro: 4, clipVol: 0.22, bedVol: k.look.bedVol, voVol: 2, fxVol: 1, still: 4,
     labelRead: 'required', // an order too long to glance at is read before he talks
     chat: { font: 'Jost', weight: '600', bg: ['#15171c', '#0b0c10'], bubble: '#2b2e36', label: 'rgba(240,240,240,0.55)' },
     grade: { saturation: 1.05, contrast: 1.05 },

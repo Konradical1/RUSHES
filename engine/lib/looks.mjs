@@ -1,5 +1,11 @@
 // The looks the genre files share: caption and title text, the music-led and voiced timing, the caption voice of the music-led styles.
 // Kept apart from styles.mjs so a genre file can import them without importing the list of genres (that would be a cycle).
+import { readFileSync } from 'node:fs';
+
+// A genre's quick knobs (its outline, voice, track, sizes) sit beside it in lib/genres/<id>.json, so the Studio can edit them as data.
+// Read synchronously through a file URL: a genre is a module, and this works the same on the Mac and the Windows server.
+export const knobs = url => JSON.parse(readFileSync(new URL(url.replace(/\.mjs$/, '.json')), 'utf8'));
+
 // The on-screen caption voice of the two music-led styles.
 export const CAPTION_VOICE = `The words on screen are written by the person who owns the phone, captioning their own post for the group chat: calm, small, specific, lowercase.
 - Few captions, only on spine items, and fewer is better. The other clips play between them without words.

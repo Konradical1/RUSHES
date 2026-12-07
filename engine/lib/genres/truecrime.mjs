@@ -6,7 +6,7 @@
 // IBM Plex Sans Condensed 600 (the weights that draw). Sounds: a typewriter recording under each typed time, a camera shutter on a freeze,
 // and the boom (made by ffmpeg).
 import { fileURLToPath } from 'node:url';
-import { VOICED, threadOf } from '../looks.mjs';
+import { VOICED, threadOf, knobs } from '../looks.mjs';
 import { text, plate, panel, chatThread, stagger, W, H, FPS, SAFE } from '../dress.mjs';
 import { shareTime, clearOf, readTime, sentences, glanceable } from '../text.mjs';
 
@@ -120,35 +120,25 @@ function fits(usable) {
 const ARCHIVE = { saturation: 0.6, contrast: 1.06, brightness: -0.02, gamma: 0.97, vignette: 'PI/4.5', filter: 'colorbalance=rs=-0.03:bs=0.04:rm=-0.02:bm=0.03,noise=alls=6:allf=t' };
 const COLOUR = { saturation: 1.05, contrast: 1.05, filter: 'noise=alls=4:allf=t' };
 
+const k = knobs(import.meta.url); // the quick knobs, in truecrime.json (the Studio edits them)
+
 export default {
   name: 'True crime',
-  outline: `STYLE: TRUE CRIME
-
-A calm documentary narrator treats one small, harmless thing from this roll as a case, completely straight: unhurried, a little concerned, in whole plain sentences of six to ten words that follow from each other. The seriousness is the joke, so the thing stays small and true, and nobody did anything wrong.
-
-THE CASE is one question the payoff answers: whether someone can do what a chat, or something said aloud, doubts or claims. Every line is about it.
-1. The hook: the payoff clip well before the thing. One sentence with the day and the part of the day (the screen shows the minute) and what someone starts on, named plainly, its end left open.
-2. The case file: card {kind: "casefile", text: "Case file:" and the doubted thing in one to three words, in the doubt's own word}, say "", hold 2.
-3. The evidence: one or two spine items in time order that share that thing, activity or place. Each line opens with when, as a gap (that morning, the night before), and adds one fact the picture cannot show. A chat is quoted exactly, as what a friend wrote. Nothing comes between the doubt and the payoff. One freeze at most.
-4. The payoff, over its wind-up: "<gap> later, this was recorded." The gap is the real one from the doubt, in words. Then the clip plays unexplained.
-
-THE RECORD variant is the plain fallback: the same narrator, no card and no case, each line saying plainly what happens.
-
-From other rolls, never reuse: "Two days earlier, someone carried a ladder into the hall." "By morning, the box was open."`,
+  outline: k.outline,
   subs: [
     { id: 'case', name: 'case', shape: 'The hook on the payoff\'s wind-up with its day, the silent case file card, one or two pieces of evidence in time order, and the payoff line with the real gap from the doubt.' },
     // The plain fallback, written only when fits() says the roll is not a case (or --sub asks for it), never by the day's rotation.
     { id: 'record', name: 'record', fallback: true, shape: 'Not a case: no card. The hook on the payoff\'s wind-up says when and where, at most one earlier beat that belongs to it, then the payoff with one plain line about what happens.' },
   ],
   fits,
-  target: { thin: 18, short: 24, full: 28 }, beats: { thin: [3, 4], short: [4, 5], full: [5, 6] },
+  target: k.target, beats: k.beats,
   // The documentary voice measured 1.8 words a second at speed 0.8 (its commas pause long) and 1.93 to 2.08 at 0.92, under or at the foot
   // of pacing.md's 2.0 to 2.4; at 1.0 it measured 2.28 (K) and 2.09 (S), lines 1.86 to 2.41. Kokoro stands in at 0.7. 34 words are about
   // 16 s of voice: with the silent card, the chat read, the breaths and the clips playing on, a reel of 22 to 30 s.
-  words: { thin: 26, short: 34, full: 36 }, lineMax: 10,
+  words: k.words, lineMax: k.lineMax,
   // Fish Audio "documentary" (research rank 1: calm, serious, generic, low risk), and a plain narrator for --safe-voices.
-  voice: { voice: 'am_onyx', speed: 0.7, age: 1, fish: { id: '55fbd2288d934d68b789b7263f5929e6', speed: 1 }, safeFish: { id: 'bf4a01bacf1b43b188c2c13ebdc77166', speed: 0.92 } },
-  bed: 'truecrime', captions: 'none', owner: true,
+  voice: k.voice,
+  bed: k.bed, captions: k.captions, owner: true,
   effects: ['punch', 'freeze'], effectsMax: 2,
   cards: { casefile: 'the case file title, always the second beat and silent: "Case file:" and the doubted thing in one to three words.' },
   cardMax: 1,
@@ -165,7 +155,7 @@ From other rolls, never reuse: "Two days earlier, someone carried a ladder into 
   dress,
   look: {
     // lead and gap / 2 (0.6 s) leave room for the time super to type before the narrator speaks: cut, the minute, then the words.
-    ...VOICED, subtitles: null, lead: 0.65, gap: 1.2, voVol: 2.4, bedVol: 0.26, clipVol: 0.22, outro: 2.4, zoom: 0.06, still: 99, musicStop: true,
+    ...VOICED, subtitles: null, lead: 0.65, gap: k.look.gap, voVol: 2.4, bedVol: k.look.bedVol, clipVol: 0.22, outro: 2.4, zoom: 0.06, still: 99, musicStop: true,
     punch: { zoom: 0.12 }, freeze: { hold: 1, grey: true },
     // the renderer's message thread as a plain rebuilt message: grey bubbles over the footage before it, blurred and dark, no caption
     chat: { bg: ['#0E1013', '#0E1013'], bubble: '#2A2E35', color: PAPER, label: MUTED, ...SANS, size: 64, caption: '' }, // 64 is on the type scale

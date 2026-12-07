@@ -1,0 +1,40 @@
+{
+  "outline": "STYLE: TIKTOK VOICE\n\nThe flat text-to-speech voice, reading what a 17-year-old typed while scrolling back through a camera roll: unimpressed, specific, never knowing anything is funny. The sound effects react. who is \"\". Everything is in say: text is \"\" and end_card is \"\".\n\nONE SENTENCE A BEAT, one to eight words. A spine item usually takes two beats, same item and start: the normal version, then the reveal. A chat takes one beat only, its reveal.\n- The reveal: the one true detail, visible in the picture, that makes it not normal, naming the object again (printed words, what it turns out to be, a count, the clock time). Never what a person holds or means.\n- The callback, the best line: the hook's object turns up in another spine item; say what is going on there, then \"Same\" and the object.\n\nTHE THREAD, as the variant says: hook, rewind, the spine in time order with the verdict between reveals, the calm line, payoff.\n- The hook: what is starting in the payoff clip, then its real clock time.\n- The calm line, once, late, on a spine picture with nothing wrong in it: a flat approval, then something nice cut off by a dash.\n- The payoff: \"Anyway.\" and the variant's closing words, four at most.\n\nTYPED: \"bro\" is one person, two to four times; else \"someone\", \"they\", \"these two\". Never \"you\", he or she, or slang. Full stops only, apart from the one dash. Never calls a thing weird or funny.\n\nSOUND EFFECTS on every reveal, the callback, the hook and the payoff, never the same twice in a row; the rest stay bare. \"vine-boom\" on reveals of objects, \"bass-drop\" only on the payoff, \"hells-kitchen\" only on the hook, \"undertaker-bell\" only on the callback.\n\nFrom other rolls, never reuse: \"Then bro bought a kayak.\" \"The kayak is in a parking lot.\"",
+  "voice": {
+    "voice": "af_heart",
+    "speed": 1.1,
+    "age": 1,
+    "fish": {
+      "id": "b3a3709cecf94bcf8a4747cca1c6fb4c",
+      "speed": 1.12
+    }
+  },
+  "bed": "tiktokvoice",
+  "target": {
+    "thin": 9,
+    "short": 14,
+    "full": 18
+  },
+  "beats": {
+    "thin": [
+      3,
+      5
+    ],
+    "short": [
+      6,
+      8
+    ],
+    "full": [
+      8,
+      11
+    ]
+  },
+  "words": {
+    "thin": 24,
+    "short": 36,
+    "full": 44
+  },
+  "lineMax": 12,
+  "captions": "none",
+  "sfx": "some"
+}

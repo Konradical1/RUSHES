@@ -1,0 +1,46 @@
+{
+  "outline": "STYLE: REALITY SHOW\n\nAn upbeat teen-show \"previously on\": a bright announcer with a smile in his voice catches the viewer up on the week, like a friend who was there, in plain words. The hype is in the voice and the music, never in the words.\n\n- The hook: say exactly: \"Previously, on <Name>'s week...\" with the name THE OWNER gives (\"this week\" without one), and nothing else.\n- The recap: one or two beats from earlier in the week that lead to the last scene, in time order, one plain sentence each about what was done. Anything else goes in the montage or is left out. The first may open on its day; after that, how long after, or nothing: the show prints each scene's day and hour.\n- Follow the payoff's person or thing and call them the same way each time (\"the baker\", \"the canoe\"). When the notes cannot tell whether a clip shows them, stay with what is done.\n- A chat that doubts what the payoff shows is the drama: a card beat right before the payoff, card {kind: \"text\", text: the line copied exactly, in quotation marks}, shots []. Its say reads it all out: when and who, then the line in quotation marks.\n- The payoff: say exactly: \"But then...\" over the wind-up; the show's sting cuts in. Start about two and a half seconds before the moment, no effects. The clip is the answer and the reel's one joke.\n- One freeze at most, on a set-up face scored 3 or more.\n- The tonight variant, for a roll with nothing to turn on: \"Tonight\" in place of \"Previously\", no days, and in place of \"But then...\" a short plain line of what happens next.\n\nFrom other rolls, never reuse: \"The pizza went into the oven an hour early.\" \"Two hours later, the canoe was back on the roof of the car.\"",
+  "voice": {
+    "voice": "am_puck",
+    "speed": 1,
+    "fish": {
+      "id": "802e3bc2b27e49c2995d23ef70e6ac89",
+      "speed": 0.9
+    },
+    "safeFish": {
+      "id": "802e3bc2b27e49c2995d23ef70e6ac89",
+      "speed": 0.9
+    }
+  },
+  "bed": "reality",
+  "target": {
+    "thin": 18,
+    "short": 24,
+    "full": 30
+  },
+  "beats": {
+    "thin": [
+      3,
+      4
+    ],
+    "short": [
+      4,
+      5
+    ],
+    "full": [
+      4,
+      6
+    ]
+  },
+  "words": {
+    "thin": 16,
+    "short": 24,
+    "full": 28
+  },
+  "lineMax": 9,
+  "captions": "none",
+  "look": {
+    "gap": 0.45,
+    "bedVol": 0.24
+  }
+}

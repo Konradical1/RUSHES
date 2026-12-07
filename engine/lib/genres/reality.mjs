@@ -4,7 +4,7 @@
 // notification card the narrator reads out in full; "But then..." over the payoff's wind-up is cut off by the sting and the title again,
 // then the payoff plays clean. Flat slabs, one hard shadow, Lilita One for the show's own type. Our own drawing, nobody's real show.
 // Research: scratchpad genre-reality.md (concept, cards, sounds, punch list) and decisions.md (one story, reading time, one lead at a time).
-import { VOICED, threadOf } from '../looks.mjs';
+import { VOICED, threadOf, knobs } from '../looks.mjs';
 import { text, plate, panel, createCanvas, loadImage, W, H, SAFE, FPS, OUT } from '../dress.mjs';
 import { shareTime, clearOf, readTime, glanceable, sentences } from '../text.mjs';
 
@@ -14,7 +14,6 @@ const SUB_BOTTOM = 1236, MID = 760; // subtitles sit on the bottom of the area t
 const DAY = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
 const ANIMAL = /\b(?:dogs?|cats?|pupp(?:y|ies)|kittens?|birds?|horses?|rabbits?|hamsters?|pets?|animals?)\b/i;
 const GRADE = { saturation: 1.15, contrast: 1.04, brightness: 0.01, filter: 'colorbalance=rs=0.025:bs=-0.03:rm=0.025:gm=0.005:bm=-0.025:rh=0.015:bh=-0.015' };
-const ENERGETIC = '802e3bc2b27e49c2995d23ef70e6ac89'; // Fish "Energetic Male": a generic American promo voice (decision 16)
 
 // The day and hour an item was taken, the way the writer is told it (hourOf in ai.mjs: 9:51 pm is 10 PM): "MONDAY · 10 PM".
 function whenTag(taken) {
@@ -193,21 +192,11 @@ function fits(usable) {
   return why ? { ok: false, why, sub: 'tonight' } : { ok: true, why: `${cast.length} items with someone in them, over ${Math.round(span)} hours`, sub: 'previously' };
 }
 
+const k = knobs(import.meta.url); // the quick knobs, in reality.json (the Studio edits them)
+
 export default {
   name: 'Reality show',
-  outline: `STYLE: REALITY SHOW
-
-An upbeat teen-show "previously on": a bright announcer with a smile in his voice catches the viewer up on the week, like a friend who was there, in plain words. The hype is in the voice and the music, never in the words.
-
-- The hook: say exactly: "Previously, on <Name>'s week..." with the name THE OWNER gives ("this week" without one), and nothing else.
-- The recap: one or two beats from earlier in the week that lead to the last scene, in time order, one plain sentence each about what was done. Anything else goes in the montage or is left out. The first may open on its day; after that, how long after, or nothing: the show prints each scene's day and hour.
-- Follow the payoff's person or thing and call them the same way each time ("the baker", "the canoe"). When the notes cannot tell whether a clip shows them, stay with what is done.
-- A chat that doubts what the payoff shows is the drama: a card beat right before the payoff, card {kind: "text", text: the line copied exactly, in quotation marks}, shots []. Its say reads it all out: when and who, then the line in quotation marks.
-- The payoff: say exactly: "But then..." over the wind-up; the show's sting cuts in. Start about two and a half seconds before the moment, no effects. The clip is the answer and the reel's one joke.
-- One freeze at most, on a set-up face scored 3 or more.
-- The tonight variant, for a roll with nothing to turn on: "Tonight" in place of "Previously", no days, and in place of "But then..." a short plain line of what happens next.
-
-From other rolls, never reuse: "The pizza went into the oven an hour early." "Two hours later, the canoe was back on the roof of the car."`,
+  outline: k.outline,
   label: `The name strap, on the beat where the person (or animal) the story follows first appears: their plain role from what they do there ("the baker"), two words and sixteen letters at most, no joke. One in the reel at most, never on the hook, the payoff or a card; "" on every other beat. Never a name, a look, clothes, a face or a filter.`,
   subs: [
     { id: 'previously', name: 'previously', shape: 'Previously on over the cold open, one or two plain recap beats that lead to the last scene, in time order, a doubting chat as a text card, and "But then..." over the payoff, cut off by the sting.' },
@@ -215,11 +204,11 @@ From other rolls, never reuse: "The pizza went into the oven an hour early." "Tw
     { id: 'tonight', name: 'tonight', fallback: true, shape: 'For a roll with nothing to turn on: "Tonight, on <Name>\'s week..." over the cold open, at most one plain beat that leads into the payoff\'s scene, and the payoff with a short plain line of what happens next, cut off by the sting.' },
   ],
   fits,
-  target: { thin: 18, short: 24, full: 30 }, beats: { thin: [3, 4], short: [4, 5], full: [4, 6] }, // room to read: 30 to 40 s beats a rushed 20
-  words: { thin: 16, short: 24, full: 28 }, lineMax: 9,
+  target: k.target, beats: k.beats, // room to read: 30 to 40 s beats a rushed 20
+  words: k.words, lineMax: k.lineMax,
   // Fish "Energetic Male" at 0.9 (about 2.4 words a second; at 1.0 it measured 2.7). Without a Fish key the free local voice stands in.
-  voice: { voice: 'am_puck', speed: 1, fish: { id: ENERGETIC, speed: 0.9 }, safeFish: { id: ENERGETIC, speed: 0.9 } },
-  bed: 'reality', captions: 'none', owner: true, // may say "Previously, on Sam's week"
+  voice: k.voice, // Fish "Energetic Male" for both: a generic American promo voice (decision 16)
+  bed: k.bed, captions: k.captions, owner: true, // may say "Previously, on Sam's week"
   effects: ['freeze'], effectsMax: 1,
   cards: { text: 'a chat line (from said_in_chat) that doubts what the payoff shows, copied exactly inside quotation marks; the narrator reads all of it after a short lead-in. At most one.' }, cardMax: 1,
   drawCard: () => createCanvas(W, H), // see-through: the renderer lays the scene before it under it, blurred; dress adds the notification
@@ -232,7 +221,7 @@ From other rolls, never reuse: "The pizza went into the oven an hour early." "Tw
     ding: { synth: "aevalsrc='0.45*sin(2*PI*1318.5*t)*exp(-9*t)+0.4*gte(t,0.1)*sin(2*PI*1760*(t-0.1))*exp(-7*(t-0.1))':s=48000", secs: 0.7, vol: 0.55 },
   },
   look: {
-    ...VOICED, lead: 0.55, gap: 0.45, outro: 3, subtitles: false, clipVol: 0.16, bedVol: 0.24, bedFade: 0.03, // outro: the payoff plays on after the sting
+    ...VOICED, lead: 0.55, gap: k.look.gap, outro: 3, subtitles: false, clipVol: 0.16, bedVol: k.look.bedVol, bedFade: 0.03, // outro: the payoff plays on after the sting
     freeze: { hold: 0.7, grey: false },
     chat: { bg: [INK, INK], bubble: '#ffffff', color: INK, label: 'rgba(255,255,255,0.6)' }, // a chat shown as a thread instead of a card
     // warm and a little punchy, no vignette; the cold open blurred and dark under the title

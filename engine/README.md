@@ -111,7 +111,7 @@ Nothing sits still for long: a shot that is not the payoff and lasts more than `
 
 ## Genre files
 
-A genre is one file, `lib/genres/<id>.mjs`, whose default export is the style object, plus its id in the `GENRES` list in `lib/styles.mjs`. Several people can work on several genres at once without touching the same file. What a genre file may hold, besides the fields the old styles have (`name`, `outline`, `subs`, `target`, `beats`, `words` (the most narration words per roll size: `{ thin, short, full }`), `lineMax`, `voice`, `cast`, `bed`, `captions`, `sfx`, `you`, `swears`, `look`):
+A genre is one file, `lib/genres/<id>.mjs`, whose default export is the style object: `lib/styles.mjs` reads the folder, so adding a file adds a genre and deleting it removes it (its `ORDER` list only sets the order; a new id comes after, alphabetically). Its quick knobs sit beside it as plain data in `lib/genres/<id>.json`, which the .mjs reads with `knobs(import.meta.url)` from `lib/looks.mjs`: the outline when it is a plain string, `voice`, `bed`, `target`, `beats`, `words`, `lineMax`, `captions`, `sfx`, and the look's `gap` and `bedVol` where the genre sets them. The Studio (`studio/`) edits that file; anything computed stays in the .mjs. Several people can work on several genres at once without touching the same file. What a genre file may hold, besides the fields the old styles have (`name`, `outline`, `subs`, `target`, `beats`, `words` (the most narration words per roll size: `{ thin, short, full }`), `lineMax`, `voice`, `cast`, `bed`, `captions`, `sfx`, `you`, `swears`, `look`):
 
 | Field | What it does |
 |---|---|

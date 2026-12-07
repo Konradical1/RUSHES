@@ -1,0 +1,24 @@
+{
+  "outline": "STYLE: ONE LINE\n\nClips cut to music with almost no words. No voice: say is always \"\" and who is \"\".\n\n- The hook beat carries the only sentence in the reel: a flat header that undersells what is coming, lowercase, true to how long this roll covers (a night, two days, a month). hold 1.5.\n- Every other beat has text \"\", except the payoff, whose caption is at most three words: the time it happened (\"1 am\") or the flattest possible fact.\n- More shots than other styles, kept short and uneven. The payoff holds 4.\n- end_card is \"\".\n\nFrom other rolls, never reuse: \"a quiet sunday\", \"nothing happened in march\".",
+  "bed": "oneline",
+  "target": {
+    "thin": 9,
+    "short": 13,
+    "full": 20
+  },
+  "beats": {
+    "thin": [
+      2,
+      3
+    ],
+    "short": [
+      5,
+      7
+    ],
+    "full": [
+      9,
+      12
+    ]
+  },
+  "captions": "ends"
+}

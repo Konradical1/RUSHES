@@ -29,17 +29,19 @@ export function planPace(plan, usable, { silent = false, maxBeats = 0, spineMax 
     if (b.say && b.role !== 'montage' && (b.shots ?? []).length > fit) out.push(`${where(i)}: ${b.shots.length} shots under a line spoken in about ${est.toFixed(1)} s. Each shot needs 1.6 s: list ${fit}`);
     if (i && i < beats.length - 1 && b.role && !['setup', 'turn', 'montage'].includes(b.role)) out.push(`${where(i)}: is a ${b.role} in the middle of the reel. A middle beat is a setup, a turn or the montage; if it is none, cut it`);
   });
-  // P8 lines in a row over one still: a photo that sits while the voice talks on is a slideshow (one photo stayed under four lines for 10 s,
-  // 2026-12-07). Two short lines on one picture (a set-up and its reveal) fit. A chat is drawn as a
-  // thread and timed for reading, so it is left out. A roll with no clip left out of the plan has no other picture to give, so it is let be.
+  // P8 lines in a row over one picture: a photo that sits while the voice talks on is a slideshow (one photo stayed under four lines for
+  // 10 s, 2026-12-07), and a short clip under more talk than it has footage jumps back and repeats itself (five lines over a 6 s clip).
+  // Short lines on one picture (a set-up, its reveal and a verdict) fit: a still holds about 7 s of them, a clip its length and 2 s. A chat
+  // is drawn as a thread and timed for reading, so it is left out. A roll with no clip left out of the plan has no other picture to give.
   const spare = usable.some(u => u.kind === 'video' && !beats.some(b => b.shots?.some(s => s.item === u.id)));
-  const stillOf = b => { const x = b?.say && b.shots?.length === 1 && usable.find(u => u.id === b.shots[0].item); return x && x.kind !== 'video' && !x.desc?.said_in_chat?.length ? x : null; };
+  const oneOf = b => { const x = b?.say && b.shots?.length === 1 && usable.find(u => u.id === b.shots[0].item); return x && !x.desc?.said_in_chat?.length ? x : null; };
   for (let i = 0; spare && i < beats.length; i++) {
-    const x = stillOf(beats[i]);
+    const x = oneOf(beats[i]);
     if (!x) continue;
     let j = i, est = 0;
-    while (j < beats.length && stillOf(beats[j])?.id === x.id) est += 0.6 + words(beats[j++].say) / WPS;
-    if (j - i > 1 && est > 6) out.push(`${where(i)} to ${where(j - 1)}: ${j - i} lines of about ${est.toFixed(1)} s over the still ${x.id}. A still holds about 5 s: give a line a clip of its own, or cut one`);
+    while (j < beats.length && oneOf(beats[j])?.id === x.id) est += 0.6 + words(beats[j++].say) / WPS;
+    const clip = x.kind === 'video', most = clip ? Math.max(7, x.dur + 2) : 7;
+    if (j - i > 1 && est > most) out.push(`${where(i)} to ${where(j - 1)}: ${j - i} lines of about ${est.toFixed(1)} s over the ${clip ? `clip ${x.id}, which has ${x.dur.toFixed(1)} s` : `still ${x.id}`}. Give a line another spine item, or cut one`);
     i = j - 1;
   }
   // P6 the beat before the payoff plays the payoff's clip, which the timeline rolls into the payoff, but the payoff starts too early in

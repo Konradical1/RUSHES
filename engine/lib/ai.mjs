@@ -1264,7 +1264,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     if (sid != null) {
       // P8 (lines in a row over one still) is left to the reel's report here: the layout gives a still a second line only when the roll is
       // short of clips. ponytail: the writer fixes it, the skeleton does not.
-      const t0 = Date.now(), stuck = list => triggers(list).filter(x => !/over the still/.test(x) && (hard([x]) || !WORDING.test(x) || /: has no spoken line/.test(x)));
+      const t0 = Date.now(), stuck = list => triggers(list).filter(x => !/over the (?:still|clip) /.test(x) && (hard([x]) || !WORDING.test(x) || /: has no spoken line/.test(x)));
       path = { used: 'writer', why: hasLayout(sid) ? null : `no layout for ${sid || 'this style'}`, ms: null, notes: [], lines: null };
       if (hasLayout(sid)) try {
         const call = (kind, text, schema, max_tokens, signal = null) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, plain: true, content: [...pictures, brief1, { type: 'text', text }], schema, effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens, signal, send: via(kind) });

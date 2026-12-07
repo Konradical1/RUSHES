@@ -1567,8 +1567,8 @@ const ingestCache = (async () => {
     assert.equal(plan.beats.length, sk.beats.length, 'repair keeps every beat of the layout');
     // P8 (lines in a row over one still) is the writer's to fix: a layout short of clips gives a still its second line, and story() sends
     // that to the writer like a beat short. ponytail: counted, not prevented, in the layout.
-    stillRuns += breaks.some(x => /over the still/.test(x));
-    breaks = breaks.filter(x => !/over the still/.test(x));
+    stillRuns += breaks.some(x => /over the (?:still|clip) /.test(x));
+    breaks = breaks.filter(x => !/over the (?:still|clip) /.test(x));
     assert.deepEqual(triggers(breaks).filter(x => !/^the plan has \d+ beats/.test(x)), [], `${id}, ${size} items: ${breaks.join(' | ')}`);
     if (breaks.length) { assert.ok(sk.notes.some(x => /too few moments/.test(x)), sk.notes.join('; ')); shortN++; shortOf[id] = (shortOf[id] ?? 0) + 1; short ??= { usable, id }; }
     cases++; montage += sk.beats.some(x => x.kind === 'montage');
@@ -1698,9 +1698,10 @@ const ingestCache = (async () => {
   const one = say => lint({ title: 'T', end_card: '', beats: [{ say, text: '', shots: [{ item: 'c02', start: 0 }] }] }, [after], {}).filter(x => /every digit/.test(x)).length;
   assert.deepEqual([one('A screen said 101,377 minutes.'), one('A screen said "101377".'), one('Twelve thousand, or 12,000.'), one('Back in 2019.')], [1, 1, 0, 0]);
   const still = { id: 'p1', kind: 'photo', desc: {} }, b = (say, item) => ({ say, role: 'setup', shots: [{ item, start: 0 }] });
-  const p8 = beats => planPace({ beats }, [still, song, after, { ...after, id: 'c03' }], {}).filter(x => /over the still/.test(x)).length;
+  const p8 = beats => planPace({ beats }, [still, song, after, { ...after, id: 'c03' }], {}).filter(x => /over the (?:still|clip) /.test(x)).length;
   const long = 'one two three four five six seven eight nine';
-  assert.deepEqual([p8([b('hi', 'c01'), b(long, 'p1'), b(long, 'p1'), b('end', 'c02')]), p8([b('hi', 'c01'), b('A selfie.', 'p1'), b('Not it.', 'p1'), b('end', 'c02')])], [1, 0]);
+  assert.deepEqual([p8([b('hi', 'c01'), b(long, 'p1'), b(long, 'p1'), b('end', 'c02')]), p8([b('hi', 'c01'), b('A selfie.', 'p1'), b('Not it.', 'p1'), b('end', 'c02')]),
+    p8([b('hi', 'p1'), b(long, 'c01'), b(long, 'c01'), b(long, 'c01'), b('end', 'c02')]), p8([b('hi', 'p1'), b(long, 'c01'), b('Not it.', 'c01'), b('end', 'c02')])], [1, 0, 1, 0]);
 }
 
 await ingestCache;

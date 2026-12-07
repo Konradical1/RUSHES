@@ -343,6 +343,15 @@ const report = {
 };
 await writeFile(out.replace(/\.mp4$/, '.json'), JSON.stringify(report, null, 2));
 await writeFile(out.replace(/\.mp4$/, '.plan.json'), JSON.stringify({ ...plan, items: Object.fromEntries(items.map(i => [i.id, i.hash])) }, null, 2)); // render it again with --plan
+// RUSHES_TIMELINE=1 (the Studio): what was placed where, in seconds, for its SharedCut copy of the reel (studio/sharedcut.mjs). Off by
+// default: the worker takes the first <job>-*.json that is not .plan.json as the report. Paths are this machine's; files stay in work/.
+if (process.env.RUSHES_TIMELINE === '1') await writeFile(out.replace(/\.mp4$/, '.timeline.json'), JSON.stringify({
+  total: tl.total, music: bed ? { file: bed.file, vol: style.look.bedVol ?? null } : null, rules: tl.music,
+  shots: tl.shots.map(s => ({ b: s.b, kind: s.kind, item: s.item, src: s.src ?? null, t0: s.t0, dur: s.dur, start: s.start ?? 0, vol: s.vol ?? null, card: s.card ? { kind: s.card.kind, text: s.card.text ?? '' } : null, effects: s.effects ?? [] })),
+  vos: tl.vos.map(v => ({ b: v.b, who: v.who, text: v.text, file: v.file, t0: v.t0, dur: v.dur })),
+  fx: tl.fx.map(e => ({ name: e.name, file: e.file ?? null, t: e.t, vol: e.vol ?? 1 })),
+  texts: tl.texts.map(x => ({ role: x.role, text: x.text, t0: x.t0, t1: x.t1, who: x.who ?? '' })),
+}, null, 2));
 
 console.log(`\nRUSHES  ${style.name} / ${plan.sub}  "${plan.title}"  ${tl.total.toFixed(1)} s`);
 console.log(`premise: ${plan.premise}`);

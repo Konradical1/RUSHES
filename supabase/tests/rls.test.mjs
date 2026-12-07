@@ -425,3 +425,245 @@ test('open_job, sign_item, seal_job: one item at a time, held to its kind, its c
   assert.equal((await q(me, 'select seal_job($1) as s', [empty.id]))[0].s, 'canceled');
   assert.equal((await sql('select status from jobs where id = $1', [empty.id]))[0].status, 'canceled');
 });
+
+// The day inbox (20261205000001_inbox.sql). These tests run in order and share one person.
+const ib = {};
+const hex = (c) => c.repeat(32);
+const setting = (key, value) => sql('update settings set value = $2::jsonb where key = $1', [key, JSON.stringify(value)]);
+const spent = async () => Number((await sql('select private.spent_today() as s'))[0].s);
+const inboxSign = (k, kind = 'video', ext = 'mov', bytes = 1000, at = new Date().toISOString(), who = ib.me) =>
+  q(who, 'select * from inbox_sign($1, $2, $3, $4, $5)', [k, kind, ext, bytes, at]).then((r) => r[0]);
+const bind = (id, k, kind = 'photo', ext = 'heic', at = new Date().toISOString(), who = ib.me) =>
+  q(who, 'select * from inbox_bind($1, $2, $3, $4, $5)', [id, k, kind, ext, at]).then((r) => r[0]);
+const mark = (id, status, bytes = null, usd = null) =>
+  q('service', 'select inbox_mark($1, $2, $3, $4) as s', [id, status, bytes, usd]).then((r) => r[0].s);
+const daysAgo = (d) => new Date(Date.now() - d * 864e5).toISOString();
+
+test('inbox: off as shipped; then held to both yeses, kind, size, day, the day\'s count and the cap; nobody touches another\'s rows', async () => {
+  const app = ['public.inbox_sign(text,text,text,bigint,timestamp with time zone)', 'public.inbox_slots()',
+    'public.inbox_bind(uuid,text,text,text,timestamp with time zone)', 'public.inbox_drop(uuid[])', 'public.inbox_note_now()',
+    'public.use_inbox(uuid,jsonb)'];
+  const worker = ['public.inbox_todo(integer)', 'public.inbox_mark(uuid,text,bigint,numeric)', 'public.inbox_trash(integer)',
+    'public.inbox_gone(uuid[])'];
+  for (const fn of [...app, ...worker]) {
+    const [g] = await sql(`select has_function_privilege('anon', $1, 'execute') as anon,
+                                  has_function_privilege('authenticated', $1, 'execute') as app,
+                                  has_function_privilege('service_role', $1, 'execute') as worker`, [fn]);
+    assert.deepEqual(g, { anon: false, app: app.includes(fn), worker: worker.includes(fn) }, fn);
+  }
+  // With nothing in the inbox the cap's sum is the one create_job had inline.
+  const [{ old }] = await sql(`select coalesce(sum(coalesce(usd, 0) + case when status in ('uploading', 'queued', 'running')
+      then jsonb_array_length(items) * 0.02 + 0.06 else 0 end), 0) as old from jobs
+      where status in ('uploading', 'queued', 'running', 'done', 'failed') and created_at >= date_trunc('day', now(), 'UTC')`);
+  assert.equal(await spent(), Number(old));
+
+  ib.me = crypto.randomUUID();
+  await sql('insert into auth.users (id) values ($1)', [ib.me]);
+  await q(ib.me, `select create_profile('inbox.one', '2000-01-01', 'America/Los_Angeles')`);
+  await sql('update profile_private set ai_consent_at = now() where id = $1', [ib.me]);
+
+  // Shipped with inbox_per_day 0: every app call refuses, so a job can never point at the inbox.
+  assert.equal((await sql(`select value from settings where key = 'inbox_per_day'`))[0].value, 0);
+  for (const call of ['select inbox_slots()', 'select inbox_note_now()', `select use_inbox(gen_random_uuid(), '[]')`]) {
+    await assert.rejects(q(ib.me, call), /inbox_off/, call);
+  }
+  await assert.rejects(inboxSign(hex('a')), /inbox_off/);
+  await assert.rejects(bind(crypto.randomUUID(), hex('a')), /inbox_off/);
+
+  await setting('inbox_per_day', 3);
+  await assert.rejects(inboxSign(hex('a')), /no_prepare/);
+  await q(ib.me, 'update profile_private set prepare_at = now() where id = auth.uid()'); // the app's own column grant
+  await assert.rejects(inboxSign(hex('a'), 'photo', 'mov'), /bad_item/); // a clip's extension on a photo
+  await assert.rejects(inboxSign(hex('a'), 'gif', 'gif'), /bad_item/);
+  await assert.rejects(inboxSign('not-a-key'), /bad_item/);
+  await assert.rejects(inboxSign(hex('a'), 'video', 'mov', 0), /bad_item/);
+  await assert.rejects(inboxSign(hex('a'), 'video', 'mov', 150 * 1024 * 1024 + 1), /too_big/);
+  await assert.rejects(inboxSign(hex('a'), 'video', 'mov', 1000, daysAgo(2)), /bad_day/);
+  await assert.rejects(inboxSign(hex('a'), 'video', 'mov', 1000, daysAgo(-2)), /bad_day/);
+
+  const spent0 = await spent();
+  const at = new Date().toISOString();
+  ib.a = await inboxSign(hex('a'), 'video', 'mov', 1000, at);
+  assert.equal(ib.a.status, 'signed');
+  assert.equal((await inboxSign(hex('a'), 'video', 'mov', 1000, at)).id, ib.a.id); // its link ran out: the same row
+  ib.a = await inboxSign(hex('a'), 'video', 'mp4', 2000, at); // exported again, another size
+  assert.deepEqual([ib.a.ext, Number(ib.a.bytes)], ['mp4', 2000]);
+  await assert.rejects(inboxSign(hex('a'), 'photo', 'jpg', 1000, at), /signed/); // never another item
+  ib.b = await inboxSign(hex('b'), 'photo', 'heic', 500);
+  ib.c = await inboxSign(hex('c'));
+  await assert.rejects(inboxSign(hex('d')), /inbox_full/); // 3 a day
+  await setting('inbox_per_day', 24);
+  await setting('daily_usd_cap', 0.01);
+  await assert.rejects(inboxSign(hex('d')), /daily_cap/);
+  await setting('daily_usd_cap', 7);
+  assert.equal(+(await spent() - spent0).toFixed(4), 0.06); // three items at est_usd_per_item till their notes are written
+
+  // Others see none of it, and nobody writes the table but through the functions.
+  await sql('update profile_private set ai_consent_at = now(), prepare_at = now() where id = $1', [U.b]);
+  assert.equal(await count('b', 'select 1 from inbox'), 0);
+  assert.equal((await q(ib.me, 'select 1 from inbox')).length, 3);
+  for (const write of [`insert into inbox (user_id, until) values (auth.uid(), now())`, `update inbox set status = 'noted'`, 'delete from inbox']) {
+    await assert.rejects(q(ib.me, write), /permission denied/, write);
+  }
+  assert.equal((await q(U.b, 'select inbox_drop($1) as n', [[ib.a.id]]))[0].n, 0);
+  assert.equal((await q(U.b, 'select inbox_drop(null) as n'))[0].n, 0);
+  assert.equal((await sql('select status from inbox where id = $1', [ib.a.id]))[0].status, 'signed');
+});
+
+test('inbox slots: blind 7-day rows up to inbox_slots, each bound to an item later or left to run out', async () => {
+  ib.slots = await q(ib.me, 'select * from inbox_slots()');
+  assert.equal(ib.slots.length, 40);
+  assert.ok(ib.slots.every((s) => s.kind === null && s.status === 'signed' && Math.abs(new Date(s.until) - Date.now() - 7 * 864e5) < 60e3));
+  assert.equal((await q(ib.me, 'select * from inbox_slots()')).length, 0); // full
+
+  const [s1, s2] = ib.slots;
+  await assert.rejects(bind(s1.id, hex('e'), 'photo', 'mov'), /bad_item/);
+  await assert.rejects(bind(s1.id, hex('e'), 'photo', 'heic', daysAgo(2)), /bad_day/);
+  await assert.rejects(bind(s1.id, hex('e'), 'photo', 'heic', undefined, U.b), /not_found/); // someone else's slot
+  ib.e = await bind(s1.id, hex('e'));
+  assert.deepEqual([ib.e.id, ib.e.kind, ib.e.status, ib.e.bytes], [s1.id, 'photo', 'signed', null]);
+  assert.equal((await bind(s1.id, hex('e'))).id, s1.id); // again: its reply was lost
+  await assert.rejects(bind(s1.id, hex('f')), /signed/); // a slot holds one item
+  await assert.rejects(bind(s2.id, hex('a')), /signed/); // a came from the app and is in the inbox already
+  await setting('inbox_per_day', 4); // bound, it counts toward its day: a, b, c and e
+  await assert.rejects(bind(s2.id, hex('f')), /inbox_full/);
+  await setting('inbox_per_day', 24);
+  ib.f = await bind(s2.id, hex('f'), 'video', 'mov');
+  assert.equal((await q(ib.me, 'select * from inbox_slots()')).length, 2); // the two bound ones are slots no longer
+});
+
+test('inbox: the worker checks items in and notes them; at the tap a job points at the ones the server holds; then they go', async () => {
+  const { me, a, b, c, e, f } = ib;
+  await assert.rejects(q(me, 'select * from inbox_todo()'), /permission denied/);
+  const todo = await q('service', 'select * from inbox_todo()');
+  assert.deepEqual(todo.map((t) => t.id).sort(), [a.id, b.id, c.id, e.id, f.id].sort()); // bound ones only, no blank slot
+  assert.ok(todo.every((t) => t.key === `raw/${me}/inbox/${t.id}` && t.status === 'signed' && t.wanted_at === null));
+
+  const CEIL = 150 * 1024 * 1024;
+  assert.equal(await mark(a.id, 'stored', 2000), 'stored');
+  assert.equal(await mark(b.id, 'stored', 499), 'failed'); // not the size signed
+  assert.equal(await mark(e.id, 'stored', CEIL), 'stored'); // a slot's size is what R2 holds
+  assert.equal(await mark(f.id, 'stored', CEIL + 1), 'failed'); // a blind link takes any size: over 150 MB is never used
+  await assert.rejects(mark(a.id, 'gone'), /bad_status/);
+  const before = await spent();
+  assert.equal(await mark(a.id, 'noted', null, 0.03), 'noted');
+  assert.equal(await mark(a.id, 'stored', 2000), 'noted'); // a step that does not follow moves nothing
+  assert.equal(+(await spent() - before).toFixed(4), 0.01); // the 2 cent estimate gives way to the 3 cents it cost
+
+  assert.equal((await q(me, 'select inbox_note_now() as n'))[0].n, 2); // c to come, e to note
+  assert.ok((await q('service', 'select * from inbox_todo()')).every((t) => t.wanted_at !== null));
+  await q(me, 'update profile_private set prepare_at = null where id = auth.uid()');
+  assert.deepEqual(await q('service', 'select * from inbox_todo()'), []); // the yes taken back: nothing more is done
+  await q(me, 'update profile_private set prepare_at = now() where id = auth.uid()');
+
+  // The tap: 1 and 2 point at a and e, which the server holds. b failed, c never came, a is no photo, n 13 is not
+  // declared and the last ref names nothing; those upload as before.
+  const now = new Date().toISOString();
+  const plan = Array.from({ length: 12 }, (_, i) => {
+    const photo = [2, 3, 5].includes(i + 1);
+    return { n: i + 1, ext: photo ? 'jpg' : 'mov', kind: photo ? 'photo' : 'video', taken_at: now, bytes: CEIL };
+  });
+  const [j] = await q(me, `select * from open_job(private.today(auth.uid()), 'daily', 'auto', $1::jsonb)`, [JSON.stringify(plan)]);
+  const use = (refs, who = me, id = j.id) => q(who, 'select use_inbox($1, $2::jsonb) as d', [id, JSON.stringify(refs)]).then((r) => r[0].d);
+  await assert.rejects(use([], U.b), /not_uploading/); // someone else's job
+  const refs = [{ n: 1, inbox: a.id }, { n: 2, inbox: e.id }, { n: 3, inbox: b.id }, { n: 4, inbox: c.id }, { n: 5, inbox: a.id },
+    { n: 13, inbox: a.id }, { n: 6, inbox: crypto.randomUUID() }];
+  assert.deepEqual(await use(refs), [1, 2]);
+  assert.deepEqual(await use([{ n: 1, inbox: a.id }]), [1]); // again: its reply was lost
+  const [theirs] = await q(U.b, `select * from open_job(private.today(auth.uid()), 'daily', 'auto', $1::jsonb)`, [JSON.stringify(plan.slice(0, 1))]);
+  assert.deepEqual(await use([{ n: 1, inbox: a.id }], U.b, theirs.id), []); // not theirs
+  await sql(`update jobs set status = 'canceled' where id = $1`, [theirs.id]);
+  const [row] = await sql('select items, signed from jobs where id = $1', [j.id]);
+  assert.deepEqual(row.signed, [1, 2]);
+  assert.deepEqual(row.items[0], { n: 1, kind: 'video', ext: 'mp4', bytes: 2000, taken_at: row.items[0].taken_at, inbox: a.id });
+  assert.equal(new Date(row.items[0].taken_at).getTime(), new Date(a.taken_at).getTime()); // the inbox row's time, which its notes are filed by
+  assert.deepEqual([row.items[1].inbox, row.items[1].ext, row.items[1].bytes], [e.id, 'heic', CEIL]);
+  assert.equal(row.items[2].inbox, undefined);
+
+  // sign_item's 1.5 GB counts the inbox items: 2000 bytes and 150 MB in, eight clips at the ceiling fit, a ninth does not.
+  for (const n of [4, 6, 7, 8, 9, 10, 11, 12]) await q(me, 'select sign_item($1, $2, $3, $4)', [j.id, n, 'mov', CEIL]);
+  await assert.rejects(q(me, 'select sign_item($1, 3, $2, $3)', [j.id, 'jpg', CEIL]), /job_too_big/);
+  assert.equal((await q(me, 'select seal_job($1) as s', [j.id]))[0].s, 'queued');
+  const [sealed] = await sql('select items from jobs where id = $1', [j.id]);
+  assert.deepEqual(sealed.items.map((it) => [it.n, it.inbox ?? null]),
+    [[1, a.id], [2, e.id], [4, null], [6, null], [7, null], [8, null], [9, null], [10, null], [11, null], [12, null]]);
+
+  // The kill switch: back at 0, the worker's list is empty too, so nothing more is spent.
+  await setting('inbox_per_day', 0);
+  assert.deepEqual(await q('service', 'select * from inbox_todo()'), []);
+  await setting('inbox_per_day', 24);
+
+  // A signed item whose link ran out over an hour ago never came: failed, and uploaded at the tap as usual.
+  const g = await inboxSign(hex('9'));
+  await sql(`update inbox set until = now() - interval '61 minutes' where id = $1`, [g.id]);
+  assert.ok(!(await q('service', 'select id from inbox_todo()')).some((t) => t.id === g.id));
+  assert.equal((await sql('select status from inbox where id = $1', [g.id]))[0].status, 'failed');
+
+  // What goes: dropped items, items past the end of their day plus 3 hours, slots never bound whose link ran out. e is
+  // dropped but the queued job still reads it, so it stays.
+  assert.equal((await q(me, 'select inbox_drop($1) as n', [[e.id, b.id]]))[0].n, 2);
+  await sql('update inbox set day = day - 2 where id = $1', [c.id]);
+  await sql(`update inbox set until = now() - interval '1 minute' where id = $1`, [ib.slots[5].id]);
+  const trash = await q('service', 'select * from inbox_trash()');
+  assert.deepEqual(trash.map((t) => t.id).sort(), [b.id, c.id, ib.slots[5].id].sort());
+  assert.ok(trash.every((t) => t.key === `raw/${me}/inbox/${t.id}`));
+  assert.equal((await sql('select status from inbox where id = $1', [c.id]))[0].status, 'dropped'); // use_inbox takes it no more
+  await assert.rejects(inboxSign(hex('c')), /dropped/); // nor is it sent again; the tap uploads it
+  await assert.rejects(inboxSign(hex('9')), /failed/);
+  assert.equal((await q('service', 'select inbox_gone($1) as n', [trash.map((t) => t.id)]))[0].n, 3);
+  assert.deepEqual(await q('service', 'select * from inbox_trash()'), []);
+  // The rows stay till 3 days after their link ran out, so what their notes cost still counts and a drop frees no count; then they go.
+  assert.equal((await sql('select count(*)::int as n from inbox where gone_at is not null'))[0].n, 3);
+  await sql(`update inbox set until = until - interval '4 days' where gone_at is not null`);
+  await q('service', 'select inbox_gone($1)', [[]]);
+  assert.equal((await sql('select count(*)::int as n from inbox where gone_at is not null'))[0].n, 0);
+  // A job queued a day ago still waits for a worker (the Dell was off): it keeps e. One still uploading a day on was
+  // abandoned by the app: it holds e no longer.
+  await sql(`update jobs set created_at = now() - interval '25 hours' where id = $1`, [j.id]);
+  await sql(`update inbox set used_at = used_at - interval '61 minutes' where id = $1`, [e.id]); // only the job holds e here
+  assert.deepEqual(await q('service', 'select id from inbox_trash()'), []);
+  await sql(`update jobs set status = 'uploading' where id = $1`, [j.id]);
+  // use_inbox took e within the hour, so it stays even where the job is not seen (as by a trash statement whose snapshot
+  // came before the job's commit); an hour on it goes.
+  await sql(`update inbox set used_at = used_at + interval '61 minutes' where id = $1`, [e.id]); // use_inbox's own time again
+  assert.deepEqual(await q('service', 'select id from inbox_trash()'), []);
+  await sql(`update inbox set used_at = used_at - interval '61 minutes' where id = $1`, [e.id]);
+  assert.deepEqual((await q('service', 'select id from inbox_trash()')).map((t) => t.id), [e.id]);
+});
+
+test('inbox: a drop gives back neither the day\'s count nor slots, till the rows go 3 days after their links ran out', async () => {
+  const me = crypto.randomUUID();
+  await sql('insert into auth.users (id) values ($1)', [me]);
+  await q(me, `select create_profile('inbox.two', '2000-01-01', 'America/Los_Angeles')`);
+  await sql('update profile_private set ai_consent_at = now(), prepare_at = now() where id = $1', [me]);
+  const mine = async () => (await sql('select count(*)::int as n from inbox where user_id = $1', [me]))[0].n;
+  await setting('inbox_per_day', 2);
+  await inboxSign(hex('1'), 'video', 'mov', 1000, undefined, me);
+  await inboxSign(hex('2'), 'video', 'mov', 1000, undefined, me);
+  assert.equal((await q(me, 'select * from inbox_slots()')).length, 40);
+  assert.equal((await q(me, 'select inbox_drop(null) as n'))[0].n, 42);
+  await assert.rejects(inboxSign(hex('3'), 'video', 'mov', 1000, undefined, me), /inbox_full/);
+  assert.equal((await q(me, 'select * from inbox_slots()')).length, 0); // the dropped slots' links still work
+  // Deleted from R2, the rows stay past the end of their UTC day.
+  const trash = await q('service', 'select id from inbox_trash(1000)');
+  await q('service', 'select inbox_gone($1)', [trash.map((t) => t.id)]);
+  await sql(`update inbox set bound_at = bound_at - interval '1 day', created_at = created_at - interval '1 day' where user_id = $1`, [me]);
+  await q('service', 'select inbox_gone($1)', [[]]);
+  assert.equal(await mine(), 42);
+  await assert.rejects(inboxSign(hex('3'), 'video', 'mov', 1000, undefined, me), /inbox_full/);
+  assert.equal((await q(me, 'select * from inbox_slots()')).length, 0);
+  // 3 days after their links ran out they go.
+  await sql(`update inbox set until = now() - interval '3 days 1 minute' where user_id = $1`, [me]);
+  await q('service', 'select inbox_gone($1)', [[]]);
+  assert.equal(await mine(), 0);
+  await setting('inbox_per_day', 24);
+});
+
+test('inbox: what notes cost counts toward the UTC day it was spent, not the day the item came', async () => {
+  const it = await inboxSign(hex('8'));
+  await sql(`update inbox set bound_at = date_trunc('day', now(), 'UTC') - interval '1 minute' where id = $1`, [it.id]); // came 23:59 UTC
+  const before = await spent(); // its estimate went to yesterday
+  assert.equal(await mark(it.id, 'stored', 1000), 'stored');
+  assert.equal(await mark(it.id, 'noted', null, 0.5), 'noted'); // the round ran after midnight
+  assert.equal(+(await spent() - before).toFixed(4), 0.5);
+});

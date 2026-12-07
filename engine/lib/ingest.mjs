@@ -2,7 +2,7 @@
 // Scan a camera-roll folder, read metadata, and grab small frames for the AI to look at.
 // Nothing here talks to the network. GPS coordinates never leave this file: they are
 // turned into vague labels ("place A", "place B, about 12 km from place A") and dropped.
-import { readdir, stat, mkdir, open, rm, readFile, copyFile } from 'node:fs/promises';
+import { readdir, stat, mkdir, open, rm, readFile, writeFile, copyFile, rename, cp } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import exifr from 'exifr';
-import { ffmpeg, still, probe, pool, childEnv } from './ff.mjs';
+import { ffmpeg, still, probe, pool, childEnv, FFMPEG } from './ff.mjs';
 
 const VIDEO = new Set(['.mov', '.mp4', '.m4v']);
 const IMAGE = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.gif', '.avif', '.tif', '.tiff', '.bmp']);
@@ -202,17 +202,17 @@ export function soundSpans(windows) {
     .map(({ n, ...s }) => ({ ...s, label: s.label.replace(/_/g, ' '), conf: +s.conf.toFixed(2) }));
 }
 
-// Speech to text (whisper.cpp) for clips where the sound labels hear a voice. No whisper-cli or no model: no transcript.
+// Speech to text (whisper.cpp) for clips where the sound labels hear a voice. No model: no transcript (null). Whisper failing throws.
 const WHISPER = process.env.RUSHES_WHISPER_MODEL || path.join(os.homedir(), 'radiopro-stt-bench', 'models', 'ggml-small.en-q8_0.bin');
+const VAD = path.join(path.dirname(WHISPER), 'ggml-silero-v5.1.2.bin'); // skips the stretches without a voice, where whisper invents words
+const has = f => stat(f).then(() => true, () => false);
 async function transcribe(wav) {
-  try { await stat(WHISPER); } catch { return null; }
-  const vad = path.join(path.dirname(WHISPER), 'ggml-silero-v5.1.2.bin'); // skips the stretches without a voice, where whisper invents words
-  const useVad = await stat(vad).then(() => true, () => false);
-  try {
-    await exec('whisper-cli', ['-m', WHISPER, '-f', wav, '-l', 'en', '-oj', '-of', wav.replace(/\.wav$/, ''), '-np', '-sns', '-t', '4', ...(useVad ? ['--vad', '-vm', vad] : [])], { timeout: 120_000, env: childEnv() });
-    return JSON.parse(await readFile(wav.replace(/\.wav$/, '.json'), 'utf8')).transcription.map(s => ({ t0: s.offsets.from / 1000, t1: s.offsets.to / 1000, text: s.text }));
-  } catch { return null; }
+  if (!await has(WHISPER)) return null;
+  await exec('whisper-cli', ['-m', WHISPER, '-f', wav, '-l', 'en', '-oj', '-of', wav.replace(/\.wav$/, ''), '-np', '-sns', '-t', '4', ...(await has(VAD) ? ['--vad', '-vm', VAD] : [])], { timeout: 120_000, env: childEnv() });
+  return JSON.parse(await readFile(wav.replace(/\.wav$/, '.json'), 'utf8')).transcription.map(s => ({ t0: s.offsets.from / 1000, t1: s.offsets.to / 1000, text: s.text }));
 }
+// Items whose senses fell back this time (a tool or whisper failed): the ingest cache does not keep them, so the next make tries again.
+const shaky = new WeakSet();
 // What whisper wrote, minus what it makes up: tags like [Music] or (laughs), and any line said where the sound labels hear no voice
 // (on music it writes "Thank you." and the like). Without labels only those stock lines are dropped. A line repeated in a loop is kept once.
 // A line under music that is surer than the voice is a song's words, not someone talking: dropped (lyrics must never reach a reel).
@@ -292,9 +292,9 @@ async function senseClip(item, base, pass = null) {
     item.marks.faces = peaks(scored, 3);
     item.marks.peak = +scored.reduce((m, s) => Math.max(m, s[1]), 0).toFixed(2); // how strongly the most changing face changed
     if (item.hasAudio) item.sounds = soundSpans(lines(await exec(tool, ['sound', wav], { timeout: 120_000, maxBuffer: 1 << 24 })));
-  } catch { /* no faces or labels this time */ }
+  } catch { shaky.add(item); } // no faces or labels this time
   if (item.sounds?.some(s => VOICE.test(s.label.replace(/ /g, '_')))) {
-    const said = await transcribe(wav);
+    const said = await transcribe(wav).catch(() => { shaky.add(item); return null; });
     if (said) item.heard = cleanHeard(said, item.sounds);
     item.marks.speech = item.heard?.[0]?.t0 ?? null;
   } else if (item.sounds) item.heard = [];
@@ -332,7 +332,7 @@ async function sensePhoto(item, base) {
     const [o] = lines(await exec(tool, ['photo', item.frames[0].file], { timeout: 60_000, maxBuffer: 1 << 24 }));
     item.faces = [{ t: 0, boxes: o.faces.map(x => x.slice(0, 4)) }];
     item.text = o.text;
-  } catch { return; }
+  } catch { shaky.add(item); return; }
   if (!item.text.some(l => /\p{L}{3}/u.test(l.s))) {
     await still(item.frames[0].file, fit(LONG), `${base}-s.jpg`, 2);
     item.frames = [{ file: `${base}-s.jpg`, t: 0 }];
@@ -393,7 +393,7 @@ async function grab(item, dir) {
   // RUSHES_ONEPASS (see SNAP), for a clip the mirror check below does not read
   const pass = item.kind === 'video' && process.env.RUSHES_ONEPASS !== '0' && (item.origin === 'screenshot' || item.lens === 'back' || item.lens === 'dedicated' || !await swiftTool('ocr')) ? { dir: `${base}-big`, frames: [] } : null;
   if (item.kind === 'video') {
-    try { await senseClip(item, base, pass); } catch { item.marks = null; } // no senses: frames are spread evenly, as before
+    try { await senseClip(item, base, pass); } catch { item.marks = null; shaky.add(item); } // no senses: frames are spread evenly, as before
   }
   const times = item.kind === 'video' ? pickTimes(item.dur, item.marks ?? {}) : [0];
   const got = await shoot(item, base, times, false, pass);
@@ -403,7 +403,7 @@ async function grab(item, dir) {
   // A file that was cut off promises more than it holds: keep only the part that plays.
   if (!got.at(-1)) item.dur = item.frames.at(-1).t;
   if (item.kind === 'photo') await sensePhoto(item, base);
-  if (item.kind === 'photo') item.look = await lookOf(item.frames[0].file).catch(() => null); // no look: never called a duplicate
+  if (item.kind === 'photo') item.look = await lookOf(item.frames[0].file).catch(() => { shaky.add(item); return null; }); // no look: never called a duplicate
   // A back camera, a dedicated camera and a screen capture never mirror. Everything else is checked.
   item.mirrored = item.origin === 'screenshot' || item.lens === 'back' || item.lens === 'dedicated' ? false : null;
   const tool = item.mirrored === null && await swiftTool('ocr');
@@ -412,7 +412,7 @@ async function grab(item, dir) {
       const flipped = (await shoot(item, `${base}-m`, item.frames.map(f => f.t), true)).filter(Boolean);
       item.mirrored = mirrorVerdict(await readable(tool, item.frames), await readable(tool, flipped));
       if (item.mirrored) item.frames = flipped; // the AI (and nobody else) sees it the right way round
-    } catch { /* no verdict */ }
+    } catch { shaky.add(item); } // no verdict
   }
   if (item.kind === 'video') await thin(item); // after the mirror check, which reads the frames at full size
   // The frame is already upright (rotation applied), so its shape is the true shape.
@@ -482,13 +482,72 @@ export function labelPlaces(items) {
   for (const it of items) delete it.gps; // coordinates stop here
 }
 
+// THE INGEST CACHE (RUSHES_INGEST_CACHE, on unless 0). What grab() finds out about an item (marks, faces, sounds, what was said, frames,
+// mirror verdict, look, shape) is kept beside its notes, in a folder named like its note (the same key) plus the file's size and a hash of
+// this file and the switches that change frames, so a remake reads it instead of decoding again. The probe still runs (the key needs a
+// clip's length) and nothing it found (GPS) is kept. In the worker's per-person notes folder (RUSHES_NOTES) dropNotes deletes it with the
+// notes, after a day; on a Mac it goes in cache/ingest and stays until deleted. An entry is written in a folder of its own and renamed, so it
+// is there whole or not at all; one that cannot be read whole (a frame gone) is a miss and the item is decoded as before.
+// The 6 fps samples of a clip are kept only where Apple Vision runs: findHands and castRoll read them there, and nothing reads them elsewhere.
+// The tag also covers what else changes grab()'s answer: lib/ff.mjs, the Swift tools' source and whether they run here, the ffmpeg used, and
+// which whisper model (and voice filter) is there. An item whose senses fell back this time (shaky) is not kept at all; --fresh replaces it.
+const SOURCE = createHash('sha1').update((await Promise.all(['ingest.mjs', 'ff.mjs', '../tools/sense.swift', '../tools/ocr.swift'].map(f => readFile(new URL(f, import.meta.url), 'utf8').catch(() => '')))).join('\0')).digest('hex');
+const cacheTag = async () => createHash('sha1').update(`${SOURCE}|${process.env.RUSHES_ONEPASS !== '0'}|${HWACCEL()}|${FFMPEG}|${!!await swiftTool('sense')}|${!!await swiftTool('ocr')}|${WHISPER}|${await has(WHISPER)}|${await has(VAD)}`).digest('hex').slice(0, 10);
+const samples = async it => it.kind === 'video' && !!await swiftTool('sense');
+async function reuse(it, dir, entry) {
+  const got = JSON.parse(await readFile(path.join(entry, 'item.json'), 'utf8')), base = path.join(dir, it.id);
+  for (const f of got.frames) for (const k of ['file', 'small']) if (f[k]) { await copyFile(path.join(entry, `x${f[k]}`), base + f[k]); f[k] = base + f[k]; }
+  if (await samples(it)) await cp(path.join(entry, '6fps'), `${base}-6fps`, { recursive: true });
+  Object.assign(it, got);
+}
+async function keep(it, before, dir, entry) {
+  const base = path.join(dir, it.id), tmp = `${entry}.${process.pid}.${it.id}`;
+  const rel = f => { if (!f.startsWith(base)) throw new Error(`${f} is not named after ${it.id}`); return f.slice(base.length); };
+  try {
+    const got = Object.fromEntries(Object.entries(it).filter(([k, v]) => before[k] !== v)); // what grab() set or changed, in its order
+    got.frames = it.frames.map(f => ({ ...f, file: rel(f.file), ...(f.small && { small: rel(f.small) }) }));
+    await mkdir(tmp, { recursive: true });
+    for (const f of got.frames) for (const x of [f.file, f.small].filter(Boolean)) await copyFile(base + x, path.join(tmp, `x${x}`));
+    if (await samples(it)) await cp(`${base}-6fps`, path.join(tmp, '6fps'), { recursive: true });
+    await writeFile(path.join(tmp, 'item.json'), JSON.stringify(got));
+    // Fails when another run kept it first: that one stays. Refused while nothing is there yet (Windows: antivirus still holds a file just
+    // copied in, as in dropPass): tried 3 more times.
+    for (let k = 1; ; k++) {
+      try { await rename(tmp, entry); break; } catch (e) {
+        if (k > 3 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code) || await has(entry)) throw e;
+        await new Promise(r => setTimeout(r, 100 * k));
+      }
+    }
+  } finally { await rm(tmp, { recursive: true, force: true, maxRetries: 3 }); }
+}
+// true when the item came from the cache
+async function grabOrReuse(it, dir, entry, fresh) {
+  if (entry && !fresh) {
+    try { await reuse(it, dir, entry); return true; } catch (e) {
+      if (e.path !== path.join(entry, 'item.json')) console.log(`ingest: ${it.id}'s kept ingest could not be read (${e.code ?? e.message}), so it is decoded again`);
+      await rm(path.join(dir, `${it.id}-6fps`), { recursive: true, force: true });
+    }
+  }
+  if (entry) await rm(entry, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); // --fresh, or one that could not be read: keep() writes it anew (a rename never replaces a folder)
+  const before = { ...it };
+  await grab(it, dir);
+  if (entry && !shaky.has(it)) await keep(it, before, dir, entry).catch(() => {}); // not kept: the next make decodes it again
+  return false;
+}
+
 // probed(items): every file read, ids given, nothing decoded yet. clip(item): a clip that is done and will stay in the roll (see settled).
-export async function ingest(folder, workDir, { probed, clip } = {}) {
+// cache: the ingest cache's folder (above); none, or RUSHES_INGEST_CACHE=0: every item is decoded. fresh (--fresh): every item is decoded and
+// its entry written anew. Returns how many came from it (cached).
+export async function ingest(folder, workDir, { probed, clip, cache, fresh = false } = {}) {
   const dir = path.join(workDir, 'frames');
   await rm(dir, { recursive: true, force: true }); // never show the AI a frame left over from an earlier run
   await mkdir(dir, { recursive: true });
   const names = (await readdir(folder)).filter(n => !n.startsWith('.')).sort();
-  const skipped = [];
+  const skipped = [], tag = cache && process.env.RUSHES_INGEST_CACHE !== '0' && await cacheTag(), entries = new Map(); // item -> its entry in the cache
+  // What no make reads again goes, beside the decoding: an entry of another tag (this code, a tool or a switch changed) or a folder a crash
+  // left, once it is a day old (a run with another switch the same day keeps its own).
+  const sweep = tag && readdir(cache).then(es => Promise.all(es.filter(e => e.includes('-ingest-') && !e.endsWith(`-ingest-${tag}`)).map(e => stat(path.join(cache, e))
+    .then(s => Date.now() - s.mtimeMs > 864e5 && rm(path.join(cache, e), { recursive: true, force: true, maxRetries: 3 })).catch(() => {}))), () => {});
   const found = await pool(names, 6, async name => {
     const file = path.join(folder, name);
     const ext = path.extname(name).toLowerCase();
@@ -504,6 +563,7 @@ export async function ingest(folder, workDir, { probed, clip } = {}) {
       // In a notes folder that belongs to one person (RUSHES_NOTES, set by the worker) a clip's notes are filed by when it was taken (the
       // worker dates each file so) and how long it is: the phone exports a clip anew for every reel, so a remake's bytes are not the same.
       if (kind === 'video' && process.env.RUSHES_NOTES) item.key = createHash('sha1').update(`${Math.round(st.mtimeMs / 1000)}|${item.dur.toFixed(1)}`).digest('hex').slice(0, 16);
+      if (tag) entries.set(item, path.join(cache, `${item.key ?? item.hash}-${st.size}-ingest-${tag}`));
       return item;
     } catch (e) {
       skipped.push({ name, why: e.code === 'ENOENT' ? 'file is missing' : e.message.split('\n')[0] });
@@ -516,8 +576,9 @@ export async function ingest(folder, workDir, { probed, clip } = {}) {
   // RUSHES_PIPELINE (on unless 0): the longest clips go in first, so the one that takes longest does not start last, and each clip is handed
   // on the moment it is done. The items keep their time order (and their ids). Off: in time order, and nothing is handed on.
   const pipe = process.env.RUSHES_PIPELINE !== '0', early = pipe && clip ? settled(items) : new Set();
+  let cached = 0;
   await pool(pipe ? [...items].sort((a, b) => b.dur - a.dur) : items, 6, async it => {
-    try { await grab(it, dir); } catch (e) { it.bad = `could not be decoded (${e.message.split('\n')[0].slice(0, 140)})`; }
+    try { if (await grabOrReuse(it, dir, entries.get(it), fresh)) cached++; } catch (e) { it.bad = `could not be decoded (${e.message.split('\n')[0].slice(0, 140)})`; }
     if (early.has(it) && !it.bad) clip(it);
   });
   for (const it of items) if (it.bad) skipped.push({ name: it.name, why: it.bad });
@@ -527,5 +588,6 @@ export async function ingest(folder, workDir, { probed, clip } = {}) {
   for (const { item, of } of twins) skipped.push({ name: item.name, why: `duplicate of ${of.name}` });
   items = items.filter(it => !twins.some(t => t.item === it));
   labelPlaces(items);
-  return { items, skipped };
+  await sweep;
+  return { items, skipped, cached };
 }

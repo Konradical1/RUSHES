@@ -4,6 +4,8 @@
 // the cache for make.ts to upload. A failure rejects with a short code that the phone's report keeps:
 //   gone (no longer in Photos), cloud (not on the phone, and no network asked for), slow (nothing moved for stallMs),
 //   download:<n> (iCloud failed), photos[:<n>] (Photos failed), preset (no preset fits), export:<n>[:<n>], canceled.
+// A long clip the module could not encode itself goes through the presets; `fallback` keeps why (encode:composition,
+// encode:long, encode:big, encode:slow, encode:<n>[:<n>], ...).
 import AVFoundation
 import ExpoModulesCore
 import Photos
@@ -27,6 +29,19 @@ struct Fetched: Record {
   @Field var ms: Double = 0
   @Field var preset: String? = nil
   @Field var cloud: Bool = false // Photos downloaded it from iCloud first (its download progress was reported)
+  @Field var fallback: String? = nil // why the module's own encode gave way to a preset (`encode`'s code)
+}
+
+/// The background upload spike's shared state: whether PhotoKit calls the extension, the app's two switches, and each
+/// other key's JSON as written (extensions/PhotosUpload/PhotosUpload.swift says who writes which).
+struct SyncStatus: Record {
+  @Field var enabled: Bool = false
+  @Field var on: Bool = false
+  @Field var cellular: Bool = false
+  @Field var slots: String? = nil
+  @Field var used: String? = nil
+  @Field var ledger: String? = nil
+  @Field var log: String? = nil
 }
 
 public class RushesPhotosModule: Module {
@@ -60,17 +75,34 @@ public class RushesPhotosModule: Module {
     }
 
     // The clip exported with the first of `presets` it can take, never over `maxBytes`: AVFoundation ends the file
-    // there, so a clip too long for its preset comes back shorter rather than not at all.
+    // there, so a clip too long for its preset comes back shorter rather than not at all. A first entry such as
+    // "RushesHEVC1280x720@2500" (src/lib/rules.ts LONG_CLIP_KBPS) asks for the clip encoded here at that size and bit
+    // rate (`encode`); when that cannot be done, the presets after it go as before and `fallback` says why.
     AsyncFunction("exportVideo") { (id: String, presets: [String], maxBytes: Double, network: Bool, stallMs: Double) async throws -> Fetched in
       let started = Date()
       guard let asset = find(id) else { throw fail("gone") }
       let stall = Stall(ms: stallMs)
       defer { stall.stop() }
+      let own = presets.first.flatMap(Encoding.init)
+      let named = own == nil ? presets : Array(presets.dropFirst())
       // Photos hands a session over once the clip is on the phone. Its asset says which presets fit (HEVC needs a
       // source the encoder takes); when the first does not, Photos is asked again, now without a download.
-      var session = try await exportSession(asset, preset: presets.first ?? AVAssetExportPresetHighestQuality, network: network, stall: stall)
+      var session = try await exportSession(asset, preset: named.first ?? AVAssetExportPresetHighestQuality, network: network, stall: stall)
+      var fallback: String?
+      if let own {
+        let url = try cacheFile("mov")
+        do {
+          try await encode(session, own, to: url, maxBytes: maxBytes, stall: stall)
+          return await fetched(url, preset: presets[0], started: started, cloud: stall.downloaded)
+        } catch {
+          try? FileManager.default.removeItem(at: url)
+          // The clip is on the phone by now, so a stall here is the encode's own: not 'slow' (which the phone files as
+          // iCloud, and stops downloading for the rest of the make). The presets get their own stallMs.
+          fallback = stall.fired ? "encode:slow" : (error as? Exception)?.code ?? "encode:\(codes(error))"
+        }
+      }
       var chosen: String?
-      for preset in presets {
+      for preset in named {
         if await AVAssetExportSession.compatibility(ofExportPreset: preset, with: session.asset, outputFileType: .mov) {
           chosen = preset
           break
@@ -91,27 +123,54 @@ public class RushesPhotosModule: Module {
         try? FileManager.default.removeItem(at: url)
         if export.status == .cancelled { throw fail(stall.fired ? "slow" : "canceled") }
         // The AVError and the encoder's own code under it, e.g. export:-11847 when the app was left mid-export.
-        let error = export.error as NSError?
-        let under = (error?.userInfo[NSUnderlyingErrorKey] as? NSError).map { ":\($0.code)" } ?? ""
-        throw fail("export:\(error?.code ?? 0)\(under)")
+        throw fail("export:\(codes(export.error))")
       }
+      return await fetched(url, preset: preset, started: started, cloud: stall.downloaded, fallback: fallback)
+    }
 
-      let out = AVURLAsset(url: url)
-      let result = Fetched()
-      result.uri = url.absoluteString
-      result.ext = "mov"
-      result.bytes = fileBytes(url)
-      result.seconds = (try? await out.load(.duration).seconds) ?? 0
-      if let track = try? await out.loadTracks(withMediaType: .video).first,
-         let loaded = try? await track.load(.naturalSize, .preferredTransform) {
-        let shown = CGRect(origin: .zero, size: loaded.0).applying(loaded.1) // portrait clips are stored on their side
-        result.w = Int(abs(shown.width).rounded())
-        result.h = Int(abs(shown.height).rounded())
+    // The background upload spike (extensions/PhotosUpload, built in only with RUSHES_BG_SYNC=1): the app's side of the
+    // App Group it shares with the extension. Null in a build without the extension.
+    Function("syncStatus") { () -> SyncStatus? in
+      guard let d = syncDefaults() else { return nil }
+      let s = SyncStatus()
+      if #available(iOS 27, *) { s.enabled = PHPhotoLibrary.shared().uploadJobExtensionEnabled }
+      s.on = d.bool(forKey: "sync.on")
+      s.cellular = d.bool(forKey: "sync.cellular")
+      let json = { (key: String) in d.data(forKey: key).flatMap { String(data: $0, encoding: .utf8) } }
+      s.slots = json("sync.slots")
+      s.used = json("sync.used")
+      s.ledger = json("sync.ledger")
+      s.log = json("sync.log")
+      return s
+    }
+
+    // Turns the extension on (no cellular unless asked: PhotoKit then waits for Wi-Fi) or off. Null when done, else why
+    // not: none (no extension in this build), ios (before iOS 27), access (not Full Access to Photos), photos:<n>.
+    Function("syncSet") { (on: Bool, cellular: Bool) -> String? in
+      guard let d = syncDefaults() else { return "none" }
+      guard #available(iOS 27, *) else { return on ? "ios" : nil }
+      let library = PHPhotoLibrary.shared()
+      do {
+        if on {
+          guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return "access" }
+          let options = PHAssetResourceUploadJobOptions()
+          options.preventsExpensiveNetworkAccess = !cellular
+          if library.uploadJobExtensionEnabled { try library.setUploadJobExtensionOptions(options) }
+          else { try library.enableUploadJobExtension(with: options) }
+        } else if library.uploadJobExtensionEnabled {
+          try library.disableUploadJobExtension()
+        }
+      } catch {
+        return "photos:\(codes(error))"
       }
-      result.ms = Date().timeIntervalSince(started) * 1000
-      result.preset = preset
-      result.cloud = stall.downloaded
-      return result
+      d.set(cellular, forKey: "sync.cellular")
+      d.set(on, forKey: "sync.on")
+      return nil
+    }
+
+    // Replaces the extension's slots: JSON [{id, url, until (seconds since 1970)}].
+    Function("syncSlots") { (json: String) in
+      syncDefaults()?.set(Data(json.utf8), forKey: "sync.slots")
     }
 
     // The photo as Photos shows it (edits rendered in), in its own format (HEIC, JPEG, PNG...).
@@ -149,6 +208,207 @@ public class RushesPhotosModule: Module {
       return result
     }
   }
+}
+
+/// What make.ts gets for a clip written to `url`.
+private func fetched(_ url: URL, preset: String, started: Date, cloud: Bool, fallback: String? = nil) async -> Fetched {
+  let out = AVURLAsset(url: url)
+  let result = Fetched()
+  result.uri = url.absoluteString
+  result.ext = "mov"
+  result.bytes = fileBytes(url)
+  result.seconds = (try? await out.load(.duration).seconds) ?? 0
+  if let track = try? await out.loadTracks(withMediaType: .video).first,
+     let loaded = try? await track.load(.naturalSize, .preferredTransform) {
+    let shown = CGRect(origin: .zero, size: loaded.0).applying(loaded.1) // portrait clips are stored on their side
+    result.w = Int(abs(shown.width).rounded())
+    result.h = Int(abs(shown.height).rounded())
+  }
+  result.ms = Date().timeIntervalSince(started) * 1000
+  result.preset = preset
+  result.cloud = cloud
+  result.fallback = fallback
+  return result
+}
+
+/// "RushesHEVC1280x720@2500": HEVC that fits inside 1280x720 either way round, at 2,500 kbit/s.
+struct Encoding {
+  let long: Int
+  let short: Int
+  let kbps: Int
+
+  init?(_ name: String) {
+    let p = name.dropFirst("RushesHEVC".count).split(whereSeparator: { $0 == "x" || $0 == "@" }).compactMap { Int($0) }
+    guard name.hasPrefix("RushesHEVC"), p.count == 3, p.allSatisfy({ $0 > 0 }) else { return nil }
+    long = max(p[0], p[1])
+    short = min(p[0], p[1])
+    kbps = p[2]
+  }
+}
+
+private let soundBitRate = 128_000
+
+/// The clip Photos' session would export (slow motion and a trim rendered in), encoded here instead as HEVC inside `e`'s
+/// size at its bit rate, 30 frames a second, in SDR (HDR tone-mapped as the H.264 presets do), with 128 kbit/s AAC
+/// sound. Every 720p preset writes 7-11 Mbit/s and none takes a bit rate: on a Mac a 116 s 1080p HDR 60 fps clip came
+/// out 160 MB from the 1280x720 preset and 38 MB from this at 2,500 kbit/s. Throws, so the presets go instead, when
+/// Photos renders the clip through a video composition of its own (Cinematic focus, a filter), when it would not fit
+/// `maxBytes` at this rate (a preset ends the file at the limit instead), and when the reading or writing fails or stalls.
+private func encode(_ session: AVAssetExportSession, _ e: Encoding, to url: URL, maxBytes: Double, stall: Stall) async throws {
+  guard session.videoComposition == nil else { throw fail("encode:composition") }
+  let asset = session.asset
+  let video = try await enabled(asset, .video)
+  let audio = try await enabled(asset, .audio)
+  guard let track = video.first else { throw fail("encode:video") }
+  let (natural, turn) = try await track.load(.naturalSize, .preferredTransform)
+  let duration = try await asset.load(.duration)
+  // The part Photos' session would export: its trim when it sets one, else the whole clip.
+  let range = session.timeRange.duration.isNumeric ? session.timeRange : CMTimeRange(start: .zero, duration: duration)
+  let total = max(0.001, range.duration.seconds)
+  // ponytail: the size reckoned from the asked rates, which the encoder kept to within 1% (two clips, three runs each);
+  // a file over maxBytes after all is thrown away at the end.
+  guard total * Double(e.kbps * 1000 + soundBitRate) / 8 < maxBytes * 0.95 else { throw fail("encode:long") }
+
+  // Upright (a portrait clip is stored on its side, a mirrored one flipped), scaled down to fit (never up), BT.709.
+  let shown = CGRect(origin: .zero, size: natural).applying(turn)
+  let k = min(1, CGFloat(e.long) / max(shown.width, shown.height), CGFloat(e.short) / min(shown.width, shown.height))
+  let size = CGSize(width: (shown.width * k / 2).rounded() * 2, height: (shown.height * k / 2).rounded() * 2)
+  let composition = AVMutableVideoComposition()
+  composition.renderSize = size
+  composition.frameDuration = CMTime(value: 1, timescale: 30)
+  composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+  composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+  composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+  let instruction = AVMutableVideoCompositionInstruction()
+  instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+  let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+  layer.setTransform(turn.concatenating(CGAffineTransform(translationX: -shown.minX, y: -shown.minY)).concatenating(CGAffineTransform(scaleX: k, y: k)), at: .zero)
+  instruction.layerInstructions = [layer]
+  composition.instructions = [instruction]
+
+  let reader = try AVAssetReader(asset: asset)
+  reader.timeRange = range
+  let frames = AVAssetReaderVideoCompositionOutput(videoTracks: video, videoSettings: [
+    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+  ])
+  frames.videoComposition = composition
+  frames.alwaysCopiesSampleData = false
+  let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+  var metadata = session.metadata ?? []
+  if metadata.isEmpty { metadata = try await asset.load(.metadata) }
+  writer.metadata = metadata // when and where it was taken, which ingest reads
+  let picture = AVAssetWriterInput(mediaType: .video, outputSettings: [
+    AVVideoCodecKey: AVVideoCodecType.hevc,
+    AVVideoWidthKey: Int(size.width),
+    AVVideoHeightKey: Int(size.height),
+    AVVideoColorPropertiesKey: [
+      AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+      AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+      AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+    ],
+    AVVideoCompressionPropertiesKey: [
+      AVVideoAverageBitRateKey: e.kbps * 1000,
+      AVVideoExpectedSourceFrameRateKey: 30,
+      AVVideoMaxKeyFrameIntervalDurationKey: 2,
+    ],
+  ])
+  picture.metadata = try await track.load(.metadata) // the lens ("... front camera ..."), which the notes use
+  var pairs: [(AVAssetWriterInput, AVAssetReaderOutput)] = [(picture, frames)]
+  if !audio.isEmpty {
+    // All the sound mixed to stereo at 48 kHz, slow motion's ramps as Photos set them.
+    let sound = AVAssetReaderAudioMixOutput(audioTracks: audio, audioSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2])
+    sound.audioMix = session.audioMix
+    pairs.append((AVAssetWriterInput(mediaType: .audio, outputSettings: [
+      AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: 2, AVSampleRateKey: 48_000, AVEncoderBitRateKey: soundBitRate,
+    ]), sound))
+  }
+  for (input, output) in pairs {
+    guard reader.canAdd(output), writer.canAdd(input) else { throw fail("encode:add") }
+    reader.add(output)
+    writer.add(input)
+  }
+  guard reader.startReading() else { throw fail("encode:\(codes(reader.error))") }
+  guard writer.startWriting() else {
+    reader.cancelReading()
+    throw fail("encode:\(codes(writer.error))")
+  }
+  writer.startSession(atSourceTime: range.start)
+
+  // Both inputs are fed on one queue until each has all of its part. A stall cancels the reading, and a writer that
+  // failed (iOS stops the encoder when the app is left) asks for nothing more: either ends the wait too.
+  let seen = Progress(totalUnitCount: 1000)
+  await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+    let feed = Feed(pairs.count, done)
+    stall.watch(probe: { Float(seen.fractionCompleted) }, cancel: {
+      reader.cancelReading()
+      feed.queue.async { feed.stop() }
+    })
+    for (input, output) in pairs {
+      input.requestMediaDataWhenReady(on: feed.queue) {
+        while !feed.over, input.isReadyForMoreMediaData {
+          guard let sample = output.copyNextSampleBuffer() else {
+            input.markAsFinished()
+            return feed.finished()
+          }
+          guard input.append(sample) else { return feed.stop() }
+          if output === frames { seen.completedUnitCount = Int64((sample.presentationTimeStamp - range.start).seconds / total * 1000) }
+        }
+      }
+    }
+  }
+  guard reader.status == .completed, writer.status == .writing else {
+    reader.cancelReading()
+    if writer.status == .writing { writer.cancelWriting() }
+    throw fail("encode:\(codes(writer.error ?? reader.error))")
+  }
+  await writer.finishWriting()
+  guard writer.status == .completed else { throw fail("encode:\(codes(writer.error))") }
+  guard fileBytes(url) <= maxBytes else { throw fail("encode:big") }
+}
+
+/// The tracks of `type` a player plays and the presets export. A disabled one is an alternate (a Spatial Audio clip
+/// keeps a second sound track beside its stereo one), and mixed in it would double the sound.
+private func enabled(_ asset: AVAsset, _ type: AVMediaType) async throws -> [AVAssetTrack] {
+  var on: [AVAssetTrack] = []
+  for t in try await asset.loadTracks(withMediaType: type) where try await t.load(.isEnabled) { on.append(t) }
+  return on
+}
+
+/// `encode`'s reading and writing, all on `queue` (so unlocked): resumes the wait once every input has had all of its
+/// part, or at the first `stop`.
+private final class Feed: @unchecked Sendable {
+  let queue = DispatchQueue(label: "rushes.encode")
+  private var left: Int
+  private var done: CheckedContinuation<Void, Never>?
+
+  init(_ left: Int, _ done: CheckedContinuation<Void, Never>) {
+    self.left = left
+    self.done = done
+  }
+
+  var over: Bool { done == nil }
+
+  func finished() {
+    left -= 1
+    if left == 0 { stop() }
+  }
+
+  func stop() {
+    done?.resume()
+    done = nil
+  }
+}
+
+/// The App Group named in Info.plist (plugins/with-photos-upload.js puts it there), or nil in a build without it.
+private func syncDefaults() -> UserDefaults? {
+  (Bundle.main.object(forInfoDictionaryKey: "RushesSyncGroup") as? String).flatMap { UserDefaults(suiteName: $0) }
+}
+
+/// An AVFoundation error's code and the one under it, e.g. "-11847:-12915"; "0" for none.
+private func codes(_ error: Error?) -> String {
+  let e = error as NSError?
+  let under = (e?.userInfo[NSUnderlyingErrorKey] as? NSError).map { ":\($0.code)" } ?? ""
+  return "\(e?.code ?? 0)\(under)"
 }
 
 /// Photos' export session for the clip, its edits rendered in; downloads it from iCloud first when `network` allows.
@@ -261,13 +521,15 @@ final class Stall: @unchecked Sendable {
     }
   }
 
-  /// The step now watched: `cancel` stops it; `probe` (an export's progress) counts as movement when it grows.
+  /// The step now watched: `cancel` stops it; `probe` (an export's progress) counts as movement when it grows. `fired`
+  /// is about this step from here on.
   func watch(probe: (() -> Float)? = nil, cancel: @escaping () -> Void) {
     lock.withLock {
       self.probe = probe
       self.cancel = cancel
       seen = -1
       last = Date()
+      didFire = false
     }
   }
 

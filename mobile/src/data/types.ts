@@ -29,7 +29,15 @@ export type Reel = {
   comments: Comment[]; // oldest first
 };
 /** A photo or video from the camera roll. `uri` is `ph://<id>`, which expo-image and expo-video both play. */
-export type RollItem = { id: string; uri: string; kind: 'photo' | 'video'; at: number /* taken, epoch ms */; duration: number | null /* ms */ };
+export type RollItem = {
+  id: string;
+  uri: string;
+  kind: 'photo' | 'video';
+  at: number; // taken, epoch ms
+  duration: number | null; // ms
+  mod?: number | null; // when Photos last changed it (an edit), epoch ms
+  screen?: boolean; // a screenshot or a screen recording
+};
 
 /** You: what this phone keeps (onboarding) merged with your profile on the server. */
 export type Me = {
@@ -46,6 +54,7 @@ export type Me = {
   likedStyles: Style[];
   termsAt: string | null; // ISO; set at sign in
   aiConsentAt: string | null; // ISO; set on the consent page
+  prepareAt: string | null; // ISO; the yes to send as you go (rules.ts PREPARE_DAY), in Profile
 };
 
 /** A reel being made: gathered and uploaded by the phone, then rendered by the Dell worker. */

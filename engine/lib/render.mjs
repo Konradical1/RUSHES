@@ -318,7 +318,17 @@ export async function cut(tl, dir, keep = () => false) {
 }
 
 // The cut's filters: at most 1080 x 1920, even sides, limited range, 30 frames a second (sdr: the HDR conversion's options for scale).
-const cutFilters = (sdr = '') => `scale='min(${W},iw)':'min(${H},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:out_range=tv${sdr},fps=${FPS},format=yuv420p`;
+// RUSHES_FPS_FIRST (on unless 0): the frames fps drops (half of a 60 fps clip) are dropped before the scale instead of after it, so they
+// are never scaled or converted. fps goes by timestamps alone and scale keeps them, so the same frames (test.mjs). Under 30 frames a second
+// fps repeats frames instead, and each copy is then scaled again, so a clip read from its source (whose probe gives its average rate) of
+// 30 or fewer (or none known) keeps the old order. A piece is cut with no probe (one cost about 30 ms here), so fps goes first: CPU of one
+// 4K HLG cut 14-29% less at 60 fps, the same at 30, 6% more at 24 (README, "Speed switches").
+export const cutFilters = (sdr = '', rate = Infinity) => {
+  const scale = `scale='min(${W},iw)':'min(${H},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:out_range=tv${sdr}`;
+  return process.env.RUSHES_FPS_FIRST !== '0' && rate > FPS ? `fps=${FPS},${scale},format=yuv420p` : `${scale},fps=${FPS},format=yuv420p`;
+};
+// A probed video stream's average frame rate (0 when it has none).
+const rateOf = v => { const [a, b] = String(v?.avg_frame_rate).split('/').map(Number); return a / b || 0; };
 // The size cutFilters gives a w x h picture (upright), by ffmpeg's own rounding (scale's force_original_aspect_ratio=decrease with
 // force_divisible_by=2), so a shot read from its source is laid out, and its faces placed, exactly as its piece would be.
 const rescale = (a, b, c) => Math.round((a * b) / c);
@@ -338,7 +348,7 @@ export async function direct(s, keep = () => false, see = probe) {
   if (!v?.width || !v.height || (v.sample_aspect_ratio && !['1:1', '0:1', 'N/A'].includes(v.sample_aspect_ratio))) return false;
   const turned = Math.abs(Number(v.side_data_list?.find(d => d.rotation != null)?.rotation ?? v.tags?.rotate ?? 0)) % 180 === 90;
   [s.w, s.h] = cutSize(turned ? v.height : v.width, turned ? v.width : v.height);
-  s.direct = { take };
+  s.direct = { take, rate: rateOf(v) };
   s.len = take; // how long the picture lasts
   s.hasAudio = p.streams.some(x => x.codec_type === 'audio');
   s.bytes = 0;
@@ -347,7 +357,7 @@ export async function direct(s, keep = () => false, see = probe) {
 }
 // A shot's video as ffmpeg inputs, and what its chain starts with: its piece, or its window of the source and the cut's filters.
 const inputOf = s => (s.direct ? ['-ss', s.start.toFixed(3), '-t', s.direct.take.toFixed(3), '-i', s.src] : ['-i', s.piece]);
-const headOf = s => (s.direct ? `${cutFilters()},` : '');
+const headOf = s => (s.direct ? `${cutFilters('', s.direct.rate)},` : '');
 
 // One shot's piece, as the phone would cut it.
 async function cutShot(s, i, dir, venc = encoder()) {
@@ -515,15 +525,20 @@ function layout(src, tag, w, h, ow, oh) {
 // The first frame a sprite shows on, and the frame its exit frames start on.
 const framesOf = ({ t0, t1 }) => { const n0 = Math.round(t0 * FPS); return [n0, Math.max(n0 + 1, Math.round(t1 * FPS))]; };
 // part: the first frame of the part of the reel this graph makes (RUSHES_CHUNKS); a sprite that started before it starts that many frames in.
+// RUSHES_SPRITE_YUVA (on unless 0): a sprite's drawn frames are converted to the overlay's own format (yuva420p) as they are read, instead
+// of kept as rgba, which overlay then converted again on every frame the sprite is held or looped. The same frames (test.mjs), except
+// under a fade: the conversion turns alpha 128-254 into one more, so fading before or after it differs by 1 in some pixels of a frame
+// shown part faded. A fade of a frame or more (nature's 0.18 s) shows such frames and keeps rgba; one shorter (0.02, 0.03 s) shows none.
 function overlay(sp, k, from, to, { x, y, t0, t1, fadeOut = 0 }, part = 0) {
   const [n0, n1] = framesOf({ t0, t1 });
   const at = n => (n / FPS).toFixed(4), hold = Math.max(0, n1 - n0 - sp.intro - 1);
   const fade = fadeOut > 0 ? `,fade=t=out:st=${at(Math.max(n0, n1 - fadeOut * FPS))}:d=${fadeOut}:alpha=1` : '';
+  const fmt = process.env.RUSHES_SPRITE_YUVA === '0' || fadeOut * FPS >= 1 ? 'rgba' : 'yuva420p';
   return [
     // The frame at rest is held without the loop filter: ffmpeg 9's loop repeats the frame before `start`, which held every caption on a blurred moving frame.
     // With nothing after it, tpad repeats the last frame; with exit frames after it, they are moved later and fps fills the gap with the frame at rest.
     // One spare frame past the window (never shown): a sprite that ended on the reel's last frame was dropped from it, so a looping reel flashed bare.
-    `[${k}:v]format=rgba,${sp.cycle ? `loop=loop=${Math.ceil((n1 - n0) / sp.cycle)}:size=${sp.cycle}:start=0,trim=end_frame=${n1 - n0}` : sp.exit ? `setpts='if(lte(N,${sp.intro}),N,N+${hold})/${FPS}/TB',fps=${FPS}` : `tpad=stop_mode=clone:stop=${hold}`},tpad=stop_mode=clone:stop=1,setpts=(N+${n0})/${FPS}/TB${fade}${part > n0 ? `,trim=start_frame=${part - n0}` : ''}[s${to}]`,
+    `[${k}:v]format=${fmt},${sp.cycle ? `loop=loop=${Math.ceil((n1 - n0) / sp.cycle)}:size=${sp.cycle}:start=0,trim=end_frame=${n1 - n0}` : sp.exit ? `setpts='if(lte(N,${sp.intro}),N,N+${hold})/${FPS}/TB',fps=${FPS}` : `tpad=stop_mode=clone:stop=${hold}`},tpad=stop_mode=clone:stop=1,setpts=(N+${n0})/${FPS}/TB${fade}${part > n0 ? `,trim=start_frame=${part - n0}` : ''}[s${to}]`,
     `[${from}][s${to}]overlay=${x}:${y}:eof_action=pass:enable='between(t,${at(n0 - 0.5)},${at(n1 + sp.exit - 0.5)})'[${to}]`,
   ];
 }
@@ -692,7 +707,7 @@ const PIN = ',setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:r
 // through as before, and so does an untagged one, which players take for BT.709 at these sizes (scale would read it as BT.601); an HDR
 // clip's piece is BT.709 already.
 const foreign = s => !s.hdr && !!s.matrix && !['bt709', 'unknown'].includes(s.matrix);
-const to709 = s => (s.direct ? `${cutFilters(':out_color_matrix=bt709')},` : 'scale=out_color_matrix=bt709:out_range=tv,');
+const to709 = s => (s.direct ? `${cutFilters(':out_color_matrix=bt709', s.direct.rate)},` : 'scale=out_color_matrix=bt709:out_range=tv,');
 export function pictureGraph(tl, look, { layers, pics, cards, tints }, { a = 0, b = tl.shots.length, from = 0, to = Infinity, pin = false, sound = false } = {}) {
   const sec = x => x.toFixed(3), tag = pin ? PIN : '', part = to < Infinity;
   const inputs = [], graph = [], audio = [];

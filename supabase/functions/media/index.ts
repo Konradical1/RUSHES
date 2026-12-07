@@ -5,6 +5,15 @@
 //   POST /media/upload-url {job_id, n, ext, bytes} -> {url, headers}: one PUT for item n of the caller's open job
 //                                        (open_job), the moment the phone has it ready; sign_item holds it to the job's
 //                                        limits first and records its real ext and size. Send exactly `headers`.
+//   POST /media/inbox-url {client_key, kind, ext, bytes, taken_at} -> {id, status, url?, headers?}: one item of the day
+//                                        sent before the tap (20261205000001_inbox.sql). inbox_sign holds it to the inbox
+//                                        switch, both yeses, its kind, 150 MB, its day, the day's count and the cap. url
+//                                        (an hour; send exactly `headers`) only while status is 'signed': 'stored' or
+//                                        'noted' means the server has it already.
+//   POST /media/inbox-slots           -> {slots: [{id, url, until}]}: new blind PUTs, valid 7 days, for the PhotoKit
+//                                        background upload extension. Nothing but the key is signed (it sends whatever the
+//                                        asset is), so the worker's check of the stored size is what holds it to 150 MB.
+//                                        Bind each used one with inbox_bind.
 //   POST /media/urls {reel_ids}       -> {[reel_id]: {video, poster}}: GETs for the reels the caller can read.
 //   POST /media/photo-upload {bytes}  -> {url, headers}: one PUT of the caller's profile picture (a JPEG, at most 1 MB)
 //                                        to photos/{uid}.jpg. Send exactly `headers`, then call set_photo(true).
@@ -22,6 +31,9 @@ const TYPES: Record<string, string> = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Legacy key first; newer projects only have the JSON map of named keys.
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}').default;
+
+// What inbox_sign and inbox_slots refuse with; anything else is a server error.
+const INBOX_REFUSALS = ['inbox_off', 'no_consent', 'no_prepare', 'bad_item', 'too_big', 'bad_day', 'inbox_full', 'daily_cap', 'signed', 'failed', 'dropped'];
 
 type Item = { n: number; ext: string; bytes: number };
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -69,6 +81,34 @@ Deno.serve(async (req) => {
       const headers = { 'content-length': String(bytes), 'content-type': TYPES[ext] };
       const url = await presign('PUT', `raw/${user.id}/${job_id}/${String(n).padStart(2, '0')}.${ext}`, 600, headers);
       return json({ url, headers });
+    }
+
+    if (route === 'inbox-url') {
+      const { client_key, kind, bytes, taken_at } = body;
+      const ext = typeof body.ext === 'string' ? body.ext : '';
+      if (typeof client_key !== 'string' || typeof kind !== 'string' || !Object.hasOwn(TYPES, ext) || !Number.isInteger(bytes)
+          || typeof taken_at !== 'string' || isNaN(Date.parse(taken_at))) return json({ error: 'bad_item' }, 400);
+      const { data: it, error } = await db.rpc('inbox_sign', { client_key, kind, ext, bytes, taken_at });
+      if (error) {
+        if (INBOX_REFUSALS.includes(error.message)) return json({ error: error.message }, 409);
+        throw error;
+      }
+      if (it.status !== 'signed') return json({ id: it.id, status: it.status });
+      const headers = { 'content-length': String(bytes), 'content-type': TYPES[ext] };
+      return json({ id: it.id, status: it.status, url: await presign('PUT', `raw/${user.id}/inbox/${it.id}`, 3600, headers), headers });
+    }
+
+    if (route === 'inbox-slots') {
+      const { data: rows, error } = await db.rpc('inbox_slots');
+      if (error) {
+        if (INBOX_REFUSALS.includes(error.message)) return json({ error: error.message }, 409);
+        throw error;
+      }
+      // 604800 s: the longest link R2 signs.
+      const slots = await Promise.all((rows as { id: string; until: string }[]).map(async (s) => (
+        { id: s.id, url: await presign('PUT', `raw/${user.id}/inbox/${s.id}`, 604800), until: s.until }
+      )));
+      return json({ slots });
     }
 
     if (route === 'urls') {

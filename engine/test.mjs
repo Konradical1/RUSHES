@@ -1,4 +1,4 @@
-// node test.mjs  — fails loudly if the edit maths or the plan safety net breaks. No network, no ffmpeg.
+// node test.mjs  — fails loudly if the edit maths or the plan safety net breaks. No network; ffmpeg only to check the frames of the render's speed switches.
 import './test-senses.mjs';
 import './test-senses2.mjs';
 import assert from 'node:assert/strict';
@@ -15,7 +15,7 @@ import { observed, placeCard } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict, duplicates, looksApart, bigFrames } from './lib/ingest.mjs';
 import { pickBed, soundFile } from './lib/sounds.mjs';
 import { planPace, pace, REEL } from './lib/pace.mjs';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -1095,6 +1095,75 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   if (before === undefined) delete process.env.RUSHES_HWDEC; else process.env.RUSHES_HWDEC = before;
 }
 
+// speed, the ingest cache: an item read from it is the item a decode gives, with the same frame files byte for byte (and the 6 fps samples
+// where Apple Vision reads them), also under another id (the roll grew an earlier item); an entry with a frame gone or a broken item.json is
+// a miss, never an error; RUSHES_INGEST_CACHE=0 neither reads nor writes it. Runs beside the tests below (about 3 s of decoding).
+const ingestCache = (async () => {
+  const { ingest, swiftTool } = await import('./lib/ingest.mjs'), { ffmpeg } = await import('./lib/ff.mjs');
+  const { mkdir, readFile, utimes, unlink } = await import('node:fs/promises');
+  const top = await mkdtemp(path.join(os.tmpdir(), 'rushes-ingest-')), roll = path.join(top, 'roll'), cache = path.join(top, 'cache');
+  await mkdir(roll);
+  const make = (name, ...a) => ffmpeg([...a, path.join(roll, name)]);
+  await Promise.all([make('b.mp4', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=30:d=2', '-f', 'lavfi', '-i', 'sine=f=440:d=2', '-pix_fmt', 'yuv420p'), make('c.png', '-f', 'lavfi', '-i', 'testsrc=s=200x150', '-frames:v', '1')]);
+  const run = async name => ({ ...await ingest(roll, path.join(top, name), { cache }), dir: path.join(top, name, 'frames') });
+  const sixFps = await swiftTool('sense');
+  const files = async (r, it) => [...it.frames.flatMap(f => [f.file, f.small].filter(Boolean)), ...(sixFps && it.kind === 'video' ? (await readdir(path.join(r.dir, `${it.id}-6fps`))).map(f => path.join(r.dir, `${it.id}-6fps`, f)) : [])];
+  const seen = async r => Promise.all(r.items.map(async it => ({ it: JSON.stringify({ ...it, id: '' }).replaceAll(JSON.stringify(path.join(r.dir, it.id)).slice(1, -1), 'F'), bytes: await Promise.all((await files(r, it)).map(f => readFile(f, 'base64'))) })));
+  const cold = await run('cold');
+  const day = new Date(Date.now() - 864e5);
+  await make('a.png', '-f', 'lavfi', '-i', 'color=c=red:s=160x120', '-frames:v', '1'); await utimes(path.join(roll, 'a.png'), day, day);
+  const warm = await run('warm');
+  assert.deepEqual([cold.cached, warm.cached, warm.items[0].name], [0, 2, 'a.png']);
+  assert.ok(cold.items.some(i => i.kind === 'video' && i.frames.length >= 3 && i.marks));
+  assert.deepEqual((await seen(warm)).slice(1), await seen(cold), 'the same items and frame files, read from the cache under new ids');
+  const entry = it => readdir(cache).then(es => path.join(cache, es.find(e => e.startsWith(it.hash))));
+  const [clip, photo] = ['video', 'photo'].map(k => cold.items.find(i => i.kind === k));
+  await unlink(path.join(await entry(clip), `x${clip.frames[1].file.slice(path.join(cold.dir, clip.id).length)}`));
+  await writeFile(path.join(await entry(photo), 'item.json'), '{"frames": [');
+  const half = await run('half');
+  assert.equal(half.cached, 1, 'a frame gone or a broken item.json: decoded again');
+  assert.deepEqual(await seen(half), await seen(warm));
+  const stale = path.join(cache, 'x-1-ingest-0000000000'), today = path.join(cache, 'y-1-ingest-0000000000.1.c01'), twoDays = new Date(Date.now() - 2 * 864e5);
+  await mkdir(stale); await mkdir(today); await utimes(stale, twoDays, twoDays);
+  assert.equal((await run('mended')).cached, 3, 'and kept again whole, so the next make reads it');
+  assert.deepEqual([existsSync(stale), existsSync(today)], [false, true], 'a folder of another tag goes once a day old');
+  await rm(today, { recursive: true });
+  const gone = await entry(photo), kept = path.join(await entry(warm.items[0]), 'item.json');
+  await rm(gone, { recursive: true });
+  process.env.RUSHES_INGEST_CACHE = '0';
+  const off = await run('off');
+  delete process.env.RUSHES_INGEST_CACHE;
+  assert.deepEqual([off.cached, existsSync(kept), existsSync(gone)], [0, true, false], 'off: a whole entry is not read, a missing one not written');
+  assert.deepEqual(await seen(off), await seen(warm));
+  // a clip whose senses fell back (here its sound copy cannot be written, so the pass fails) is not kept: the next make decodes it again,
+  // and gets its marks; fresh (--fresh) reads nothing
+  const cache2 = path.join(top, 'cache2'), sore = path.join(top, 'sore'), clipOf = r => r.items.find(i => i.kind === 'video');
+  const fell = await ingest(roll, sore, { cache: cache2, probed: its => mkdirSync(path.join(sore, 'frames', `${its.find(i => i.kind === 'video').id}.wav`)) });
+  const healed = await ingest(roll, path.join(top, 'healed'), { cache: cache2 }), fresh = await ingest(roll, path.join(top, 'fresh'), { cache: cache2, fresh: true });
+  assert.deepEqual([clipOf(fell).marks, healed.cached, !!clipOf(healed).marks, fresh.cached], [null, 2, true, 0]);
+  // a rename refused for a moment (EPERM: antivirus on Windows still holds a file in it) is tried again, so every entry is written whole
+  const { createRequire, syncBuiltinESMExports } = await import('node:module');
+  const fsp = createRequire(import.meta.url)('node:fs/promises'), realRename = fsp.rename, cache3 = path.join(top, 'cache3'), refused = new Map();
+  fsp.rename = async (a, b) => { if (String(a).startsWith(cache3) && (refused.get(a) ?? 0) < 2) { refused.set(a, (refused.get(a) ?? 0) + 1); throw Object.assign(new Error('held'), { code: 'EPERM' }); } return realRename(a, b); };
+  syncBuiltinESMExports();
+  try { await ingest(roll, path.join(top, 'held'), { cache: cache3 }); } finally { fsp.rename = realRename; syncBuiltinESMExports(); }
+  assert.deepEqual([refused.size, (await readdir(cache3)).filter(e => /-ingest-\w+$/.test(e)).length, (await readdir(cache3)).length], [3, 3, 3]);
+  // `rushes.mjs notes`: ingest and describe only, one JSON line; with every note cached it pays nothing (no key to pay with), and on the
+  // worker (RUSHES_NOTES) the ingest cache goes in the person's notes folder
+  const photos = path.join(top, 'photos'), notesDir = path.join(top, 'notes');
+  await mkdir(photos); await mkdir(notesDir);
+  for (const it of warm.items.filter(i => i.kind === 'photo')) {
+    await writeFile(path.join(photos, it.name), await readFile(it.file));
+    await writeFile(noteFile(notesDir, it), JSON.stringify(desc()));
+  }
+  const { execFile } = await import('node:child_process');
+  const out = await new Promise((ok, no) => execFile(process.execPath, [path.join(engine, 'rushes.mjs'), 'notes', photos, '--name', `test-notes-${process.pid}`, '--clean'], { env: { ...process.env, RUSHES_NOTES: notesDir, ANTHROPIC_API_KEY: 'none', RUSHES_INGEST_CACHE: '1' } }, (e, so) => (e ? no(e) : ok(so))));
+  assert.deepEqual(JSON.parse(out.trim().split('\n').at(-1)), { notes: 2, cached: 2, usd: 0, skipped: [] });
+  assert.equal((await readdir(notesDir)).filter(f => f.includes('-ingest-')).length, 2);
+  assert.ok(!existsSync(path.join(engine, 'work', `test-notes-${process.pid}-notes`)), '--clean');
+  await rm(top, { recursive: true, force: true });
+})();
+
 // speed, story: breaks in the premise alone ask for no rewrite; RUSHES_LINT_PREMISE=0 lets off only a premise that is too long
 {
   const { triggers } = await import('./lib/ai.mjs');
@@ -1169,6 +1238,9 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   const { spend } = await import('./lib/ai.mjs'), usd = spend.usd, ok = { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(draft('One slip on the wet edge.')) }] };
   const paid = await story(items.slice(0, 3), styles.roast, { send: async (body, opts, info) => { info.wasted = [{ model: 'claude-sonnet-5-5', usage: { input_tokens: 1e6, output_tokens: 0 } }]; return ok; } });
   assert.deepEqual([paid.calls.map(c => c.kind), +(spend.usd - usd).toFixed(6)], [['aborted', 'draft'], 2]);
+  // a cache read costs 0.05x the input price on Sonnet 5.5 and Opus 5.5, 0.1x on Haiku 5.5 (pricing page, 2026-12-05)
+  const read = async model => { const was = spend.usd, p = await story(items.slice(0, 3), styles.roast, { send: async () => ({ ...ok, model, usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 1e6 } }) }); return +((spend.usd - was) / p.calls.length).toFixed(6); };
+  assert.deepEqual([await read('claude-sonnet-5-5'), await read('claude-opus-5-5'), await read('claude-haiku-5-5')], [0.1, 0.2, 0.01]);
 }
 
 // speed, story: drafts are compared hard breaks first, then structure, then words, then the premise (RUSHES_KEEP_RANKED); off, by the count
@@ -1192,10 +1264,11 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   const fake = scripts => {
     const log = { opened: [], aborted: [] };
     const open = (body, { signal }) => {
-      const k = log.opened.push(body) - 1, fns = [];
+      // the snapshot as the SDK keeps it: usage from message_start (output_tokens only at message_delta), the text growing with each delta
+      const k = log.opened.push(body) - 1, fns = [], snap = { model: 'claude-sonnet-5-5', usage: { input_tokens: 10, output_tokens: 1 }, content: [{ type: 'text', text: '' }] };
       const done = new Promise((res, rej) => {
         signal.addEventListener('abort', () => { log.aborted.push(k); rej(new Error('aborted')); });
-        for (const [ms, type] of scripts[k]) setTimeout(() => { if (signal.aborted) return; if (type === 'end') res({ copy: k }); else fns.forEach(f => f({ type }, type === 'message_start' ? { model: 'claude-sonnet-5-5', usage: { input_tokens: 10, output_tokens: 1 } } : undefined)); }, ms);
+        for (const [ms, type] of scripts[k]) setTimeout(() => { if (signal.aborted) return; if (type === 'content_block_delta') snap.content[0].text += 'x'.repeat(40); if (type === 'end') res({ copy: k }); else fns.forEach(f => f({ type }, snap)); }, ms);
       });
       return { on: (_, f) => fns.push(f), finalMessage: () => done };
     };
@@ -1207,9 +1280,9 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), info.hedged, f.log.aborted, 'parse' in f.log.opened[0].output_config.format, info.wasted], [{ copy: 1 }, true, [0], false, []], 'a loser aborted before it began read nothing we can count');
   f = fake([ok]); info = {};
   assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), info.hedged, info.first_token_ms < 60], [{ copy: 0 }, undefined, true]);
-  // a stalled attempt had begun, so what it read is handed back (info.wasted) to be paid
+  // a stalled attempt had begun, so what it read is handed back (info.wasted) to be paid, and what it wrote at 4 characters a token
   f = fake([stall, ok]); info = {};
-  assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), f.log.aborted, info.wasted.map(m => m.usage.input_tokens)], [{ copy: 1 }, [0], [10]]);
+  assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), f.log.aborted, info.wasted.map(m => [m.usage.input_tokens, m.usage.output_tokens])], [{ copy: 1 }, [0], [[10, 10]]]);
   f = fake([stall, stall]); info = {};
   assert.deepEqual([await guarded(body, {}, info, { ...f, ...t }), f.log.aborted, info.wasted.length], [{ copy: 'old' }, [0, 1], 2]);
   f = fake([[[5, 'message_start'], [100, 'content_block_delta'], [150, 'end']]]);
@@ -1223,12 +1296,12 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   const { cutSize, direct } = await import('./lib/render.mjs');
   assert.deepEqual([[1920, 1080], [1170, 2532], [1081, 1921], [3840, 2160], [480, 854], [1000, 1000]].map(([w, h]) => cutSize(w, h)), [[1080, 608], [888, 1920], [1080, 1920], [1080, 608], [480, 854], [1000, 1000]]);
   const before = process.env.RUSHES_NOCUT;
-  const see = (sar = '1:1') => async () => ({ streams: [{ codec_type: 'video', width: 1280, height: 720, sample_aspect_ratio: sar, side_data_list: [{ rotation: -90 }] }, { codec_type: 'audio' }] });
+  const see = (sar = '1:1') => async () => ({ streams: [{ codec_type: 'video', width: 1280, height: 720, sample_aspect_ratio: sar, side_data_list: [{ rotation: -90 }], avg_frame_rate: '60000/1001' }, { codec_type: 'audio' }] });
   const shot = (over = {}) => ({ kind: 'video', src: 'x.mov', clip: 10, start: 1, dur: 2, boxes: [], ...over });
   delete process.env.RUSHES_NOCUT;
   const s = shot();
   assert.equal(await direct(s, undefined, see()), true);
-  assert.deepEqual([s.w, s.h, s.direct.take, s.len, s.hasAudio, s.bytes], [720, 1280, 2.25, 2.25, true, 0]);
+  assert.deepEqual([s.w, s.h, s.direct.take, s.direct.rate.toFixed(2), s.len, s.hasAudio, s.bytes], [720, 1280, 2.25, '59.94', 2.25, true, 0]);
   assert.deepEqual(await Promise.all([direct(shot({ hdr: true }), undefined, see()), direct(shot(), () => true, see()), direct(shot({ clip: 2, start: 0, dur: 3 }), undefined, see()), direct(shot(), undefined, see('4:3'))]), [false, false, false, false]);
   // every shot of a clip with a gesture keeps its piece, even one with no finger in its seconds (its failed cut must reach the censor as a
   // still), and so does one with a name said in it; any other is read from its source
@@ -1422,5 +1495,197 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   if (was === undefined) delete process.env.RUSHES_LINT_WINDUP; else process.env.RUSHES_LINT_WINDUP = was;
 }
 
+{ // RUSHES_LINT_ADDRESS: a speaker's name said to them between commas is not a list of three; a real list or "baby" still is
+  const lists = (...says) => says.map(say => lint({ title: '', end_card: '', beats: [{ who: 'peter', say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['peter', 'cleveland', 'stewie'], you: true }).filter(x => /a list of three/.test(x)).length);
+  const was = process.env.RUSHES_LINT_ADDRESS, says = ['Shut up, Stewie, the van is in the lake.', 'A ladder, Stewie, a dog, and a pizza.', 'Quiet, baby, the van is in the lake.'];
+  delete process.env.RUSHES_LINT_ADDRESS;
+  assert.deepEqual(lists(...says), [0, 1, 1]);
+  process.env.RUSHES_LINT_ADDRESS = '0';
+  assert.deepEqual(lists(...says), [1, 1, 1]);
+  if (was === undefined) delete process.env.RUSHES_LINT_ADDRESS; else process.env.RUSHES_LINT_ADDRESS = was;
+}
+
+{ // RUSHES_LINT_SLIPS: a speaker saying their own name, a name from the show who is not a speaker, an item's id in a line; each is words, so the patch fixes it
+  const slipped = (who, say, opts = {}) => lint({ title: '', end_card: '', beats: [{ who, say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['peter', 'cleveland', 'stewie'], you: true, ...opts }).filter(x => /says the name "|an item's id/.test(x));
+  const { patchable } = await import('./lib/ai.mjs'), was = process.env.RUSHES_LINT_SLIPS, lines =[['cleveland', 'Cleveland, the van is in the lake.'], ['peter', 'Lois, the van is in the lake—'], ['stewie', 'Peter, this is c01 again.'], ['peter', 'Cleveland, the c99 bus is late.'], ['stewie', 'Peter, Lois will hear the van.']];
+  delete process.env.RUSHES_LINT_SLIPS;
+  const found = lines.map(([who, say]) => slipped(who, say));
+  assert.deepEqual(found.map(x => x.length), [1, 1, 1, 0, 1]);
+  assert.ok(found.flat().every(x => patchable([x])), found.flat().join('\n'));
+  assert.deepEqual([slipped('cleveland', 'Cleveland, the van.', { owner: 'Cleveland' }), slipped('peter', 'Lois, the van—', { tags: { p1: 'Lois' } })], [[], []], 'a name the roll may say is fine');
+  assert.deepEqual(['Cleveland, that is a Sloppy Joe, not evidence.', 'Cleveland, it is a cup of Joe.', 'Cleveland, the G.I. Joe fell off.', 'Cleveland, Joe saw the van.'].map(say => slipped('peter', say).length), [0, 0, 0, 1], 'Joe in a common phrase is no name');
+  process.env.RUSHES_LINT_SLIPS = '0';
+  assert.deepEqual(lines.map(([who, say]) => slipped(who, say).length), [0, 0, 0, 0, 0]);
+  if (was === undefined) delete process.env.RUSHES_LINT_SLIPS; else process.env.RUSHES_LINT_SLIPS = was;
+}
+
+{ // RUSHES_ROAST_HOOK: story() gives the roast's hook its cut-off and unchains its words; a hook that runs on is left as written
+  const { story, roastHook } = await import('./lib/ai.mjs');
+  const runOn = ["Boy, if you don't get your sad keys-ass piano-ass fingers off that", "Boy, if you don't get your keys-ass self off that bench, dumb ass."];
+  assert.deepEqual(["Boy if you don't get your late-night-ass keys-ass", "Boy, if you don't get your ten pm keyboard ass -", ...runOn].map(roastHook), ["Boy, if you don't get your late-night keys ass—", "Boy, if you don't get your ten pm keyboard ass—", ...runOn]);
+  const beat = (role, item, say, start = 0) => ({ role, link: '', who: '', sfx: [], say, text: '', hold: 2, shots: [{ item, start }] });
+  const draft = { premise: 'Someone tries the jump all day, but it ends in the pool.', spine: ['c02', 'c03'], sub: 'chain', title: 'The jump', end_card: '', beats: [beat('hook', 'c03', "Boy if you don't get your late-night-ass keys-ass"), beat('turn', 'c02', 'One slip on the wet edge.'), beat('payoff', 'c03', 'Straight into the pool.', 12)] };
+  const send = async () => ({ model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(draft) }] });
+  const was = process.env.RUSHES_ROAST_HOOK, hook = async () => (await story(items.slice(0, 3), styles.roast, { send })).beats[0].say;
+  delete process.env.RUSHES_ROAST_HOOK;
+  assert.equal(await hook(), "Boy, if you don't get your late-night keys ass—");
+  process.env.RUSHES_ROAST_HOOK = '0';
+  assert.equal(await hook(), "Boy if you don't get your late-night-ass keys-ass");
+  if (was === undefined) delete process.env.RUSHES_ROAST_HOOK; else process.env.RUSHES_ROAST_HOOK = was;
+}
+
+{ // RUSHES_STORY_SKELETON: on invented rolls of 3 to 24 items (clips minutes apart or within one, a chat now and then, untimed items, picks
+  // that ignore the brief), the layout with lines at every word cap passes the whole rule check, or is a beat short on a roll with too few
+  // moments, which story() sends to the writer; story() takes the skeleton when its lines are clean and the writer when it cannot be
+  const { skeleton, assemble, filler, payoffOf, slips } = await import('./lib/skeleton.mjs');
+  const { story, triggers, codeFix } = await import('./lib/ai.mjs');
+  let s = 7;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, some = (xs, n) => xs.filter(() => rnd() < n / xs.length);
+  const fake = n => {
+    let t = 0;
+    return Array.from({ length: n }, (_, k) => {
+      const clip = rnd() < 0.6, dur = clip ? +(3 + rnd() * 45).toFixed(1) : 0, chat = !clip && rnd() < 0.2;
+      t += rnd() < 0.3 ? 1 : Math.round(rnd() * 180); // minutes after the one before
+      const moments = clip ? Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => +(rnd() * (dur - 1)).toFixed(1)).sort((a, b) => a - b).map(t0 => ({ t0, t1: +Math.min(dur, t0 + 1 + rnd() * 3).toFixed(1), what: 'lifts a box' })) : [];
+      const faces = some(moments, 1.5).map(m => ({ t0: m.t0, t1: m.t1, what: 'grins at the lens', funny: 1 + Math.floor(rnd() * 5) }));
+      return { id: `c${String(k + 1).padStart(2, '0')}`, kind: clip ? 'video' : 'photo', dur, epoch: k, origin: 'camera', hasAudio: clip, taken: rnd() < 0.1 ? null : new Date(Date.UTC(2026, 10, 28, 8) + t * 6e4).toISOString().slice(0, 16),
+        desc: { kind: chat ? 'screenshot' : clip ? 'video' : 'photo', main_subject: 'someone carries a box up the stairs', summary: 'A box goes up the stairs.', details: ['a brown box'], people: 'one person', people_count: chat ? 0 : 1, setting: 'a stairwell', moments, faces, funny_score: 1 + Math.floor(rnd() * 10), interest: 3, best_start: moments[0]?.t0 ?? 0, said_in_chat: chat ? ['bring the van at nine', 'no way that sofa fits'] : [], heard: [], visible_text: '', cannot_tell: [] } };
+    });
+  };
+  // Quandale's and the recap's too: no montage there; every Quandale charge framed by code and stamped with its own words, the greeting
+  // said by code, a shake on each charge and one punch; the recap's captions on spine items only, the payoff a clip held 4 s with none;
+  // one line's two captions only, the header and the payoff's three words, its clips held under 2 s; storytime's hook not cut off, "But
+  // first." on the line after it and the verdict on the payoff; nature's hook not cut off and the one species name on it
+  let cases = 0, montage = 0, short = null, shortN = 0;
+  const shortOf = {};
+  for (let size = 3; size <= 24; size++) for (const id of ['familyguy', 'roast', 'quandale', 'recap', 'oneline', 'story', 'nature']) for (let seed = 0; seed < 6; seed++) {
+    const usable = fake(size), style = styles[id], b = brief(usable, style, { seed }), roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed, id) }, ids = usable.map(i => i.id);
+    const a = { payoff: { item: rnd() < 0.8 ? roll.payoff : ids[Math.floor(rnd() * size)], start: +(rnd() * 20).toFixed(1) }, premise: 'p', angle: 'x', spine: some(ids, 3), montage: some(ids, 2), cutaway: ids[Math.floor(rnd() * size)] };
+    const sk = skeleton(a, roll, id), check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, {}) ?? [])];
+    let plan = repair(assemble(roll, sk, filler(sk)), usable, b.limits), breaks = check(plan);
+    if (breaks.some(x => / is a (?:hook|payoff) in the middle/.test(x))) breaks = check(plan = codeFix(plan));
+    assert.equal(plan.beats.length, sk.beats.length, 'repair keeps every beat of the layout');
+    assert.deepEqual(triggers(breaks).filter(x => !/^the plan has \d+ beats/.test(x)), [], `${id}, ${size} items: ${breaks.join(' | ')}`);
+    if (breaks.length) { assert.ok(sk.notes.some(x => /too few moments/.test(x)), sk.notes.join('; ')); shortN++; shortOf[id] = (shortOf[id] ?? 0) + 1; short ??= { usable, id }; }
+    cases++; montage += sk.beats.some(x => x.kind === 'montage');
+    if (id === 'quandale') {
+      const charges = plan.beats.filter(x => x.label && x !== plan.beats.at(-1)), fx = plan.beats.flatMap(x => x.effects.map(e => e.kind));
+      assert.ok(plan.beats[0].say === "What's up guys, it's Quandale Dingle here." && /^I have been arrested for multiple crimes, including that secret keyboard[,.]$/.test(charges[0].say) && charges.every(x => x.label === 'that secret keyboard' && x.say.includes(x.label)), JSON.stringify(plan.beats));
+      assert.ok(charges.length >= Math.min(2, sk.beats.length - 2) && fx.filter(k => k === 'shake').length === charges.length && fx.filter(k => k === 'punch').length === 1 && !plan.beats.some(x => usable.find(i => i.id === x.shots[0].item).desc.said_in_chat.length));
+    }
+    if (id === 'recap') assert.ok(plan.beats[0].text && !plan.beats.at(-1).text && plan.beats.at(-1).hold === 4 && (usable.find(i => i.id === roll.payoff).kind === 'video' || !usable.some(i => i.kind === 'video')) && !sk.beats.some(x => x.kind === 'montage') && sk.beats.every(x => usable.find(i => i.id === x.item).desc.kind !== 'screenshot' || x.hold >= 2));
+    if (id === 'story') assert.ok(!/—$/.test(plan.beats[0].say) && (plan.beats.slice(1, -1).find(x => x.say)?.say.startsWith('But first. ') ?? true) && /\. Great (?:night|day|week)\.$/.test(plan.beats.at(-1).say), JSON.stringify(plan.beats));
+    if (id === 'nature') assert.ok(!/—$/.test(plan.beats[0].say) && plan.beats[0].label && plan.beats.slice(1).every(x => !x.label), JSON.stringify(plan.beats));
+    if (id === 'oneline') assert.ok(plan.beats[0].text && plan.beats.at(-1).text.split(' ').length <= 3 && plan.beats.slice(1, -1).every(x => !x.text) && plan.beats.at(-1).hold === 4 && sk.beats.slice(1, -1).every(x => x.hold < 2 || usable.find(i => i.id === x.item).desc.kind === 'screenshot'), JSON.stringify(plan.beats));
+  }
+  assert.deepEqual([cases, montage > 40, cases - montage > 40, shortN <= 16], [924, true, true, true], `${montage} with a montage, ${shortN} a beat short: ${JSON.stringify(shortOf)}`);
+  { // a charge written with a capital is lowercased mid-sentence (the stamp prints capitals anyway); two recap captions with a time slip
+    const usable = fake(8), payoff = payoffOf(usable, 0, 'quandale'), r = { usable, style: styles.quandale, limits: brief(usable, styles.quandale).limits, payoff };
+    const sk = skeleton({ payoff: { item: payoff, start: 0 }, premise: 'p', angle: 'x', spine: [], montage: [] }, r, 'quandale');
+    const p = assemble(r, sk, { title: 'T', beats: sk.beats.map((x, i) => ({ n: i + 1, say: 'Unlicensed box lifting.' })) });
+    assert.match(p.beats[1].say, /including unlicensed box lifting[,.]$/);
+    assert.deepEqual([slips('recap', { beats: [{ text: 'monday, 10 pm. keys' }, { text: '7 pm drums' }] }).length, slips('recap', { beats: [{ text: 'monday, 10 pm. keys' }, { text: 'drums' }] }).length], [1, 0]);
+    // the payoff is a good clip when the roll has one, on every day's seed: never the chat second funniest; with no good clip, any item
+    const pr = [['video', 6], ['video', 5], ['screenshot', 8], ['video', 10]].map(([kind, f], k) => ({ id: `p${k}`, kind: kind === 'video' ? 'video' : 'photo', desc: { kind, funny_score: f, interest: 3, said_in_chat: kind === 'screenshot' ? ['bring the van'] : [] } }));
+    assert.deepEqual([...['familyguy', 'roast', 'story', 'nature', 'quandale', 'recap'].map(id => payoffOf(pr, 1, id)), payoffOf(pr.map(i => ({ ...i, desc: { ...i.desc, interest: i.kind === 'video' ? 1 : 3 } })), 1, 'roast')], ['p0', 'p0', 'p0', 'p0', 'p0', 'p0', 'p2']);
+    // Quandale's is never a chat, a screen recording of one (the funniest good clip here) included
+    const rec = pr.map(i => (i.id === 'p3' ? { ...i, desc: { ...i.desc, said_in_chat: ['bring the van'] } } : i));
+    assert.deepEqual([0, 1].map(seed => payoffOf(rec, seed, 'quandale')), ['p0', 'p1']);
+  }
+
+  // story(): a stand-in API that answers the pick, the lines (at every cap, or with "he" in each), the patch and the writer's draft
+  const roll = fake(8), was = process.env.RUSHES_STORY_SKELETON, sent = [];
+  const W = 'that box goes up the stairs again before the van comes back'.split(' ');
+  const plain = (n, he) => ({ title: 'Box', beats: [...n.matchAll(/^(\d+)\. (?!montage)[^|]*\| shows [^|]*\| at most (\d+) words/gm)].map(([, k, cap]) => ({ n: +k, say: `${he ? 'he ' : ''}${W.slice(0, cap - (he ? 1 : 0)).join(' ')}`, text: W.slice(k - 1, k - 1 + +cap).join(' '), label: 'that box' })) });
+  const send = he => async body => {
+    const last = body.messages[0].content.at(-1).text, kind = last.startsWith('THIS STEP: THE STORY') ? 'pick' : /^THIS STEP: THE (?:LINES|CAPTIONS)/.test(last) ? 'lines' : last.startsWith('YOUR DRAFT') ? 'patch' : 'draft';
+    sent.push({ kind, body });
+    const pick = { payoff: { item: /the item is (c\d+)/.exec(last)?.[1], start: 0 }, premise: 'A box goes up, then the van leaves.', angle: 'the box', spine: ['c02', 'c05'], montage: [], cutaway: '' };
+    const data = kind === 'pick' ? pick : kind === 'lines' ? plain(last, he) : kind === 'patch' ? { beats: [{ n: 2, say: 'he lifts it', text: '' }], title: '', end_card: '' } : { ...fallbackPlan(roll, styles.roast), premise: 'p', spine: [], beats: fallbackPlan(roll, styles.roast).beats.map((x, i, all) => ({ ...x, role: i ? (i === all.length - 1 ? 'payoff' : 'setup') : 'hook', link: '', say: 'one box', effects: [], label: '' })) };
+    return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 1 }, content: [{ type: 'text', text: `${body.output_config.format ? '' : 'Here: '}${JSON.stringify(data)}` }] };
+  };
+  process.env.RUSHES_STORY_SKELETON = 'roast';
+  const done = await story(roll, styles.roast, { send: send(false) });
+  assert.deepEqual([done.path.used, done.path.why, done.calls.map(c => c.kind).slice(0, 2), done.calls.filter(c => c.kind === 'skeleton-lines').length, done.issues.filter(x => !/^the premise/.test(x))], ['skeleton', null, ['skeleton-pick', 'skeleton-lines'], 3, []]);
+  // the pick and the lines: no schema, no thinking, one cached prefix (the pictures and the brief), so the lines read what the pick stored
+  const [p1, l1] = [sent.find(x => x.kind === 'pick').body, sent.find(x => x.kind === 'lines').body];
+  assert.deepEqual([p1.output_config.format, l1.thinking, p1.system, p1.messages[0].content.slice(0, -1)], [undefined, { type: 'between_tools' }, l1.system, l1.messages[0].content.slice(0, -1)]);
+  assert.ok(p1.messages[0].content.at(-2).cache_control);
+  // a hard break the patch cannot fix: the writer writes the plan, and the report says why
+  const he = await story(roll, styles.roast, { send: send(true) }), kinds = he.calls.map(c => c.kind);
+  assert.deepEqual([he.path.used, /cannot fix/.test(he.path.why), kinds.slice(kinds.indexOf('skeleton-patch'), kinds.indexOf('skeleton-patch') + 2)], ['writer', true, ['skeleton-patch', 'draft']]);
+  // lines under the wrong key (the schema lets say be left out) and a patch that fails: no beat has a line, so the writer writes the plan
+  const mute = await story(roll, styles.roast, { send: async (body, ...r) => { const res = await send(false)(body, ...r), last = body.messages[0].content.at(-1).text; if (last.startsWith('YOUR DRAFT')) throw new Error('500 api error'); return /^THIS STEP: THE LINES/.test(last) ? { ...res, content: [{ type: 'text', text: res.content[0].text.replaceAll('"say":', '"line":') }] } : res; } });
+  assert.deepEqual([mute.path.used, /has no spoken line/.test(mute.path.why)], ['writer', true], JSON.stringify(mute.path));
+  // a roll the layout cannot meet the counts on: the writer, and no line is paid for
+  sent.length = 0;
+  process.env.RUSHES_STORY_SKELETON = short.id;
+  const thin = await story(short.usable, styles[short.id], { send: send(false) });
+  assert.ok(thin.path.used === 'writer' && /cannot meet the counts/.test(thin.path.why) && !sent.some(x => x.kind === 'lines'), JSON.stringify(thin.path));
+  // a style with no layout, with the switch at 1; with it unset or 0, exactly the old calls and no path in the report
+  process.env.RUSHES_STORY_SKELETON = '1';
+  assert.equal((await story(roll, styles.tiktokvoice, { send: send(false) })).path.why, 'no layout for tiktokvoice');
+  // every call fails, so the plain cut: the report still says why the skeleton was not used
+  const cut = await story(roll, styles.roast, { send: async () => { throw new Error('529 overloaded'); } });
+  assert.deepEqual([cut.fallback, cut.path?.used, cut.path?.why], [true, 'writer', '529 overloaded']);
+  // Quandale: the pick, then lines that are only the charges, framed by code; the recap: no pick, three caption calls, captions only
+  sent.length = 0;
+  const q = await story(roll, styles.quandale, { send: send(false) }), qc = q.beats.filter(x => x.label && x !== q.beats.at(-1));
+  assert.deepEqual([q.path.used, q.calls[0].kind, q.beats[0].say, qc[0].say.startsWith('I have been arrested for multiple crimes, including that box goes'), qc.at(-1).say, q.beats.at(-1).label], ['skeleton', 'skeleton-pick', "What's up guys, it's Quandale Dingle here.", true, 'and that box goes.', 'that box'], JSON.stringify(q.beats));
+  assert.ok(/I will be escaping/.test(sent.find(x => x.kind === 'lines').body.messages[0].content.at(-1).text));
+  const rc = await story(roll, styles.recap, { send: send(false) });
+  assert.deepEqual([rc.path.used, rc.calls.map(c => c.kind), rc.beats.every(x => !x.say), rc.beats[0].text.length > 0, rc.beats.at(-1).text], ['skeleton', ['skeleton-lines', 'skeleton-lines', 'skeleton-lines'], true, true, ''], JSON.stringify(rc));
+  for (const v of [undefined, '0']) {
+    if (v === undefined) delete process.env.RUSHES_STORY_SKELETON; else process.env.RUSHES_STORY_SKELETON = v;
+    const old = await story(roll, styles.roast, { send: send(false) });
+    assert.deepEqual([old.path, old.calls[0].kind], [undefined, 'draft']);
+  }
+  if (was === undefined) delete process.env.RUSHES_STORY_SKELETON; else process.env.RUSHES_STORY_SKELETON = was;
+}
+
+// speed, sprites converted once (RUSHES_SPRITE_YUVA) and the cut's fps before its scale (RUSHES_FPS_FIRST): the switch changes the graph,
+// never a frame (ffmpeg's framemd5, on and off). Sprites held, looped, with exit frames, faded over less than a frame (yuva420p) and over
+// nature's 0.18 s (kept rgba: there the conversion's rounding of alpha shows), in the whole reel and in a part, over a 60 fps clip read
+// from its source; the cut's filters on a 60 fps clip, one whose frame rate varies and a 10-bit HLG one converted to SDR, whole and seeked.
+// A clip read from its source at 30 frames a second or fewer, or of no known rate, keeps the old order (fps would repeat frames before the
+// scale); a piece is cut without a probe, with fps first.
+{
+  const { pictureGraph, cutFilters } = await import('./lib/render.mjs');
+  const { ffmpeg } = await import('./lib/ff.mjs');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'rushes-frames-'));
+  const made = (name, lavfi, out) => ffmpeg(['-f', 'lavfi', '-i', lavfi, ...out, path.join(dir, name)]).then(() => path.join(dir, name));
+  const HLG = ':out_color_matrix=bt709:out_primaries=bt709:out_transfer=bt709';
+  const clip = "testsrc2=s=1440x810:r=60:d=1", alpha = "format=rgba,geq=r='mod(X*3+N*20\\,256)':g='mod(Y*5\\,256)':b='mod(X+Y\\,256)':a='mod(X*2+Y+N*31\\,256)'";
+  const sprite = (name, n, more) => made(`${name}%02d.png`, `color=black:s=121x47:r=30:d=1,${alpha}`, ['-frames:v', String(n)]).then(pattern => ({ pattern, w: 121, h: 47, padX: 0, padY: 0, intro: n - 1, exit: 0, cycle: 0, ...more }));
+  const [c60, vfr, hlg, held, looped, leaving] = await Promise.all([
+    made('c60.mkv', clip, ['-c:v', 'ffv1']),
+    made('vfr.mkv', `${clip},select='not(eq(mod(n\\,7)\\,3))',setpts='N/60/TB+0.003*mod(N*7\\,5)/TB'`, ['-fps_mode', 'passthrough', '-c:v', 'ffv1']),
+    made('hlg.mkv', `${clip},format=yuv420p10le`, ['-c:v', 'ffv1', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc']),
+    sprite('held', 4), sprite('looped', 5, { cycle: 5 }), sprite('leaving', 8, { intro: 2, exit: 4 })]);
+  const same = async (name, args) => {
+    const before = process.env[name], runs = [];
+    for (const v of [undefined, '0']) {
+      if (v === undefined) delete process.env[name]; else process.env[name] = v;
+      const a = args();
+      runs.push({ graph: a.join(' '), md5: ffmpeg([...a, '-f', 'framemd5', '-']).then(r => r.stdout.split('\n').filter(l => l && !l.startsWith('#'))) });
+    }
+    if (before === undefined) delete process.env[name]; else process.env[name] = before;
+    const [on, off] = await Promise.all(runs.map(r => r.md5));
+    assert.ok(runs[0].graph !== runs[1].graph && on.length > 10, `${name} changes the graph and makes frames`);
+    assert.deepEqual(on, off, `${name}: the same frames`);
+  };
+  assert.ok([cutFilters('', 30), cutFilters(HLG, 24), cutFilters('', 0)].every(f => f.startsWith('scale')) && [cutFilters('', 30.1), cutFilters(HLG)].every(f => f.startsWith('fps')));
+  const tl = { total: 1, shots: [{ kind: 'video', t0: 0, dur: 1, start: 0.1, src: c60, direct: { take: 0.9, rate: 60 }, len: 0.9, w: 1080, h: 608 }], faces: [] };
+  const parts = { layers: [{ sp: looped, x: -13, y: 300, t0: 0, t1: 1, over: false }, { sp: leaving, x: 501, y: 1700, t0: 0.2, t1: 0.8, over: true }], pics: {}, cards: [{ ...held, x: 101, y: 1201, t0: 0.1, t1: 0.7 }, { ...held, x: 33, y: 7, t0: 0.8, t1: 1 }], tints: [] };
+  const reel = (look, opt) => () => { const g = pictureGraph(tl, look, parts, opt); return [...g.inputs, '-filter_complex', g.graph.join(';'), '-map', `[${g.last}]`, '-frames:v', '30']; };
+  await Promise.all([
+    ...[styles.familyguy.look, styles.nature.look].flatMap(look => [{}, { from: 9, to: 30, pin: true }].map(opt => same('RUSHES_SPRITE_YUVA', reel(look, opt)))),
+    same('RUSHES_FPS_FIRST', reel(styles.familyguy.look, {})),
+    ...[[c60, ''], [vfr, ''], [hlg, HLG]].flatMap(([f, sdr]) => [[], ['-ss', '0.217', '-t', '0.6']].map(win => same('RUSHES_FPS_FIRST', () => [...win, '-i', f, '-vf', cutFilters(sdr)]))),
+  ]);
+  await rm(dir, { recursive: true, force: true });
+}
+
+await ingestCache;
 console.log('ok');
 process.exit(0);

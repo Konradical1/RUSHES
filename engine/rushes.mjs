@@ -10,6 +10,8 @@
 //   --bed / --voice: render with another track from assets/music/beds.json or another Fish voice (out/audition.html lists them).
 //   --plan file: render a saved plan (every run saves one next to its report) with no story call. Spoken lines come from cache/tts.
 //   --owner Name: whose roll it is. A genre that opts in (owner: true) may say "Name's week"; never for a person in a picture.
+//   node rushes.mjs notes <folder> [--clean]   ingest and describe only, as a make does them (shortlist included), then one JSON line:
+//                                      { notes (items with notes now), cached (of those, read from the cache), usd, skipped }
 //   node rushes.mjs cast <folder>      finds who is who (on this Mac only) and writes one face crop per person and a cast.json to fill in
 //   --cast cast.json: the filled cast list. A tagged person may be called by that first name in lines about the items they are in.
 //
@@ -47,8 +49,8 @@ process.setUncaughtExceptionCaptureCallback(async e => {
 const [cmd, folderArg, ...rest] = process.argv.slice(2);
 const flag = (name, dflt) => { const i = rest.indexOf(`--${name}`); return i < 0 ? dflt : rest[i + 1]; };
 const has = name => rest.includes(`--${name}`);
-if (!['make', 'plan', 'cast'].includes(cmd) || !folderArg) {
-  console.error('usage: node rushes.mjs make|plan|cast <folder> --style <id> [--owner Name] [--cast cast.json] [--plan saved.plan.json] [--music song.mp3] [--caps pill] [--no-riser] [--fresh]');
+if (!['make', 'plan', 'cast', 'notes'].includes(cmd) || !folderArg) {
+  console.error('usage: node rushes.mjs make|plan|cast|notes <folder> --style <id> [--owner Name] [--cast cast.json] [--plan saved.plan.json] [--music song.mp3] [--caps pill] [--no-riser] [--fresh]');
   process.exit(1);
 }
 
@@ -100,7 +102,7 @@ const model = MODELS[modelFlag] ?? modelFlag;
 const name = flag('name', path.basename(folder)).replace(/[^\w-]/g, '_').slice(0, 64); // used in file names
 // A first name, letters only: it goes into the writer's brief and onto the screen, so both get the same one (or, when it is no name, neither).
 const owner = [(flag('owner') ?? '').replace(/[^\p{L}'-]/gu, '').slice(0, 20)].find(o => /^[\p{L}][\p{L}'-]{0,19}$/u.test(o)) ?? '';
-const work = path.join(here, 'work', `${name}-${cmd === 'cast' ? 'cast' : styleId}`);
+const work = path.join(here, 'work', `${name}-${cmd === 'cast' || cmd === 'notes' ? cmd : styleId}`);
 await mkdir(work, { recursive: true });
 // The cast list (lib/cast.mjs): first names a person typed for p1, p2 ..., and anchors.json beside it, which says which face each id is
 // (for `cast` run again: the one it wrote last time, so the people keep their numbers). A name counts only for an id anchors.json has.
@@ -152,7 +154,8 @@ const pipe = process.env.RUSHES_PIPELINE !== '0' && WARM() && cmd !== 'cast' ? {
 
 const t = timer();
 console.log('@stage ingest'); // one line as each stage starts: the worker shows it as the job's progress
-let { items, skipped } = await ingest(folder, work, pipe);
+// The ingest cache (RUSHES_INGEST_CACHE, lib/ingest.mjs) sits in the person's notes folder on the worker, so it goes with their notes.
+let { items, skipped, cached: ingestCached } = await ingest(folder, work, { ...pipe, cache: process.env.RUSHES_NOTES || path.join(here, 'cache', 'ingest'), fresh: notes.fresh });
 // Who is who: only when asked for (opt-in), on the phone. The face numbers never leave castRoll; items get `people` (['p1']).
 const roster = cmd === 'cast' || tags ? await castRoll(items, work, { anchors }) : null;
 t.mark('ingest');
@@ -190,6 +193,11 @@ const more = short.rest.splice(0, Math.max(0, SHORTLIST - short.keep.filter(i =>
 if (more.length) cached += (await describe(more, notes)).cached;
 for (const it of short.rest) skipped.push({ name: it.name, why: 'outranked: the roll has better items' });
 items = items.filter(it => !short.rest.includes(it));
+if (cmd === 'notes') { // the notes (and the ingest cache) written ahead of a make, which then reads them for free
+  console.log(JSON.stringify({ notes: items.filter(i => i.desc).length, cached, usd: +spend.usd.toFixed(5), skipped }));
+  if (has('clean')) await rm(work, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); // the line above is the answer: a file Windows still holds must not turn it into a failure (the worker deletes the folder too)
+  process.exit(0);
+}
 // A rude gesture is censored, not dropped, when the phone can find the hand (lib/censor.mjs); then the roll's notes are finished in code:
 // names bleeped out of what was heard, songs laid over saved clips found, and one funny score per item (lib/score.mjs).
 await findHands(items, work);
@@ -310,7 +318,7 @@ const total = Object.values(t.ms).reduce((a, b) => a + b, 0);
 const report = {
   out, style: styleId, sub: plan.sub, title: plan.title, premise: plan.premise, spine: plan.spine ?? null, seconds: tl.total, model,
   fits: fit, // null when the genre has no fits(); else { ok, why, sub }
-  items: items.length, items_in_roll: inRoll, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
+  items: items.length, items_in_roll: inRoll, ingested_from_cache: ingestCached, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
   shown: [...new Set(tl.shots.map(s => items.find(i => i.id === s.item)?.name).filter(Boolean))], // the files on screen: the worker's skip log marks them used
   ms: { ...t.ms, total }, render_steps: renderSteps, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
   describe_calls: describeCalls, // { n, warm_ms, wall_ms, slowest_ms, cache_reads, cache_writes, out_tokens } of this run's note calls (lib/ai.mjs)
@@ -319,7 +327,8 @@ const report = {
   sound_credits: [...new Set(tl.fx.filter(e => e.t < tl.total).map(e => soundCredit(e.file)).filter(Boolean))], // a CC BY recording the reel played, shown with the music's
   narrator: voiceUse.by || null, narrator_credits: voiceUse.credits,
   story_drafts: plan.drafts, story_effort: plan.effort ?? null, story_thought: plan.thought ?? null, rule_breaks_left: plan.issues ?? [], rule_breaks_first: plan.firstIssues ?? null, rewrite_dropped_with: plan.rewrite ?? null,
-  story_calls: plan.calls ?? null, rule_breaks_first_n: plan.firstIssues?.length ?? null, rule_breaks_left_n: plan.issues?.length ?? null, // { kind: draft|rewrite|patch|aborted (a stream given up on after it began, paid in spend), ms, first_token_ms, out_tokens, thinking_tokens, hedged } per writer call (lib/ai.mjs story)
+  story_calls: plan.calls ?? null, rule_breaks_first_n: plan.firstIssues?.length ?? null, rule_breaks_left_n: plan.issues?.length ?? null, // { kind: draft|rewrite|patch|aborted (a stream given up on after it began, paid in spend)|skeleton-pick|skeleton-lines|skeleton-patch, ms, first_token_ms, out_tokens, thinking_tokens, hedged } per writer call (lib/ai.mjs story)
+  story_path: plan.path ?? null, // RUSHES_STORY_SKELETON set: { used: skeleton|writer, why (the writer ran though asked for), ms, notes (the layout's), lines (which of the three line calls won) }
   script: plan.beats.map(b => `${b.who ? b.who + ': ' : ''}${b.say || b.text}`).filter(Boolean), end_card: plan.end_card,
   sound_effects: tl.fx.map(e => `${e.t.toFixed(1)}s ${e.name}`), riser: !!tl.riser, music_stop: tl.music.some(m => m.gain === 0),
   shot_effects: tl.shots.flatMap(s => (s.effects ?? []).map(e => `${(s.t0 + e.at).toFixed(1)}s ${e.kind}${e.hard ? ' (pace)' : ''}`)),
@@ -353,5 +362,5 @@ if (sensitive.length) console.log('left out as sensitive:', sensitive.map(i => `
 if (muted.length) console.log('music muted (a song laid over the clip):', muted.map(m => `${m.item.name} (${m.why})`).join(', '));
 if (censored.length) console.log('censored (hand pixelated, bleep):', [...new Set(censored.map(c => c.item.name))].join(', '));
 console.log(`\n${out}`);
-if (has('clean')) await rm(work, { recursive: true, force: true }); // a server passes --clean so nothing of the roll stays behind
+if (has('clean')) await rm(work, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); // a server passes --clean so nothing of the roll stays behind (the worker deletes the folder too: a reel made is never failed by its clean-up)
 await unloadVoice(); // then Node exits by itself. Calling process.exit() here crashes the voice library's threads.

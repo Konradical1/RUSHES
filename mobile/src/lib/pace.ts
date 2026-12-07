@@ -158,7 +158,7 @@ export function note(scene: Scene, job: Job | null): string {
   if (scene === 'ready' || scene === 'failed' || !job) return '';
   if (job.status === 'uploading') return job.total ? 'you can leave. your clips keep sending.' : 'long videos take a while. keep RUSHES open.';
   const ahead = job.position ?? 0; // poll() fills it only while queued
-  return ahead > 0 ? `${ahead} ${ahead === 1 ? 'reel' : 'reels'} ahead of yours. you can leave the app.` : 'takes a few minutes. you can leave the app.';
+  return ahead > 0 ? `${ahead} ${ahead === 1 ? 'reel' : 'reels'} ahead of yours. you can leave the app.` : "won't take long. you can leave the app.";
 }
 
 /** What the phone left out of the reel and why, e.g. "2 left out: 1 didn't download from iCloud, 1 didn't fit."; '' when nothing was. */

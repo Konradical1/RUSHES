@@ -7,6 +7,7 @@ import { Poster } from '@/components/film';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
+import { PREPARE_DAY } from '@/lib/rules';
 import { radius, space, useTheme, videoChrome } from '@/theme';
 
 /**
@@ -14,7 +15,7 @@ import { radius, space, useTheme, videoChrome } from '@/theme';
  * removable, and how many were left out and why. Done only closes it; the style pick's button starts the make.
  */
 export function Review({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { roll } = useStore();
+  const { roll, me } = useStore();
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
@@ -28,7 +29,10 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
           <BigWords words={['what', 'goes', 'in.']} variant="displayMedium" />
           <Text color="textMuted">
             {picked.length
-              ? `${picked.length} ${picked.length === 1 ? 'goes' : 'go'} into your reel, oldest first. tap × to leave one out. nothing is sent until you start your reel.`
+              ? `${picked.length} ${picked.length === 1 ? 'goes' : 'go'} into your reel, oldest first. tap × to leave one out. ${
+                  // PREPARE_DAY: with send as you go on, today's photos and short clips may have gone already.
+                  PREPARE_DAY && me.prepareAt ? "you're sending as you go: what you leave out is deleted from our server." : 'nothing is sent until you start your reel.'
+                }`
               : 'no photos or videos left in it. film something, then come back.'}
           </Text>
           <View style={s.grid}>

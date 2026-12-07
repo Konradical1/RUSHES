@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
-import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, stageAt, run, handleJob, serve, factsOf, skippedFrom, sleep, ownSwitches } from './lib.mjs';
+import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, stageAt, run, handleJob, serve, factsOf, skippedFrom, sleep, ownSwitches, inboxPass } from './lib.mjs';
 
 const REPORT = {
   out: '/Users/someone/engine/out/x-quandale-arrest.mp4', style: 'quandale', sub: 'arrest', title: ' Quandale Arrest ', seconds: 14.48, usd: 0.45307,
@@ -79,8 +79,8 @@ test('run reads stdout lines, fails with the last stderr line, and times out', a
 });
 
 // The fakes. Every query on the fake client is recorded and answered from `tables`; jobs rows answer with `status`.
-// A write of the stage `failStage` to jobs fails.
-function fakeDb(tables = {}, status = 'queued', { failStage } = {}) {
+// A write of the stage `failStage` to jobs fails; one of `slowStage` ([stage, ms]) answers that much later.
+function fakeDb(tables = {}, status = 'queued', { failStage, slowStage = [] } = {}) {
   const calls = [];
   const from = table => {
     const q = { table, ops: [] };
@@ -89,6 +89,7 @@ function fakeDb(tables = {}, status = 'queued', { failStage } = {}) {
         ? (res, rej) => {
           calls.push(q);
           if (table === 'jobs' && q.ops.some(([op, v]) => op === 'update' && v?.stage === failStage)) return Promise.reject(new Error('down')).then(res, rej);
+          if (table === 'jobs' && q.ops.some(([op, v]) => op === 'update' && v?.stage === slowStage[0])) return sleep(slowStage[1]).then(() => ({ data: null, error: null })).then(res, rej);
           const data = table === 'jobs' ? [{ status }] : tables[table] ?? [];
           return Promise.resolve({ data: q.ops.some(([op]) => op === 'maybeSingle') ? data[0] ?? null : data, error: null }).then(res, rej);
         }
@@ -99,12 +100,18 @@ function fakeDb(tables = {}, status = 'queued', { failStage } = {}) {
   return { calls, from, rpc: async (name, args) => { calls.push({ rpc: name, args }); return { data: null, error: null }; } };
 }
 
-function fakeS3() {
-  const log = { get: [], put: [], del: [] };
+// bucket: objects by key, for the inbox tests (head answers their size, or null); any other key reads as 'raw'.
+function fakeS3(bucket = new Map()) {
+  const log = { get: [], put: [], del: [], head: [] };
   const s3 = {
-    get: async (key, file) => { log.get.push(key); await writeFile(file, 'raw'); },
+    get: async (key, file, bytes) => { // as worker.mjs: false for an object of another size than asked
+      log.get.push(key);
+      if (bytes != null && bucket.has(key) && bucket.get(key).length !== bytes) return false;
+      await writeFile(file, bucket.get(key) ?? 'raw');
+    },
     put: async (key, file, type) => { log.put.push([key, type]); await stat(file); }, // recorded as it starts: the reel and the poster go up together
-    del: async key => { log.del.push(key); },
+    del: async key => { log.del.push(key); bucket.delete(key); },
+    head: async key => { log.head.push(key); return bucket.get(key)?.length ?? null; },
   };
   return { s3, log };
 }
@@ -149,7 +156,8 @@ test('handleJob makes a reel end to end', async t => {
   const { s3, log } = fakeS3(), { run, ran } = fakeRun(engine);
   const res = await handleJob(JOB, { db, s3, run, engine });
 
-  assert.deepEqual({ ...res, ms: 0 }, { job: JOB.id, ok: true, genre: 'recap', seconds: 14.48, usd: 0.45307, ms: 0 });
+  assert.deepEqual({ ...res, ms: 0, finish_ms: 0 }, { job: JOB.id, ok: true, genre: 'recap', seconds: 14.48, usd: 0.45307, ms: 0, finish_ms: 0 });
+  assert.ok(Number.isInteger(res.finish_ms));
   assert.deepEqual(log.get, [`raw/u1/${JOB.id}/01.mov`, `raw/u1/${JOB.id}/00.jpg`]); // biggest first
   assert.deepEqual(ran.media, [['00.jpg', '2026-12-01T09:30:00.000Z'], ['01.mov', '2026-12-01T13:05:00.000Z']]);
   assert.deepEqual(ran[0].args.slice(0, 2), ['rushes.mjs', 'make']);
@@ -166,9 +174,10 @@ test('handleJob makes a reel end to end', async t => {
   });
   assert.ok(!JSON.stringify(fin).includes(engine), 'no server paths reach the database');
   // The report keeps today's fields and adds the skip log (one row per item) and the stage times.
-  assert.deepEqual(Object.keys(fin.report), ['variant', 'title', 'seconds', 'music_credit', 'usd', 'left_out', 'items', 'stages']);
+  assert.deepEqual(Object.keys(fin.report), ['variant', 'title', 'seconds', 'music_credit', 'usd', 'left_out', 'claimed_at', 'items', 'stages']);
+  assert.ok(Math.abs(Date.parse(fin.report.claimed_at) - Date.now()) < 60_000);
   assert.deepEqual(fin.report.items.map(i => Object.keys(i).join()), Array(2).fill('n,kind,ext,codec,w,h,fps,seconds,bytes,hdr,audio,used,why'));
-  assert.deepEqual(Object.keys(fin.report.stages).sort(), ['claim_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms', 'upload_ms']); // this fake report has no ms of its own, nor this engine a "@stage" line
+  assert.deepEqual(Object.keys(fin.report.stages).sort(), ['claim_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms', 'prep_ms', 'report_ms', 'stage_write_max_ms', 'upload_ms', 'worker_ms']); // this fake report has no ms of its own, nor this engine a "@stage" line
   assert.deepEqual(log.put, [[fin.reel.video_key, 'video/mp4'], [fin.reel.poster_key, 'image/jpeg']]);
 
   const stages = db.calls.flatMap(c => (c.ops ?? []).filter(([op]) => op === 'update').map(([, v]) => v.stage));
@@ -176,6 +185,24 @@ test('handleJob makes a reel end to end', async t => {
   assert.deepEqual(log.del, log.get.toSorted());
   assert.deepEqual(await readdir(path.join(engine, 'out')), []);
   await gone(path.join(engine, 'worker', 'jobs', JOB.id));
+});
+
+test('the stage times are laps that add up to worker_ms; a slow stage write holds up nothing (RUSHES_STAGE_ASYNC), and with 0 it shows in prep_ms', async t => {
+  withEnv(t, { RUSHES_STAGE_ASYNC: '1' });
+  for (const quiet of ['1', '0']) {
+    process.env.RUSHES_STAGE_ASYNC = quiet;
+    const engine = await tmpEngine(t), db = fakeDb({ genres: [{ id: 'recap' }] }, 'queued', { slowStage: ['ingest', 150] });
+    assert.equal((await handleJob({ ...JOB, genre: 'recap' }, { db, s3: fakeS3().s3, run: fakeRun(engine).run, engine })).ok, true);
+    const s = db.calls.find(c => c.rpc === 'finish_job').args.report.stages;
+    const laps = ['claim_ms', 'download_ms', 'prep_ms', 'engine_ms', 'report_ms', 'upload_ms'].reduce((a, k) => a + s[k], 0);
+    assert.ok(laps <= s.worker_ms && s.worker_ms - laps < 1000, JSON.stringify(s)); // what is left is the wait for ffprobe's facts
+    assert.ok(quiet === '1' ? s.prep_ms < 150 : s.prep_ms >= 150 && s.stage_write_max_ms >= 150, `${quiet} ${JSON.stringify(s)}`);
+    await sleep(200); // the writes nothing waited for
+    const writes = db.calls.filter(c => c.ops?.some(([op, v]) => op === 'update' && 'stage' in v));
+    assert.deepEqual(writes.map(c => c.ops[0][1].stage), ['download', 'ingest', 'describe', 'render', 'upload']);
+    // Only a running job's stage moves, so a write that lands after finish_job or a requeue changes nothing; 0 writes as before.
+    assert.ok(writes.every(c => c.ops.some(([op, k, v]) => op === 'eq' && k === 'status' && v === 'running') === (quiet === '1')), quiet);
+  }
 });
 
 test('handleJob fails with a safe message and keeps the raw clips until the job fails for good', async t => {
@@ -247,14 +274,20 @@ test('handleJob gives the engine the person\'s own notes folder, keeps the day\'
   await mkdir(mine, { recursive: true }); await mkdir(other);
   const old = new Date(Date.now() - 25 * 3600_000);
   for (const f of [path.join(mine, 'old.json'), path.join(other, 'old.json')]) { await writeFile(f, '{}'); await utimes(f, old, old); }
+  const oldEntry = path.join(mine, 'old-ingest'); // the engine's ingest cache: a folder of frames per item, dropped with the notes
+  await mkdir(oldEntry); await writeFile(path.join(oldEntry, 'x-0.jpg'), 'jpg'); await utimes(oldEntry, old, old);
   const fake = fakeRun(engine);
   const run = async (cmd, args, opts) => {
-    if (cmd === process.execPath) await writeFile(path.join(opts.env.RUSHES_NOTES, 'today.json'), '{}');
+    if (cmd === process.execPath) {
+      assert.equal(opts.env.RUSHES_INGEST_CACHE, '0'); // no frames kept on the worker unless RUSHES_INGEST_CACHE=1 is set there
+      await writeFile(path.join(opts.env.RUSHES_NOTES, 'today.json'), '{}');
+      await mkdir(path.join(opts.env.RUSHES_NOTES, 'today-ingest')); await writeFile(path.join(opts.env.RUSHES_NOTES, 'today-ingest', 'x-0.jpg'), 'jpg');
+    }
     return fake.run(cmd, args, opts);
   };
   await handleJob({ ...JOB, user_id: user, genre: 'recap' }, { db: fakeDb({ genres: [{ id: 'recap' }] }), s3: fakeS3().s3, run, engine });
   assert.deepEqual(await readdir(path.join(engine, 'cache', 'notes')), [user]); // someone else's day-old notes go too, and their empty folder
-  assert.deepEqual(await readdir(mine), ['today.json']);
+  assert.deepEqual((await readdir(mine)).sort(), ['today-ingest', 'today.json']);
 });
 
 test('handleJob takes not_running from finish_job (a lost reply, then a retry) as finished', async t => {
@@ -413,7 +446,7 @@ test('handleJob keeps a skip log with the engine\'s reasons, by item number only
     { n: 2, kind: 'photo', ext: 'heic', used: false, why: 'undecodable' },
     { n: 3, kind: 'photo', ext: 'jpg', used: false, why: 'sensitive' },
   ]);
-  assert.deepEqual(Object.keys(report.stages).sort(), ['claim_ms', 'cut_ms', 'describe_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms', 'ingest_ms', 'render_ms', 'story_ms', 'upload_ms', 'voice_ms']);
+  assert.deepEqual(Object.keys(report.stages).sort(), ['claim_ms', 'cut_ms', 'describe_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms', 'ingest_ms', 'prep_ms', 'render_ms', 'report_ms', 'stage_write_max_ms', 'story_ms', 'upload_ms', 'voice_ms', 'worker_ms']);
   assert.equal(report.stages.describe_ms, 300);
   assert.doesNotMatch(JSON.stringify(report), leaks(engine));
 
@@ -423,7 +456,7 @@ test('handleJob keeps a skip log with the engine\'s reasons, by item number only
   await handleJob(four, { db, s3: fakeS3().s3, run, engine });
   ({ report } = db.calls.find(c => c.rpc === 'finish_job').args);
   assert.deepEqual(report.items.map(i => [i.n, i.used, i.why]), [[0, false, 'too_small'], [1, false, 'too_short'], [2, false, 'unreadable'], [3, false, 'other']]);
-  assert.deepEqual(Object.keys(report.stages).sort(), ['claim_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms']);
+  assert.deepEqual(Object.keys(report.stages).sort(), ['claim_ms', 'download_mb', 'download_ms', 'download_sum_ms', 'engine_ms', 'prep_ms', 'stage_write_max_ms', 'worker_ms']);
   assert.doesNotMatch(JSON.stringify(report), leaks(engine));
 
   // Describe left every item out (the engine's line from rushes.mjs): each still says why, not "usable, left out by the story".
@@ -438,7 +471,7 @@ test('handleJob keeps a skip log with the engine\'s reasons, by item number only
   await handleJob({ ...four, items: four.items.map(it => ({ ...it, bytes: 5e8 })) }, { db, s3: fakeS3().s3, run, engine });
   ({ report } = db.calls.find(c => c.rpc === 'finish_job').args);
   assert.deepEqual(report.items.map(i => [i.n, i.bytes, i.why]), [[0, 5e8, null], [1, 5e8, null], [2, 5e8, null], [3, 5e8, null]]);
-  assert.deepEqual(report.stages, {});
+  assert.deepEqual(Object.keys(report.stages), ['worker_ms']);
 });
 
 test('handleJob keeps the engine\'s call timings in the report, numbers only', async t => {
@@ -516,7 +549,12 @@ test('serve makes WORKER_JOBS jobs side by side, and Ctrl+C puts every running o
     if (++inEngine === 2) ac.abort(); // Ctrl+C once both are running
   });
   const lines = [];
+  // What a worker that died mid-round leaves (its links and the engine's work folder for it) goes at the start; the owner's own runs stay.
+  const round = path.join(engine, 'cache', 'inbox-round'), frames = path.join(engine, 'work', 'inbox-33333333-3333-4333-8333-333333333333-notes', 'frames');
+  for (const d of [round, frames, path.join(engine, 'work', 'demo-recap')]) await mkdir(d, { recursive: true });
   await serve({ db, s3: fakeS3().s3, run, engine, worker: 'w', jobs: 2, signal: ac.signal, log: l => lines.push(JSON.parse(l)) });
+  await gone(round);
+  assert.deepEqual(await readdir(path.join(engine, 'work')), ['demo-recap']);
   assert.deepEqual(lines.map(l => [l.job, l.requeued]).sort(), [[JOB.id, true], [JOB2, true]]);
   const back = db.calls.filter(c => c.ops?.some(([op, v]) => op === 'update' && v.status === 'queued')).map(c => c.ops.find(([op]) => op === 'eq')[2]);
   assert.deepEqual(back.sort(), [JOB.id, JOB2]);
@@ -539,6 +577,234 @@ test('an idle slot asks claim_job every RUSHES_POLL_MS (1 s; 0 is the old 5 s)',
     ac.abort();
     await done;
     assert.equal(db.calls.filter(c => c.rpc === 'claim_job').length, asks, `RUSHES_POLL_MS=${poll}`);
+  }
+});
+
+// THE DAY INBOX. The server's worker calls as the migration has them (inbox_todo lists signed and stored rows; inbox_mark: signed ->
+// stored when the size is the signed one, else failed; stored -> noted; -> failed; anything else stays; usd adds), on the rows given.
+// trash: what inbox_trash hands out next.
+const U = '33333333-3333-4333-8333-333333333333', JOB3 = '44444444-4444-4444-8444-444444444444';
+const ID = k => `0000000${k}-0000-4000-8000-000000000000`;
+function fakeInbox(db, rows) {
+  const trash = [];
+  db.rpc = async (name, args) => {
+    db.calls.push({ rpc: name, args });
+    const r = rows.find(x => x.id === args?.id);
+    if (name === 'inbox_todo') return { data: rows.filter(x => ['signed', 'stored'].includes(x.status)).map(x => ({ ...x, key: `raw/${x.user_id}/inbox/${x.id}` })), error: null };
+    if (name === 'inbox_trash') return { data: trash.splice(0), error: null };
+    if (name === 'inbox_mark') {
+      r.usd = +((r.usd ?? 0) + (args.usd ?? 0)).toFixed(6);
+      if (args.status !== 'stored' || r.status === 'signed') r.status = args.status === 'stored' && args.bytes !== r.bytes ? 'failed' : args.status;
+      return { data: r.status, error: null };
+    }
+    return { data: null, error: null };
+  };
+  return { trash };
+}
+const inboxRows = (statuses, bucket) => [['1', 'jpg', 'photo', '09'], ['2', 'mov', 'video', '12'], ['3', 'mov', 'video', '15'], ['4', 'heic', 'photo', '18']].map(([k, ext, kind, h], i) => {
+  const r = { id: ID(k), user_id: U, status: statuses[i], kind, ext, taken_at: `2026-12-06T${h}:00:00+00:00`, bytes: 100 * (i + 1), wanted_at: null };
+  if (r.status === 'stored') bucket.set(`raw/${U}/inbox/${r.id}`, Buffer.alloc(r.bytes));
+  return r;
+});
+const newState = () => ({ since: new Map(), tried: new Set(), last: new Map(), trashed: 0, heads: new Map() });
+// `rushes.mjs notes` prints `line(roundFiles)` (after recording the round: its args, notes folder and files with their dates); a make goes to fakeRun.
+function notesRun(engine, line, make = fakeRun(engine)) {
+  const rounds = [];
+  const run = async (cmd, args, opts) => {
+    if (args[1] !== 'notes') return make.run(cmd, args, opts);
+    const files = await Promise.all((await readdir(args[2])).sort().map(async f => [f, (await stat(path.join(args[2], f))).mtime.toISOString()]));
+    rounds.push({ args, notes: opts.env.RUSHES_NOTES, files });
+    opts.onLine('@stage ingest');
+    const out = await line(files);
+    if (out) opts.onLine(JSON.stringify(out));
+  };
+  return { run, rounds, make };
+}
+
+test('the day inbox: looked for until it arrives, copied, noted in a round of four, used by the job at the tap, then deleted (RUSHES_INBOX)', async t => {
+  const engine = await tmpEngine(t), bucket = new Map(), { s3, log } = fakeS3(bucket), db = fakeDb({ genres: [{ id: 'recap' }] });
+  const rows = inboxRows(['signed', 'signed', 'signed', 'signed'], bucket), server = fakeInbox(db, rows), st = newState();
+  const { run, rounds, make } = notesRun(engine, () => ({ notes: 3, cached: 0, usd: 0.08, skipped: [{ name: `${ID(4)}.heic`, why: 'outranked: the roll has better items' }] }),
+    fakeRun(engine, { report: { ingested_from_cache: 3, described_from_cache: 3 } }));
+  const deps = { db, s3, run, engine, log: () => {} }, mine = path.join(engine, 'cache', 'inbox', U);
+  const marks = () => db.calls.filter(c => c.rpc === 'inbox_mark').map(c => c.args);
+
+  await inboxPass(deps, st); // nothing has arrived: each is looked for, none marked
+  assert.deepEqual(log.head, rows.map(r => `raw/${U}/inbox/${r.id}`));
+  assert.deepEqual(marks(), []);
+  for (const r of rows.slice(0, 3)) bucket.set(`raw/${U}/inbox/${r.id}`, Buffer.alloc(r.bytes));
+  await inboxPass(deps, st); // three arrive: stored with the size found, copied and dated when taken; three are no round yet
+  assert.deepEqual(marks(), rows.slice(0, 3).map(r => ({ id: r.id, status: 'stored', bytes: r.bytes })));
+  const dated = rs => rs.map(r => [`${r.id}.${r.ext}`, new Date(r.taken_at).toISOString()]);
+  assert.deepEqual(await Promise.all((await readdir(mine)).sort().map(async f => [f, (await stat(path.join(mine, f))).mtime.toISOString()])), dated(rows.slice(0, 3)));
+  assert.equal(rounds.length, 0);
+
+  bucket.set(`raw/${U}/inbox/${ID(4)}`, Buffer.alloc(400));
+  await inboxPass(deps, st); // the fourth: four wait, one round over just them, with the person's notes folder
+  assert.equal(rounds.length, 1);
+  assert.deepEqual(rounds[0].args, ['rushes.mjs', 'notes', path.join(engine, 'cache', 'inbox-round'), '--name', `inbox-${U}`, '--clean']);
+  assert.equal(rounds[0].notes, path.join(engine, 'cache', 'notes', U));
+  assert.deepEqual(rounds[0].files, dated(rows));
+  // Noted, each with its share of what the round cost; the one it left out stays stored (usable at the tap) and is not tried again.
+  assert.deepEqual(rows.map(r => [r.status, r.usd]), [['noted', 0.02], ['noted', 0.02], ['noted', 0.02], ['stored', 0.02]]);
+  await gone(path.join(engine, 'cache', 'inbox-round'));
+  st.since.set(ID(4), 0); // long past its 10 minutes
+  await inboxPass(deps, st);
+  assert.equal(rounds.length, 1);
+
+  // The tap: two items point at copies here, one at an inbox object this worker never copied, and one was uploaded as before.
+  const at = r => ({ ext: r.ext, kind: r.kind, bytes: r.bytes, taken_at: r.taken_at, inbox: r.id });
+  const job = { ...JOB, user_id: U, genre: 'recap', items: [{ n: 1, ...at(rows[0]) }, { n: 2, ...at(rows[1]) }, { n: 3, ...at({ ...rows[0], id: ID(5) }) }, { n: 4, ext: 'jpg', kind: 'photo', bytes: 50, taken_at: '2026-12-06T20:00:00.000Z' }] };
+  log.get.length = log.del.length = 0;
+  assert.equal((await handleJob(job, { db, s3, run, engine })).ok, true);
+  assert.deepEqual(log.get.toSorted(), [`raw/${U}/${JOB.id}/04.jpg`, `raw/${U}/inbox/${ID(5)}`]);
+  assert.deepEqual(make.ran.media, [['01.jpg', '2026-12-06T09:00:00.000Z'], ['02.mov', '2026-12-06T12:00:00.000Z'], ['03.jpg', '2026-12-06T09:00:00.000Z'], ['04.jpg', '2026-12-06T20:00:00.000Z']]);
+  const fin = db.calls.find(c => c.rpc === 'finish_job').args;
+  assert.deepEqual(fin.report.inbox, { items: 3, local: 2, ingested_from_cache: 3, described_from_cache: 3 });
+  assert.deepEqual(log.del, [`raw/${U}/${JOB.id}/04.jpg`]); // the inbox's objects stay for inbox_trash
+  assert.equal((await readdir(mine)).length, 4); // the job folder went with its links only
+
+  // What inbox_trash lists goes from R2 and from here, then inbox_gone.
+  server.trash.push(...rows.map(r => ({ id: r.id, key: `raw/${U}/inbox/${r.id}` })));
+  st.trashed = 0;
+  await inboxPass(deps, st);
+  assert.deepEqual(log.del.slice(1).sort(), rows.map(r => `raw/${U}/inbox/${r.id}`));
+  assert.deepEqual(await readdir(mine), []);
+  assert.deepEqual(db.calls.filter(c => c.rpc === 'inbox_gone').map(c => c.args.ids.toSorted()), [rows.map(r => r.id)]);
+});
+
+test('the day inbox: an object PUT again at another size after check-in (a blind slot\'s link still works) is neither copied nor used by a job', async t => {
+  const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb({ genres: [{ id: 'recap' }] });
+  const rows = inboxRows(['stored', 'stored', 'stored', 'stored'], bucket), st = newState();
+  fakeInbox(db, rows);
+  const { run } = notesRun(engine, () => ({ notes: 3, cached: 0, usd: 0.03, skipped: [] }));
+  const deps = { db, s3, run, engine, log: () => {} };
+  bucket.set(`raw/${U}/inbox/${ID(1)}`, Buffer.alloc(5000)); // checked in at 100 bytes
+  await inboxPass(deps, st);
+  assert.equal(rows[0].status, 'failed');
+  assert.ok(!(await readdir(path.join(engine, 'cache', 'inbox', U))).some(f => f.includes(ID(1))));
+  const job = { ...JOB, user_id: U, genre: 'recap', items: [{ n: 1, ext: 'jpg', kind: 'photo', bytes: 100, taken_at: rows[0].taken_at, inbox: ID(1) }] };
+  assert.equal((await handleJob(job, deps)).ok, false);
+});
+
+test('the inbox starts no round and copies nothing while a job is made; a job arriving mid-round does not wait, unless it is that person\'s', async t => {
+  const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb({ genres: [{ id: 'recap' }] });
+  const rows = inboxRows(['stored', 'stored', 'stored', 'stored'], bucket), st = newState();
+  fakeInbox(db, rows);
+  let open, hold, inRound = false, blocking = false;
+  const gate = new Promise(r => { open = r; }), held = new Promise(r => { hold = r; }), spawned = [];
+  const { run: notes } = notesRun(engine, async () => { inRound = true; if (blocking) await gate; return { notes: 4, cached: 0, usd: 0.04, skipped: [] }; });
+  const run = async (cmd, args, opts) => {
+    if (cmd === process.execPath) spawned.push(args[1] === 'notes' ? 'round' : args[args.indexOf('--name') + 1]);
+    if (args[args.indexOf('--name') + 1] === JOB.id) await held;
+    return notes(cmd, args, opts);
+  };
+  const deps = { db, s3, run, engine, log: () => {} };
+
+  const a = handleJob({ ...JOB, genre: 'recap' }, deps); // someone else's job is being made
+  while (!spawned.length) await sleep(5);
+  await inboxPass(deps, st);
+  const during = [...spawned], copied = await readdir(path.join(engine, 'cache', 'inbox')).catch(() => []);
+  hold();
+  assert.equal((await a).ok, true);
+  assert.deepEqual([during, copied], [[JOB.id], []]);
+
+  blocking = true;
+  const pass = inboxPass(deps, st); // free again: the round starts
+  while (!inRound) await sleep(5);
+  assert.equal((await handleJob({ ...JOB, id: JOB2, genre: 'recap' }, deps)).ok, true); // someone else's job is made meanwhile
+  const c = handleJob({ ...JOB, id: JOB3, user_id: U, genre: 'recap', items: [{ n: 1, ext: 'jpg', kind: 'photo', bytes: 100, taken_at: rows[0].taken_at, inbox: rows[0].id }] }, deps);
+  await sleep(60);
+  assert.deepEqual(spawned, [JOB.id, 'round', JOB2]); // this person's job waits for the notes the round is writing
+  open();
+  await pass;
+  assert.equal((await c).ok, true);
+  assert.deepEqual(spawned, [JOB.id, 'round', JOB2, JOB3]);
+  assert.deepEqual(rows.map(r => r.status), ['noted', 'noted', 'noted', 'noted']);
+  const { inbox } = db.calls.find(x => x.rpc === 'finish_job' && x.args.job === JOB3).args.report;
+  assert.ok(inbox.local === 1 && inbox.wait_ms >= 30, JSON.stringify(inbox));
+});
+
+test('a job or a stop that comes while the inbox is copying stops new copies (the ones under way finish) and the round', async t => {
+  for (const how of ['job', 'stop']) {
+    const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb({ genres: [{ id: 'recap' }] }), ac = new AbortController();
+    const rows = Array.from({ length: 8 }, (_, i) => ({ id: ID(i + 1), user_id: U, status: 'stored', kind: 'photo', ext: 'jpg', taken_at: '2026-12-06T09:00:00+00:00', bytes: 100, wanted_at: null }));
+    for (const r of rows) bucket.set(`raw/${U}/inbox/${r.id}`, Buffer.alloc(100));
+    fakeInbox(db, rows);
+    const get = s3.get, started = [];
+    s3.get = async (...a) => { started.push(a[0]); await sleep(30); return get(...a); };
+    let release;
+    const held = new Promise(r => { release = r; });
+    const { run: notes, rounds } = notesRun(engine, files => ({ notes: files.length, cached: 0, usd: 0.08, skipped: [] }));
+    const run = async (...a) => { if (a[1]?.[1] === 'make') await held; return notes(...a); };
+    const pass = inboxPass({ db, s3, run, engine, signal: ac.signal, log: () => {} }, newState());
+    while (!started.length) await sleep(1);
+    const job = how === 'job' ? handleJob({ ...JOB, genre: 'recap' }, { db, s3, run, engine }) : ac.abort(); // a job is counted in at once
+    await pass;
+    const copies = started.filter(k => k.includes('/inbox/')).length;
+    release();
+    if (job) assert.equal((await job).ok, true);
+    assert.deepEqual([copies, rounds.length], [4, 0], how); // the first four were under way; the other four wait for the next pass
+  }
+});
+
+test('an item still signed is looked for every pass at first, then less often as it waits (at most every 30 s)', async t => {
+  const engine = await tmpEngine(t), bucket = new Map(), { s3, log } = fakeS3(bucket), db = fakeDb();
+  const rows = inboxRows(['signed', 'signed', 'signed', 'signed'], bucket), st = newState();
+  fakeInbox(db, rows);
+  const deps = { db, s3, run: notesRun(engine, () => null).run, engine, log: () => {} }, looked = () => log.head.map(k => k.split('/').at(-1));
+  await inboxPass(deps, st); // all four are new: each is looked for
+  st.heads.get(ID(1)).first -= 3600_000; // the first has waited an hour: not again for 30 s; the others still every pass
+  await inboxPass(deps, st);
+  assert.deepEqual(looked(), [ID(1), ID(2), ID(3), ID(4), ID(2), ID(3), ID(4)]);
+  st.heads.get(ID(1)).last -= 30_000;
+  await inboxPass(deps, st);
+  assert.equal(looked().filter(id => id === ID(1)).length, 2);
+});
+
+test('a round takes at most 60 items, the first sent (the engine would thin more without saying which); the rest go in the next', async t => {
+  const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb();
+  const rows = Array.from({ length: 61 }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, user_id: U, status: 'stored', kind: 'photo', ext: 'jpg', taken_at: '2026-12-06T09:00:00+00:00', bytes: 10, wanted_at: null }));
+  for (const r of rows) bucket.set(`raw/${U}/inbox/${r.id}`, Buffer.alloc(10));
+  fakeInbox(db, rows);
+  const { run, rounds } = notesRun(engine, files => ({ notes: files.length, cached: 0, usd: 0.6, skipped: [] }));
+  const st = newState();
+  await inboxPass({ db, s3, run, engine, log: () => {} }, st);
+  assert.deepEqual(rounds[0].files.map(([f]) => f), rows.slice(0, 60).map(r => `${r.id}.jpg`));
+  assert.deepEqual(rows.map(r => r.status), [...Array(60).fill('noted'), 'stored']);
+});
+
+test('a round that breaks, or cannot say which item lost its notes, fails its items (the phone uploads them at the tap) and drops their copies; one a stop breaks keeps them stored, its cost counted', async t => {
+  for (const [line, usd] of [[() => { throw new Error('rushes: could not make this reel: boom'); }, 0.02], [() => ({ notes: 3, cached: 0, usd: 0.06, skipped: [] }), 0.015]]) {
+    const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb();
+    const rows = inboxRows(['stored', 'stored', 'stored', 'stored'], bucket);
+    fakeInbox(db, rows);
+    const work = path.join(engine, 'work', `inbox-${U}-notes`);
+    await mkdir(path.join(work, 'frames'), { recursive: true }); // what a round stopped before its --clean leaves
+    await inboxPass({ db, s3, run: notesRun(engine, line).run, engine, log: () => {} }, newState());
+    assert.deepEqual(rows.map(r => [r.status, r.usd]), Array(4).fill(['failed', usd])); // what it cost still counts (an estimate when it said nothing)
+    assert.deepEqual(await readdir(path.join(engine, 'cache', 'inbox', U)), []);
+    await gone(work);
+  }
+  // A stop breaks the round: its items stay stored with their copies for the next start, and what it may have spent still counts.
+  const engine = await tmpEngine(t), bucket = new Map(), { s3 } = fakeS3(bucket), db = fakeDb(), ac = new AbortController();
+  const rows = inboxRows(['stored', 'stored', 'stored', 'stored'], bucket);
+  fakeInbox(db, rows);
+  const killed = () => new Promise((_, reject) => { ac.signal.addEventListener('abort', () => reject(new Error('killed')), { once: true }); ac.abort(); });
+  await inboxPass({ db, s3, run: notesRun(engine, killed).run, engine, signal: ac.signal, log: () => {} }, newState());
+  assert.deepEqual(rows.map(r => [r.status, r.usd]), Array(4).fill(['stored', 0.02]));
+  assert.equal((await readdir(path.join(engine, 'cache', 'inbox', U))).length, 4);
+});
+
+test('RUSHES_INBOX off (the default) makes no inbox call at all; 1 runs the inbox loop beside the job slots', async t => {
+  withEnv(t, { RUSHES_INBOX: '0' });
+  for (const on of [undefined, '0', '1']) {
+    if (on === undefined) delete process.env.RUSHES_INBOX; else process.env.RUSHES_INBOX = on;
+    const db = fakeDb(), { s3, log } = fakeS3(), ac = new AbortController();
+    setTimeout(() => ac.abort(), 100);
+    await serve({ db, s3, engine: path.join(os.tmpdir(), 'rushes-no-engine'), worker: 'w', jobs: 1, signal: ac.signal, log: () => {} });
+    assert.deepEqual(db.calls.filter(c => /^inbox/.test(c.rpc ?? '')).map(c => c.rpc), on === '1' ? ['inbox_todo', 'inbox_trash'] : [], `RUSHES_INBOX=${on}`);
+    assert.equal(log.head.length + log.get.length + log.del.length, 0);
   }
 });
 

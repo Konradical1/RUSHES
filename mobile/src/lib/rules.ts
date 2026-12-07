@@ -11,6 +11,18 @@
 export const LONG_CLIP_S = 45;
 
 /**
+ * A clip over LONG_CLIP_S is encoded on the phone (RushesPhotosModule `encode`) as HEVC at LONG_CLIP_SIZE, 30 fps, SDR,
+ * at this many kbit/s, instead of the 720p preset, which takes no bit rate and saved no bytes (a 112 s clip: 149.0 MB
+ * before, 149.2 MB after). On a Mac a 116 s 1080p clip came out 37.9 MB instead of 107-160 MB, in 0.55x the preset's
+ * time for HDR 60 fps and 1.06x for SDR 30 fps, one just-noticeable step softer. A clip it cannot do (Cinematic, a
+ * filter, too long for 150 MB at this rate, a failed encode) goes through the presets, and the phone's report says why
+ * (export.fallback). 0: the presets as before.
+ */
+export const LONG_CLIP_KBPS = 2500;
+/** For 1080p at 4 Mbit/s instead (59.5 MB for the 116 s clip, no visible loss, about twice the encode time), '1920x1080' and 4000. */
+export const LONG_CLIP_SIZE = '1280x720';
+
+/**
  * Items are got ready photos first, then clips shortest first, so the longest transcodes start last. Photos holds back
  * an export asked for while a long one transcodes until that one is done (a 3 s clip and a 21 s copy each took 34 s
  * behind a 112 s slow-motion clip), so asking for the quick ones first gets them, and their uploads, going sooner.
@@ -33,6 +45,18 @@ export const PIPELINE_UPLOADS = true;
  * the tap.
  */
 export const PREPARE_EARLY = true;
+
+/**
+ * The day inbox, for people who said yes to "send as you go" (Profile; profile_private.prepare_at): while the app is in
+ * front, today's picked photos and clips up to LONG_CLIP_S (no screenshots or screen recordings, nothing only in iCloud)
+ * go to the server one by one, so the worker has them and their notes before the tap (make.ts sendDay). At the tap a
+ * daily reel or a remake points those items at what the server holds (use_inbox, after open_job, so it needs
+ * PIPELINE_UPLOADS) and sends only the rest; anything refused, unsure or changed since goes as before. Taken out of the
+ * roll or edited, an item is dropped on the server; one only fallen out of the pick stays till the server deletes it
+ * after its day, so it is there again if it comes back. The server ships with the inbox off (settings.inbox_per_day 0)
+ * and every no from it is silent. false: no toggle, nothing sent before the tap, the make as before.
+ */
+export const PREPARE_DAY = false;
 
 /**
  * The making screen shows the stage the server is on once it reports one past ingest (describe, story, voice, cut,

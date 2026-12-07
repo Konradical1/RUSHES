@@ -1,9 +1,12 @@
 // app.json as code, so the Google URL scheme can come from mobile/.env (Expo loads .env before it reads this).
 // With no Google iOS client id the plugin is left out, and the app hides the Google button.
 const googleIos = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+// The background upload spike (plugins/with-photos-upload.js): only a build prebuilt with RUSHES_BG_SYNC=1 gets the
+// PhotoKit extension and the App Group, which need their own App ID and the group on the Apple team first.
+const bgSync = process.env.RUSHES_BG_SYNC === '1';
 
 // Apple's required reasons for the APIs React Native and Expo modules touch (privacy manifest).
-const api = (type, reason) => ({ NSPrivacyAccessedAPIType: `NSPrivacyAccessedAPICategory${type}`, NSPrivacyAccessedAPITypeReasons: [reason] });
+const api = (type, ...reasons) => ({ NSPrivacyAccessedAPIType: `NSPrivacyAccessedAPICategory${type}`, NSPrivacyAccessedAPITypeReasons: reasons });
 
 module.exports = {
   expo: {
@@ -26,7 +29,8 @@ module.exports = {
       infoPlist: { ITSAppUsesNonExemptEncryption: false },
       privacyManifests: {
         NSPrivacyAccessedAPITypes: [
-          api('UserDefaults', 'CA92.1'),
+          // 1C8F.1: the photos module reads the App Group the upload extension shares (bgSync builds only).
+          api('UserDefaults', 'CA92.1', ...(bgSync ? ['1C8F.1'] : [])),
           api('FileTimestamp', 'C617.1'),
           api('SystemBootTime', '35F9.1'),
           api('DiskSpace', 'E174.1'),
@@ -84,6 +88,7 @@ module.exports = {
       ...(googleIos
         ? [['@react-native-google-signin/google-signin', { iosUrlScheme: googleIos.split('.').reverse().join('.') }]]
         : []),
+      ...(bgSync ? [['./plugins/with-photos-upload', { uploadBase: process.env.RUSHES_UPLOAD_BASE }]] : []),
     ],
     experiments: {
       typedRoutes: true,

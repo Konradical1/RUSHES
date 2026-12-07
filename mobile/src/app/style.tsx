@@ -11,7 +11,7 @@ import { Backdrop, CENTRE, Wheel } from '@/components/style/Wheel';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { CONSENT, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
-import { dropEarly, prepareEarly } from '@/lib/make';
+import { dropEarly, noteNow, prepareEarly } from '@/lib/make';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 const TOP = 48;
@@ -96,6 +96,10 @@ export default function StyleScreen() {
     prepareEarly(roll.picked);
   }, [pickedIds]);
   useEffect(() => dropEarly, []);
+  // Sending as you go (PREPARE_DAY): the tap is near, so the worker writes notes for what went ahead first.
+  useEffect(() => {
+    if (me.prepareAt) noteNow();
+  }, []);
 
   const go = () => {
     if (gone.current || left.current) return; // one make per visit, however fast the button is pressed again

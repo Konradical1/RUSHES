@@ -5,7 +5,7 @@ import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Children, useEffect, useState, type ReactNode } from 'react';
-import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
 
 import { ClipPoster } from '@/components/camera/Clips';
 import { Caps, Grain, Poster, Shade } from '@/components/film';
@@ -14,8 +14,9 @@ import { Avatar, Press, Text } from '@/components/ui';
 import { usePhoto, useReels, useStore, type DevRun } from '@/data/store';
 import type { Me } from '@/data/types';
 import * as feedback from '@/lib/feedback';
+import { stopDay } from '@/lib/make';
 import { askNotifications } from '@/lib/notify';
-import { dayStart, isoDate, shiftDay } from '@/lib/rules';
+import { dayStart, isoDate, PREPARE_DAY, shiftDay } from '@/lib/rules';
 import { defaultChannel, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 const FRAME_GAP = 6;
@@ -24,6 +25,10 @@ const PICK: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEdi
 // Dev tools: on in dev builds, and in a release build made with EXPO_PUBLIC_DEV_TOOLS=1 (Konrad's phone).
 const DEV_TOOLS = __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1';
 const PAGES = ['What it is', 'Age', 'Sign in', 'Username', 'Last 7 days', 'Style', 'Consent', 'First reel'];
+/** What turning on send as you go (rules.ts PREPARE_DAY) agrees to. The worker deletes what went ahead from 3 am the
+ * day after it was taken (inbox_trash), used in a reel or not; nothing holds the upload to Wi-Fi. */
+const SEND_AHEAD =
+  "your reel is ready sooner: while the app is open, today's photos and short clips that go into your reel are sent ahead, so there's less to send when you tap. this can use mobile data. what's sent ahead is deleted from our server the day after it was taken, used in a reel or not. turn it off here any time.";
 
 export default function Profile() {
   const router = useRouter();
@@ -64,6 +69,20 @@ export default function Profile() {
     if (notif?.status !== 'undetermined') return Linking.openSettings();
     await askNotifications().catch(() => {}); // a refusal is an answer too; the row shows it
     setNotif(await Notifications.getPermissionsAsync());
+  };
+
+  // Asked once, in plain words, before anything goes ahead; off stops sending at once and drops everything sent (make.ts
+  // stopDay), before the server hears it, so nothing goes meanwhile.
+  const sendAhead = (on: boolean) => {
+    if (!on) {
+      stopDay();
+      setMe({ prepareAt: null });
+      return;
+    }
+    Alert.alert('Send as you go?', SEND_AHEAD, [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'Turn on', onPress: () => void setMe({ prepareAt: new Date().toISOString() }) },
+    ]);
   };
 
   const pretend = (run: DevRun) =>
@@ -190,6 +209,11 @@ export default function Profile() {
               {notifValue}
             </Text>
           </Row>
+          {PREPARE_DAY && !!me.aiConsentAt && (
+            <Row label="Send as you go">
+              <Switch value={!!me.prepareAt} onValueChange={sendAhead} accessibilityLabel="Send as you go" accessibilityHint="Sends today's photos and short clips ahead, so your reel is ready sooner" />
+            </Row>
+          )}
           <Row label="Privacy" chevron onPress={() => router.push('/privacy')} />
           <Row label="Terms" chevron onPress={() => router.push('/terms')} />
         </Group>
@@ -282,6 +306,7 @@ export default function Profile() {
                 ])
               }
             />
+            <Row label="Background upload" chevron onPress={() => router.push('/background-upload')} />
           </Group>
         )}
 

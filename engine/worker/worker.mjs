@@ -45,12 +45,21 @@ const aws = new AwsClient({ accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: 
 const url = key => `${env.S3_ENDPOINT.replace(/\/+$/, '')}/${env.S3_BUCKET}/${key.split('/').map(encodeURIComponent).join('/')}`;
 const ok = res => { if (!res.ok) throw new Error(`storage answered ${res.status}`); return res; };
 const s3 = {
-  get: async (key, file) => pipeline(ok(await aws.fetch(url(key))).body, createWriteStream(file)),
+  // bytes: false, before a byte is read, for an object of any other size (an inbox slot's blind link can change it after check-in).
+  // False too for an object stored with a Content-Encoding: fetch would unpack it on the way to disk, past any size the uploader signed for
+  // (a small gzip file can unpack to gigabytes), and the phone never sends one.
+  get: async (key, file, bytes) => {
+    const res = ok(await aws.fetch(url(key)));
+    if (res.headers.get('content-encoding') || (bytes != null && res.headers.get('content-length') !== String(bytes))) { await res.body?.cancel(); return false; }
+    await pipeline(res.body, createWriteStream(file));
+    return true;
+  },
   put: async (key, file, type) => ok(await aws.fetch(url(key), {
     method: 'PUT', duplex: 'half', body: createReadStream(file), // duplex is needed for a stream body
     headers: { 'content-type': type, 'content-length': String((await stat(file)).size) },
   })),
   del: async key => { const res = await aws.fetch(url(key), { method: 'DELETE' }); if (!res.ok && res.status !== 404) ok(res); },
+  head: async key => { const res = await aws.fetch(url(key), { method: 'HEAD' }); if (res.status === 404) return null; return Number(ok(res).headers.get('content-length')); }, // the size, or null when it is not there
 };
 
 // Leftovers of a crash: job folders older than a day hold someone's clips and are never needed again.

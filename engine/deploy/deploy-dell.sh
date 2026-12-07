@@ -38,7 +38,7 @@ step 'code'
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 COPYFILE_DISABLE=1 tar -C "$ENGINE" --no-xattrs \
-  --exclude ./node_modules --exclude ./work --exclude ./out --exclude ./cache --exclude ./.env --exclude .DS_Store \
+  --exclude ./node_modules --exclude ./work --exclude ./out --exclude ./cache --exclude ./studio-local --exclude ./.env --exclude .DS_Store \
   -czf "$TMP/engine.tgz" .
 remote "New-Item -ItemType Directory -Force $R, $R/cache/desc, $D | Out-Null"
 scp -q "$TMP/engine.tgz" "$HOST:$R/_engine.tgz"

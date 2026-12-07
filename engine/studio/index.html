@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RUSHES Studio</title>
+<style>
+  :root { --bg: #0c0c0e; --panel: #16161a; --line: #2a2a30; --text: #ececef; --mute: #9b9ba4; --accent: #FF6A13; --bad: #ff5d5d; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { background: #222228; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+  button:hover { border-color: #44444c; }
+  button.go { background: var(--accent); border-color: var(--accent); color: #140700; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input, select, textarea { background: #0f0f12; border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; }
+  a { color: var(--accent); }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: rgba(12,12,14,.95); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0; letter-spacing: .04em; }
+  header h1 b { color: var(--accent); }
+  #busy { color: var(--mute); margin-right: auto; }
+  #handoff { margin: 10px 16px 0; padding: 10px; border: 1px solid var(--accent); border-radius: 8px; background: var(--panel); }
+  #handoff textarea { width: 100%; height: 64px; margin-top: 6px; }
+  .wrap { overflow-x: auto; padding: 12px 16px 40px; }
+  .grid { display: grid; grid-template-columns: 190px repeat(var(--n), 236px); gap: 8px; width: max-content; }
+  .side { position: sticky; left: 0; z-index: 2; background: var(--bg); padding-right: 6px; }
+  .rollhead { padding: 6px 8px; border-bottom: 2px solid var(--line); display: flex; justify-content: space-between; align-items: start; gap: 6px; }
+  .rollhead small, .mute { color: var(--mute); }
+  .genre { padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); display: flex; flex-direction: column; gap: 6px; align-self: start; }
+  .genre h2 { font-size: 14px; margin: 0; }
+  .cell { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .top { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+  .status { color: var(--accent); font-size: 12px; }
+  video { width: 218px; aspect-ratio: 9 / 16; background: #000; border-radius: 6px; display: block; }
+  .nav { display: flex; align-items: center; gap: 6px; justify-content: space-between; color: var(--mute); font-size: 12px; }
+  .nav button { padding: 0 8px; }
+  .title { font-weight: 600; }
+  ol.script { margin: 0; padding-left: 18px; max-height: 120px; overflow-y: auto; font-size: 12px; color: #d4d4da; }
+  .meta { font-size: 12px; color: var(--mute); }
+  .meta .warn { color: var(--accent); }
+  .rating { display: flex; gap: 3px; }
+  .rating button { width: 30px; padding: 2px 0; }
+  .rating button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #140700; font-weight: 700; }
+  .cell textarea { width: 100%; min-height: 64px; resize: vertical; }
+  .saved { font-size: 11px; color: var(--mute); min-height: 14px; }
+  pre.err { margin: 0; white-space: pre-wrap; font-size: 11px; color: var(--bad); max-height: 160px; overflow: auto; }
+  .settings { grid-column: 1 / -1; }
+  .settings > div { position: sticky; left: 0; max-width: min(920px, calc(100vw - 40px)); border: 1px solid var(--accent); border-radius: 8px; background: var(--panel); padding: 12px; }
+  .settings fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; padding: 6px 10px; }
+  .settings label { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+  .settings label > span:first-child { min-width: 90px; color: var(--mute); }
+  .settings input[type=number] { width: 80px; }
+  .settings input[type=text] { width: 300px; }
+  .settings textarea.outline { width: 100%; height: 320px; font-size: 12.5px; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; }
+  dialog label { display: grid; grid-template-columns: 80px 320px; gap: 8px; margin: 6px 0; align-items: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1><b>RUSHES</b> Studio</h1>
+  <span id="busy" aria-live="polite"></span>
+  <button id="addRoll">Add roll</button>
+  <button id="toClaude" class="go">Hand to Claude</button>
+</header>
+<div id="handoff" hidden aria-live="polite"></div>
+<div class="wrap"><div class="grid" id="grid"></div></div>
+
+<dialog id="rollDialog">
+  <form method="dialog" id="rollForm">
+    <h3>Add a roll</h3>
+    <label>Id <input name="id" required pattern="[A-Za-z0-9][A-Za-z0-9-]{0,23}" placeholder="letters, digits, -"></label>
+    <label>Label <input name="label" required></label>
+    <label>Folder <input name="folder" required placeholder="/Users/.../a folder of photos and clips"></label>
+    <label>Owner <input name="owner" placeholder="first name, or empty"></label>
+    <p><button value="cancel" formnovalidate>Cancel</button> <button value="add" class="go">Add</button></p>
+  </form>
+</dialog>
+
+<script>
+let S = null, shape = '';
+const cells = new Map(); // "genre|roll" -> { status, view, regen, sel, sig }
+const $ = id => document.getElementById(id);
+const h = (tag, props = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (v != null && v !== false) el.setAttribute(k, v === true ? '' : v);
+  el.append(...kids.flat().filter(k => k != null && k !== false));
+  return el;
+};
+const api = async (method, url, body) => {
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), { status: r.status, data });
+  return data;
+};
+const usd = n => `$${n < 1 ? n.toFixed(3).replace(/0$/, '') : n.toFixed(2)}`;
+const genreOf = id => S.genres.find(g => g.id === id);
+const when = iso => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+async function refresh() {
+  try { S = await api('GET', '/api/state'); } catch { $('busy').textContent = 'The Studio server is not answering.'; return; }
+  const sig = JSON.stringify([S.genres.map(g => g.id), S.rolls]);
+  if (sig !== shape) { shape = sig; build(); }
+  update();
+}
+
+// The grid: one row per genre, one column per roll. Built again only when genres or rolls change; update() fills it.
+function build() {
+  const grid = $('grid');
+  grid.style.setProperty('--n', S.rolls.length);
+  grid.replaceChildren(h('div', { class: 'side' }));
+  cells.clear();
+  for (const r of S.rolls) grid.append(h('div', { class: 'rollhead' },
+    h('div', {}, h('strong', {}, r.label), h('br'), h('small', { title: r.folder }, r.owner ? `owner ${r.owner}` : 'no owner')),
+    h('button', { 'aria-label': `Remove the roll ${r.label}`, title: 'Remove this roll (its runs stay on disk)', onclick: () => removeRoll(r) }, '×')));
+  for (const g of S.genres) {
+    const settings = h('div', { class: 'settings', hidden: true });
+    const toggle = h('button', { 'aria-expanded': 'false', onclick: () => {
+      const open = settings.hidden; settings.hidden = !open; toggle.setAttribute('aria-expanded', String(open));
+      if (open) settings.replaceChildren(knobsForm(genreOf(g.id), settings));
+    } }, 'Settings');
+    const regenAll = h('button', { class: 'go', onclick: () => regenerate(g.id, null) });
+    grid.append(h('div', { class: 'genre side' }, h('h2', {}, g.name), h('span', { class: 'mute' }, g.id), regenAll, toggle));
+    cells.set(g.id, { regen: regenAll });
+    for (const r of S.rolls) {
+      const status = h('span', { class: 'status' }), view = h('div'), regen = h('button', { onclick: () => regenerate(g.id, r.id) });
+      grid.append(h('div', { class: 'cell', role: 'group', 'aria-label': `${g.name} on ${r.label}` }, h('div', { class: 'top' }, regen, status), view));
+      cells.set(`${g.id}|${r.id}`, { status, view, regen, sel: null, sig: '' });
+    }
+    grid.append(settings);
+  }
+}
+
+function update() {
+  const pending = S.runs.filter(r => r.status === 'queued' || r.status === 'running');
+  $('busy').textContent = pending.length ? `${pending.filter(r => r.status === 'running').length} making, ${pending.filter(r => r.status === 'queued').length} queued` : (S.lastHandoff ? `last handoff ${when(S.lastHandoff)}` : '');
+  for (const g of S.genres) {
+    const each = g.estimate.each;
+    cells.get(g.id).regen.textContent = `Regenerate genre · ~${usd(each * S.rolls.length)}`;
+    for (const r of S.rolls) {
+      const c = cells.get(`${g.id}|${r.id}`), mine = S.runs.filter(x => x.genre === g.id && x.roll === r.id).sort((a, b) => b.created.localeCompare(a.created));
+      const shown = mine.filter(x => x.status === 'done' || x.status === 'failed'), busy = mine.filter(x => x.status === 'queued' || x.status === 'running');
+      c.regen.textContent = `Regenerate · ~${usd(each)}`;
+      c.status.textContent = busy.map(x => x.status === 'running' ? `making: ${x.stage ?? 'starting'}` : 'queued').join(', ');
+      const i = Math.max(0, shown.findIndex(x => x.id === c.sel)), run = shown[i];
+      const sig = `${run?.id}|${run?.status}|${i}|${shown.length}|${!!run?.sharedcut}`;
+      if (sig !== c.sig) { c.sig = sig; c.view.replaceChildren(...view(c, run, i, shown, g, r)); }
+    }
+  }
+}
+
+function view(c, run, i, shown, g, r) {
+  if (!run) return [h('p', { class: 'mute' }, 'No reel yet.')];
+  const go = j => { c.sel = j === 0 ? null : shown[j].id; c.sig = ''; update(); }; // the newest is never pinned, so a new make shows when it lands
+  const nav = h('div', { class: 'nav' },
+    h('button', { 'aria-label': 'Older run', disabled: i >= shown.length - 1, onclick: () => go(i + 1) }, '‹'),
+    h('span', {}, `${shown.length - i} of ${shown.length} · ${when(run.created)}`),
+    h('button', { 'aria-label': 'Newer run', disabled: i === 0, onclick: () => go(i - 1) }, '›'));
+  if (run.status === 'failed') return [nav, h('strong', {}, 'Failed'), h('pre', { class: 'err' }, run.error ?? '')];
+  const breaks = run.rule_breaks_left ?? [];
+  const fb = { ...run.feedback }, saved = h('div', { class: 'saved' }, fb.updated ? `saved ${when(fb.updated)}` : '');
+  let timer = null;
+  const store = () => { c.sel = run.id; clearTimeout(timer); saved.textContent = 'saving…';
+    api('PUT', `/api/runs/${run.id}/feedback`, { text: fb.text ?? '', rating: fb.rating ?? null })
+      .then(f => { run.feedback = f; saved.textContent = `saved ${when(f.updated)}`; }, e => { saved.textContent = `not saved: ${e.message}`; }); };
+  const stars = [1, 2, 3, 4, 5].map(n => h('button', { 'aria-pressed': String(fb.rating === n), 'aria-label': `Rate ${n} of 5`, onclick: () => {
+    fb.rating = fb.rating === n ? null : n; stars.forEach((b, k) => b.setAttribute('aria-pressed', String(fb.rating === k + 1))); store();
+  } }, String(n)));
+  const text = h('textarea', { 'aria-label': `Feedback on ${g.name} for ${r.label}`, placeholder: 'What is wrong, what works…', oninput: e => {
+    fb.text = e.target.value; c.sel = run.id; clearTimeout(timer); saved.textContent = '…'; timer = setTimeout(store, 600);
+  } });
+  text.value = fb.text ?? '';
+  const sc = h('button', { onclick: async () => {
+    if (run.sharedcut?.url) return window.open(run.sharedcut.url, '_blank', 'noopener');
+    sc.disabled = true;
+    try { run.sharedcut = await api('POST', `/api/runs/${run.id}/sharedcut`); if (run.sharedcut.url) window.open(run.sharedcut.url, '_blank', 'noopener'); sc.textContent = 'Open in SharedCut'; }
+    catch (e) { sc.textContent = e.status === 501 ? 'SharedCut export not built yet' : `SharedCut: ${e.message}`; }
+    sc.disabled = false;
+  } }, run.sharedcut ? 'Open in SharedCut' : 'Edit in SharedCut');
+  return [
+    h('video', { src: `/media/${run.id}.mp4`, controls: true, preload: 'metadata', playsinline: true, 'aria-label': `${g.name} reel on ${r.label}` }),
+    nav,
+    h('div', { class: 'title' }, run.title ? `“${run.title}”` : ''),
+    h('ol', { class: 'script', 'aria-label': 'Script' }, (run.script ?? []).map(l => h('li', {}, l))),
+    h('div', { class: 'meta' }, `${run.usd != null ? usd(run.usd) : '?'} · ${run.seconds != null ? run.seconds.toFixed(1) : '?'} s reel · made in ${run.make_s ?? '?'} s · `,
+      h('span', { class: breaks.length ? 'warn' : '', title: breaks.map(b => typeof b === 'string' ? b : JSON.stringify(b)).join('\n') }, `${breaks.length} rule break${breaks.length === 1 ? '' : 's'} left`)),
+    h('div', { class: 'rating', role: 'group', 'aria-label': 'Rating, 1 to 5' }, stars),
+    text, saved, sc,
+  ];
+}
+
+async function regenerate(genre, roll) {
+  const g = genreOf(genre), n = roll ? 1 : S.rolls.length, total = g.estimate.each * n;
+  let confirm = false;
+  if (total > S.confirmOver) { if (!window.confirm(`${n} makes of ${g.name}, about ${usd(total)}. Make them?`)) return; confirm = true; }
+  try { await api('POST', '/api/regenerate', { genre, roll, confirm }); }
+  catch (e) { if (e.status === 409 && window.confirm(`${e.message}. Make them?`)) await api('POST', '/api/regenerate', { genre, roll, confirm: true }); else if (e.status !== 409) alert(e.message); }
+  refresh();
+}
+
+// The genre's knobs as a form: every field of lib/genres/<id>.json, in its own order and kind. Save writes the file.
+function knobsForm(g, box) {
+  const inputs = [], k = g.knobs;
+  const field = (path, v) => {
+    const key = path.at(-1), label = path.join('.');
+    if (v === null) return h('label', {}, h('span', {}, key), h('span', { class: 'mute' }, 'none'));
+    if (Array.isArray(v)) return h('label', {}, h('span', {}, key), v.map((x, i) => field([...path, i], x).lastChild));
+    if (typeof v === 'object') return h('fieldset', {}, h('legend', {}, key), Object.entries(v).map(([kk, vv]) => field([...path, kk], vv)));
+    let input;
+    if (key === 'outline') input = h('textarea', { class: 'outline', 'aria-label': 'Outline: the genre prompt the writer reads' });
+    else if (key === 'bed') input = h('select', { 'aria-label': label }, [...new Set([v, ...S.beds])].map(b => h('option', { value: b }, b)));
+    else input = h('input', { type: typeof v === 'number' ? 'number' : 'text', step: 'any', 'aria-label': label });
+    input.value = v;
+    inputs.push([path, typeof v, input]);
+    if (key === 'id' && path.includes('voice')) { // a Fish voice: open its page to hear it
+      const link = h('a', { href: `https://fish.audio/m/${v}`, target: '_blank', rel: 'noopener' }, 'hear it on fish.audio');
+      input.addEventListener('input', () => link.href = `https://fish.audio/m/${input.value.trim()}`);
+      return h('label', {}, h('span', {}, key), input, link);
+    }
+    return key === 'outline' ? h('div', {}, h('div', { class: 'mute' }, 'outline'), input) : h('label', {}, h('span', {}, key), input);
+  };
+  const msg = h('span', { class: 'mute', 'aria-live': 'polite' }, `lib/genres/${g.id}.json`);
+  const save = async () => {
+    const out = structuredClone(k);
+    for (const [path, kind, input] of inputs) {
+      const v = kind === 'number' ? Number(input.value) : input.value;
+      if (kind === 'number' && (input.value.trim() === '' || !Number.isFinite(v))) { msg.textContent = `${path.join('.')} needs a number`; input.focus(); return; }
+      path.slice(0, -1).reduce((o, p) => o[p], out)[path.at(-1)] = v;
+    }
+    try { g.knobs = await api('PUT', `/api/genres/${g.id}`, out); msg.textContent = `saved lib/genres/${g.id}.json: regenerate to hear it`; }
+    catch (e) { msg.textContent = `not saved: ${e.message}`; }
+  };
+  return h('div', {}, h('h3', { style: 'margin:0 0 6px' }, `${g.name} knobs`),
+    Object.entries(k).map(([kk, vv]) => field([kk], vv)),
+    h('p', {}, h('button', { class: 'go', onclick: save }, 'Save'), ' ', msg));
+}
+
+async function removeRoll(r) {
+  if (!confirm(`Remove the roll "${r.label}" from the grid? Its runs stay on disk.`)) return;
+  await api('PUT', '/api/rolls', S.rolls.filter(x => x.id !== r.id)).catch(e => alert(e.message));
+  refresh();
+}
+$('addRoll').onclick = () => { $('rollForm').reset(); $('rollDialog').showModal(); };
+$('rollDialog').addEventListener('close', async () => {
+  if ($('rollDialog').returnValue !== 'add') return;
+  const f = Object.fromEntries(new FormData($('rollForm')));
+  await api('PUT', '/api/rolls', [...S.rolls, f]).catch(e => alert(e.message));
+  refresh();
+});
+
+$('toClaude').onclick = async () => {
+  const box = $('handoff');
+  box.hidden = false; box.textContent = 'Writing the handoff…';
+  try {
+    const out = await api('POST', '/api/handoff');
+    const prompt = h('textarea', { readonly: true, 'aria-label': 'Prompt for a new Claude Code session' }); prompt.value = out.prompt;
+    box.replaceChildren(h('div', {}, `${out.runs} run${out.runs === 1 ? '' : 's'} with new feedback, ${out.knobs} knob change${out.knobs === 1 ? '' : 's'}: ${out.file}. `,
+      out.copied ? 'The prompt is on the clipboard: paste it into a new Claude Code session.' : 'Copy the prompt into a new Claude Code session:'), prompt);
+  } catch (e) { box.textContent = `Handoff failed: ${e.message}`; }
+  refresh();
+};
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

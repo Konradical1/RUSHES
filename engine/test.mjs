@@ -258,6 +258,45 @@ const row = timeline({ title: '', end_card: '', beats: [
 assert.ok(Math.abs(row.vos[1].t0 - (row.vos[0].t0 + 1.5 - fg.overlap)) < 1e-9, 'the reply starts on the frame the cut-off line stops');
 assert.ok(row.texts.filter(x => x.t0 < row.vos[1].t0).at(-1).t1 <= row.vos[1].t0 + 1e-9, 'and the cut-off words are gone when the reply\'s come up');
 assert.ok(row.fx[0].duckAt > 0, 'an effect steps down when the next line starts');
+// sound effects (2026-12-08): a written effect becomes an unplayed one of its kin (never one its `when` shares nothing with while kin are left),
+// a pinned one stays put; the overload deals from a seeded deck (other places and effects per roll, none twice in a row, never a pinned
+// one); an effect glides down to FX_DUCK under the next line and fades with the reel's end; its gain comes from its measured loudness,
+// held by its true peak
+{
+  const { cuePicker, fxGain, fxDuck, FX_DUCK, mixGraph } = await import('./lib/render.mjs'), { seeded, fxLevels } = await import('./lib/sounds.mjs');
+  const kinds = { a: { when: 'something embarrassing' }, b: { when: 'embarrassing or sudden' }, c: { when: 'a siren on a charge' }, d: { when: 'fits anywhere' }, p: { when: 'the payoff only', pin: true } };
+  const runs = ['x', 'y', 'z', 'w', 'v'].map(seed => { const p = cuePicker(kinds, seeded(seed)); return ['a', 'a', 'a', 'p', 'p'].map(p.pick); });
+  for (const got of runs) assert.deepEqual([[...got.slice(0, 3)].sort(), got.slice(3)], [['a', 'b', 'd'], ['p', 'p']], got.join());
+  assert.ok(new Set(runs.map(r => r.join())).size > 1, 'the seed picks among them');
+  const sfx = { ...Object.fromEntries('abcdefgh'.split('').map(n => [n, { file: `${n}.mp3`, when: '' }])), pay: { file: 'p.mp3', when: 'the payoff only', pin: true } };
+  const over = seed => timeline(caps3(['one', 'two', 'three', 'four']), items, [], styles.quandale.look, null, { sfx, overload: true, seed }).fx;
+  const [o1, o2] = [over('roll 1'), over('roll 2')];
+  assert.notDeepEqual(o1.map(e => [e.name, e.t]), o2.map(e => [e.name, e.t]), 'two rolls get other effects in other places');
+  assert.deepEqual(over('roll 1'), o1, 'the same roll keeps its own');
+  for (const o of [o1, o2]) {
+    assert.ok(o.length >= 5 && !o.some(e => e.name === 'pay') && o.every((e, i) => !i || e.name !== o[i - 1].name), o.map(e => e.name).join());
+    assert.equal(new Set(o.slice(0, 8).map(e => e.name)).size, Math.min(8, o.length), 'none again before the deck runs out');
+  }
+  const { graph } = mixGraph({ total: 3, fx: [{ file: 'boom.wav', t: 1, vol: 1, duckAt: 0.24 }], music: [], riser: null, layers: [], vos: [], shots: [] }, styles.roast.look, null, []);
+  const chain = graph.find(g => g.endsWith('[fx0]'));
+  assert.ok(FX_DUCK >= 0.3 && chain.includes(fxDuck(0.24)) && fxDuck(0.24).includes('/0.25'), 'an effect stays audible under the next line');
+  assert.ok(chain.includes('afade=t=out:st=0.800:d=1.2'), 'and fades with the reel\'s end');
+  assert.equal(fxGain({ lufs: -20, peak: -10 }, -14), +(10 ** (6 / 20)).toFixed(4), 'up to the target');
+  assert.equal(fxGain({ lufs: -30, peak: -3 }, -14), +(10 ** (2 / 20)).toFixed(4), 'held by its peak');
+  assert.equal(fxGain(null, -14), 1);
+  const { ffmpeg } = await import('./lib/ff.mjs'), dir = await mkdtemp(path.join(os.tmpdir(), 'rushes-fx-')), f = n => path.join(dir, `${n}.wav`);
+  for (const [n, a, d] of [['soft', 0.1, 1], ['loud', 0.4, 1], ['click', 0.4, 0.1]]) await ffmpeg(['-f', 'lavfi', '-i', `aevalsrc=${a}*sin(2*PI*1000*t):s=48000:d=${d}`, f(n)]);
+  const lv = await fxLevels([f('soft'), f('loud'), f('click')], path.join(dir, 'levels.json')), [soft, loud, click] = ['soft', 'loud', 'click'].map(n => lv.get(f(n)));
+  assert.ok(Math.abs(loud.lufs - soft.lufs - 12.04) < 0.3 && Math.abs(loud.peak - 20 * Math.log10(0.4)) < 0.3, JSON.stringify(lv));
+  assert.ok(click.lufs < loud.lufs - 3, 'a 0.1 s click is measured, and as quieter');
+  assert.equal(Object.keys(JSON.parse(readFileSync(path.join(dir, 'levels.json'), 'utf8'))).length, 3, 'kept for next time');
+  // the reel's last pass: a quiet mix with hard clicks in it leaves at -14 LUFS (within 0.2) with its true peak under -1 dBTP
+  const { master } = await import('./lib/render.mjs');
+  await ffmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.1*(2*random(0)-1)+0.9*lt(mod(t,0.5),0.002)':s=48000:d=3", '-ac', '2', '-c:a', 'pcm_f32le', f('mix')]);
+  const out = await master(f('mix'), path.join(dir, 'mix.m4a'));
+  assert.ok(Math.abs(out.I + 14) <= 0.21 && out.TP <= -1, JSON.stringify(out));
+  await rm(dir, { recursive: true, force: true });
+}
 assert.ok(row.vos[2].t0 - (row.vos[1].t0 + 1.5) > 0.05, 'a finished line gets a breath after it');
 assert.equal(row.shots.length, 5, 'two lines over one photo are one shot');
 const [hookShot, , wind1, wind2, pay] = row.shots;

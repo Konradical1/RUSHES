@@ -26,7 +26,7 @@ import { ingest } from './lib/ingest.mjs';
 import { describe, shortlist, SHORTLIST, SHORTLIST_OVER, notesWanted, story, spend, facts, MODELS, noteFile, warmDescribe, WARM, describeCalls } from './lib/ai.mjs';
 import { beatOf } from './lib/beat.mjs';
 import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, fishOf, voiceUse, voiceUsd } from './lib/voice.mjs';
-import { timeline, cut, render } from './lib/render.mjs';
+import { timeline, cut, render, levelFx } from './lib/render.mjs';
 import { plainCard } from './lib/dress.mjs';
 import { castRoll, writeCast, readTags, bleepNames } from './lib/cast.mjs';
 import { finishNotes } from './lib/score.mjs';
@@ -66,15 +66,19 @@ if (subFlag !== 'auto' && !style.subs.some(s => s.id === subFlag)) { console.err
 if (flag('caps') === 'pill') for (const role of ['hook', 'caption', 'end']) style.look[role] = pack.pill(style.look[role]);
 
 // Your own sound effects and speaker pictures live in folders that are never committed (see .gitignore).
-//   assets/sfx-local/sfx.json   { "vine-boom": { "file": "vine-boom.mp3", "when": "something lands", "only": ["quandale"], "vol": 0.8 } }
+//   assets/sfx-local/sfx.json   { "vine-boom": { "file": "vine-boom.mp3", "when": "something lands", "only": ["quandale"] } }
 //   assets/characters-local/<who>.png   shown while that speaker talks
 const exists = f => access(f).then(() => true, () => false);
 const sfxDir = path.join(here, 'assets', 'sfx-local');
 const sfx = {};
+// An effect the genre's outline names (in quotes) or whose `when` says only or once is pinned to its role: the timeline never swaps it for
+// another or deals it into the overload (cuePicker in lib/render.mjs).
+const pinned = (n, e) => (typeof style.outline === 'string' && style.outline.includes(`"${n}"`)) || /\b(only|once)\b/i.test(e.when ?? '');
 if (style.sfx) {
   try {
-    for (const [n, e] of Object.entries(JSON.parse(await readFile(path.join(sfxDir, 'sfx.json'), 'utf8')))) {
-      if ((!e.only || e.only.includes(styleId)) && await exists(path.join(sfxDir, e.file))) sfx[n] = { ...e, file: path.join(sfxDir, e.file) };
+    for (const [n, { vol, ...e }] of Object.entries(JSON.parse(await readFile(path.join(sfxDir, 'sfx.json'), 'utf8')))) {
+      // a vol written there is left out: it only made up for how loud the file was, which is measured now (levelFx in lib/render.mjs)
+      if ((!e.only || e.only.includes(styleId)) && await exists(path.join(sfxDir, e.file))) sfx[n] = { ...e, file: path.join(sfxDir, e.file), pin: pinned(n, e) };
     }
   } catch { /* no effects folder yet: the style runs without them */ }
 }
@@ -91,7 +95,7 @@ for (const [n, e] of Object.entries(style.sounds ?? {})) {
     await ffmpeg(['-f', 'lavfi', '-i', e.synth, '-t', String(e.secs ?? 2), '-ar', '48000', '-ac', '2', part]);
     await rename(part, file);
   }
-  if (await exists(file)) { own[n] = { ...e, file }; if (e.when) sfx[n] = own[n]; }
+  if (await exists(file)) { own[n] = { ...e, file }; if (e.when) sfx[n] = { ...own[n], pin: pinned(n, e) }; }
 }
 const cast = {};
 for (const [who, c] of Object.entries(style.cast ?? {})) {
@@ -273,7 +277,7 @@ if (style.voice) {
 const { renderSteps, drawEarly } = await import('./lib/render.mjs'); // where the cut and the render spent their time, for the report
 console.log('@stage cut');
 for (const m of muted) m.item.hasAudio = false;
-const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: has('no-riser') ? [] : risers(sfxDir) });
+const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: has('no-riser') ? [] : risers(sfxDir), seed: `${rollSeed}|sfx` }); // the seed picks the effects (cuePicker)
 const planCut = { ...plan, beats: tl.beats }; // the beats as the timeline cut them (a chat that shared a beat is a beat of its own): tl's b indexes these
 for (const s of tl.shots) if (muted.some(m => m.item.id === s.item)) s.vol = 0;
 style.mix?.(tl, planCut); // a genre's own say on the sound (README, "Pacing")
@@ -314,6 +318,8 @@ if (style.dress) {
 // beats (lib/transitions.mjs; a leak's own sound joins the effects). Both before the render: its sound is mixed as it starts.
 tl.fx.push(...await chatPings(tl, new Map(items.map(i => [i.id, i])), style.look.chat, sfxDir));
 await place(tl, knobOf(styleId), { seed: items.map(i => i.hash).join('|'), dir: path.join(work, 'leaks') });
+// Every effect (and the riser) at one measured level against the narrator or the bed, its vol a trim on top (levelFx in lib/render.mjs).
+await levelFx(tl, style.look).catch(e => console.log(`sound: effects left at their own levels (${String(e?.message ?? e).split('\n')[0]})`));
 
 // Every text against its reading time, and the pacing rules the reel still breaks (lib/pace.mjs).
 const paced = pace(tl, style.look);

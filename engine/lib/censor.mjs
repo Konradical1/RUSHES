@@ -7,7 +7,7 @@
 //                      following the finger through a clip. The pieces the phone uploads and the reel show only the mosaic; the describer and
 //                      the writer saw the original frames, as they do for every item. The render needs nothing.
 //   bleeps()           the bleep on a censored shot, as the gesture comes up in it and never after the shot ends.
-//   muteNames()        a name said in a clip: the clip's own sound goes quiet over that line, with a bleep.
+//   muteNames()        a name said in a clip: the clip's own sound goes quiet over that word, with a bleep as long as it.
 //   speakWithBleeps()  "[bleep]" in a spoken line (a name in a quote) is spoken as the same bleep; captions draw it as a black bar (lib/text.mjs).
 import path from 'node:path';
 import { readdir, rename, stat, mkdir } from 'node:fs/promises';
@@ -16,7 +16,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { swiftTool, lines, pad } from './ingest.mjs';
 import { ffmpeg, probe, childEnv } from './ff.mjs';
-import { encoder, X264 } from './render.mjs';
+import { encoder, X264, heardWords } from './render.mjs';
 
 const run = promisify(execFile), exec = (cmd, args, o) => run(cmd, args, { env: childEnv(), ...o }); // the Swift tool reads other people's files: no keys
 const MARGIN = 1; // seconds either side of what the describer flagged, or of a raised finger, that still count as showing it
@@ -121,12 +121,13 @@ export async function censorPieces(tl, items) {
   return done;
 }
 
-// The bleep file, made once with ffmpeg (no download): a 1 kHz tone of 0.35 s.
-const BLEEP_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cache', 'bleep-2.wav');
+// The bleep file, made once with ffmpeg (no download): a 1 kHz tone of 2 s, which every bleep is cut from (fx dur, lib/render.mjs): 0.35 s
+// on a gesture, a name's own length on a name.
+const BLEEP_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cache', 'bleep-3.wav'), GESTURE = 0.35;
 export async function bleepFile() {
   if (await stat(BLEEP_FILE).then(() => false, () => true)) {
     await mkdir(path.dirname(BLEEP_FILE), { recursive: true });
-    await ffmpeg(['-f', 'lavfi', '-i', tone(48000, 0.35), '-ac', '2', BLEEP_FILE]);
+    await ffmpeg(['-f', 'lavfi', '-i', tone(48000, 2), '-ac', '2', BLEEP_FILE]);
   }
   return BLEEP_FILE;
 }
@@ -137,15 +138,25 @@ export async function bleeps(done, plan = null) {
   for (const { shot: s, item: it, at = 0 } of done) {
     const before = done.find(d => d.shot.t0 + d.shot.dur > s.t0 - 0.05 && d.shot.t0 < s.t0 && d.item === it);
     if (before || BLEEP.test(plan?.beats?.[s.b]?.say ?? '')) continue; // the narrator already bleeps over this shot: one bleep, not two on top of each other
-    out.push({ file: await bleepFile(), name: 'bleep', vol: 1, t: +(s.t0 + at).toFixed(3) });
+    out.push({ file: await bleepFile(), name: 'bleep', vol: 1, t: +(s.t0 + at).toFixed(3), dur: GESTURE });
   }
   return out;
 }
 
-// The seconds of a shot's piece where the clip says a name: each heard line that lost a name (lib/score.mjs bleepHeard), timed from the
-// piece's start, a tenth of a second either side. ponytail: whisper times the line, not the word, so the whole line goes quiet.
-export const namedSpans = (s, it) => (it?.desc?.heard ?? []).filter(h => h.bleeped && h.t0 < s.start + s.dur && h.t1 > s.start)
-  .map(h => [+Math.max(0, h.t0 - s.start - 0.1).toFixed(2), +Math.min(s.dur + 0.25, h.t1 - s.start + 0.1).toFixed(2)]);
+// The seconds of a shot's piece where the clip says a name, timed from the piece's start: each name word (heardWords in lib/render.mjs,
+// from the lines lib/score.mjs bleepHeard took a name out of) NAME_PAD either side, at least BLEEP_MIN long, names close together as one.
+// The rest of the line plays: a whole line went quiet for one word before (one hook was muted from 0.4 to 3.75 s, four bleeps in a reel).
+// A line with no word times (an older ingest) still goes quiet whole, a tenth of a second either side.
+const NAME_PAD = 0.06, BLEEP_MIN = 0.15;
+export const namedSpans = (s, it) => {
+  const ws = heardWords(it), lines = (it?.desc?.heard ?? []).filter((h, k) => h.bleeped && !(it.words ?? []).some(w => w[3] === k));
+  const end = s.start + s.dur;
+  return [...ws.filter(w => w.name).map(w => [w.t0 - NAME_PAD, w.t1 + NAME_PAD]), ...lines.map(h => [h.t0 - 0.1, h.t1 + 0.1])]
+    .filter(([a, b]) => a < end && b > s.start).sort((p, q) => p[0] - q[0])
+    .map(([a, b]) => { const m = (a + b) / 2, h = Math.max(b - a, BLEEP_MIN) / 2; return [m - h, m + h]; })
+    .reduce((o, x) => (o.length && x[0] <= o.at(-1)[1] + 0.05 ? (o.at(-1)[1] = Math.max(o.at(-1)[1], x[1]), o) : [...o, x]), [])
+    .map(([a, b]) => [+Math.max(0, a - s.start).toFixed(2), +Math.min(s.dur + 0.25, b - s.start).toFixed(2)]);
+};
 // A shot that keeps its piece, never read straight from its source (RUSHES_NOCUT, lib/render.mjs): one with a name said in it to mute, and
 // every shot of an item with a hand to pixelate, even one whose seconds show no finger. A cut of it that fails becomes a still of the clip,
 // which censorPieces pixelates whole (keysOf); a shot read from its source would meet that failure only after censorPieces has run.
@@ -163,7 +174,8 @@ export async function muteNames(tl, items, plan = null, clipVol = 0.5) {
     await ffmpeg(['-i', s.piece, '-c:v', 'copy', '-af', `volume=0:enable='${spans.map(([a, b]) => `between(t,${a},${b})`).join('+')}'`, '-c:a', 'aac', '-b:a', '128k', tmp]);
     await rename(tmp, s.piece);
     if (BLEEP.test(plan?.beats?.[s.b]?.say ?? '')) continue;
-    for (const [a] of spans) out.push({ file: await bleepFile(), name: 'bleep', vol: s.vol ?? clipVol, t: +(s.t0 + Math.min(a, Math.max(0, s.dur - 0.35))).toFixed(3) });
+    // as loud as the talk around it: a levelled clip's talk is at about the tone's own level (lib/render.mjs levelOf)
+    for (const [a, b] of spans) if (a < s.dur - 0.05) out.push({ file: await bleepFile(), name: 'bleep', vol: s.said ? 1 : s.vol ?? clipVol, t: +(s.t0 + a).toFixed(3), dur: +(Math.min(b, s.dur) - a).toFixed(2) });
   }
   return out;
 }

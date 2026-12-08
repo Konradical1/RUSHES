@@ -1,6 +1,6 @@
 // Offline checks for what the phone senses by itself (lib/ingest.mjs) and how the notes use it (lib/ai.mjs). Run by test.mjs.
 import assert from 'node:assert/strict';
-import { pickTimes, peaks, expressionPeaks, soundSpans, cleanHeard, blurRects } from './lib/ingest.mjs';
+import { pickTimes, peaks, expressionPeaks, soundSpans, cleanHeard, blurRects, wordsOf, curveOf } from './lib/ingest.mjs';
 import { enforce, senseLines } from './lib/ai.mjs';
 
 // frames: the expression peaks themselves, the start and the first word are always in; the rest fill the widest gaps; never past the end
@@ -29,6 +29,15 @@ const said = [{ t0: 2.3, t1: 3.8, text: ' Riley, you drum [shouting] hog.' }, { 
 assert.deepEqual(cleanHeard(said, sounds), [{ t0: 2.3, t1: 3.8, text: 'Riley, you drum hog.' }]);
 assert.deepEqual(cleanHeard([{ t0: 0, t1: 1, text: 'Thank you.' }, { t0: 1, t1: 2, text: 'Get out' }], null).map(s => s.text), ['Get out'], 'no labels: only stock lines go');
 
+// word times: whisper times words on the speech its voice filter kept, joined; vad_segment_info maps them back to the clip's seconds
+const seg = { offsets: { from: 3200, to: 4100 }, text: ' Hey Sam, wait.', tokens: [{ text: '[_BEG_]', offsets: { from: 0, to: 0 } }, { text: ' Hey', offsets: { from: 2180, to: 2400 } }, { text: ' S', offsets: { from: 2400, to: 2500 } }, { text: 'am', offsets: { from: 2500, to: 2600 } }, { text: ',', offsets: { from: 2600, to: 2600 } }, { text: ' wait', offsets: { from: 2950, to: 3200 } }, { text: '.', offsets: { from: 3200, to: 3200 } }] };
+const [heardLine] = wordsOf([seg], [[0.67, 2.65, 0, 1.98], [3.2, 3.77, 2.18, 2.75], [7.65, 9.09, 2.95, 4.39]]);
+assert.deepEqual(heardLine.words.map(w => [w.w, +w.t0.toFixed(2), +w.t1.toFixed(2)]), [['Hey', 3.2, 3.42], ['Sam,', 3.42, 3.62], ['wait.', 7.65, 7.9]]);
+assert.deepEqual(wordsOf([seg])[0].words[0], { t0: 2.18, t1: 2.4, w: 'Hey' }, 'no voice filter: as whisper timed them');
+assert.deepEqual(cleanHeard([heardLine], [{ label: 'speech', t0: 3, t1: 8, conf: 0.9 }])[0].words.length, 3, 'a kept line keeps its words');
+// the motion and loudness curve: the most change in each quarter second, the nearest sample where none fell, -70 where nothing was heard
+assert.deepEqual(curveOf([[0, 0.1], [0.1, 0.3], [0.6, 0.05]], [[0.3, -20]], 0.9), { step: 0.25, motion: [0.3, 0.05, 0.05, 0.05], loud: [-70, -20, -70, -70] });
+
 // blur: the name above a chat is found in the text boxes and padded; a name that cannot be found means the picture is left out
 const chat = { text: [{ s: 'Avery', w: [['Avery', 0.021, 0.063, 0.104, 0.197]] }, { s: 'you will never lift the canoe', w: [['you', 0.04, 0.36, 0.05, 0.25], ['canoe', 0.5, 0.36, 0.14, 0.25]] }], desc: { redact: ['Avery'] } };
 const [r] = blurRects(chat);
@@ -41,6 +50,11 @@ assert.equal(blurRects({ text: card.text.slice(0, 1), desc: { redact: ['Sam Quin
 assert.equal(blurRects({ desc: { redact: ['Avery'] } }), null, 'no text boxes (not a Mac): cannot blur');
 assert.deepEqual(blurRects({ desc: { redact: [] } }), []);
 assert.equal(blurRects({ text: [{ s: '@sam_q.x', w: [['@sam_q.x', 0.1, 0.1, 0.2, 0.05]] }], desc: { redact: ['sam_q.x'] } }).length, 1, 'a handle is matched word by word');
+// text recognition misreads: I for l, 0 for O, a handle merged with the word before it, a letter wrong in a long name. Blurred, not left out.
+const ocr = s => ({ text: [{ s, w: s.split(' ').map((x, i) => [x, 0.1 + i * 0.2, 0.5, 0.15, 0.04]) }] });
+for (const [seen, name] of [['@IiIy.m0rgan_', 'lily.morgan_'], ['postedby@lilymorgan', '@lily_morgan'], ['Lilv Morgan', 'Lily Morgan'], ['LILY MORGAN', 'lily morgan']]) assert.ok(blurRects({ ...ocr(seen), desc: { redact: [name] } })?.length >= 1, `${name} is found in "${seen}"`);
+assert.equal(blurRects({ ...ocr('Lucy Morton'), desc: { redact: ['Lily Morgan'] } }), null, 'another name four letters off is not it');
+assert.equal(blurRects({ ...ocr('so al said'), desc: { redact: ['Al'] } }).length, 1, 'a two-letter name only as a word of its own');
 
 // notes: a redacted name is gone from every field but redact; a face moment about looks is cut; the transcript is never touched
 const n = enforce({ visible_text: '"Avery" (sender name)', said_in_chat: ['Avery: you up?'], summary: 'A chat from Avery Stone.', redact: ['Avery Stone'], heard: [{ t0: 0, t1: 1, text: 'Avery!' }], faces: [{ t0: 1, t1: 2, what: 'their curly hair bounces', funny: 2 }, { t0: 3, t1: 4, what: 'pulls a face at the camera', funny: 4 }] });

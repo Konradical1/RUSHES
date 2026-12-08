@@ -173,7 +173,11 @@ const geo = [{ gps: { lat: 39.1, lon: -84.5 } }, { gps: { lat: 39.1001, lon: -84
 labelPlaces(geo);
 assert.equal(geo[0].place, 'place A');
 assert.equal(geo[1].place, 'place A');
-assert.match(geo[2].place, /^place B, about 22 km from place A$/);
+assert.match(geo[2].place, /^place B, about 14 miles from where the roll starts$/);
+// place A is where the roll starts (the first place in time), not the busiest one
+const trip = [{ gps: { lat: 39.3, lon: -84.5 } }, { gps: { lat: 39.1, lon: -84.5 } }, { gps: { lat: 39.1, lon: -84.5 } }];
+labelPlaces(trip);
+assert.deepEqual(trip.map(g => g.place), ['place A', 'place B, about 14 miles from where the roll starts', 'place B, about 14 miles from where the roll starts']);
 assert.ok(geo.every(g => !('gps' in g)));
 
 // repair: the hook may tease the payoff clip, and then starts 5 s before the payoff does; the payoff carries no caption in a style that says so
@@ -663,6 +667,14 @@ assert.match(soundFile(engine, 'fight', 'bell', { synth: 'sine=f=900', secs: 1 }
   const { bleepHeard, guessNames } = await import('./lib/score.mjs'), lower = { heard: [{ t0: 1, t1: 2.5, text: 'Yo sam, give it back' }], heard_names: ['Sam'] };
   assert.deepEqual([bleepHeard(lower)[0].text, namedSpans({ start: 0, dur: 6 }, { desc: { heard: bleepHeard(lower) } })], ['Yo [bleep], give it back', [[0.9, 2.6]]]);
   assert.ok(guessNames([{ text: 'Will, give it back' }]).includes('Will'));
+  // with word times only the name goes quiet, 0.06 s either side (at least 0.15 s), and the bleep is that long; the rest of the line plays
+  const worded = { desc: { heard: bleepHeard(lower) }, words: [[1, 1.2, 'Yo', 0], [1.25, 1.5, 'sam,', 0], [1.6, 1.8, 'give', 0], [1.8, 1.95, 'it', 0], [1.95, 2.4, 'back', 0]] };
+  assert.deepEqual(namedSpans({ start: 0, dur: 6 }, worded), [[1.19, 1.56]]);
+  assert.deepEqual(namedSpans({ start: 1.3, dur: 2 }, worded), [[0, 0.26]], 'timed from the piece');
+  const { heardWords } = await import('./lib/render.mjs');
+  assert.deepEqual(heardWords({ desc: { heard: [{ t0: 0, t1: 2, text: 'so [bleep] and [bleep].', bleeped: true }] }, words: [[0, 0.2, 'so', 0], [0.3, 0.5, 'Sam', 0], [0.5, 0.7, 'Quinn', 0], [0.8, 1, 'and', 0], [1.1, 1.4, 'Avery.', 0]] }).map(w => w.w).join(' '), 'so [bleep] [bleep] and [bleep].', 'a name of two words is two bleeped words');
+  const { muteNames } = await import('./lib/censor.mjs');
+  assert.equal(typeof muteNames, 'function');
   // the guess only quiets the clip: the narrator's own words stay, and a doubt said aloud still reads as one
   const { bleepNames } = await import('./lib/cast.mjs'), { threadOf } = await import('./lib/looks.mjs');
   const stale = { id: 'v8', kind: 'video', dur: 6, desc: { ...desc({ kind: 'video', heard: [{ t0: 1, t1: 2, text: 'Ahh! In here, come on.' }, { t0: 3, t1: 4, text: 'Never gonna lift that canoe.' }] }), heard_names: null } };
@@ -1790,6 +1802,40 @@ const ingestCache = (async () => {
     assert.equal(stdout.split('\n').filter(l => /^0,/.test(l)).length, 24, `${kind} keeps the shot's frames`);
   }));
   assert.equal(edges({ t0: 0, dur: 1 }, 0, () => 0), '');
+}
+
+{
+  // WHICH SECONDS (render.mjs place): clips with what the phone measured (a motion curve, faces, words). No second is shown twice, no clip
+  // loops, the action lands late in the shot, people talking get jump cuts, a quote shows its words, and the bed steps down under talk.
+  const bins = d => Math.ceil(d / 0.25), at = i => i * 0.25 + 0.125;
+  const cv = (id, dur, motion = () => 0.02, more = {}) => ({ id, kind: 'video', dur, file: `${id}.mov`, hasAudio: true, curve: { step: 0.25, motion: Array.from({ length: bins(dur) }, (_, i) => motion(at(i))), loud: Array(bins(dur)).fill(-30) }, ...more, desc: desc({ kind: 'video', ...(more.desc ?? {}) }) });
+  const ph = { id: 'q0', kind: 'photo', dur: 0, file: 'q0.jpg', desc: desc() };
+  const B = (item, start, more = {}) => ({ say: '', text: '', hold: 2, shots: [{ item, start }], ...more });
+  const lay = (beats, roll, bpm = 120) => timeline({ title: '', end_card: '', beats }, [ph, ...roll], [], styles.recap.look, { bpm });
+  const windows = tl => tl.shots.filter(s => s.kind === 'video').map(s => [s.item, s.start, +(s.start + s.dur).toFixed(3)]);
+  const overlaps = w => w.some(([i, a, b], k) => w.some(([j, c, d], m) => m !== k && i === j && a < d - 0.05 && c < b - 0.05));
+  // two beats the writer pointed at nearly the same second of one clip get seconds of their own
+  const ten = cv('q1', 10);
+  const twice = lay([B('q0', 0, { text: 'hook' }), B('q1', 4), B('q1', 4.5), B('q0', 0)], [ten]);
+  assert.ok(!overlaps(windows(twice)), JSON.stringify(windows(twice)));
+  // a clip shorter than its slot is never looped: it plays what it has (whole beats) and the next shot comes in that much earlier
+  const blip = cv('q2', 1.1), long = lay([B('q2', 0, { text: 'a hook long enough to need three seconds' }), B('q0', 0), B('q0', 0)], [blip]);
+  assert.ok(long.shots[0].dur <= 1.1 && Math.abs(long.shots[0].dur / 0.5 - Math.round(long.shots[0].dur / 0.5)) < 1e-6, `${long.shots[0].dur}`);
+  assert.ok(Math.abs(long.shots[1].t0 - long.shots[0].dur) < 1e-6 && long.texts[0].t1 > 2.5, 'the hook text stays up over the next shot');
+  // the sprint at the end of a clip: a shot pointed at its first second shows it, with the burst late in the shot
+  const sprint = cv('q3', 12, t => (t > 9 && t < 10 ? 0.4 : 0.01)), run = lay([B('q0', 0, { text: 'hook' }), B('q3', 0), B('q0', 0)], [sprint]).shots.find(s => s.item === 'q3');
+  assert.ok(run.start < 9 && run.start + run.dur >= 10 - 1e-6 && 9.5 - run.start > run.dur / 2, `${run.start} + ${run.dur}`);
+  // four people talking in a long clip: the shot is cut at their moments, in time order, each at least 0.7 s
+  const party = cv('q4', 40, () => 0.02, { desc: { people_count: 4, heard: [{ t0: 5, t1: 7, text: 'one' }, { t0: 20, t1: 22, text: 'two' }, { t0: 33, t1: 35, text: 'three' }] } });
+  const cuts = lay([B('q0', 0, { text: 'hook' }), B('q4', 0, { hold: 3 }), B('q0', 0)], [party]).shots.filter(s => s.item === 'q4');
+  assert.ok(cuts.length >= 2 && cuts.every((s, i) => s.dur >= 0.7 && (!i || s.start > cuts[i - 1].start + cuts[i - 1].dur)) && !overlaps(cuts.map(s => [s.item, s.start, s.start + s.dur])), JSON.stringify(cuts.map(s => [s.start, s.dur])));
+  // a quote beat shows what is said in its seconds, a name as [bleep]; the clip's talk is levelled and the bed steps down under it
+  const said = cv('q5', 6, () => 0.02, { words: [[1, 1.3, 'Yo', 0], [1.35, 1.7, 'Sam,', 0], [1.75, 2, 'look', 0], [2.05, 2.4, 'at', 0], [2.45, 2.9, 'this.', 0]], desc: { heard: [{ t0: 1, t1: 2.9, text: 'Yo [bleep], look at this.', bleeped: true }] } });
+  const q = lay([B('q0', 0, { text: 'hook' }), B('q5', 1, { quote: true, text: 'caption that gives way' }), B('q0', 0)], [said]);
+  assert.deepEqual(q.texts.filter(x => x.line === 1).map(x => x.text), ['Yo [bleep],', 'look at this.'], 'one to three words, a clause at a time');
+  assert.ok(q.texts.filter(x => x.line === 1).every(x => x.spoken) && !q.texts.some(x => x.text === 'caption that gives way') && q.texts.some(x => /\[bleep\]/.test(x.text)), JSON.stringify(q.texts));
+  const qs = q.shots.find(s => s.item === 'q5');
+  assert.ok(qs.vol > 1 && q.talk.length && q.talk.every(m => m.gain === 0.12), `${qs.vol} ${JSON.stringify(q.talk)}`);
 }
 
 await ingestCache;

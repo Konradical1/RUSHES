@@ -21,7 +21,7 @@ import { CONSENT, useReels, useStore } from '@/data/store';
 import type { Job, Style } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { askNotifications } from '@/lib/notify';
-import { isoDate, isUnder13, usernameProblem } from '@/lib/rules';
+import { DAY_ITEMS, isoDate, isUnder13, usernameProblem } from '@/lib/rules';
 import { configured } from '@/lib/supabase';
 import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, fonts, motion, radius, space, statusBar, useTheme } from '@/theme';
 
@@ -461,6 +461,10 @@ export default function Onboarding() {
           case 'ready':
             return (
               <>
+                {/* The make picks the best of the week on the phone (make.ts judge, rules.ts pickBest). */}
+                <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={1.3}>
+                  {roll.weekCount > DAY_ITEMS ? `picked the best ${DAY_ITEMS} of ${roll.weekCount} from your week.` : `all ${roll.weekCount} from your week go in.`}
+                </Text>
                 <Button title="Make my reel" onPress={() => store.makeReel('first')} />
                 <Button variant="quiet" title="Skip for now" onPress={() => go(7)} />
               </>

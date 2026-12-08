@@ -52,7 +52,12 @@ export default function Home() {
 
   // useReels() is newest day first. The server only sends friends' reels once they are posted; the postedAt check
   // is for yours.
-  const pages: Page[] = ['day', ...reels.filter((r) => r.userId !== me.id && r.postedAt !== null)];
+  const friends = reels.filter((r) => r.userId !== me.id && r.postedAt !== null);
+  // A Home tap while on the reels deals them again: anything new first (it isn't in `order`), the rest shuffled.
+  const [order, setOrder] = useState<string[] | null>(null);
+  const [round, setRound] = useState(0); // new keys remount the pages, so even a lone reel plays from the start
+  if (order) friends.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  const pages: Page[] = ['day', ...friends];
   const reelOnTop = !!mine && !making; // page 1 is your reel, not your day
   const onVideo = index > 0 || reelOnTop;
   const toggleMute = () => setMuted((m) => !m);
@@ -64,6 +69,22 @@ export default function Home() {
       navigation.getParent()?.setOptions({ ...statusBar(onVideo ? 'light' : 'auto'), scrollEdgeEffects: { top: 'hidden', bottom: 'hidden' } });
     }, [navigation, onVideo]),
   );
+
+  // Pressing Home reloads. Pressed again while on the reels, it deals them again and plays the first from the start,
+  // a different one than was on screen when there are two or more. The navigator emits tabPress before it switches,
+  // so isFocused() is only true for a press on Home while Home is showing.
+  const onHome = useRef(() => {});
+  onHome.current = () => {
+    refresh();
+    if (!navigation.isFocused() || index === 0) return;
+    const ids = shuffle(friends.map((r) => r.id));
+    const showing = pages[index];
+    if (ids.length > 1 && showing !== 'day' && ids[0] === showing.id) ids.push(ids.shift()!);
+    setOrder(ids);
+    setRound((n) => n + 1);
+    list.current?.scrollToOffset({ offset: height, animated: false });
+  };
+  useEffect(() => navigation.addListener('tabPress' as never, () => onHome.current()), [navigation]);
 
   // A resized window changes the page height; stay on the same page.
   useEffect(() => {
@@ -91,7 +112,7 @@ export default function Home() {
         initialScrollIndex={mount.index}
         ref={list}
         data={pages}
-        keyExtractor={(p) => (p === 'day' ? 'day' : p.id)}
+        keyExtractor={(p) => (p === 'day' ? 'day' : `${p.id}:${round}`)}
         renderItem={({ item, index: i }) => {
           const near = Math.abs(i - index) <= 1;
           return item === 'day' ? (
@@ -125,6 +146,16 @@ export default function Home() {
       <Problem style={[s.problem, { top: insets.top + 60 }]} />
     </View>
   );
+}
+
+/** Fisher-Yates, on a copy. */
+function shuffle<T>(xs: T[]): T[] {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
 }
 
 // The pill drops in from above the screen and leaves the same way. Transform only: glass must never be faded.

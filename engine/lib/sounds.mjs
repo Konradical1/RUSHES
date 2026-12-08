@@ -1,9 +1,42 @@
 // Where a reel's music and a genre's own sounds come from (rushes.mjs uses both).
 import path from 'node:path';
 import { readFileSync, existsSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { ffmpeg } from './ff.mjs';
 import { createHash } from 'node:crypto';
+
+// A sequence of numbers in [0, 1) from a seed: the same seed gives the same sequence (mulberry32 on the seed's hash).
+export function seeded(seed) {
+  let a = createHash('sha1').update(String(seed)).digest().readUInt32BE(0);
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// How loud each effect file is: { lufs: its loudest 400 ms (max momentary, a file under 0.5 s padded with silence), peak: its true peak in
+// dBTP }, measured once by ffmpeg and kept in cache/sfx-levels.json under a hash of the file's bytes. A file that cannot be read gets null.
+const LEVELS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cache', 'sfx-levels.json');
+export async function fxLevels(files, cache = LEVELS) {
+  const have = await readFile(cache, 'utf8').then(JSON.parse, () => ({})), keys = new Map();
+  let fresh = false;
+  await Promise.all([...new Set(files)].map(async f => {
+    try {
+      const key = createHash('sha1').update(await readFile(f)).digest('hex');
+      if (!have[key]) {
+        const { stderr } = await ffmpeg(['-loglevel', 'info', '-i', f, '-vn', '-af', 'apad=whole_dur=0.5,ebur128=peak=true', '-f', 'null', '-']);
+        have[key] = { lufs: Math.max(...[...stderr.matchAll(/\sM:\s*(-?[\d.]+)/g)].map(m => Number(m[1]))), peak: Number(stderr.match(/Peak:\s+(-?[\d.]+)/)?.[1] ?? NaN) };
+        fresh = true;
+      }
+      keys.set(f, key);
+    } catch { /* an unreadable file plays at its own level */ }
+  }));
+  if (fresh) { const tmp = `${cache}.${process.pid}.tmp`; await writeFile(tmp, JSON.stringify(have)); await rename(tmp, cache); } // whole or not at all
+  return new Map(files.map(f => [f, keys.has(f) ? have[keys.get(f)] : null]));
+}
 
 // A style's bed in assets/music/beds.json is one track or a list. From a list each roll gets one track (the same roll keeps it),
 // and a track marked rare comes up for about one roll in ten. A track whose file is missing is skipped: assets/music/local/
@@ -59,13 +92,14 @@ export function soundCredit(file) {
 
 // Message sounds on a chat's bubbles: a ding as each friend's message lands, a pop for the owner's own. Splice sounds the owner licensed
 // (2026-12-07; they replaced Apple's, which no license covers), so only in the gitignored assets/sfx-local (README, "Message sounds"); missing
-// there, a chat is silent as before. Levels by ffmpeg: received -14 LUFS (peak -0.5 dBFS, trimmed to 0.9 s), sent a 0.13 s pop (peak -11 dBFS),
-// so 0.8 and 1.6 put them just over the bed (-16 LUFS at 0.95).
-// Risers (2026-12-08): the two Konrad picked, from YouTube sound channels, trimmed so each peaks on its last frame and brought to -16 LUFS.
+// there, a chat is silent as before. Every effect is brought to one level by its measured loudness (levelFx in lib/render.mjs), the 0.13 s
+// sent pop by its peak (it reaches -1 dBTP long before it is as loud as a ding), so 1 and 0.5 keep them where they were: just over the bed.
+// Risers (2026-12-08): the two Konrad picked, from YouTube sound channels, trimmed so each peaks on its last frame (their loudest 400 ms
+// measured -15.2 and -9.8 LUFS; levelFx in lib/render.mjs brings both to the effects' level, vol below it).
 // Gitignored in assets/sfx-local; lib/render.mjs riserFor puts at most one into a big moment. risers(dir): the ones on this machine.
 export const RISERS = [{ file: 'riser-1.wav', dur: 1.77, vol: 0.7 }, { file: 'riser-2.wav', dur: 3.347, vol: 0.8 }];
 export const risers = dir => RISERS.filter(r => existsSync(path.join(dir, r.file))).map(r => ({ ...r, file: path.join(dir, r.file) }));
-export const PINGS = { received: { file: 'message-received.wav', vol: 0.8 }, sent: { file: 'message-sent.wav', vol: 1.6 } };
+export const PINGS = { received: { file: 'message-received.wav', vol: 1 }, sent: { file: 'message-sent.wav', vol: 0.5 } };
 const wordsOf = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
 // Was a chat line sent by the phone's owner? The screenshot's text boxes (item.text from tools/sense.swift: [{ s, b: [x, y, w, h] }], 0..1)
 // say: the OCR lines that are mostly this line's words sit right of the middle (every messaging app puts your own bubbles on the right).

@@ -13,9 +13,13 @@ import { plainCard, chatCard, chatThread, chatLines, chatNeed, quotes, capFlashe
 import { pad, blurRects } from './ingest.mjs';
 import { REEL, GAP_MAX } from './pace.mjs';
 import { edges } from './transitions.mjs'; // a transition's sides, drawn on the end of each shot's chain (pictureGraph)
+import { seeded, fxLevels } from './sounds.mjs';
 
 export const W = 1080, H = 1920, FPS = 30;
 const VOICE_DB = -22, REEL_LUFS = -14; // each spoken line's average level, and the finished reel's loudness
+// The limiters' ceiling: -1.5 dBFS, as the AAC encode lifts peaks by a few tenths (0.89, -1 dBFS, left reels at -0.9 dBTP); master() lowers
+// it further for a reel whose encode still passes -1 dBTP.
+const LIMIT = 0.84;
 const LABEL_AT = 0.5, LABEL_OFF = 0.3; // genres put a beat's label up about half a second in and take it down just before the cut
 const CUT_OFF = /[—–-]\s*$/; // how the writer marks an interrupted line (the same test as cutOff in voice.mjs)
 // Whole frames a shot gets, counted from the start of the reel so rounding never adds up and cuts stay on their planned times.
@@ -386,7 +390,30 @@ export function riserFor(shots, byId, pool) {
   return { t1: best.t, dur, skip: +(pick.dur - dur).toFixed(3), file: pick.file, vol: pick.vol ?? 1 };
 }
 
-function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = false, riser = [], more = 0 } = {}) {
+// WHICH EFFECT (2026-12-08, Konrad: "we're spamming the same sound effects", "the sound effect placements should be different"). An effect
+// is pinned when the genre's outline names it for a role or its `when` says only or once (rushes.mjs marks it pin): it plays where the
+// writer put it and is never drawn in for another. Any other written effect becomes one of its kin not yet played in this reel (itself
+// included; kin: the effects whose `when` shares a word with its own, or that fit anywhere), drawn by the roll's seed. So a reel plays no
+// effect twice while the style has another, and two rolls get different ones. None of its kin left: any effect not yet played; none at all:
+// the written one. rnd: seeded(seed) from lib/sounds.mjs.
+const STOP = new Set(['something', 'someone', 'happens', 'anywhere', 'after', 'before', 'about', 'under']);
+const whenWords = e => new Set((e.when ?? '').toLowerCase().match(/[a-z]{5,}/g)?.filter(w => !STOP.has(w)).map(w => w.replace(/(ly|ing|s)$/, '')) ?? []);
+const kin = (a, b) => /anywhere/i.test(`${a.when ?? ''} ${b.when ?? ''}`) || [...whenWords(a)].some(w => whenWords(b).has(w));
+export function cuePicker(sfx, rnd) {
+  const free = Object.keys(sfx).filter(n => !sfx[n].pin), used = new Set(), draw = list => list[Math.floor(rnd() * list.length)];
+  return {
+    free, used,
+    pick(name) {
+      const fresh = sfx[name].pin ? [] : free.filter(n => !used.has(n)), near = fresh.filter(n => n === name || kin(sfx[n], sfx[name]));
+      const got = near.length ? draw(near) : fresh.length ? draw(fresh) : name;
+      used.add(got);
+      return got;
+    },
+  };
+}
+
+function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = false, riser = [], more = 0, seed = '' } = {}) {
+  const rnd = seeded(seed), picks = cuePicker(sfx, rnd);
   const want = []; // the plan's shot effects, at their time on the reel
   const unit = bed?.bpm ? 60 / bed.bpm : 0;
   const snap = (s, min) => (unit ? Math.max(Math.ceil(min / unit - 1e-6) * unit, Math.round(s / unit) * unit) : Math.max(min, s));
@@ -449,7 +476,7 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
     const stop = mine.find(e => /freeze|punch/.test(e.kind))?.T; // where this beat stops: a funny face in it lands on that frame
     const held = mine.some(e => e.kind === 'freeze') ? look.freeze?.hold ?? 0.8 : 0; // a freeze holds one frame, so its shot needs that much less footage
     const color = cast[beat.who]?.color;
-    const cues = (beat.sfx ?? []).filter(name => sfx[name]);
+    const cues = (beat.sfx ?? []).filter(name => sfx[name]).map(picks.pick);
     // The hook line is the thumbnail, so it stays whole. A caption nobody reads aloud gets longer per group than a spoken one.
     if (beat.text && hook) texts.push({ role: 'hook', text: beat.text, t0: t, t1: t + dur - 0.08 });
     else if (beat.text) { const t0 = t + (look.textLead ?? 0.12); say(beat.text, t0, t + dur - 0.08 - t0, SILENT_MIN, { line: b }); }
@@ -487,7 +514,7 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
       t += each;
     });
   });
-  // Whatever is left of an effect steps down as the next spoken line starts, so its tail never sits on top of that line. (The overload style is left as it is.)
+  // Whatever is left of an effect steps down as the next spoken line starts (to FX_DUCK, soundOf), so its tail sits under that line. (The overload style is left as it is.)
   if (!overload) for (const e of fx) { const nxt = vos.find(x => x.t0 > e.t + 0.05); if (nxt) e.duckAt = nxt.t0 - e.t; }
   const last = shots.at(-1), payoffAt = last.t0;
   // The last shot holds while the end card is read or the sound rings out, and at least POST_PAYOFF after the payoff's last word.
@@ -561,9 +588,20 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
   }
   for (const s of shots) if (tune(s) && !s.said && !(s === last && n > 1) && !silentHook(s)) s.vol = Math.min(s.vol ?? look.clipVol, 0.1);
   const rise = riserFor(shots, byId, riser);
-  // Overload: on top of the written cues, an effect roughly every second, cycling through everything the style owns.
-  const pool = Object.entries(sfx);
-  if (overload && pool.length) for (let x = 0.6, k = 0; x < t - 0.6; x += 1.1, k++) { const [name, e] = pool[(k * 7 + 3) % pool.length]; fx.push({ ...e, name, t: x, vol: (e.vol ?? 1) * 0.28 }); } // quiet enough that the voice stays on top
+  // Overload: on top of the written cues, an effect about every 1.1 s (0.8 to 1.4, from a start of 0.3 to 0.9, all by the seed), never
+  // within 0.35 s of a written cue, dealt from a shuffled deck of the free effects (those the written cues did not play first): none twice in a
+  // row, none again before the deck runs out. At 0.28, quiet enough that the voice stays on top.
+  if (overload && picks.free.length) {
+    const shuffled = a => a.map(n => [rnd(), n]).sort((p, q) => p[0] - q[0]).map(p => p[1]);
+    let deck = [...shuffled(picks.free.filter(n => !picks.used.has(n))), ...shuffled(picks.free.filter(n => picks.used.has(n)))], last = null;
+    for (let x = 0.3 + 0.6 * rnd(); x < t - 0.6; x += 0.8 + 0.6 * rnd()) {
+      if (fx.some(e => Math.abs(e.t - x) < 0.35)) continue;
+      if (!deck.length) deck = shuffled(picks.free);
+      if (deck[0] === last && deck.length > 1) deck.push(deck.shift());
+      const name = (last = deck.shift());
+      fx.push({ ...sfx[name], name, t: +x.toFixed(3), vol: (sfx[name].vol ?? 1) * 0.28 });
+    }
+  }
   // Each effect goes to the shot on screen at its time, timed from that shot's start. A freeze stays inside its clip's footage, off its
   // last three frames (a hand on the stop button): timed on the line's last word it could outlast the clip and hold that blur.
   for (const e of want) {
@@ -853,6 +891,21 @@ async function levelsOf(tl) {
   renderSteps.levels_ms = since(t0);
   return lift;
 }
+// EFFECTS AT ONE LEVEL (2026-12-08, Konrad: "normalize the volume for everything"). The effects are meme mp3s, recordings and synth recipes
+// whose loudest moments lay 40 dB apart, so each file is measured once (fxLevels in lib/sounds.mjs) and given the gain that puts its loudest
+// 400 ms FX_OVER dB over the narrator's line level (VOICE_DB times the look's voVol: about his own loudest words) or, with no narrator, over
+// the bed's (-16 LUFS times bedVol); never so much that its true peak passes -1 dBTP (a short click is held by its peak). An effect's vol and
+// the look's fxVol stay trims on top. Called once by rushes.mjs before the render, so the report and the Studio's timeline show the level
+// played. A bleep keeps its own: it is a tone made at the level of the talk it covers (lib/censor.mjs).
+export const FX_OVER = 3, FX_DUCK = 0.4; // FX_DUCK: an effect's level under the next line (-8 dB), see soundOf
+export const fxGain = (m, target) => (Number.isFinite(m?.lufs) && Number.isFinite(m?.peak) ? +(10 ** (Math.min(target - m.lufs, -1 - m.peak) / 20)).toFixed(4) : 1);
+export const fxDuck = at => `volume=eval=frame:volume='1-${(1 - FX_DUCK).toFixed(2)}*clip((t-${at.toFixed(3)})/0.25,0,1)'`;
+export async function levelFx(tl, look, cache) {
+  const ref = tl.vos.length ? VOICE_DB + 20 * Math.log10(look.voVol ?? 1) : -16 + 20 * Math.log10(look.bedVol ?? 1);
+  const all = [...(tl.fx ?? []).filter(e => e.file && e.name !== 'bleep'), ...(tl.riser ? [tl.riser] : [])];
+  const level = await fxLevels(all.map(e => e.file), cache);
+  for (const e of all) e.vol = +((e.vol ?? 1) * fxGain(level.get(e.file), ref + FX_OVER)).toFixed(4);
+}
 // The rest of the sound, as filters on `graph` with inputs from `add`, mixed with the clip sounds already in `audio` into [aout].
 // lift: levelsOf(tl).
 function soundOf(tl, look, bed, add, graph, audio, lift) {
@@ -901,14 +954,16 @@ function soundOf(tl, look, bed, add, graph, audio, lift) {
     const k = add('-i', e.file);
     // an effect with a length (a bleep as long as the name it covers) is cut to it, with a short fade so it does not click
     const len = e.dur ? `atrim=duration=${sec(e.dur)},afade=t=out:st=${sec(Math.max(0, e.dur - 0.015))}:d=0.015,` : '';
-    graph.push(`[${k}:a]${len}aresample=48000,volume=${((e.vol ?? 1) * (look.fxVol ?? 1)).toFixed(3)}${e.duckAt != null ? `,volume=eval=frame:volume='1-0.9*clip((t-${sec(e.duckAt)})/0.08,0,1)'` : ''},aformat=channel_layouts=stereo,adelay=${Math.round(e.t * 1000)}:all=1[fx${i}]`);
+    // It plays whole: under the next line it glides down to FX_DUCK over a quarter second (it used to drop 20 dB in 0.08 s, which cut every
+    // cue on a line's last word to its first quarter second), and one still ringing as the reel ends fades with the music over its last 1.2 s.
+    graph.push(`[${k}:a]${len}aresample=48000,volume=${((e.vol ?? 1) * (look.fxVol ?? 1)).toFixed(3)}${e.duckAt != null ? `,${fxDuck(e.duckAt)}` : ''},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2 - e.t))}:d=1.2,aformat=channel_layouts=stereo,adelay=${Math.round(e.t * 1000)}:all=1[fx${i}]`);
     (stung(e) ? ducked : audio).push(`[fx${i}]`);
   });
   if (voices.length && ducked.length) {
     graph.push(`${ducked.length > 1 ? `${ducked.join('')}amix=inputs=${ducked.length}:normalize=0:dropout_transition=0[under];[under]` : ducked[0]}[key]sidechaincompress=threshold=0.06:ratio=2:attack=20:release=800[duck]`);
     audio.push('[duck]');
   } else audio.push(...ducked);
-  graph.push(`${audio.join('')}amix=inputs=${audio.length}:normalize=0:dropout_transition=0,alimiter=limit=0.89:level=false,afade=t=out:st=${sec(Math.max(0, tl.total - 0.4))}:d=0.4,atrim=duration=${sec(tl.total)}[aout]`);
+  graph.push(`${audio.join('')}amix=inputs=${audio.length}:normalize=0:dropout_transition=0,alimiter=limit=${LIMIT}:level=false,afade=t=out:st=${sec(Math.max(0, tl.total - 0.4))}:d=0.4,atrim=duration=${sec(tl.total)}[aout]`);
 }
 
 // RUSHES_AUDIO_PASS (on unless 0): the sound is mixed in its own ffmpeg (clip sounds read from their pieces or sources again), started as the
@@ -932,11 +987,30 @@ async function mixAudio(tl, look, bed, dir) {
   const t0 = performance.now(), wav = path.join(dir, 'mix.wav'), file = path.join(dir, 'mix.m4a');
   const { inputs, graph } = mixGraph(tl, look, bed, await levelsOf(tl));
   await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', '[aout]', '-c:a', 'pcm_f32le', wav]);
-  // Every reel leaves at the same loudness, the level the apps play at: measure it, then one plain gain (none within half a unit).
-  const off = REEL_LUFS - await loudness(wav, true).catch(() => NaN);
-  await ffmpeg(['-i', wav, ...(Math.abs(off) > 0.5 ? ['-af', `volume=${Math.max(-12, Math.min(12, off)).toFixed(1)}dB,alimiter=limit=0.89:level=false`] : []), '-c:a', 'aac', '-b:a', '160k', file]);
+  await master(wav, file);
   renderSteps.audio_ms = since(t0);
   return file;
+}
+// Every reel leaves at the same loudness, the level the apps play at (REEL_LUFS), its true peak under -1 dBTP: the mix is measured, given
+// one plain gain and the limiter, encoded, and the AAC file measured again. The limiter can take a few tenths of a unit off a reel it works
+// hard on, and the encode can lift a bright hit's peak by up to a dB (a message ding: -0.6 dBTP out of the -1.5 dBFS limiter), so a file off
+// by more than 0.2 units, or over -1 dBTP, is encoded again with the gain moved by what was missing and the ceiling lowered by the excess
+// (twice at most). Returns the last measure, { I, TP }.
+const meter = async file => {
+  const { stderr } = await ffmpeg(['-loglevel', 'info', '-i', file, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-']), num = re => Number([...stderr.matchAll(re)].pop()?.[1]);
+  return { I: num(/I:\s+(-?[\d.]+) LUFS/g), TP: num(/Peak:\s+(-?[\d.]+)/g) };
+};
+export async function master(wav, file) {
+  let gain = REEL_LUFS - (await meter(wav)).I, limit = LIMIT, got;
+  if (!Number.isFinite(gain)) gain = 0;
+  for (let k = 0; ; k++) {
+    await ffmpeg(['-i', wav, '-af', `volume=${Math.max(-12, Math.min(12, gain)).toFixed(2)}dB,alimiter=limit=${limit.toFixed(3)}:level=false`, '-c:a', 'aac', '-b:a', '160k', file]);
+    got = await meter(file);
+    const short = REEL_LUFS - got.I, over = got.TP + 1;
+    if (k === 2 || !(Math.abs(short) > 0.2 || over > 0)) return got;
+    if (Number.isFinite(short)) gain += short;
+    if (over > 0) limit *= 10 ** (-(over + 0.2) / 20);
+  }
 }
 export const VIDEO_OUT = ['-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-r', String(FPS)];
 
@@ -1246,10 +1320,10 @@ async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix, early
 
   // Every reel leaves at the same loudness, the level the apps play at: measure it, then one plain gain.
   const off = REEL_LUFS - await loudness(out, true).catch(() => NaN);
-  if (Math.abs(off) > 0.5) {
+  if (Math.abs(off) > 0.2) {
     const raw = `${out}.raw.mp4`;
     await rename(out, raw);
-    await ffmpeg(['-i', raw, '-c:v', 'copy', '-af', `volume=${Math.max(-12, Math.min(12, off)).toFixed(1)}dB,alimiter=limit=0.89:level=false`, '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out]);
+    await ffmpeg(['-i', raw, '-c:v', 'copy', '-af', `volume=${Math.max(-12, Math.min(12, off)).toFixed(2)}dB,alimiter=limit=${LIMIT}:level=false`, '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out]);
     await unlink(raw);
   }
   steps.loudness_ms = since(t0);

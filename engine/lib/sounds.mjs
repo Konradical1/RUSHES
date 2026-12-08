@@ -57,10 +57,11 @@ export function soundCredit(file) {
   return /CC[ -]BY/i.test(row ?? '') ? row.match(/`([^`]+)`/)?.[1] ?? null : null;
 }
 
-// iOS message sounds on a chat's bubbles: the received ding as each friend's message lands, the sent whoosh for the owner's own.
-// Apple's, so only in the gitignored assets/sfx-local (README, "Message sounds"); missing there, a chat is silent as before. Levels by
-// ffmpeg: received -19 LUFS, sent -25 LUFS (both peak -13 dBFS), so 1.6 (+4 dB) and 2 (+6 dB) put them just over the bed (-16 LUFS at 0.95).
-export const PINGS = { received: { file: 'message-received.wav', vol: 1.6 }, sent: { file: 'message-sent.wav', vol: 2 } };
+// Message sounds on a chat's bubbles: a ding as each friend's message lands, a pop for the owner's own. Splice sounds the owner licensed
+// (2026-12-07; they replaced Apple's, which no license covers), so only in the gitignored assets/sfx-local (README, "Message sounds"); missing
+// there, a chat is silent as before. Levels by ffmpeg: received -14 LUFS (peak -0.5 dBFS, trimmed to 0.9 s), sent a 0.13 s pop (peak -11 dBFS),
+// so 0.8 and 1.6 put them just over the bed (-16 LUFS at 0.95).
+export const PINGS = { received: { file: 'message-received.wav', vol: 0.8 }, sent: { file: 'message-sent.wav', vol: 1.6 } };
 const wordsOf = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
 // Was a chat line sent by the phone's owner? The screenshot's text boxes (item.text from tools/sense.swift: [{ s, b: [x, y, w, h] }], 0..1)
 // say: the OCR lines that are mostly this line's words sit right of the middle (every messaging app puts your own bubbles on the right).

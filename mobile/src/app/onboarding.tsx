@@ -453,6 +453,7 @@ export default function Onboarding() {
           case 'why':
             return (
               <>
+                <WeekPick count={roll.weekCount} />
                 <Button title="I agree" onPress={agree} />
                 <Button variant="quiet" title={why ? 'Skip for now' : 'Not now'} onPress={() => (why ? go(7) : setWhy(true))} />
               </>
@@ -461,10 +462,7 @@ export default function Onboarding() {
           case 'ready':
             return (
               <>
-                {/* The make picks the best of the week on the phone (make.ts judge, rules.ts pickBest). */}
-                <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={1.3}>
-                  {roll.weekCount > DAY_ITEMS ? `picked the best ${DAY_ITEMS} of ${roll.weekCount} from your week.` : `all ${roll.weekCount} from your week go in.`}
-                </Text>
+                <WeekPick count={roll.weekCount} />
                 <Button title="Make my reel" onPress={() => store.makeReel('first')} />
                 <Button variant="quiet" title="Skip for now" onPress={() => go(7)} />
               </>
@@ -641,3 +639,14 @@ const s = StyleSheet.create({
   add: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s },
   strong: { fontWeight: '600' },
 });
+
+/** Above the tap that makes the first reel ("I agree" for most people, "Make my reel" otherwise): the make picks the best
+ *  of the week on the phone (make.ts judge, rules.ts pickBest). */
+function WeekPick({ count }: { count: number }) {
+  if (!count) return null;
+  return (
+    <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={1.3}>
+      {count > DAY_ITEMS ? `we'll pick the best ${DAY_ITEMS} of the ${count} from your week.` : `all ${count} from your week go in.`}
+    </Text>
+  );
+}

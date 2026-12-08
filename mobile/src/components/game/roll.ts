@@ -24,9 +24,11 @@ const MOCK = {
 };
 /** Clips and the cuts between them, in mockup pt: widths and gaps of each a base and a random extra. */
 const CLIP = { w: 150, wMore: 170, gap: 40, gapMore: 24, gapLater: 30 };
+/** The long first clip to start on, its place and width. */
+const FIRST = { x: -160, w: 460 };
 /** A clip is drawn as a filmstrip of 9:16 frames of its picture, this wide in mockup pt, as many as the widest needs. */
 export const FRAME = 54;
-export const FRAMES = Math.ceil((CLIP.w + CLIP.wMore) / FRAME);
+export const FRAMES = Math.ceil(Math.max(FIRST.w, CLIP.w + CLIP.wMore) / FRAME);
 /**
  * Views enough for every clip on the strip at once. A clip is laid when the last one ends under `ahead` and let go
  * when it ends `behind` the left edge, so at most (ahead + behind) / (narrowest clip and gap) + 1 = 4 are in use as
@@ -99,7 +101,7 @@ export function newRoll(geo: RollGeo, seed = 7): Roll {
     count: 0, hops: 0, idleT: 0, blinkT: 2.5, blink: 9, seed, fall: false, fFrom: 0, fMid: 0, fT: 0, fWinked: false,
     wx: 0, wy: 0, wvx: 0, wvy: 0, xs: each(0), ws: each(0), alive: each(0), counted: each(0), next: 0,
   };
-  add(s, geo, -160 * geo.k, 460 * geo.k, true); // a long first clip to start on
+  add(s, geo, FIRST.x * geo.k, FIRST.w * geo.k, true); // a long first clip to start on
   fill(s, geo);
   return s;
 }

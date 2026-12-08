@@ -94,26 +94,53 @@ const frames = new Map<number | string, Promise<VideoThumbnail | null>>();
 function firstFrame(video: number | string) {
   let frame = frames.get(video);
   if (!frame) {
-    const player = createVideoPlayer(video);
-    const settled = (status: string) => status === 'readyToPlay' || status === 'error';
-    // Wait for the item to load: before that, iOS has nothing to read a frame from and returns none.
-    frame = new Promise<void>((resolve) => {
-      if (settled(player.status)) return resolve();
-      const sub = player.addListener('statusChange', ({ status }) => {
-        if (settled(status)) {
-          sub.remove();
-          resolve();
-        }
-      });
-    })
-      // Home's big picture is about 1000 px wide on a 3x phone. ponytail: one full-size frame per video, kept for the
-      // session (about 8 MB each); make a small one for thumbnails too if a day of many videos shows up in memory.
-      .then(() => player.generateThumbnailsAsync(0, { maxWidth: 1080 }))
-      .then(([t]) => t ?? null, () => null)
-      .finally(() => player.release());
+    // Home's big picture is about 1000 px wide on a 3x phone. ponytail: one full-size frame per video, kept for the
+    // session (about 8 MB each); make a small one for thumbnails too if a day of many videos shows up in memory.
+    frame = grab(video, () => [0], 1080).then(([t]) => t ?? null);
     frames.set(video, frame);
   }
   return frame;
+}
+
+/** Frames at the given times (s, from the video's length), or none if it can't be read. */
+function grab(video: number | string, at: (duration: number) => number[], maxWidth: number) {
+  const player = createVideoPlayer(video);
+  const settled = (status: string) => status === 'readyToPlay' || status === 'error';
+  // Wait for the item to load: before that, iOS has nothing to read a frame from and returns none.
+  return new Promise<void>((resolve) => {
+    if (settled(player.status)) return resolve();
+    const sub = player.addListener('statusChange', ({ status }) => {
+      if (settled(status)) {
+        sub.remove();
+        resolve();
+      }
+    });
+  })
+    .then(() => player.generateThumbnailsAsync(at(player.duration || 0), { maxWidth }))
+    .catch((): VideoThumbnail[] => [])
+    .finally(() => player.release());
+}
+
+const strips = new Map<string, Promise<VideoThumbnail[]>>();
+
+/** `n` small frames spread evenly through a video, for a filmstrip: undefined while they load, [] if it can't be read. */
+export function useFilmstrip(video: string | null, n: number) {
+  const [strip, setStrip] = useState<VideoThumbnail[] | undefined>(undefined);
+  useEffect(() => {
+    if (video === null) return;
+    const key = `${video}|${n}`;
+    let p = strips.get(key);
+    if (!p) {
+      p = grab(video, (d) => Array.from({ length: n }, (_, i) => (d * (i + 0.5)) / n), 200);
+      strips.set(key, p);
+    }
+    let live = true;
+    p.then((f) => live && setStrip(f));
+    return () => {
+      live = false;
+    };
+  }, [video, n]);
+  return strip;
 }
 
 /** A video's first frame for a thumbnail: undefined while it loads, null if it can't be read. Pass null to skip. */

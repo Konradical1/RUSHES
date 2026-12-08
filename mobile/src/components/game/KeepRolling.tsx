@@ -8,11 +8,13 @@ import Animated, {
   interpolate, useAnimatedStyle, useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming,
   type FrameInfo, type SharedValue,
 } from 'react-native-reanimated';
+import { Image } from 'expo-image';
 import Svg, { Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { LOGO } from '@/components/brand-data';
 import { ClipImage } from '@/components/ClipImage';
+import { useFilmstrip } from '@/components/ReelVideo';
 import { useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
 import { tap } from '@/lib/feedback';
@@ -174,11 +176,16 @@ const Ground = memo(function Ground({ j, g, geo, item, top, height }: { j: numbe
     return { transform: [{ translateX: s.xs[j] - s.pos }] };
   });
   const fw = FRAME * geo.k;
-  // ponytail: one image per frame, so a 12-clip day draws 72 small stills (12 views of 6). One tiled image per clip if expo-image ever repeats.
+  // A video runs along its block: each frame is a later moment of it. A photo repeats.
+  const strip = useFilmstrip(item?.kind === 'video' ? item.uri : null, FRAMES);
+  // ponytail: one image per frame, so a 12-clip day draws up to 108 small stills. One tiled image per clip if expo-image ever repeats.
   return (
     <Animated.View style={[s.ground, { top, height, backgroundColor: colors.surface }, sized, placed]}>
       {!!item &&
-        Array.from({ length: FRAMES }, (_, f) => <ClipImage key={f} item={item} style={{ position: 'absolute', left: f * fw, top: 0, width: fw, height }} />)}
+        Array.from({ length: FRAMES }, (_, f) => {
+          const at = { position: 'absolute' as const, left: f * fw, top: 0, width: fw, height };
+          return item.kind === 'video' ? <Image key={f} source={strip?.[f] ?? null} style={at} contentFit="cover" /> : <ClipImage key={f} item={item} style={at} />;
+        })}
       <View style={[StyleSheet.absoluteFill, s.edge, { borderColor: colors.line }]} />
     </Animated.View>
   );

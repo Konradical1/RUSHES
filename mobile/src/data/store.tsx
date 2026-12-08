@@ -49,7 +49,7 @@
  *   addFromRoll()            iOS's photo picker, any day: the picks join today's reel (and clips) whatever day they were
  *                            taken; resolves to how many were added (0 when cancelled or none could be read)
  *   job                      the reel being made (Job in types.ts), or null; stays after it ends until the next make
- *   makeReel(kind, genre?)   'first' uses the last 7 days, 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
+ *   makeReel(kind, genre?, keep?)   keep: share the clips (set_keep); 'first' uses the last 7 days, 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
  *   devMake(run)             dev tools: a pretend make on timers, no network ('normal', 'instant', 'slow', 'fail'); false while a real one runs
  *   postReel(id)             shows your reel to your friends
  *   toggleLike(reelId)       likes or unlikes
@@ -144,7 +144,7 @@ export type Store = {
   addClip: (clip: { uri: string; kind: RollItem['kind'] }) => Promise<void>;
   removeClip: (id: string) => void;
   job: Job | null;
-  makeReel: (kind: Job['kind'], genre?: Style) => Promise<void>;
+  makeReel: (kind: Job['kind'], genre?: Style, keep?: boolean) => Promise<void>;
   devMake: (run: DevRun) => boolean;
   postReel: (reelId: string) => Promise<boolean>;
   toggleLike: (reelId: string) => void;
@@ -846,13 +846,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     removeClip: removeFromRoll,
 
     job,
-    makeReel: async (kind, genre) => {
+    makeReel: async (kind, genre, keep = false) => {
       if (!uid || making.current) return; // one at a time
       making.current = true;
       const mine = uid;
       try {
         const style = reelGenre(me.style, genres.map((g) => g.id)); // a saved style that went private: 'auto', not bad_genre
-        const end = await make(kind, genre ?? style, kind === 'first' ? week : picked, kind === 'first' ? todayIso : reelDay, setJob, () => uidRef.current !== mine);
+        const end = await make(kind, genre ?? style, kind === 'first' ? week : picked, kind === 'first' ? todayIso : reelDay, setJob, () => uidRef.current !== mine, keep);
         await finish(end);
       } catch (e) {
         setJob((j) => j && { ...j, status: 'failed', error: plain(e) });

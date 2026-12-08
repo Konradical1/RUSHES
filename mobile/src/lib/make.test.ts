@@ -358,3 +358,12 @@ test('an item taken out of the roll is dropped on the server; one that only left
   assert.deepEqual(reports[0].inbox, { asked: 2, took: 2, why: null });
   assert.equal(job.sent, 2);
 });
+
+test('"share these clips" marks the job to keep them as soon as it has an id; off, nothing is asked', async () => {
+  reset();
+  await run(clips(2));
+  assert.ok(!rpcs.includes('set_keep'));
+  reset();
+  await make('daily', 'auto', clips(2), '2026-12-05', () => {}, () => true, true);
+  assert.equal(rpcs.indexOf('set_keep'), rpcs.indexOf('open_job') + 1);
+});

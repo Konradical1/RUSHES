@@ -31,7 +31,8 @@ import { plainCard } from './lib/dress.mjs';
 import { castRoll, writeCast, readTags, bleepNames } from './lib/cast.mjs';
 import { finishNotes } from './lib/score.mjs';
 import { findHands, censorPieces, bleeps, muteNames, speakWithBleeps } from './lib/censor.mjs';
-import { pickBed, soundFile, soundCredit } from './lib/sounds.mjs';
+import { pickBed, soundFile, soundCredit, chatPings } from './lib/sounds.mjs';
+import { place, knobOf } from './lib/transitions.mjs';
 import { pace } from './lib/pace.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -305,6 +306,11 @@ if (style.dress) {
   { const { soundTime } = await import('./lib/text.mjs'); for (const l of tl.layers) { const e = own[l.sound] ?? sfx[l.sound]; if (e) tl.fx.push({ ...e, name: l.sound, t: soundTime(l) }); } } // a layer's sound fires on the frame it lands (its entrance's contact frame)
 }
 
+// Each chat bubble comes in with an iOS message sound (lib/sounds.mjs), and a genre that opts in gets transitions at some cuts between
+// beats (lib/transitions.mjs; a leak's own sound joins the effects). Both before the render: its sound is mixed as it starts.
+tl.fx.push(...await chatPings(tl, new Map(items.map(i => [i.id, i])), style.look.chat, sfxDir));
+await place(tl, knobOf(styleId), { seed: items.map(i => i.hash).join('|'), dir: path.join(work, 'leaks') });
+
 // Every text against its reading time, and the pacing rules the reel still breaks (lib/pace.mjs).
 const paced = pace(tl, style.look);
 
@@ -332,6 +338,7 @@ const report = {
   script: plan.beats.map(b => `${b.who ? b.who + ': ' : ''}${b.say || b.text}`).filter(Boolean), end_card: plan.end_card,
   sound_effects: tl.fx.map(e => `${e.t.toFixed(1)}s ${e.name}`), riser: !!tl.riser, music_stop: tl.music.some(m => m.gain === 0),
   shot_effects: tl.shots.flatMap(s => (s.effects ?? []).map(e => `${(s.t0 + e.at).toFixed(1)}s ${e.kind}${e.hard ? ' (pace)' : ''}`)),
+  transitions: tl.transitions ?? [], // [{ t (the cut), kind, from, to, dir, leak }]
   cards: tl.shots.filter(s => s.kind === 'card').map(s => `${s.t0.toFixed(1)}s ${s.card.kind}: ${s.card.text}`), dress_layers: (tl.layers ?? []).length, owner: owner || null,
   pace_breaks: paced.breaks, talk_share: paced.talk, texts: paced.texts, // texts: when each was up (at, up) and how long it needed to be read (need, or 'spoken')
   // notes v7: what code did with them (no face numbers, no names but the ones typed into the cast list)
@@ -350,6 +357,7 @@ if (process.env.RUSHES_TIMELINE === '1') await writeFile(out.replace(/\.mp4$/, '
   shots: tl.shots.map(s => ({ b: s.b, kind: s.kind, item: s.item, src: s.src ?? null, t0: s.t0, dur: s.dur, start: s.start ?? 0, vol: s.vol ?? null, card: s.card ? { kind: s.card.kind, text: s.card.text ?? '' } : null, effects: s.effects ?? [] })),
   vos: tl.vos.map(v => ({ b: v.b, who: v.who, text: v.text, file: v.file, t0: v.t0, dur: v.dur })),
   fx: tl.fx.map(e => ({ name: e.name, file: e.file ?? null, t: e.t, vol: e.vol ?? 1 })),
+  transitions: tl.transitions ?? [],
   texts: tl.texts.map(x => ({ role: x.role, text: x.text, t0: x.t0, t1: x.t1, who: x.who ?? '' })),
 }, null, 2));
 

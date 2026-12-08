@@ -210,7 +210,7 @@ export function chatThread(said, { t0 = 0, dur = 2, ...st } = {}) {
   y += above;
   out.push({ image: label, x: x - 4, y, t0, t1: t0 + dur, enter: 'fade', group, name: 'chat label' });
   y += label.height - 6;
-  bubbles.forEach((image, k) => { out.push({ image, x, y, t0: at[k], t1: t0 + dur, enter: 'rise', group, name: 'chat bubble' }); y += image.height + 18; });
+  bubbles.forEach((image, k) => { out.push({ image, x, y, t0: at[k], t1: t0 + dur, enter: 'rise', group, name: 'chat bubble', said: lines[k] }); y += image.height + 18; }); // said: its line, for its message sound (chatPings in sounds.mjs)
   return out;
 }
 

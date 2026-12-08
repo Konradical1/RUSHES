@@ -19,5 +19,8 @@
       11
     ]
   },
-  "captions": "some"
+  "captions": "some",
+  "transitions": {
+    "share": 0.5
+  }
 }

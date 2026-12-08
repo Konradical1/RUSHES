@@ -46,7 +46,7 @@ export type Me = {
   id: string; // '' when signed out
   onboarded: boolean; // phone; false again after sign out
   onboardingPage: number; // phone; 0-based, 0..7
-  devHome?: 'countdown' | 'hour' | 'ready'; // phone; dev tools: Home's clock moved there, today's reel hidden
+  devHome?: 'countdown' | 'hour' | 'nine' | 'ready'; // phone; dev tools: Home's clock moved there, today's reel hidden
   devDay?: string; // phone; dev tools: a past day (YYYY-MM-DD, six days back at most) whose roll Home shows and whose reel is made
   replay?: boolean; // phone; dev tools: walking onboarding again while signed in, so it does not skip to Home
   firstSeen?: boolean; // phone; onboarding page 8: the first reel was watched or skipped, so a relaunch shows the friends page

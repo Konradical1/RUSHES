@@ -6,14 +6,14 @@ import {
   AccessibilityInfo, Alert, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance,
 } from 'react-native';
 import Animated, {
-  Extrapolation, FadeIn, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring,
-  type SharedValue,
+  Easing, Extrapolation, FadeIn, FadeOutUp, interpolate, LayoutAnimationConfig, useAnimatedScrollHandler, useAnimatedStyle,
+  useReducedMotion, useSharedValue, withDelay, withSpring, withTiming, type EntryAnimationsValues, type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { ClipImage } from '@/components/ClipImage';
-import { Caps, Grain, Shade, Streak, StyleTag } from '@/components/film';
+import { Caps, Glow, Grain, Shade, Streak, StyleTag } from '@/components/film';
 import { Wordmark } from '@/components/brand';
 import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
 import {
@@ -23,7 +23,7 @@ import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
 import { Avatar, BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
 import { DEV_TOOLS, reelTime, useReels, useStore } from '@/data/store';
 import type { Job, Reel, RollItem } from '@/data/types';
-import { land, select, tap } from '@/lib/feedback';
+import { land, select, success, tap } from '@/lib/feedback';
 import { useMaking } from '@/lib/making';
 import { dayStart } from '@/lib/rules';
 import { defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, type, useTheme, videoChrome } from '@/theme';
@@ -59,7 +59,7 @@ export function useDay() {
 }
 
 // Dev tools (Profile > dev > Home shows): the time of day each choice moves the clock to, in minutes.
-const DEV_CLOCK = { countdown: 15 * 60, hour: 20 * 60 + 40, ready: 21 * 60 + 30 };
+const DEV_CLOCK = { countdown: 15 * 60, hour: 20 * 60 + 40, nine: 20 * 60 + 59 + 50 / 60, ready: 21 * 60 + 30 };
 
 /** Page 1 of Home: your day (the big picture, the timeline to 9 pm, Make my reel), the reel being made, or your reel once it exists. */
 export function DayPage(props: Props) {
@@ -132,6 +132,11 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
   const spent = !making && me.spentDay === roll.day;
   // Nothing filmed today: the main button is the camera.
   const filmFirst = !making && roll.access === 'all' && !roll.items.length;
+  // Clips to make it from, and nothing in the way: after 9 the page lights up (see useLit).
+  const primed = !making && !spent && roll.items.length > 0 && (roll.access === 'all' || roll.access === 'limited');
+  const ready = primed && !early;
+  const lit = useLit(ready, awake);
+  const glow = width * 1.5;
   // The style pick opens by growing its button out of this one, so it is told where this one is on the screen.
   const action = useRef<ComponentRef<typeof View>>(null);
   const open = () => {
@@ -159,9 +164,10 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
 
   return (
     <View style={[s.page, { height, backgroundColor: colors.bg, paddingTop: insets.top }]}>
+      {ready && <ReadyGlow lit={lit} size={glow} awake={awake} style={{ left: (width - glow) / 2, top: insets.top + TOP + space.xs + viewer / 2 - glow / 2 }} />}
       <TopBar />
-      <Roll w={inner} h={viewer} strip={strip} awake={awake}>
-        <Ahead empty={filmFirst} height={strip} making={making} spent={spent} awake={awake} onClock={setTo} />
+      <Roll w={inner} h={viewer} strip={strip} awake={awake} lit={lit}>
+        <Ahead empty={filmFirst} height={strip} making={making} spent={spent} primed={primed} ready={ready} lit={lit} awake={awake} onClock={setTo} />
       </Roll>
       {making ? <MakingNote height={cast} /> : <Friends height={cast} friendsBelow={friendsBelow} />}
       <View ref={action} style={s.action}>
@@ -185,13 +191,10 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
         ) : filmFirst ? (
           <Button title="Film something" onPress={() => router.navigate('/camera')} accessibilityHint="Opens the camera" style={s.grow} />
         ) : (
-          <Button
-            title={early ? 'Make it early' : 'Make my reel'}
-            onPress={pick}
-            disabled={waiting}
-            accessibilityHint="Pick a style first"
-            style={s.grow}
-          />
+          <View style={s.grow}>
+            {ready && <Halo lit={lit} awake={awake} />}
+            <Button title={early ? 'Make it early' : 'Make my reel'} onPress={pick} disabled={waiting} accessibilityHint="Pick a style first" />
+          </View>
         )}
         {!filmFirst && (
           <Press onPress={() => router.navigate('/camera')} accessibilityLabel="Open camera" accessibilityHint="Film something for today's reel" style={s.add}>
@@ -201,6 +204,84 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
       </View>
       <Grain />
     </View>
+  );
+}
+
+// ---------- 9 pm: the day is ready ----------
+
+// The turn to 9 takes READY_MS. Each part of the page lights at its own stretch of it (0 to 1): the line to 9 PM fills,
+// its end lights, the countdown gives way to "ready.", the glow rises behind the picture, the cards take their tag, and
+// Make my reel starts to pulse. Opened after 9, all of it is simply there.
+const READY_MS = 1800;
+const LIT = { line: [0, 0.4], end: [0.32, 0.5], glow: [0.25, 1], tag: [0.45, 0.8] } as const;
+const LINE_IN = LIT.line[1];
+const END_IN = LIT.end;
+
+/**
+ * 0 before 9, 1 after. Turning to 9 on screen it runs up over READY_MS with the success haptic, and VoiceOver says it;
+ * opened after 9 it is 1 from the start. Under Reduce Motion it jumps.
+ */
+function useLit(ready: boolean, awake: boolean) {
+  const reduced = useReducedMotion();
+  const lit = useSharedValue(ready ? 1 : 0);
+  const was = useRef(ready);
+  useEffect(() => {
+    const turned = ready && !was.current;
+    was.current = ready;
+    lit.set(reduced || !ready ? +ready : withTiming(1, { duration: READY_MS, easing: Easing.inOut(Easing.quad) }));
+    if (turned && awake) {
+      success();
+      AccessibilityInfo.announceForAccessibility("It's 9. Your day is ready to make.");
+    }
+  }, [ready]);
+  return lit;
+}
+
+// The warm light behind the picture, breathing slowly (eight seconds a breath) once it is up.
+const breatheGlow = {
+  animationName: { from: { opacity: 0.7, transform: [{ scale: 0.94 }] }, to: { opacity: 1, transform: [{ scale: 1.04 }] } },
+  animationDuration: 4000,
+  animationTimingFunction: 'ease-in-out',
+  animationDirection: 'alternate',
+  animationIterationCount: 'infinite',
+} as const;
+
+/** After 9: the warm light behind the big picture (Glow), rising in as the day turns ready. */
+function ReadyGlow({ lit, size, awake, style }: { lit: SharedValue<number>; size: number; awake: boolean; style: { left: number; top: number } }) {
+  const reduced = useReducedMotion();
+  const rise = useAnimatedStyle(() => {
+    const t = interpolate(lit.get(), LIT.glow, [0, 1], Extrapolation.CLAMP);
+    return { opacity: t, transform: [{ scale: 0.6 + 0.4 * t }] };
+  });
+  return (
+    <Animated.View pointerEvents="none" style={[s.glow, style, rise]}>
+      <Animated.View style={[!reduced && breatheGlow, !awake && paused]}>
+        <Glow size={size} keep />
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+// A ring leaving Make my reel every 2.2 s, wider and fainter as it goes, so the one thing to do tonight is plain.
+const pulse = {
+  animationName: {
+    from: { opacity: 0.75, transform: [{ scaleX: 1 }, { scaleY: 1 }] },
+    to: { opacity: 0, transform: [{ scaleX: 1.06 }, { scaleY: 1.45 }] },
+  },
+  animationDuration: 2200,
+  animationTimingFunction: 'ease-out',
+  animationIterationCount: 'infinite',
+} as const;
+
+/** After 9: Make my reel's pulsing ring. Comes in last on the turn to 9; still under Reduce Motion (then a plain outline). */
+function Halo({ lit, awake }: { lit: SharedValue<number>; awake: boolean }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const show = useAnimatedStyle(() => ({ opacity: interpolate(lit.get(), [0.7, 1], [0, 1], Extrapolation.CLAMP) }));
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, show]}>
+      <Animated.View style={[s.halo, { borderColor: colors.accent }, reduced ? s.haloStill : pulse, !awake && paused]} />
+    </Animated.View>
   );
 }
 
@@ -244,7 +325,7 @@ const dayName = (day: string) => new Date(dayStart(day)).toLocaleDateString(unde
  * opening on the newest, and the strip under it, oldest first, where a tap brings one up. The card in front plays if
  * it is a video. `children` is the strip's right side, which ticks on its own.
  */
-function Roll({ w, h, strip, awake, children }: { w: number; h: number; strip: number; awake: boolean; children: ReactNode }) {
+function Roll({ w, h, strip, awake, lit, children }: { w: number; h: number; strip: number; awake: boolean; lit: SharedValue<number>; children: ReactNode }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const { roll } = useStore();
@@ -364,7 +445,7 @@ function Roll({ w, h, strip, awake, children }: { w: number; h: number; strip: n
                   <View key={clip.id} style={{ width: step }} />
                 ) : (
                   <Card
-                    key={clip.id} item={clip} index={i} x={x} step={step} rest={rest} w={card} h={h} tally={tally} onPick={pick}
+                    key={clip.id} item={clip} index={i} x={x} step={step} rest={rest} w={card} h={h} tally={tally} lit={lit} onPick={pick}
                     // A video is loaded while it is still a neighbour and plays the moment it is more than half way to the front.
                     loaded={!reduced && Math.abs(i - at) <= 1}
                     playing={awake && i === at}
@@ -406,7 +487,7 @@ function Roll({ w, h, strip, awake, children }: { w: number; h: number; strip: n
 
 type CardProps = {
   item: RollItem; index: number; x: SharedValue<number>; step: number; rest: number; w: number; h: number; tally: string; loaded: boolean; playing: boolean;
-  onPick: (i: number) => void;
+  lit: SharedValue<number>; onPick: (i: number) => void;
 };
 
 /**
@@ -415,7 +496,7 @@ type CardProps = {
  * finger and each card moves itself back to its place in the deck; from 2 on it waits unseen behind its neighbour.
  * In front, a video plays without sound; it is loaded and waiting on its first frame from when it is a neighbour.
  */
-const Card = memo(function Card({ item, index, x, step, rest, w, h, tally, loaded, playing, onPick }: CardProps) {
+const Card = memo(function Card({ item, index, x, step, rest, w, h, tally, loaded, playing, lit, onPick }: CardProps) {
   const place = useAnimatedStyle(() => {
     const p = index - x.get() / step;
     const d = Math.abs(p);
@@ -430,6 +511,11 @@ const Card = memo(function Card({ item, index, x, step, rest, w, h, tally, loade
   });
   const dim = useAnimatedStyle(() => ({ opacity: interpolate(Math.abs(index - x.get() / step), [0, 1], [0, SIDE_DIM], Extrapolation.CLAMP) }));
   const words = useAnimatedStyle(() => ({ opacity: interpolate(Math.abs(index - x.get() / step), [0, 0.5], [1, 0], Extrapolation.CLAMP) }));
+  // After 9 the line across the poster's top: drops in on the turn to 9.
+  const tag = useAnimatedStyle(() => {
+    const t = interpolate(lit.get(), LIT.tag, [0, 1], Extrapolation.CLAMP);
+    return { opacity: t, transform: [{ translateY: -10 * (1 - t) }] };
+  });
   return (
     <Animated.View style={[{ width: step, height: h }, place]}>
       <Pressable onPress={() => onPick(index)} style={[s.lift, { width: w, height: h, marginHorizontal: (step - w) / 2 }]}>
@@ -438,6 +524,9 @@ const Card = memo(function Card({ item, index, x, step, rest, w, h, tally, loade
           {loaded && item.kind === 'video' && <Playing uri={item.uri} active={playing} />}
           <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, words]}>
             <Printed w={w} time={timeOf(item.at)} count={tally} />
+            <Animated.View style={[StyleSheet.absoluteFill, tag]}>
+              <ReadyLine />
+            </Animated.View>
           </Animated.View>
           <Animated.View pointerEvents="none" style={[s.dim, dim]} />
           <View pointerEvents="none" style={s.edge} />
@@ -491,6 +580,19 @@ function Printed({ w, time, count }: { w: number; time?: string; count?: string 
   );
 }
 
+/** Across the top of a card after 9, as a poster bills its opening night. */
+function ReadyLine() {
+  return (
+    <OnVideo>
+      <Shade from="top" height="24%" />
+      <View style={s.readyLine}>
+        <View style={s.bulb} />
+        <Caps size={16} color="bulb" maxFontSizeMultiplier={1}>tonight · ready to make</Caps>
+      </View>
+    </OnVideo>
+  );
+}
+
 /** One clip in the strip, standing on the day's line. The one in the big picture springs up in an orange outline. */
 const Thumb = memo(function Thumb({ item, index, on, top, onPick }: { item: RollItem; index: number; on: boolean; top: number; onPick: (i: number) => void }) {
   const { colors } = useTheme();
@@ -523,19 +625,39 @@ const Thumb = memo(function Thumb({ item, index, on, top, onPick }: { item: Roll
  * The strip's right side: the dot at now and the dashed line on to 9 pm, with the countdown sitting over it, so the
  * time left reads as the distance left. While a reel is being made, how far it has got sits there instead.
  */
-function Ahead({ height, making, spent, empty, awake, onClock }: { height: number; making: boolean; spent: boolean; empty: boolean; awake: boolean; onClock: (to: number) => void }) {
+function Ahead({ height, making, spent, empty, primed, ready, lit, awake, onClock }: {
+  height: number; making: boolean; spent: boolean; empty: boolean; primed: boolean; ready: boolean; lit: SharedValue<number>; awake: boolean; onClock: (to: number) => void;
+}) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
+  // After 9 the dashed line fills orange from the dot to 9 PM, and the mark at 9 PM lights up as a second dot, which takes over the breathing.
+  const fill = useAnimatedStyle(() => ({ transform: [{ scaleX: interpolate(lit.get(), [0, LINE_IN], [0, 1], Extrapolation.CLAMP) }] }));
+  const end = useAnimatedStyle(() => {
+    const t = interpolate(lit.get(), END_IN, [0, 1], Extrapolation.CLAMP);
+    return { opacity: t, transform: [{ scale: t < 1 ? 0.3 + 1.1 * Math.sin((Math.PI / 2) * t) : 1 }] };
+  });
   return (
     <View style={[s.column, { height }]}>
-      <View style={s.over}>{making ? <Progress awake={awake} /> : <Hero spent={spent} empty={empty} onClock={onClock} />}</View>
+      <View style={s.over}>
+        {making ? <Progress awake={awake} /> : <Hero spent={spent} empty={empty} primed={primed} onClock={onClock} />}
+      </View>
       <View style={s.line} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Animated.View style={[s.now, { backgroundColor: colors.accent }, !reduced && breatheDot, !awake && paused]} />
-        <Svg height={2} style={s.grow}>
-          <Line x1={1} y1={1} x2="100%" y2={1} stroke={colors.textMuted} strokeWidth={2} strokeLinecap="round" strokeDasharray="3 6" />
-        </Svg>
-        <Caps size={15} color="textMuted" maxFontSizeMultiplier={1}>{NINE}</Caps>
-        <View style={[s.end, { backgroundColor: colors.text }]} />
+        <Animated.View style={[s.now, { backgroundColor: colors.accent }, !reduced && !ready && breatheDot, !awake && paused]} />
+        <View style={s.grow}>
+          <Svg height={2}>
+            <Line x1={1} y1={1} x2="100%" y2={1} stroke={colors.textMuted} strokeWidth={2} strokeLinecap="round" strokeDasharray="3 6" />
+          </Svg>
+          <Animated.View style={[s.fill, { backgroundColor: colors.accent }, fill]} />
+        </View>
+        <Caps size={15} color={ready ? 'accentText' : 'textMuted'} maxFontSizeMultiplier={1}>{NINE}</Caps>
+        {/* The 2 pt mark at 9 PM; after 9 a dot as wide as the one at now, inside the column. */}
+        <View style={[s.end, ready ? s.endLit : { backgroundColor: colors.text }]}>
+          {ready && (
+            <Animated.View style={[s.lit, end]}>
+              <Animated.View style={[s.now, { backgroundColor: colors.accent }, !reduced && breatheDot, !awake && paused]} />
+            </Animated.View>
+          )}
+        </View>
       </View>
     </View>
   );
@@ -545,25 +667,60 @@ function Ahead({ height, making, spent, empty, awake, onClock }: { height: numbe
  * The small line and the countdown to 9 pm; after 9, that the day is ready (tonight's reel is there to make, so no
  * countdown to tomorrow's). `spent`: you deleted this day's reel, so neither. The one part of the page that follows the clock.
  */
-function Hero({ spent, empty, onClock }: { spent: boolean; empty: boolean; onClock: (to: number) => void }) {
+function Hero({ spent, empty, primed, onClock }: { spent: boolean; empty: boolean; primed: boolean; onClock: (to: number) => void }) {
   const now = useNow();
   const to = reelTime(now);
   useEffect(() => onClock(to), [to]);
-  if (spent || new Date(to).getDate() !== new Date(now).getDate()) {
-    return (
-      <Text variant="subhead" color={spent || empty ? 'textMuted' : undefined} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-        {spent ? "you deleted today's reel. a new one tomorrow." : empty ? 'nothing filmed today.' : 'your day is ready.'}
-      </Text>
-    );
-  }
+  const after = new Date(to).getDate() !== new Date(now).getDate();
+  // From its own clock, not the page's `ready`, which hears of 9 pm a render later: no other line flashes between.
+  const mode = primed && after ? 'ready' : spent || after ? 'note' : 'count';
   return (
-    <>
-      <Text variant="subhead" color="textMuted" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-        your reel in
-      </Text>
-      <Countdown to={to} width={COLUMN} size={DIGITS} />
-    </>
+    // Opened after 9 it is just there; on the turn to 9 the countdown lifts away and "ready." lands in its place.
+    <LayoutAnimationConfig skipEntering>
+      <Animated.View key={mode} entering={mode === 'ready' ? readyIn : FadeIn.duration(motion.screenMs)} exiting={FadeOutUp.duration(motion.screenMs)} style={s.hero}>
+        {mode === 'ready' ? (
+          <>
+            <Text variant="subhead" color="textMuted" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+              tonight's reel is
+            </Text>
+            <Ready />
+          </>
+        ) : mode === 'note' ? (
+          <Text variant="subhead" color="textMuted" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+            {spent ? "you deleted today's reel. a new one tomorrow." : empty ? 'nothing filmed today.' : 'your day is ready.'}
+          </Text>
+        ) : (
+          <>
+            <Text variant="subhead" color="textMuted" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+              your reel in
+            </Text>
+            <Countdown to={to} width={COLUMN} size={DIGITS} />
+          </>
+        )}
+      </Animated.View>
+    </LayoutAnimationConfig>
   );
+}
+
+/** "ready." as big as the column allows, whatever the text size (BigWords grows with Dynamic Type, so it is set that much smaller). */
+function Ready() {
+  const { fontScale } = useWindowDimensions();
+  return <BigWords words={['ready.']} size={COLUMN / 3.3 / Math.min(fontScale, DISPLAY_MAX_SCALE)} />;
+}
+
+// "ready." lands as an object does: up from small with one overshoot, a beat after the countdown has lifted away.
+function readyIn(v: EntryAnimationsValues) {
+  'worklet';
+  return {
+    initialValues: { opacity: 0, transform: [{ scale: 0.4 }, { translateY: 0.3 * v.targetHeight }] },
+    animations: {
+      opacity: withDelay(260, withTiming(1, { duration: 200 })),
+      transform: [
+        { scale: withDelay(260, withSpring(1, { stiffness: 260, damping: 14, mass: 1 })) },
+        { translateY: withDelay(260, withSpring(0, { stiffness: 260, damping: 20, mass: 1 })) },
+      ],
+    },
+  };
 }
 
 /** In the countdown's place while a reel is being made: the step it is on, paced as the making screen paces it. */
@@ -796,7 +953,16 @@ const s = StyleSheet.create({
   thumb: { width: THUMB.w, height: THUMB.h, borderRadius: radius.poster, overflow: 'hidden', backgroundColor: videoChrome.surface },
   ring: { position: 'absolute', top: -RING, left: -RING, right: -RING, bottom: -RING, borderRadius: radius.poster + RING, borderWidth: 2 },
   column: { width: COLUMN },
-  over: { position: 'absolute', left: 0, right: 0, bottom: DOT + space.s, gap: space.xs },
+  over: { position: 'absolute', left: 0, right: 0, bottom: DOT + space.s },
+  hero: { gap: space.xs, transformOrigin: 'left bottom' },
+  fill: { position: 'absolute', left: 0, right: 0, top: 0, height: 2, borderRadius: 1, transformOrigin: 'left' },
+  lit: { position: 'absolute', top: 0, left: 0 },
+  endLit: { width: DOT, borderRadius: DOT / 2 },
+  glow: { position: 'absolute' },
+  halo: { ...StyleSheet.absoluteFill, borderRadius: radius.pill, borderWidth: 2 },
+  haloStill: { opacity: 0.6, transform: [{ scaleX: 1.03 }, { scaleY: 1.2 }] },
+  readyLine: { position: 'absolute', top: space.l, left: space.l, right: space.l, flexDirection: 'row', alignItems: 'center', gap: space.s },
+  bulb: { width: 8, height: 8, borderRadius: 4, backgroundColor: videoChrome.bulb },
   line: { position: 'absolute', left: 0, right: 0, bottom: 0, height: DOT, flexDirection: 'row', alignItems: 'center', gap: space.xs },
   now: { width: DOT, height: DOT, borderRadius: DOT / 2 },
   end: { width: 2, height: DOT, borderRadius: 1 },

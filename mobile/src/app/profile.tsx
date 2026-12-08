@@ -367,6 +367,7 @@ export default function Profile() {
                 Alert.alert('Home shows', "Moves Home's clock and hides today's reel, so the make page shows. Making a reel is real.", [
                   { text: 'Countdown (3 pm)', onPress: () => setMe({ devHome: 'countdown' }) },
                   { text: 'Last hour (8:40 pm)', onPress: () => setMe({ devHome: 'hour' }) },
+                  { text: 'Turn to 9 (8:59:50 pm)', onPress: () => setMe({ devHome: 'nine' }) },
                   { text: 'Ready to make (9:30 pm)', onPress: () => setMe({ devHome: 'ready' }) },
                   { text: 'Real time', onPress: () => setMe({ devHome: undefined }) },
                   { text: 'Cancel', style: 'cancel' as const },

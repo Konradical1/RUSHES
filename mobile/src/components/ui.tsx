@@ -326,10 +326,10 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let offset = 0; // dev tools only (Profile > dev > Home shows): how far the clock is moved; 0 in normal use
 /** The clock's time: Date.now(), moved by the dev tools when they are on. */
 export const clockNow = () => Date.now() + offset;
-/** Dev tools: run the clock from this time of day today (minutes after midnight), or the real time with null. */
+/** Dev tools: run the clock from this time of day today (minutes after midnight, to the second), or the real time with null. */
 export function setDevClock(minutes: number | null) {
   const d = new Date();
-  const next = minutes === null ? 0 : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, minutes).getTime() - d.getTime();
+  const next = minutes === null ? 0 : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, Math.round(minutes * 60)).getTime() - d.getTime();
   if (Math.abs(next - offset) < 60_000) return; // already there: don't snap back every render
   offset = next;
   if (listeners.size) {

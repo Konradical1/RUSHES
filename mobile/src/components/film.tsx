@@ -148,8 +148,8 @@ function Light({ id, color, peak }: { id: string; color: string; peak: number })
 
 /**
  * The warm light behind a screen's hero: an orange core falling off into a wider velvet one, smooth all the way out.
- * Only the welcome, style and making pages have one, so it draws nothing without `keep`: lists, Home and error pages
- * stay quiet. `size` is the width of the velvet; place it with `style` (position absolute, behind the hero). `color`
+ * Only the welcome, style and making pages and Home once the day is ready (after 9) have one, so it draws nothing
+ * without `keep`: lists, Home before 9 and error pages stay quiet. `size` is the width of the velvet; place it with `style` (position absolute, behind the hero). `color`
  * swaps the core, for a style's colour. By day it is a faint warm wash with no velvet.
  */
 export function Glow({ size, color, keep = false, style }: { size: number; color?: string; keep?: boolean; style?: StyleProp<ViewStyle> }) {

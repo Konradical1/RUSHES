@@ -96,6 +96,16 @@ function App({ fontsReady }: { fontsReady: boolean }) {
                     contentStyle: { backgroundColor: colors.bg },
                   }}
                 />
+                {/* Your own reel's "how was it?" and notes pinned to moments: private, only you (and RUSHES) see them. */}
+                <Stack.Screen
+                  name="notes/[reelId]"
+                  options={{
+                    presentation: 'formSheet',
+                    sheetAllowedDetents: [0.6, 1],
+                    sheetGrabberVisible: true,
+                    contentStyle: { backgroundColor: colors.bg },
+                  }}
+                />
               </Stack.Protected>
               <Stack.Protected guard={!inApp}>
                 <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />

@@ -1,8 +1,8 @@
-import { useEvent } from 'expo';
+import { useEvent, useEventListener } from 'expo';
 import { Image, type ImageProps } from 'expo-image';
 import { useIsFocused } from 'expo-router';
-import { createVideoPlayer, useVideoPlayer, VideoView, type VideoSource, type VideoThumbnail } from 'expo-video';
-import { useEffect, useState } from 'react';
+import { createVideoPlayer, useVideoPlayer, VideoView, type VideoPlayer, type VideoSource, type VideoThumbnail } from 'expo-video';
+import { useEffect, useImperativeHandle, useState, type Ref } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/ui';
@@ -17,15 +17,19 @@ type ReelVideoProps = {
   posterColor?: string; // the ground under the poster, or instead of one
   failed?: string | null; // said over the poster when it can't load; null leaves the poster alone
   accessibilityLabel?: string;
+  onEnd?: () => void; // each time it plays to the end, before it loops
+  ref?: Ref<VideoPlayer>; // the player, to read or set where it is (notes)
 };
 
 /** One looping reel filling its parent, always cover-fit, no native controls. Pauses in the background and off-screen. */
-export function ReelVideo({ source, active, muted = true, poster, posterColor = videoChrome.surface, failed = "This reel didn't load.", accessibilityLabel }: ReelVideoProps) {
+export function ReelVideo({ source, active, muted = true, poster, posterColor = videoChrome.surface, failed = "This reel didn't load.", accessibilityLabel, onEnd, ref }: ReelVideoProps) {
   const player = useVideoPlayer(source, (p) => {
     p.loop = true;
     p.muted = muted;
   });
   const { status } = useEvent(player, 'statusChange', { status: player.status });
+  useEventListener(player, 'playToEnd', () => onEnd?.());
+  useImperativeHandle(ref, () => player, [player]);
   const [firstFrame, setFirstFrame] = useState(false);
   const focused = useIsFocused();
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');

@@ -830,7 +830,15 @@ function soundOf(tl, look, bed, add, graph, audio, lift) {
     audio.push('[voice]');
   }
   if (bed) {
-    const k = add('-stream_loop', '-1', '-i', bed.file);
+    // A stem bed (lib/sounds.mjs stemBed): each stem looped to the reel's length and faded in over 20 ms up to its entry (bed.arrange),
+    // summed and brought to -16 LUFS by the stack's own gain. A track: cut from its first beat and brought to -16 LUFS by loudnorm.
+    const src = bed.stems
+      ? `${bed.stems.map((s, i) => {
+        const k = add('-stream_loop', '-1', '-i', s.file), at = bed.arrange?.entries?.[s.role] ?? 0;
+        graph.push(`[${k}:a]atrim=end=${sec(tl.total)},asetpts=PTS-STARTPTS${at > 0 ? `,afade=t=in:st=${sec(Math.max(0, at - 0.02))}:d=0.02` : ''}[stem${i}]`);
+        return `[stem${i}]`;
+      }).join('')}amix=inputs=${bed.stems.length}:normalize=0:dropout_transition=0,volume=${bed.gain ?? 1}`
+      : `[${add('-stream_loop', '-1', '-i', bed.file)}:a]atrim=start=${sec(bed.start ?? 0)}:end=${sec((bed.start ?? 0) + tl.total)},asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-2:LRA=11`;
     // The music's level over time: ducked under the hook, silent for the music stop, full otherwise.
     // A window with a fade goes down to its gain over `fade` seconds from its start (the bed leaving under a payoff with its own music).
     const gain = m => (m.fade ? `${m.gain}+${1 - m.gain}*clip(1-(t-${sec(m.t0)})/${m.fade},0,1)` : m.gain);
@@ -839,7 +847,7 @@ function soundOf(tl, look, bed, add, graph, audio, lift) {
     const R = 0.15, env = m => `clip((t-${sec(m.t0 - R)})/${R},0,1)*clip((${sec(m.t1 + R)}-t)/${R},0,1)`;
     const under = (tl.talk ?? []).length ? `,volume=eval=frame:volume='${tl.talk.map(m => `(1-${(1 - m.gain).toFixed(2)}*${env(m)})`).join('*')}'` : '';
     // Real songs are mastered at very different levels (an orchestra opens far quieter than a pop track), so each is brought to one loudness first.
-    graph.push(`[${k}:a]atrim=start=${sec(bed.start ?? 0)}:end=${sec((bed.start ?? 0) + tl.total)},asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}${duck}${under}[bed]`);
+    graph.push(`${src},aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}${duck}${under}[bed]`);
     ducked.push('[bed]');
   }
   if (tl.riser) {

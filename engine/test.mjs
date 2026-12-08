@@ -13,7 +13,7 @@ import { ttsKey, fishOf, truncated, noCues, elevenPace } from './lib/voice.mjs';
 import { styles } from './lib/styles.mjs';
 import { observed, placeCard } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict, duplicates, looksApart, bigFrames } from './lib/ingest.mjs';
-import { pickBed, soundFile } from './lib/sounds.mjs';
+import { pickBed, soundFile, stemBed, arrange, ARRANGEMENTS } from './lib/sounds.mjs';
 import { planPace, pace, REEL } from './lib/pace.mjs';
 import { existsSync, readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -598,7 +598,7 @@ assert.match(broken(p => { p.beats[2].say = 'At 7 am Tuesday, a friend writes: "
 // music: a list gives each roll one track (the same every time) spread evenly over it, a rare one about one roll in ten; a missing file is skipped
 const list = ['a', 'b', 'c', 'd'].map(f => ({ file: `${f}.m4a` })).concat({ file: 'r.m4a', rare: true });
 const tally = has => Array.from({ length: 1000 }, (_, i) => pickBed(list, `roll-${i}`, has)?.file).reduce((n, f) => ({ ...n, [f]: (n[f] ?? 0) + 1 }), {});
-const all = tally(), noB = tally(f => f !== 'b.m4a');
+const all = tally(), noB = tally(b => b.file !== 'b.m4a');
 assert.ok(['a', 'b', 'c', 'd'].every(f => all[`${f}.m4a`] > 180 && all[`${f}.m4a`] < 270) && all['r.m4a'] > 60 && all['r.m4a'] < 140, JSON.stringify(all));
 assert.ok(!noB['b.m4a'] && !noB.undefined && ['a', 'c', 'd'].every(f => noB[`${f}.m4a`] > 240), JSON.stringify(noB));
 assert.equal(pickBed(list, 'roll-7').file, pickBed(list, 'roll-7').file);
@@ -608,8 +608,46 @@ assert.equal(pickBed([{ file: 'gone.m4a' }], 'any', () => false), undefined);
 // every bed is committed or fetched by tools/get-music.sh into local/, and a fresh clone (no local/) still has a track for every style
 const engine = fileURLToPath(new URL('.', import.meta.url)), beds = JSON.parse(readFileSync(path.join(engine, 'assets', 'music', 'beds.json'), 'utf8'));
 for (const [k, b] of Object.entries(beds)) {
-  for (const x of [b].flat()) assert.ok(x.file.startsWith('local/') ? readFileSync(path.join(engine, 'tools', 'get-music.sh'), 'utf8').includes(` ${x.file} `) : existsSync(path.join(engine, 'assets', 'music', x.file)), `${k}: ${x.file}`);
-  assert.ok(pickBed(b, 'fresh', f => !f.startsWith('local/')), `${k} has a committed track`);
+  for (const x of [b].flat().filter(x => !x.stems)) assert.ok(x.file.startsWith('local/') ? readFileSync(path.join(engine, 'tools', 'get-music.sh'), 'utf8').includes(` ${x.file} `) : existsSync(path.join(engine, 'assets', 'music', x.file)), `${k}: ${x.file}`);
+  assert.ok(pickBed(b, 'fresh', x => x.file && !x.file.startsWith('local/'))?.file, `${k} has a committed track`);
+}
+// stem beds: a stack whose folder is missing is skipped, and then the genre's fallback tracks play; with a stack there they never do
+{
+  const list = [{ stems: 'A', bpm: 90 }, { stems: 'B', bpm: 100 }, { file: 'old.m4a', fallback: true }];
+  const picks = has => new Set(Array.from({ length: 200 }, (_, i) => { const b = pickBed(list, `roll-${i}`, has); return b?.stems ?? b?.file; }));
+  assert.deepEqual([...picks(() => true)].sort(), ['A', 'B']);
+  assert.deepEqual([...picks(x => x.stems !== 'B')], ['A']);
+  assert.deepEqual([...picks(x => !x.stems)], ['old.m4a'], 'no stems on the server: the old track');
+}
+// the arrangement: the same roll keeps its own, plain is most rolls, every other comes up; the drums wait for the first cut after the
+// hook (on the music's nearest beat), the build's bass for bar 2; no hook: bar 2
+{
+  const bed = { stack: 'T', bpm: 120, stems: ['bass', 'drums', 'others', 'percussion'].map(role => ({ role })) };
+  const tl = { shots: [{ hook: true, b: 0, t0: 0 }, { hook: true, b: 0, t0: 0.8 }, { b: 1, t0: 3.1 }, { b: 2, t0: 5 }] };
+  const n = Array.from({ length: 1000 }, (_, i) => arrange(bed, tl, `roll-${i}`).arrangement).reduce((m, a) => ({ ...m, [a]: (m[a] ?? 0) + 1 }), {});
+  assert.ok(n.plain > 520 && n.plain < 680 && Object.keys(ARRANGEMENTS).every(a => n[a] > 50), JSON.stringify(n));
+  assert.deepEqual(arrange(bed, tl, 'roll-3'), arrange(bed, tl, 'roll-3'));
+  assert.deepEqual(arrange(bed, tl, 'x', 'drums-late').entries, { bass: 0, drums: 3, others: 0, percussion: 3 });
+  assert.deepEqual(arrange(bed, tl, 'x', 'build').entries, { bass: 2, drums: 3, others: 0, percussion: 3 });
+  assert.deepEqual(arrange(bed, tl, 'x', 'drop-in').entries, { bass: 0, drums: 0, others: 3, percussion: 0 });
+  assert.deepEqual(arrange(bed, { shots: [{ b: 0, t0: 0 }] }, 'x', 'drums-late').entries.drums, 2);
+  assert.throws(() => arrange(bed, tl, 'x', 'nope'), /no arrangement/);
+}
+// the stem mix: three sine stems looped to the reel's length, the drums silent until their entry and there after it
+{
+  const { mixGraph } = await import('./lib/render.mjs'), { ffmpeg, probe } = await import('./lib/ff.mjs');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'rushes-stems-'));
+  for (const [role, hz] of [['bass', 110], ['drums', 4000], ['others', 440]]) await ffmpeg(['-f', 'lavfi', '-i', `sine=f=${hz}:d=2:r=44100`, '-ac', '2', path.join(dir, `${role}.wav`)]);
+  const bed = await stemBed({ stems: 'T', bpm: 120 }, dir), tl = { total: 5, fx: [], music: [], talk: [], riser: null, layers: [], vos: [], shots: [{ hook: true, b: 0, t0: 0 }, { b: 1, t0: 2.1 }] };
+  bed.arrange = arrange(bed, tl, 'x', 'drums-late');
+  assert.ok(bed.gain > 0 && bed.arrange.entries.drums === 2, JSON.stringify(bed));
+  const { inputs, graph } = mixGraph(tl, { ...styles.recap.look, bedFade: 0.005 }, bed, []), out = path.join(dir, 'mix.wav');
+  await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', '[aout]', out]);
+  const rms = async (a, b) => Number((await ffmpeg(['-loglevel', 'info', '-i', out, '-af', `atrim=${a}:${b},highpass=f=3000,highpass=f=3000,highpass=f=3000,astats=measure_overall=RMS_level:measure_perchannel=none`, '-f', 'null', '-'])).stderr.match(/RMS level dB: (\S+)/)[1].replace('inf', 'Infinity'));
+  const [before, after] = [await rms(0.2, 1.9), await rms(2.1, 3.5)];
+  assert.ok(before < -60 && after > -30, `drums ${before} dB before, ${after} dB after`);
+  assert.ok(Math.abs((await probe(out)).format.duration - 5) < 0.05);
+  await rm(dir, { recursive: true, force: true });
 }
 // every style's bed is a key there; every committed track is in a list (an unused one only bloats the public repo);
 // no Free Music Archive file URL is in the repo (FMA forbids deep links to its files: we cite track pages)
@@ -688,7 +726,7 @@ assert.match(soundFile(engine, 'fight', 'bell', { synth: 'sine=f=900', secs: 1 }
   // a CC BY recording the reel plays carries its credit line into the report; a CC0 or public-domain one has none; every bed names its licence
   const { soundCredit } = await import('./lib/sounds.mjs');
   assert.deepEqual(['fight/crowd-roar.m4a', 'fight/crowd-murmur.m4a', 'fight/applause.m4a', 'truecrime/typewriter1.m4a', 'timecards/steel-guitar.m4a'].map(f => /CC BY 4\.0/.test(soundCredit(path.join(engine, 'assets', 'sfx', f)) ?? '')), [true, true, false, false, false]);
-  for (const x of Object.values(beds).flat()) assert.match(x.credit ?? '', /CC0|CC[ -]BY|public domain/i, `${x.file} has no credit naming its licence`);
+  for (const x of Object.values(beds).flat()) assert.match(x.credit ?? '', x.stems ? /^Music: Splice samples \(licensed\)$/ : /CC0|CC[ -]BY|public domain/i, `${x.file ?? x.stems} has no credit naming its licence`); // the owner's Splice stems: never claimed as CC
   // a style's eleven.voice_settings reach ElevenLabs with the speed; with neither nothing is sent (cached lines keep their keys)
   const { elevenSettings } = await import('./lib/voice.mjs');
   assert.deepEqual([elevenSettings({ voice_settings: { stability: 0.3, style: 0.4 }, speed: 0.9 }), elevenSettings({ speed: 1 }), elevenSettings(styles.nature.voice.eleven)], [{ stability: 0.3, style: 0.4, speed: 0.9 }, null, null]);

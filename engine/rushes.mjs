@@ -5,7 +5,7 @@
 //                                 [--music song.mp3|none [--bpm 120]] [--sub id] [--caps pill] [--no-riser] [--model sonnet|haiku|opus]
 //                                 [--effort low|medium|high] [--avoid id,id] [--used "title|word|line"] [--owner Name]
 //                                 [--fresh] [--clean] [--name x] [--pack file.mjs] [--plan saved.plan.json]
-//                                 [--bed track.m4a] [--voice <Fish Audio id>]
+//                                 [--bed track.m4a|Stack] [--arrange plain|drums-late|build|drop-in] [--voice <Fish Audio id>]
 //   node rushes.mjs plan <folder> ...   same, but stops after the story and prints the plan (no video)
 //   --bed / --voice: render with another track from assets/music/beds.json or another Fish voice (out/audition.html lists them).
 //   --plan file: render a saved plan (every run saves one next to its report) with no story call. Spoken lines come from cache/tts.
@@ -31,7 +31,7 @@ import { plainCard } from './lib/dress.mjs';
 import { castRoll, writeCast, readTags, bleepNames } from './lib/cast.mjs';
 import { finishNotes } from './lib/score.mjs';
 import { findHands, censorPieces, bleeps, muteNames, speakWithBleeps } from './lib/censor.mjs';
-import { pickBed, soundFile, soundCredit, chatPings } from './lib/sounds.mjs';
+import { pickBed, stemBed, arrange, soundFile, soundCredit, chatPings } from './lib/sounds.mjs';
 import { place, knobOf } from './lib/transitions.mjs';
 import { pace } from './lib/pace.mjs';
 
@@ -118,14 +118,15 @@ const tags = castFile ? Object.fromEntries(Object.entries(readTags(JSON.parse(aw
 // Chosen before anything is paid for, so a wrong --bed costs nothing.
 let bed = null;
 const beds = JSON.parse(await readFile(path.join(here, 'assets', 'music', 'beds.json'), 'utf8')), music = f => path.join(here, 'assets', 'music', f);
+const bedAt = b => (b.stems ? path.join(here, 'assets', 'music-local', b.stems) : music(b.file)); // a stem stack's folder (gitignored) or a track
 if (flag('music') === 'none') { /* no music */ } else if (flag('music')) {
   const file = path.resolve(flag('music'));
   const beat = flag('bpm') ? { bpm: Number(flag('bpm')), first: 0 } : await beatOf(file);
   bed = { file, bpm: beat.bpm, start: Number(flag('music-start', beat.first)), credit: path.basename(file) };
 } else if (flag('bed')) {
-  const b = Object.values(beds).flat().find(x => [x.file, path.basename(x.file)].includes(flag('bed')));
-  if (!(b && existsSync(music(b.file)))) throw new Error(b ? `${b.file} is not on this machine: sh tools/get-music.sh fetches the local tracks` : `no track "${flag('bed')}" in assets/music/beds.json`);
-  bed = { ...b, file: music(b.file) };
+  const b = Object.values(beds).flat().find(x => (x.stems ? [x.stems] : [x.file, path.basename(x.file)]).includes(flag('bed')));
+  if (!(b && existsSync(bedAt(b)))) throw new Error(!b ? `no track "${flag('bed')}" in assets/music/beds.json` : b.stems ? `the ${b.stems} stems are not on this machine (assets/music-local/ is not in git)` : `${b.file} is not on this machine: sh tools/get-music.sh fetches the local tracks`);
+  bed = { ...b, file: bedAt(b) };
 }
 
 // --voice <Fish Audio id>: the narrator speaks with that Fish voice at speed 1 instead (a cast keeps its own voices), even with --safe-voices.
@@ -181,7 +182,9 @@ const inRoll = items.length;
 if (inRoll > 60) items = Array.from({ length: 60 }, (_, k) => items[Math.round((k * (inRoll - 1)) / 59)]);
 // The style's own track, when nothing above chose one: picked by the name and the roll itself (its item count and newest item), so another
 // roll, or the same person's next day under the same name, gets another track, and this roll rendered again keeps its own.
-if (!bed && !flag('music')) { const b = pickBed(beds[style.bed], `${name}|${items.length}|${items.at(-1).hash}`, f => existsSync(music(f))); if (b) bed = { ...b, file: music(b.file) }; }
+const rollSeed = `${name}|${items.length}|${items.at(-1).hash}`;
+if (!bed && !flag('music')) { const b = pickBed(beds[style.bed], rollSeed, x => existsSync(bedAt(x))); if (b) bed = { ...b, file: bedAt(b) }; }
+if (bed?.stems) bed = await stemBed(bed, bed.file); // its stems and their level; how they come in waits for the timeline (arrange, below)
 
 // Only the best items of a big roll are studied (THE SHORTLIST in lib/ai.mjs); the others are listed in skipped as outranked.
 // A saved plan names its items, so nothing is left out for one.
@@ -274,6 +277,7 @@ const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: sty
 const planCut = { ...plan, beats: tl.beats }; // the beats as the timeline cut them (a chat that shared a beat is a beat of its own): tl's b indexes these
 for (const s of tl.shots) if (muted.some(m => m.item.id === s.item)) s.vol = 0;
 style.mix?.(tl, planCut); // a genre's own say on the sound (README, "Pacing")
+if (bed?.stems) bed.arrange = arrange(bed, tl, rollSeed, flag('arrange')); // --arrange <name> forces one (README, "Stem beds")
 const sprites = process.env.RUSHES_EARLY_SPRITES !== '0' ? drawEarly(tl, style.look, path.join(work, 'sprites')) : null; // the captions' and speakers' sprites, drawn from now on beside the cut (lib/render.mjs)
 // A shot censor.mjs works on keeps its piece (RUSHES_NOCUT in lib/render.mjs): every shot of an item with a hand to pixelate, or a name said in it to mute.
 const { keepsPiece } = await import('./lib/censor.mjs'), byItem = new Map(items.map(i => [i.id, i]));
@@ -329,7 +333,7 @@ const report = {
   ms: { ...t.ms, total }, render_steps: renderSteps, voice_model_load_ms_once: voiceLoadMs, upload_mb: +(uploadBytes / 1e6).toFixed(2),
   describe_calls: describeCalls, // { n, warm_ms, wall_ms, slowest_ms, cache_reads, cache_writes, out_tokens } of this run's note calls (lib/ai.mjs)
   usd: +(spend.usd + voiceUsd()).toFixed(5), voice_usd: +voiceUsd().toFixed(5), spend: spend.stages, // usd is all the reel paid for, so a daily cap sees the voice too
-  music: bed ? path.basename(bed.file) : null, music_credit: bed?.credit ?? null, music_bpm: bed?.bpm ?? null, fallback: !!plan.fallback,
+  music: bed ? path.basename(bed.file) : null, music_credit: bed?.credit ?? null, music_bpm: bed?.bpm ?? null, music_stems: bed?.arrange ?? null, fallback: !!plan.fallback,
   sound_credits: [...new Set(tl.fx.filter(e => e.t < tl.total).map(e => soundCredit(e.file)).filter(Boolean))], // a CC BY recording the reel played, shown with the music's
   narrator: voiceUse.by || null, narrator_credits: voiceUse.credits,
   story_drafts: plan.drafts, story_effort: plan.effort ?? null, story_thought: plan.thought ?? null, rule_breaks_left: plan.issues ?? [], rule_breaks_first: plan.firstIssues ?? null, rewrite_dropped_with: plan.rewrite ?? null,
@@ -353,7 +357,7 @@ await writeFile(out.replace(/\.mp4$/, '.plan.json'), JSON.stringify({ ...plan, i
 // RUSHES_TIMELINE=1 (the Studio): what was placed where, in seconds, for its SharedCut copy of the reel (studio/sharedcut.mjs). Off by
 // default: the worker takes the first <job>-*.json that is not .plan.json as the report. Paths are this machine's; files stay in work/.
 if (process.env.RUSHES_TIMELINE === '1') await writeFile(out.replace(/\.mp4$/, '.timeline.json'), JSON.stringify({
-  total: tl.total, music: bed ? { file: bed.file, vol: style.look.bedVol ?? null } : null, rules: tl.music,
+  total: tl.total, music: bed ? (bed.arrange ? { ...bed.arrange, vol: style.look.bedVol ?? null } : { file: bed.file, vol: style.look.bedVol ?? null }) : null, rules: tl.music, // stems: no one file, so SharedCut leaves the music out
   shots: tl.shots.map(s => ({ b: s.b, kind: s.kind, item: s.item, src: s.src ?? null, t0: s.t0, dur: s.dur, start: s.start ?? 0, vol: s.vol ?? null, card: s.card ? { kind: s.card.kind, text: s.card.text ?? '' } : null, effects: s.effects ?? [] })),
   vos: tl.vos.map(v => ({ b: v.b, who: v.who, text: v.text, file: v.file, t0: v.t0, dur: v.dur })),
   fx: tl.fx.map(e => ({ name: e.name, file: e.file ?? null, t: e.t, vol: e.vol ?? 1 })),

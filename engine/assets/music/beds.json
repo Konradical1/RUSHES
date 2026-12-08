@@ -1,33 +1,56 @@
 {
   "recap": [
-    {"file": "punk.m4a", "bpm": 80, "start": 0.012, "credit": "\"Punk\" by HoliznaCC0 (freemusicarchive.org), CC0"},
-    {"file": "caught-in-the-beat.m4a", "bpm": 80, "start": 0.383, "credit": "\"Caught In The Beat\" by Broke For Free (Free Music Archive), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), cut and levelled"},
-    {"file": "after-party.m4a", "bpm": 120, "start": 0.012, "credit": "\"After Party\" by Loyalty Freak Music (freemusicarchive.org), CC0"},
-    {"file": "50-over-the-speed-limit.m4a", "bpm": 140, "start": 0, "credit": "\"50 Over The Speed Limit\" by HoliznaCC0 (freemusicarchive.org), CC0"},
-    {"file": "cant-stop-my-feet.m4a", "bpm": 130, "start": 0, "credit": "\"Can't Stop My Feet !\" by Loyalty Freak Music (freemusicarchive.org), CC0"}
+    {"stems": "Hop3", "bpm": 90, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Hop3b", "bpm": 90, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Hop2", "bpm": 90, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Hop5", "bpm": 90, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Hiphop1", "bpm": 100, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Chillpop", "bpm": 100, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Summer2", "bpm": 115, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "rnblofi", "bpm": 85, "credit": "Music: Splice samples (licensed)"},
+    {"file": "punk.m4a", "bpm": 80, "start": 0.012, "credit": "\"Punk\" by HoliznaCC0 (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "caught-in-the-beat.m4a", "bpm": 80, "start": 0.383, "credit": "\"Caught In The Beat\" by Broke For Free (Free Music Archive), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), cut and levelled", "fallback": true},
+    {"file": "after-party.m4a", "bpm": 120, "start": 0.012, "credit": "\"After Party\" by Loyalty Freak Music (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "50-over-the-speed-limit.m4a", "bpm": 140, "start": 0, "credit": "\"50 Over The Speed Limit\" by HoliznaCC0 (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "cant-stop-my-feet.m4a", "bpm": 130, "start": 0, "credit": "\"Can't Stop My Feet !\" by Loyalty Freak Music (freemusicarchive.org), CC0", "fallback": true}
   ],
   "oneline": [
-    {"file": "make-funk.m4a", "bpm": 99, "start": 0, "credit": "\"Make Funk\" by HoliznaCC0 (freemusicarchive.org), CC0"},
-    {"file": "monarch-of-the-street.m4a", "bpm": 99, "start": 0.012, "credit": "\"Monarch of the street\" by Loyalty Freak Music (freemusicarchive.org), CC0"},
-    {"file": "no-cadillac.m4a", "bpm": 140, "start": 0, "credit": "\"No Cadillac\" by Loyalty Freak Music (freemusicarchive.org), CC0"},
-    {"file": "unwind.m4a", "bpm": 95, "start": 0.012, "credit": "\"Unwind\" by HoliznaCC0 (freemusicarchive.org), CC0"},
-    {"file": "simple-hop.m4a", "bpm": 133, "start": 0.012, "credit": "\"Simple Hop\" by Broke For Free (Free Music Archive), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), cut and levelled"}
+    {"stems": "chillhop", "bpm": 80, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Hip4", "bpm": 80, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "rnbchill", "bpm": 85, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "rnblofi", "bpm": 85, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Hop5", "bpm": 90, "credit": "Music: Splice samples (licensed)"},
+    {"file": "make-funk.m4a", "bpm": 99, "start": 0, "credit": "\"Make Funk\" by HoliznaCC0 (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "monarch-of-the-street.m4a", "bpm": 99, "start": 0.012, "credit": "\"Monarch of the street\" by Loyalty Freak Music (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "no-cadillac.m4a", "bpm": 140, "start": 0, "credit": "\"No Cadillac\" by Loyalty Freak Music (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "unwind.m4a", "bpm": 95, "start": 0.012, "credit": "\"Unwind\" by HoliznaCC0 (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "simple-hop.m4a", "bpm": 133, "start": 0.012, "credit": "\"Simple Hop\" by Broke For Free (Free Music Archive), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), cut and levelled", "fallback": true}
   ],
   "tiktokvoice": [
-    {"file": "windows-down.m4a", "bpm": 110, "start": 0, "credit": "\"Windows Down\" by HoliznaCC0 (freemusicarchive.org), CC0"},
-    {"file": "summer-pride.m4a", "bpm": 85, "start": 0.012, "credit": "\"Summer Pride\" by Loyalty Freak Music (freemusicarchive.org), CC0"},
-    {"file": "bubbles.m4a", "bpm": 130, "start": 0.012, "credit": "\"Bubbles ( Lofi , Bright , Relaxed )\" by HoliznaCC0 (freemusicarchive.org), CC0"},
-    {"file": "beach.m4a", "bpm": 80, "start": 0, "credit": "\"Beach\" by Loyalty Freak Music (freemusicarchive.org), CC0"},
-    {"file": "hooptie.m4a", "bpm": 80, "start": 0, "credit": "\"Hooptie With The Windows Down\" by HoliznaCC0 (freemusicarchive.org), CC0"}
+    {"stems": "chillhop", "bpm": 80, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "rnblofi", "bpm": 85, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Hip4", "bpm": 80, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Chillpop", "bpm": 100, "credit": "Music: Splice samples (licensed)"},
+    {"file": "windows-down.m4a", "bpm": 110, "start": 0, "credit": "\"Windows Down\" by HoliznaCC0 (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "summer-pride.m4a", "bpm": 85, "start": 0.012, "credit": "\"Summer Pride\" by Loyalty Freak Music (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "bubbles.m4a", "bpm": 130, "start": 0.012, "credit": "\"Bubbles ( Lofi , Bright , Relaxed )\" by HoliznaCC0 (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "beach.m4a", "bpm": 80, "start": 0, "credit": "\"Beach\" by Loyalty Freak Music (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "hooptie.m4a", "bpm": 80, "start": 0, "credit": "\"Hooptie With The Windows Down\" by HoliznaCC0 (freemusicarchive.org), CC0", "fallback": true}
   ],
   "story": [
-    {"file": "afterglow.m4a", "bpm": 98, "start": 0.012, "credit": "Music - \"Afterglow\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
-    {"file": "local/home-was-you.m4a", "bpm": 100, "start": 0.012, "credit": "'Home Was You' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)"},
-    {"file": "little-tomcat.m4a", "bpm": 94, "start": 0.012, "credit": "Music - \"Little Tomcat\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ (CC BY 4.0 on his site) · Edited"},
-    {"file": "life-on-cassette.m4a", "bpm": 81, "start": 0.221, "credit": "\"Life On Cassette\" by HoliznaCC0 (freemusicarchive.org), CC0"},
-    {"file": "handymans-lament.m4a", "bpm": 92, "start": 0, "rare": true, "credit": "Music - \"The Handyman's Lament\" (no vocals) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ (CC BY 4.0 on his site) · Edited"}
+    {"stems": "Chillpop", "bpm": 100, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Summer1", "bpm": 125, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "SummerPop", "bpm": 124, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Summer2", "bpm": 115, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Afro1", "bpm": 116, "credit": "Music: Splice samples (licensed)"},
+    {"file": "afterglow.m4a", "bpm": 98, "start": 0.012, "credit": "Music - \"Afterglow\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited", "fallback": true},
+    {"file": "local/home-was-you.m4a", "bpm": 100, "start": 0.012, "credit": "'Home Was You' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)", "fallback": true},
+    {"file": "little-tomcat.m4a", "bpm": 94, "start": 0.012, "credit": "Music - \"Little Tomcat\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ (CC BY 4.0 on his site) · Edited", "fallback": true},
+    {"file": "life-on-cassette.m4a", "bpm": 81, "start": 0.221, "credit": "\"Life On Cassette\" by HoliznaCC0 (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "handymans-lament.m4a", "bpm": 92, "start": 0, "rare": true, "credit": "Music - \"The Handyman's Lament\" (no vocals) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ (CC BY 4.0 on his site) · Edited", "fallback": true}
   ],
   "familyguy": [
+    {"stems": "Liveidk", "bpm": 101, "credit": "Music: Splice samples (licensed)"},
     {"file": "urban-gentry.m4a", "bpm": 100, "start": 0.023, "credit": "\"The Urban Gentry\" by JMHBM (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
     {"file": "local/big-swing-band.m4a", "bpm": 118, "start": 0, "credit": "Music - \"Big Swing Band\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
     {"file": "swing-party.m4a", "bpm": 120, "start": 0, "credit": "\"Swing Party\" by JMHBM (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
@@ -46,14 +69,17 @@
     {"file": "semper-fidelis.m4a", "bpm": 117, "start": 0.36, "credit": "Sousa, \"Semper Fidelis\", performed by the United States Marine Band (2016), public domain (work of the US government)"},
     {"file": "wolf.m4a", "bpm": 150, "start": 0, "credit": "\"WOLF\" by HoliznaCC0 (freemusicarchive.org), CC0"},
     {"file": "trap-monopoly.m4a", "bpm": 136, "start": 0.012, "credit": "\"Trap Monopoly (Instrumental)\" by Robbero (ccmixter.org), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), cut and levelled"},
-    {"file": "phonk-ish.m4a", "bpm": 85.8, "start": 0, "credit": "\"Phonk ish\" by HoliznaCC0 (freemusicarchive.org), CC0"}
+    {"file": "phonk-ish.m4a", "bpm": 85.8, "start": 0, "credit": "\"Phonk ish\" by HoliznaCC0 (freemusicarchive.org), CC0"},
+    {"stems": "trapmeh", "bpm": 140, "credit": "Music: Splice samples (licensed)"}
   ],
   "roast": [
-    {"file": "make-funk.m4a", "bpm": 99, "start": 0, "credit": "\"Make Funk\" by HoliznaCC0 (freemusicarchive.org), CC0"},
-    {"file": "crunchy-funk.m4a", "bpm": 110, "start": 0.012, "credit": "\"Crunchy Funk\" by Mr Smith (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
-    {"file": "touch-of-funk.m4a", "bpm": 130, "start": 0.012, "credit": "\"Touch of Funk\" by JMHBM (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
-    {"file": "struttin-while-cussin.m4a", "bpm": 87, "start": 0.012, "credit": "\"Struttin' While Cussin'\" by legacyAlli (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
-    {"file": "chi-town-funk.m4a", "bpm": 106, "start": 0, "credit": "\"Chi Town Funk\" by Mr Smith (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"}
+    {"stems": "trapmeh", "bpm": 140, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Hiphop1", "bpm": 100, "credit": "Music: Splice samples (licensed)"},
+    {"file": "make-funk.m4a", "bpm": 99, "start": 0, "credit": "\"Make Funk\" by HoliznaCC0 (freemusicarchive.org), CC0", "fallback": true},
+    {"file": "crunchy-funk.m4a", "bpm": 110, "start": 0.012, "credit": "\"Crunchy Funk\" by Mr Smith (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled", "fallback": true},
+    {"file": "touch-of-funk.m4a", "bpm": 130, "start": 0.012, "credit": "\"Touch of Funk\" by JMHBM (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled", "fallback": true},
+    {"file": "struttin-while-cussin.m4a", "bpm": 87, "start": 0.012, "credit": "\"Struttin' While Cussin'\" by legacyAlli (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled", "fallback": true},
+    {"file": "chi-town-funk.m4a", "bpm": 106, "start": 0, "credit": "\"Chi Town Funk\" by Mr Smith (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled", "fallback": true}
   ],
   "truecrime": [
     {"file": "local/intervention-no-melody.m4a", "bpm": 100, "start": 0.012, "credit": "\"Intervention (No Piano Melody)\" by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)"},
@@ -64,28 +90,36 @@
     {"file": "local/the-waster.m4a", "bpm": 0, "start": 0, "rare": true, "credit": "'The Waster' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)"}
   ],
   "mission": [
-    {"file": "funk-trunk.m4a", "bpm": 100, "start": 0, "credit": "\"Funk Trunk\" by Ketsa (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
-    {"file": "funky-miami.m4a", "bpm": 107, "start": 0, "credit": "\"Funky Miami\" by John Bartmann (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
-    {"file": "chernobyl-instrumental.m4a", "bpm": 79, "start": 0.006, "credit": "\"Chernobyl Instrumental\" by Kontext (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
-    {"file": "tension.m4a", "bpm": 80, "start": 0.197, "credit": "\"Tension\" by 1000Handz.com x Coba Beats (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
-    {"file": "hold-the-ace.m4a", "bpm": 90, "start": 0.023, "credit": "\"Hold the Ace\" by Mr Smith (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
-    {"file": "crime.m4a", "bpm": 100, "start": 0.313, "credit": "\"Crime\" by HoliznaCC0 (freemusicarchive.org), CC0"}
+    {"stems": "Hiphop1", "bpm": 100, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Hop2", "bpm": 90, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "trapmeh", "bpm": 140, "credit": "Music: Splice samples (licensed)"},
+    {"file": "funk-trunk.m4a", "bpm": 100, "start": 0, "credit": "\"Funk Trunk\" by Ketsa (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled", "fallback": true},
+    {"file": "funky-miami.m4a", "bpm": 107, "start": 0, "credit": "\"Funky Miami\" by John Bartmann (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled", "fallback": true},
+    {"file": "chernobyl-instrumental.m4a", "bpm": 79, "start": 0.006, "credit": "\"Chernobyl Instrumental\" by Kontext (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled", "fallback": true},
+    {"file": "tension.m4a", "bpm": 80, "start": 0.197, "credit": "\"Tension\" by 1000Handz.com x Coba Beats (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled", "fallback": true},
+    {"file": "hold-the-ace.m4a", "bpm": 90, "start": 0.023, "credit": "\"Hold the Ace\" by Mr Smith (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled", "fallback": true},
+    {"file": "crime.m4a", "bpm": 100, "start": 0.313, "credit": "\"Crime\" by HoliznaCC0 (freemusicarchive.org), CC0", "fallback": true}
   ],
   "reality": [
-    {"file": "airplane-mode.m4a", "bpm": 89.5, "start": 0.012, "credit": "Music - \"Airplane Mode\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
-    {"file": "local/green-daze.m4a", "bpm": 95, "start": 0.592, "credit": "Music - \"Green Daze\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
-    {"file": "swansong.m4a", "bpm": 85, "start": 0.615, "credit": "Music - \"Swansong\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
-    {"file": "with-no-goodbye.m4a", "bpm": 159, "start": 0.18, "credit": "Music - \"With No Goodbye\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
-    {"file": "cherubs.m4a", "bpm": 82.5, "start": 0.279, "credit": "Music - \"Cherubs\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
-    {"file": "local/yeah-yeah-yeah.m4a", "bpm": 156, "start": 0.151, "credit": "Music - \"Yeah Yeah Yeah (Long)\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"}
+    {"stems": "SummerPop", "bpm": 124, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Summer1", "bpm": 125, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Afro1", "bpm": 116, "credit": "Music: Splice samples (licensed)"},
+    {"file": "airplane-mode.m4a", "bpm": 89.5, "start": 0.012, "credit": "Music - \"Airplane Mode\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited", "fallback": true},
+    {"file": "local/green-daze.m4a", "bpm": 95, "start": 0.592, "credit": "Music - \"Green Daze\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited", "fallback": true},
+    {"file": "swansong.m4a", "bpm": 85, "start": 0.615, "credit": "Music - \"Swansong\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited", "fallback": true},
+    {"file": "with-no-goodbye.m4a", "bpm": 159, "start": 0.18, "credit": "Music - \"With No Goodbye\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited", "fallback": true},
+    {"file": "cherubs.m4a", "bpm": 82.5, "start": 0.279, "credit": "Music - \"Cherubs\" (instrumental) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited", "fallback": true},
+    {"file": "local/yeah-yeah-yeah.m4a", "bpm": 156, "start": 0.151, "credit": "Music - \"Yeah Yeah Yeah (Long)\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited", "fallback": true}
   ],
   "fight": [
-    {"file": "local/big-boi-pants.m4a", "bpm": 77, "start": 0.488, "credit": "Music - \"Big Boi Pants\" by Shane Ivers, Silverman Sound (https://www.silvermansound.com) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
-    {"file": "local/beat-symphony.m4a", "bpm": 109.5, "start": 0.035, "credit": "Music - \"Beat Symphony\" by Shane Ivers, Silverman Sound (https://www.silvermansound.com) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
-    {"file": "mars.m4a", "bpm": 0, "start": 0, "rare": true, "credit": "Music - Holst, \"Mars, the Bringer of War\" (The Planets), performed by TMO Orchestra. Recording by Gyeonggi Arts Center Grand Theater / TMO Orchestra (https://www.youtube.com/watch?v=losG9W_PUHc, via Wikimedia Commons) · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ · Edited"},
-    {"file": "local/juggernaut.m4a", "bpm": 0, "start": 0, "credit": "'Juggernaut' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)"},
-    {"file": "local/rock-energy-v2.m4a", "bpm": 150, "start": 0, "credit": "Music - \"Rock Energy V2\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
-    {"file": "local/seismic.m4a", "bpm": 137, "start": 0.041, "rare": true, "credit": "Music - \"Seismic\" by Shane Ivers, Silverman Sound (https://www.silvermansound.com) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"}
+    {"stems": "trapmeh", "bpm": 140, "credit": "Music: Splice samples (licensed)"},
+    {"stems": "Hiphop1", "bpm": 100, "credit": "Music: Splice samples (licensed)"},
+    {"file": "local/big-boi-pants.m4a", "bpm": 77, "start": 0.488, "credit": "Music - \"Big Boi Pants\" by Shane Ivers, Silverman Sound (https://www.silvermansound.com) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited", "fallback": true},
+    {"file": "local/beat-symphony.m4a", "bpm": 109.5, "start": 0.035, "credit": "Music - \"Beat Symphony\" by Shane Ivers, Silverman Sound (https://www.silvermansound.com) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited", "fallback": true},
+    {"file": "mars.m4a", "bpm": 0, "start": 0, "rare": true, "credit": "Music - Holst, \"Mars, the Bringer of War\" (The Planets), performed by TMO Orchestra. Recording by Gyeonggi Arts Center Grand Theater / TMO Orchestra (https://www.youtube.com/watch?v=losG9W_PUHc, via Wikimedia Commons) · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ · Edited", "fallback": true},
+    {"file": "local/juggernaut.m4a", "bpm": 0, "start": 0, "credit": "'Juggernaut' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (edited)", "fallback": true},
+    {"file": "local/rock-energy-v2.m4a", "bpm": 150, "start": 0, "credit": "Music - \"Rock Energy V2\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited", "fallback": true},
+    {"file": "local/seismic.m4a", "bpm": 137, "start": 0.041, "rare": true, "credit": "Music - \"Seismic\" by Shane Ivers, Silverman Sound (https://www.silvermansound.com) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited", "fallback": true}
   ],
   "timecards": [
     {"file": "honolulu-march.m4a", "bpm": 123, "start": 0, "credit": "\"Honolulu March\", Pale K. Lua and David K. Kaili (Hawaiian guitar duet). Victor 17710, matrix B-15527-1, recorded 18 December 1914. Public domain (US sound recording published before 1923). Library of Congress, National Jukebox. https://www.loc.gov/item/jukebox-11881/ (file via https://archive.org/details/loc-jukebox-11881-honolulu-march)"},

@@ -111,7 +111,7 @@ async function make(id) {
   const plan = { end_card: '', beats: p.beats.map(b => ({ who: '', say: b.say ?? '', text: b.text ?? '', hold: b.hold ?? 2, sfx: [], shots: [b.on].flat().map(i => ({ item: `s${i}`, start: 0 })) })) };
   const vo = p.voice ? await speak(plan.beats.map(b => b.say), { ...p.voice, dir: path.join(work, 'vo') }) : [];
   const beds = JSON.parse(await readFile(path.join(root, 'assets', 'music', 'beds.json'), 'utf8'));
-  const track = [beds[style.bed]].flat().find(b => b.file.startsWith(p.bed ?? ''));
+  const track = [beds[style.bed]].flat().find(b => b.file?.startsWith(p.bed ?? ''));
   const bed = { ...track, file: path.join(root, 'assets', 'music', track.file) };
 
   // The last still holds for whatever is left of the eight seconds.

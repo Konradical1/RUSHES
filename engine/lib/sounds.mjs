@@ -1,16 +1,46 @@
 // Where a reel's music and a genre's own sounds come from (rushes.mjs uses both).
 import path from 'node:path';
 import { readFileSync, existsSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
+import { ffmpeg } from './ff.mjs';
 import { createHash } from 'node:crypto';
 
 // A style's bed in assets/music/beds.json is one track or a list. From a list each roll gets one track (the same roll keeps it),
 // and a track marked rare comes up for about one roll in ten. A track whose file is missing is skipped: assets/music/local/
-// is not in git (tools/get-music.sh fetches it). has(file) says whether a file is there.
+// is not in git (tools/get-music.sh fetches it), nor are the stem stacks (assets/music-local/). has(entry) says whether its file or
+// folder is there. A track marked fallback plays only when no other is there (the old tracks of a genre the stems took over).
 export function pickBed(beds, roll, has = () => true) {
-  const all = [beds ?? []].flat().filter(b => has(b.file));
+  const there = [beds ?? []].flat().filter(b => has(b)), all = there.some(b => !b.fallback) ? there.filter(b => !b.fallback) : there;
   const h = createHash('sha1').update(roll).digest().readUInt32BE(0), usual = all.filter(x => !x.rare), rare = all.filter(x => x.rare);
   const k = Math.floor(h / 10); // the last digit says rare or not, the rest which track: from the same digits, rare rolls left some tracks short
   return rare.length && (h % 10 === 0 || !usual.length) ? rare[k % rare.length] : usual[k % usual.length];
+}
+
+// A stem bed (README, "Stem beds"): {"stems": "<Stack>", "bpm"} names assets/music-local/<Stack>/, loops <role>.wav of 8 bars each,
+// aligned from beat 1. Read here into { stack, stems: [{ role, file }], gain }: gain brings the whole stack, every stem in at its own
+// level, to -16 LUFS (as loudnorm brings a track), once and for all, so a stem left out early really is quieter. dir: the folder.
+export async function stemBed(b, dir) {
+  const stems = (await readdir(dir)).filter(f => /\.wav$/i.test(f)).sort().map(f => ({ role: f.slice(0, -4).toLowerCase(), file: path.join(dir, f) }));
+  if (!stems.length) throw new Error(`no stems (.wav) in ${dir}`);
+  const { stderr } = await ffmpeg(['-loglevel', 'info', ...stems.flatMap(s => ['-i', s.file]), '-filter_complex', `${stems.map((_, i) => `[${i}:a]`).join('')}amix=inputs=${stems.length}:normalize=0,ebur128`, '-f', 'null', '-']);
+  const lufs = Number([...stderr.matchAll(/I:\s+(-?[\d.]+) LUFS/g)].pop()?.[1]);
+  return { ...b, file: dir, stack: b.stems, stems, gain: Number.isFinite(lufs) ? +(10 ** ((-16 - lufs) / 20)).toFixed(4) : 1 };
+}
+
+// How a stem bed comes in: an arrangement per roll, from its seed (the same roll keeps it), each the share of rolls in percent.
+// plain: everything from the first frame. drums-late: everything but the drums under the hook, the drums on the first cut after it.
+// build: the melodic stems alone, the bass from bar 2, the drums on that cut. drop-in: drums and bass, the melodic stems on that cut.
+// The cut is put on the music's nearest beat (the cut of a music-led reel is on one already); with no hook (one beat), bar 2.
+// Returns { stack, arrangement, entries: { role: seconds } } for the render (each stem fades in over 20 ms up to its entry).
+export const ARRANGEMENTS = { plain: 60, 'drums-late': 15, build: 15, 'drop-in': 10 };
+const groupOf = role => (/drum|perc/.test(role) ? 'drums' : /bass/.test(role) ? 'bass' : 'melody');
+export function arrange(bed, tl, seed, name) {
+  if (!name) { const h = createHash('sha1').update(`${seed}|arrange`).digest().readUInt32BE(0) % 100; let acc = 0; name = Object.keys(ARRANGEMENTS).find(k => h < (acc += ARRANGEMENTS[k])); }
+  if (!(name in ARRANGEMENTS)) throw new Error(`no arrangement "${name}" (${Object.keys(ARRANGEMENTS).join(', ')})`);
+  const beat = 60 / bed.bpm, bar = 4 * beat, cut = tl.shots[0]?.hook ? tl.shots.find(s => s.b > 0)?.t0 : null;
+  const at = cut == null ? bar : Math.max(beat, Math.round(cut / beat) * beat);
+  const when = { plain: {}, 'drums-late': { drums: at }, build: { bass: Math.min(bar, at), drums: at }, 'drop-in': { melody: at } }[name];
+  return { stack: bed.stack, arrangement: name, entries: Object.fromEntries(bed.stems.map(s => [s.role, +(when[groupOf(s.role)] ?? 0).toFixed(3)])) };
 }
 
 // A genre's sound is a recording, { file } in assets/sfx/<genre id>/ (committed with its credits), or a lavfi recipe, { synth, secs },

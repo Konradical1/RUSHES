@@ -35,7 +35,8 @@ struct Fetched: Record {
 }
 
 /// What the phone's judge makes of one item (`score`), for the first reel's pick (src/lib/rules.ts pickBest). Read from
-/// a small thumbnail already on the phone: an item with none (only in iCloud) has no aesthetic, utility or faces.
+/// a small picture (`preview`), downloaded from iCloud when the phone has none: an item that still has none (offline)
+/// has no aesthetic, utility, faces or labels.
 struct Score: Record {
   @Field var id: String = ""
   @Field var aesthetic: Double? = nil // -1 (least) to 1 (most): Vision's overallScore, before iOS 18 `estimate`'s stand-in
@@ -47,6 +48,13 @@ struct Score: Record {
   @Field var live: Bool = false
   @Field var slomo: Bool = false
   @Field var seconds: Double = 0
+  @Field var labels: [String] = [] // Vision's scene labels at 30% or more, surest first (VNClassifyImageRequest)
+}
+
+/// A small JPEG of one item (`previews`), for the server's look at the week (supabase/functions/judge).
+struct Preview: Record {
+  @Field var id: String = ""
+  @Field var jpeg: String = "" // base64
 }
 
 /// The background upload spike's shared state: whether PhotoKit calls the extension, the app's two switches, and each
@@ -190,10 +198,22 @@ public class RushesPhotosModule: Module {
       syncDefaults()?.set(Data(json.utf8), forKey: "sync.slots")
     }
 
-    // Each item judged from a small thumbnail on the phone, never the network: a few at a time off the main thread. The
-    // ones no longer in Photos are left out. Cancelled, what has not started yet is skipped.
+    // Each item judged from a small picture (`preview`): a few at a time off the main thread. The ones no longer in
+    // Photos, or with no picture to be had, are left out of `previews`; `score` keeps them with only what PhotoKit says.
+    // Cancelled, what has not started yet is skipped.
     AsyncFunction("score") { (ids: [String]) async -> [Score] in
-      await score(ids)
+      await each(ids, judge)
+    }
+
+    // A JPEG of about `px` on the long side for each item, from the same picture `score` judged.
+    AsyncFunction("previews") { (ids: [String], px: Double) async -> [Preview] in
+      await each(ids) { id, asset in
+        guard let image = preview(asset, CGFloat(px)), let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.6) else { return nil }
+        let p = Preview()
+        p.id = id
+        p.jpeg = data.base64EncodedString()
+        return p
+      }
     }
 
     // The photo as Photos shows it (edits rendered in), in its own format (HEIC, JPEG, PNG...).
@@ -244,14 +264,15 @@ private let judging: OperationQueue = {
   return q
 }()
 
-private func score(_ ids: [String]) async -> [Score] {
+/// `work` on each item still in Photos, on `judging`; its nils are left out.
+private func each<T>(_ ids: [String], _ work: @escaping (String, PHAsset) -> T?) async -> [T] {
   let local = ids.map { $0.hasPrefix("ph://") ? String($0.dropFirst("ph://".count)) : $0 }
   var assets: [String: PHAsset] = [:]
   PHAsset.fetchAssets(withLocalIdentifiers: local, options: nil).enumerateObjects { a, _, _ in assets[a.localIdentifier] = a }
-  let work = zip(ids, local).compactMap { id, l in assets[l].map { (id, $0) } }
-  let out = Scores(work.count)
-  let ops = work.enumerated().map { n, item in
-    BlockOperation { autoreleasepool { out.set(n, judge(item.0, item.1)) } }
+  let items = zip(ids, local).compactMap { id, l in assets[l].map { (id, $0) } }
+  let out = Results<T>(items.count)
+  let ops = items.enumerated().map { n, item in
+    BlockOperation { autoreleasepool { out.set(n, work(item.0, item.1)) } }
   }
   await withTaskCancellationHandler {
     await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
@@ -266,22 +287,22 @@ private func score(_ ids: [String]) async -> [Score] {
   return out.all
 }
 
-private final class Scores: @unchecked Sendable {
+private final class Results<T>: @unchecked Sendable {
   private let lock = NSLock()
-  private var list: [Score?]
+  private var list: [T?]
 
   init(_ n: Int) {
     list = Array(repeating: nil, count: n)
   }
 
-  func set(_ n: Int, _ s: Score) {
+  func set(_ n: Int, _ s: T?) {
     lock.withLock { list[n] = s }
   }
 
-  var all: [Score] { lock.withLock { list.compactMap { $0 } } }
+  var all: [T] { lock.withLock { list.compactMap { $0 } } }
 }
 
-private func judge(_ id: String, _ asset: PHAsset) -> Score {
+private func judge(_ id: String, _ asset: PHAsset) -> Score? {
   let s = Score()
   s.id = id
   s.favorite = asset.isFavorite
@@ -290,13 +311,15 @@ private func judge(_ id: String, _ asset: PHAsset) -> Score {
   s.live = asset.mediaSubtypes.contains(.photoLive)
   s.slomo = asset.mediaSubtypes.contains(.videoHighFrameRate)
   s.seconds = asset.duration
-  guard let image = thumbnail(asset) else { return s }
+  guard let image = preview(asset, 320) else { return s }
   let faces = VNDetectFaceRectanglesRequest()
-  var requests: [VNRequest] = [faces]
+  let scene = VNClassifyImageRequest()
+  var requests: [VNRequest] = [faces, scene]
   if #available(iOS 18, *) { requests.append(VNCalculateImageAestheticsScoresRequest()) }
   // A request that fails leaves its results empty; the others still have theirs.
   try? VNImageRequestHandler(cgImage: image, options: [:]).perform(requests)
   s.faces = faces.results?.filter { $0.boundingBox.height >= 0.08 }.count
+  s.labels = (scene.results ?? []).filter { $0.confidence >= 0.3 }.sorted { $0.confidence > $1.confidence }.prefix(8).map(\.identifier)
   if #available(iOS 18, *), let o = (requests.last as? VNCalculateImageAestheticsScoresRequest)?.results?.first {
     s.aesthetic = Double(o.overallScore)
     s.utility = o.isUtility
@@ -306,19 +329,45 @@ private func judge(_ id: String, _ asset: PHAsset) -> Score {
   return s
 }
 
-/// The thumbnail Photos already keeps on the phone (a clip's is its poster frame), about 320 px; nil when there is none.
-private func thumbnail(_ asset: PHAsset) -> CGImage? {
+/// The picture an item is judged by, about `px` on the long side: a clip's middle frame when the clip is on the phone
+/// (its first frame is often the dullest moment), else the thumbnail Photos keeps (a clip's poster frame), downloaded
+/// from iCloud when the phone has none. Nil when there is none to be had (offline). Called on `judging`, never the
+/// main thread: both requests wait.
+private func preview(_ asset: PHAsset, _ px: CGFloat) -> CGImage? {
+  if asset.mediaType == .video, let frame = middle(asset, px) { return frame }
   let options = PHImageRequestOptions()
-  options.isSynchronous = true // called on `judging`, never the main thread
+  options.isSynchronous = true
   options.deliveryMode = .fastFormat
   options.resizeMode = .fast
-  options.isNetworkAccessAllowed = false
+  options.isNetworkAccessAllowed = true
   options.version = .current
   var got: CGImage?
-  PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 320, height: 320), contentMode: .aspectFit, options: options) { image, _ in
+  PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: px, height: px), contentMode: .aspectFit, options: options) { image, _ in
     got = image?.cgImage
   }
   return got
+}
+
+/// The middle frame of a clip that is on the phone; nil for one only in iCloud (not downloaded for this).
+private func middle(_ asset: PHAsset, _ px: CGFloat) -> CGImage? {
+  let options = PHVideoRequestOptions()
+  options.isNetworkAccessAllowed = false
+  options.version = .current
+  options.deliveryMode = .fastFormat
+  let ready = DispatchSemaphore(value: 0)
+  var video: AVAsset?
+  PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { got, _, _ in
+    video = got
+    ready.signal()
+  }
+  ready.wait()
+  guard let video else { return nil }
+  let frames = AVAssetImageGenerator(asset: video)
+  frames.appliesPreferredTrackTransform = true
+  frames.maximumSize = CGSize(width: px, height: px)
+  frames.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
+  frames.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
+  return try? frames.copyCGImage(at: CMTime(seconds: asset.duration / 2, preferredTimescale: 600), actualTime: nil)
 }
 
 /// Before iOS 18 Vision has no aesthetics score: a stand-in from a 64x64 grey copy, sharp and well exposed near 1,

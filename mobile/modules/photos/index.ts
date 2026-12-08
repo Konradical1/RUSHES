@@ -12,14 +12,18 @@ export type Described = { ext: string; seconds: number; w: number; h: number; by
 export type Fetched = { uri: string; ext: string; bytes: number; w: number; h: number; seconds: number; ms: number; preset: string | null; cloud?: boolean; fallback?: string | null };
 
 /**
- * What the phone's judge makes of one item, from a thumbnail on the phone (none for an item only in iCloud, which then
- * has no aesthetic, utility or faces). `aesthetic`: -1 (least) to 1 (most), Vision's score on iOS 18 and later, a rough
+ * What the phone's judge makes of one item, from a small picture (a clip's middle frame when it is on the phone),
+ * downloaded from iCloud when needed (none offline, which leaves no aesthetic, utility, faces or labels). `aesthetic`: -1 (least) to 1 (most), Vision's score on iOS 18 and later, a rough
  * sharpness and exposure stand-in before. `utility`: a receipt, a document (iOS 18 and later). `faces`: big enough to see.
  */
 export type Score = {
   id: string; aesthetic: number | null; utility: boolean | null; faces: number | null; favorite: boolean; burst: boolean;
   screen: boolean; live: boolean; slomo: boolean; seconds: number;
+  /** Vision's scene labels (VNClassifyImageRequest identifiers) at 30% or more, surest first. Absent from an older build. */
+  labels?: string[];
 };
+/** A small JPEG of one item, base64, for the server's look at the week. */
+export type Preview = { id: string; jpeg: string };
 
 type Photos = {
   /** "1.0.0 (12)": this build's version and build number. */
@@ -38,6 +42,8 @@ type Photos = {
   fetchPhoto(id: string, network: boolean, stallMs: number): Promise<Fetched>;
   /** Judges each item (roll ids) for the first reel's pick; the ones no longer in Photos are left out. Absent from an older build. */
   score?: (ids: string[]) => Promise<Score[]>;
+  /** A JPEG of about `px` on the long side of each item, from the picture `score` judged. Absent from an older build. */
+  previews?: (ids: string[], px: number) => Promise<Preview[]>;
   /** The background upload spike (Profile > dev > Background upload). Null in a build without its extension. */
   syncStatus(): SyncStatus | null;
   /** Turns the extension on or off. Null when done, else why not: none, ios (before 27), access (not Full Access), photos:<n>. */

@@ -8,9 +8,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, File, Paths } from 'expo-file-system';
 import { AppState } from 'react-native';
 
-import Photos from '../../modules/photos';
+import Photos, { type Score } from '../../modules/photos';
 import type { Job, RollItem } from '@/data/types';
-import { DAY_ITEMS, LONG_CLIP_KBPS, LONG_CLIP_S, LONG_CLIP_SIZE, pickItems, PIPELINE_UPLOADS, PREPARE_DAY, PREPARE_EARLY, QUICK_FIRST } from './rules';
+import { DAY_ITEMS, LONG_CLIP_KBPS, LONG_CLIP_S, LONG_CLIP_SIZE, pickBest, pickItems, PIPELINE_UPLOADS, PREPARE_DAY, PREPARE_EARLY, QUICK_FIRST, withoutJunk } from './rules';
 import {
   clientKey, dayPlan, entry, fromInbox, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, repick, why, type Ledger, type ReportItem,
 } from './sending';
@@ -258,11 +258,27 @@ export function noteNow() {
   if (PREPARE_DAY) supabase.rpc('inbox_note_now').then(() => {}, () => {});
 }
 
+// The first reel's judge: what the Photos module made of each roll item (`score`, on the phone, nothing sent), by id.
+// Kept for as long as the app runs; a new item is judged when it is first seen.
+const scores = new Map<string, Score>();
+let judging: Promise<void> = Promise.resolve();
+const JUDGE_WAIT_MS = 10_000; // a first reel waits this long at most for judging still under way, then picks with what it has
+
+/** Judges the items not judged yet, one call after another. The store calls it as soon as the week is read in onboarding. */
+export function judge(items: RollItem[]): Promise<void> {
+  judging = judging.then(async () => {
+    const ids = items.map((i) => i.id).filter((id) => !scores.has(id));
+    if (!ids.length || !Photos.score) return; // an older build: the first reel picks as before
+    for (const s of await Photos.score(ids)) scores.set(s.id, s);
+  }).catch(() => {});
+  return judging;
+}
+
 type Update = (job: Job) => void;
 
 /**
  * Makes the reel of `day` (YYYY-MM-DD), of `kind` and in `genre` ('auto' lets the worker choose), from `items` (oldest
- * first): the week for a first reel, which takes 12 of it; for a daily or a remake exactly what goes in. Reports every change
+ * first): the week for a first reel, which takes the 12 best of it (pickBest); for a daily or a remake exactly what goes in. Reports every change
  * through `onUpdate` and resolves with the job once it is done, failed or canceled. Throws when a step fails before
  * the job is queued; the unqueued job is then left behind in 'uploading', which the worker never picks up.
  * `keep`: the style screen's "share these clips" switch was on; the job is marked to keep them (set_keep) as soon as it
@@ -387,8 +403,15 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     // Pick, read, and pick again from what is left to stand in for anything skipped, until there are enough. Only the
     // first reel refills, from the week: a daily or a remake sends at most what the review sheet showed (the store's
     // roll.picked, which `items` then is), because the sheet promises nothing else leaves the phone.
+    // A first reel takes the best of the week by the phone's judge (pickBest), and what stands in for a skipped item is
+    // the next best; screenshots and the like never stand in (withoutJunk), unless the week has nothing else.
     const max = kind === 'first' ? DAY_ITEMS : items.length;
-    let pool = items;
+    if (kind === 'first') {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([judge(items), new Promise((go) => (timer = setTimeout(go, JUDGE_WAIT_MS)))]);
+      clearTimeout(timer);
+    }
+    let pool = kind === 'first' ? withoutJunk(items, scores) : items;
     let left = MAX_JOB_BYTES - [...held.values()].reduce((a, b) => a + b, 0);
     // ponytail: once one item could not come off iCloud (offline or too slow), the rest of this make stays off the
     // network, so a bad connection costs one stall and not one per item.
@@ -438,7 +461,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       }
     };
     while (ready.length < max && pool.length) {
-      const batch = pickItems(pool, max - ready.length);
+      const batch = kind === 'first' ? pickBest(pool, scores, max - ready.length) : pickItems(pool, max - ready.length);
       pool = pool.filter((i) => !batch.includes(i));
       set({ ready: { done: ready.length + taken.length, of: max } });
       const line = QUICK_FIRST ? quickFirst(batch) : [...batch];

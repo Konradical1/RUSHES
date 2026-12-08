@@ -367,3 +367,18 @@ test('"share these clips" marks the job to keep them as soon as it has an id; of
   await make('daily', 'auto', clips(2), '2026-12-05', () => {}, () => true, true);
   assert.equal(rpcs.indexOf('set_keep'), rpcs.indexOf('open_job') + 1);
 });
+
+test("a first reel takes the 12 best of the week by the phone's judge; a skipped one is stood in for by the next best, never a screenshot", async () => {
+  reset();
+  // c20 scores best but is a screen recording; then c19 down to c1. c19 cannot be got.
+  Object.assign(Photos, { score: async (ids: string[]) => ids.map((id) => ({ id, aesthetic: Number(id.slice(1)) / 20, screen: id === 'c20' })) });
+  exported = (id, max) => {
+    if (id === 'c19') throw Object.assign(new Error('photos'), { code: 'photos' });
+    return Math.min(30e6, max);
+  };
+  const job = await make('first', 'auto', clips(20), '2026-12-05', () => {}, () => true);
+  const tried = exports.map((e) => Number(e.id.slice(1))).sort((a, b) => a - b);
+  assert.deepEqual(tried, [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+  assert.equal(created.length, 12);
+  assert.equal(job.skipped.failed, 1);
+});

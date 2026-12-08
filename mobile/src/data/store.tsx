@@ -49,7 +49,7 @@
  *   addFromRoll()            iOS's photo picker, any day: the picks join today's reel (and clips) whatever day they were
  *                            taken; resolves to how many were added (0 when cancelled or none could be read)
  *   job                      the reel being made (Job in types.ts), or null; stays after it ends until the next make
- *   makeReel(kind, genre?, keep?)   keep: share the clips (set_keep); 'first' uses the last 7 days, 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
+ *   makeReel(kind, genre?, keep?)   keep: share the clips (set_keep); 'first' uses the best 12 of the last 7 days (make.ts judge, rules.ts pickBest), 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
  *   devMake(run)             dev tools: a pretend make on timers, no network ('normal', 'instant', 'slow', 'fail'); false while a real one runs
  *   postReel(id)             shows your reel to your friends
  *   toggleLike(reelId)       likes or unlikes
@@ -72,7 +72,7 @@ import { addListener } from 'expo-media-library';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
-import { forget, make, poll, sendDay } from '@/lib/make';
+import { forget, judge, make, poll, sendDay } from '@/lib/make';
 import { scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
@@ -549,6 +549,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const photos = addListener(() => loadRoll().catch(fail));
     return () => photos.remove();
   }, [canRead]);
+
+  // In onboarding, the week is judged on the phone (make.ts judge) as soon as it is read, so the first reel's pick of
+  // the best of it does not wait at the tap. Only what is new is judged again.
+  useEffect(() => {
+    if (!local.onboarded && week.length) judge(week);
+  }, [local.onboarded, week]);
 
   // Friends see "filming today" from your day's count.
   const startOfToday = new Date().setHours(0, 0, 0, 0);

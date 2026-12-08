@@ -93,7 +93,7 @@ export default {
   bed: k.bed, captions: k.captions,
   dress,
   look: {
-    lead: 0.5, gap: k.look.gap, tail: 0, outro: 1.6, titleFor: 3, fade: true, zoom: 0.08, clipVol: 0.16, bedVol: k.look.bedVol, voVol: 2.6, musicStop: false, riser: false,
+    lead: 0.5, gap: k.look.gap, tail: 0, outro: 1.6, titleFor: 3, fade: true, zoom: 0.08, clipVol: 0.16, bedVol: k.look.bedVol, voVol: 2.6, musicStop: false,
     labelRead: 'said', // a species name too long to glance at is left off under a subtitle unless the line says it, so it goes back to the writer (P2)
     title: HOOK, hook: HOOK, end: END,
     caption: { font: 'Georgia', size: 52, italic: true, shadow: 14, y: 0.6, maxWidth: 760, plate: 'rgba(0,0,0,0.45)' },

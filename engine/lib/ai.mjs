@@ -13,6 +13,7 @@ import { blurRects, nameParts } from './ingest.mjs';
 import { nameIssues, castBrief, namedIn, bleepNames } from './cast.mjs';
 import { WRITER as DEFAULT_WRITER } from './styles.mjs';
 import { planPace, REEL } from './pace.mjs';
+import { STILL_MIN, FLASH_MIN } from './text.mjs';
 import { sung, spoken } from './looks.mjs';
 import { asked, hasLayout, payoffOf, askPick, pickSchema, skeleton, askLines, linesSchema, assemble, filler, slips, JSON_P } from './skeleton.mjs';
 
@@ -839,12 +840,12 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
   if (payoffSilent && beats.length > 1) last.text = ''; // the picture is the punchline
   if (captions === 'ends') beats.forEach((b, i) => { if (i && b !== last) b.text = ''; });
   if (silent) {
-    // Reading and watching time. A plain photo with no words may flash by in under half a second; a caption needs
+    // Reading and watching time. A plain photo with no words may flash by (FLASH_MIN); a caption needs
     // time to be read; the hook is short; the payoff clip plays for up to 4 s so its action can finish.
     const floor = new Map();
     beats.forEach((b, i) => {
       const cw = captionWords(b.text), clip = itemOf(b)?.kind === 'video';
-      let f = cw >= 7 ? 2.6 : cw >= 4 ? 2 : cw ? 1.5 : clip ? 1.2 : 0.4;
+      let f = cw >= 7 ? 2.6 : cw >= 4 ? 2 : cw ? 1.5 : clip || itemOf(b)?.origin === 'screenshot' ? STILL_MIN : FLASH_MIN;
       if (i === 0) { f = Math.max(f, 1.2); b.hold = Math.min(b.hold, Math.max(f, 2)); }
       if (b === last && clip && beats.length > 1) f = Math.max(f, Math.min(4, itemOf(b).dur));
       if (b.card) f = Math.max(f, 1);
@@ -907,6 +908,9 @@ const SLOP = [
   ['a dash in the middle of a line', /[—–](?!\s*$)| - /, 'Use a full stop or a comma. A dash goes only at the very end of a line that is cut off'],
   ['a thing given a human job', /\b(?:negotiat\w*|audit(?!ion)\w*|summon\w*|hypnoti\w*|ritual\w*|consult\w*|ceremon\w*|interview\w*|wisdom)\b/i, 'Say plainly what the person does'],
   ['a stock line', STOCK, 'Write something only this picture could carry'],
+  // 2026-12-08, Konrad: "ten days, mostly snacks" ("there weren't that many snacks") and "8 pm, bleeped" ("really corny").
+  ['a claim about how much of the roll it was', /\b(?:mostly|nothing but|non-?stop|constantly|the whole (?:day|week|night|time)|all (?:day|week|night) long)\b/i, 'Say what happens in the pictures, never how much of the roll one thing was'],
+  ['a word for the bleep', /(?<!\[)\b(?:bleep(?:ed|ing|s)?|censor(?:ed|ing|ship)?)\b/i, 'The bleep is the joke: never say it, say what the moment is about'],
 ];
 // What anyone wears, in any line, label or card: never teased, whatever the style (moved here from Family Guy's own check).
 const CLOTHES = /\b(hoodies?|hood|hooded|garments?|fleece|sweaters?|jumpers?|jackets?|coats?|shirts?|t-shirts?|pants|trousers|jeans|shorts|outfits?|clothes|clothing|onesies?|dress|skirts?|hats?|caps?|beanies?|shoes|socks|sleeves?)\b/i;
@@ -1231,7 +1235,7 @@ export function roastHook(say) {
 // without thinking rewrites just those words, and the shots, the order and every other line stay as the first draft had them. WORDING is
 // the breaks a new line fixes; anything else (time order, the spine, a slideshow, shots, beats, a card) is structure, which gets the whole
 // rewrite. A break in the premise or a card is left to the rewrite too: the patch returns only lines, the title and the end card.
-const WORDING = /" is (?:a simile|a lazy extreme|a list of what is not there|a "not this, it is that" contrast|a list of three|a dash in the middle of a line|a thing given a human job|a stock line)\.|" is \d+ sentences\.|: (?:names|says|quotes|uses the name|says the name|quotes the name) "|: (?:copies the style's example|mentions how someone looks|no exclamation marks|has no caption|the caption is \d+ words|has no spoken line|the line is \d+ words|the montage has words|the label "|calls someone)|" is stock bait|the way people say it|" only says what is on screen|" describes a pose|" is a distance in km|" counts the roll's|^only \d+ of \d+ lines have a swear|^the narration is \d+ words|^\d+ lines say a day or an hour|^\d+ of \d+ beats have a caption|^two captions start with|^\d+ lines start with "then"|^the hook has no text|^nobody says whose roll it is|" comes up \d+ times/;
+const WORDING = /" is (?:a simile|a lazy extreme|a list of what is not there|a "not this, it is that" contrast|a list of three|a dash in the middle of a line|a thing given a human job|a stock line|a claim about how much of the roll it was|a word for the bleep)\.|" is \d+ sentences\.|: (?:names|says|quotes|uses the name|says the name|quotes the name) "|: (?:copies the style's example|mentions how someone looks|no exclamation marks|has no caption|the caption is \d+ words|has no spoken line|the line is \d+ words|the montage has words|the label "|calls someone)|" is stock bait|the way people say it|" only says what is on screen|" describes a pose|" is a distance in km|" counts the roll's|^only \d+ of \d+ lines have a swear|^the narration is \d+ words|^\d+ lines say a day or an hour|^\d+ of \d+ beats have a caption|^two captions start with|^\d+ lines start with "then"|^the hook has no text|^nobody says whose roll it is|" comes up \d+ times/;
 export const patchable = list => list.length > 0 && list.every(x => WORDING.test(x) && !/^the premise|\(card\)/.test(x));
 const patchSchema = label => z.object({ beats: z.array(z.object({ n: z.number(), say: z.string(), text: z.string(), ...(label ? { label: z.string() } : {}) })), title: z.string(), end_card: z.string() });
 // The beats the breaks name (the hook is 1), so a call without thinking does not forget one of them; a count over the whole plan names none.

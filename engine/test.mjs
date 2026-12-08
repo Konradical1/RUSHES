@@ -185,16 +185,42 @@ const tease = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [
   { who: '', sfx: [], say: '', text: 'set up', hold: 2, shots: [{ item: 'c02', start: 0 }] },
   { who: '', sfx: [], say: '', text: 'punchline', hold: 2, shots: [{ item: 'v1', start: 12 }] },
 ] }, [...usable, clip], { silent: true, target: 20, tail: 0, captions: 'some', payoffSilent: true, sfxNames: ['boom'] });
-assert.deepEqual(tease.beats.map(b => [b.text, b.hold, b.shots[0].start]), [['hook', 2, 7], ['', 0.5, 0], ['set up', 2, 0], ['', 4, 12]]);
+assert.deepEqual(tease.beats.map(b => [b.text, b.hold, b.shots[0].start]), [['hook', 2, 7], ['', 0.75, 0], ['set up', 2, 0], ['', 4, 12]]);
 assert.deepEqual(tease.beats[0].sfx, ['boom'], 'only effects the style owns survive');
-// timeline: the music ducks under the hook, stops for the payoff, a riser (off in every style for now; the code stays) ends on the cut into
-// it, and an uncaptioned photo may be shorter than 1.2 s
-assert.deepEqual(Object.values(styles).filter(st => st.look?.riser).map(st => st.name), [], 'no style plays the riser');
-const staged = timeline(tease, [...items, { ...clip, hasAudio: true }], [], { ...styles.recap.look, riser: true }, { bpm: 120 }, { sfx: { boom: { file: 'boom.mp3' } } });
-assert.equal(staged.shots[1].dur, 0.5);
+// timeline: the music ducks under the hook, stops for the payoff, and an uncaptioned photo may be shorter than 1.2 s
+const staged = timeline(tease, [...items, { ...clip, hasAudio: true }], [], styles.recap.look, { bpm: 120 }, { sfx: { boom: { file: 'boom.mp3' } } });
+assert.equal(staged.shots[1].dur, 1, 'an uncaptioned photo flashes by for FLASH_MIN, on the beat');
 assert.deepEqual(staged.music.map(m => m.gain), [0.3, 0]);
-assert.equal(staged.riser.t1, staged.shots[3].t0);
+// a riser only into something big on screen (a dunk, a shout), at most one, peaking on that second; nothing big, no riser (2026-12-08)
+{
+  const { bigAt, riserFor } = await import('./lib/render.mjs');
+  const dunk = { id: 'd', kind: 'video', dur: 6, desc: { funny: { action: 2 }, moments: [{ t0: 0, t1: 2, what: 'dribbles toward the camera' }, { t0: 3.8, t1: 4.6, what: 'they jump beside the hoop' }], sounds: [] } };
+  const calm = { id: 'c', kind: 'video', dur: 6, desc: { funny: { action: 1 }, moments: [{ t0: 0, t1: 6, what: 'jumps on the spot' }], sounds: [{ label: 'shout', t0: 2.5, t1: 3 }] } };
+  const asleep = { id: 'z', kind: 'video', dur: 6, desc: { funny: { action: 2 }, moments: [{ t0: 0, t1: 6, what: 'falls asleep on the couch' }], sounds: [] } };
+  const byId = new Map([dunk, calm, asleep].map(x => [x.id, x]));
+  const shots = [{ item: 'c', kind: 'video', t0: 0, dur: 2, start: 0, hook: true }, { item: 'c', kind: 'video', t0: 2, dur: 2, start: 2 }, { item: 'd', kind: 'video', t0: 4, dur: 3, start: 2.5 }];
+  const pool = [{ file: 'a.wav', dur: 1.77 }, { file: 'b.wav', dur: 3.347 }], r = riserFor(shots, byId, pool);
+  assert.equal(r.t1, 5.3, 'the riser peaks as the jump starts');
+  assert.ok(r.dur > 1 && r.dur <= r.t1 - 0.2 && Math.abs(r.skip + r.dur - pool.find(p => p.file === r.file).dur) < 1e-6);
+  assert.equal(bigAt(shots[1], calm), null, 'an ordinary action gets no riser, shout or not');
+  assert.equal(bigAt({ ...shots[1], item: 'z' }, asleep), null, 'falling asleep is not a fall');
+  assert.equal(bigAt({ ...shots[2], start: 0, dur: 2 }, dunk), null, 'the jump is not in the shot');
+  assert.equal(riserFor(shots.slice(0, 2), byId, pool), null);
+  assert.equal(riserFor(shots, byId, []), null);
+}
 assert.deepEqual(staged.fx.map(e => [e.name, e.t]), [['boom', 0]]);
+// a clip shorter than its slot plays whole, not cut down to whole beats of the music; something big in it plays in slow motion (2026-12-08:
+// a 1.2 s clip of two people walking onto a field kept 0.67 s, its start, on a 90 bpm bed)
+{
+  const curve = { step: 0.25, motion: [0.05, 0.1, 0.05, 0.03, 0.01], loud: [-30, -30, -30, -30, -30] };
+  const walk = { id: 'w', kind: 'video', dur: 1.165, file: 'w.mov', curve, desc: desc({ kind: 'video', moments: [{ t0: 0, t1: 1.165, what: 'two people walk onto the field' }] }) };
+  const jump = { ...walk, id: 'j', desc: desc({ kind: 'video', funny: { face: 0, action: 2, staged: 0, text: 0, sound: 0 }, moments: [{ t0: 0.2, t1: 1.1, what: 'he jumps at the rim' }] }) };
+  const beat = (item, text = '') => ({ who: '', sfx: [], say: '', text, hold: 2.5, shots: [{ item, start: 0 }] });
+  const shotOf = it => timeline({ title: '', end_card: '', beats: [beat('c01', 'hook'), beat(it.id), beat('c01')] }, [...items, it], [], styles.recap.look, { bpm: 90 }).shots.find(s => s.item === it.id);
+  const a = shotOf(walk), b = shotOf(jump);
+  assert.ok(Math.abs(a.dur - 1.165) < 0.01 && !a.effects?.some(e => e.kind === 'slowmo'), `the whole walk plays (${a.dur})`);
+  assert.ok(b.dur > 1.5 && b.effects?.some(e => e.kind === 'slowmo'), `the jump fills its slot in slow motion (${b.dur})`);
+}
 // timeline: a spoken line is shown one to three words at a time, in its speaker's colour
 const spoken = timeline({ title: '', end_card: '', beats: [{ who: 'a', sfx: [], say: 'one two three four five six seven', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, items, [{ file: 'v.mp3', dur: 2.8, rate: 44100, age: 1 }], styles.roast.look, null, { cast: { a: { color: '#ff0' } } });
 assert.deepEqual(spoken.texts.map(x => [x.text, x.color]), [['one two three', '#ff0'], ['four five', '#ff0'], ['six seven', '#ff0']]);
@@ -691,28 +717,27 @@ assert.ok(existsSync(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a'
 assert.equal(soundFile(engine, 'fight', 'roar', { file: 'crowd-roar.m4a' }), path.join(engine, 'assets', 'sfx', 'fight', 'crowd-roar.m4a'));
 assert.match(soundFile(engine, 'fight', 'bell', { synth: 'sine=f=900', secs: 1 }), /assets[\\/]genres[\\/]fight[\\/]bell-[0-9a-f]{8}\.wav$/);
 {
-  // sound, voice and privacy. Notes with no names analysis for the words the phone heard (null: made from another transcript; or none at
-  // all) never play a capitalised name-like word: it is bleeped out of heard and the clip is quiet over that line.
+  // sound, voice and privacy (2026-12-08): names said in a clip play as said; a strong swear is bleeped out of heard and the clip is quiet
+  // over that word with a bleep as long as it; "damn" plays.
   const { finishNotes } = await import('./lib/score.mjs'), { namedSpans } = await import('./lib/censor.mjs');
-  for (const heard_names of [null, undefined]) {
+  for (const heard_names of [null, ['Sam']]) {
     const it = { id: 'v9', kind: 'video', dur: 6, hasAudio: true, desc: { ...desc({ kind: 'video', heard: [{ t0: 2.3, t1: 3.8, text: 'Sam B., you took my canoe.' }] }), heard_names } };
     finishNotes([it]);
-    assert.ok(!/Sam/.test(it.desc.heard[0].text) && it.desc.heard[0].bleeped, it.desc.heard[0].text);
-    assert.deepEqual(namedSpans({ start: 0, dur: 6 }, it), [[2.2, 3.9]]);
+    assert.ok(/Sam/.test(it.desc.heard[0].text) && !it.desc.heard[0].bleeped, it.desc.heard[0].text);
+    assert.deepEqual(namedSpans({ start: 0, dur: 6 }, it), []);
   }
-  // a name the transcript writes in lowercase is still a name; "Will" is a name, not an everyday word
-  const { bleepHeard, guessNames } = await import('./lib/score.mjs'), lower = { heard: [{ t0: 1, t1: 2.5, text: 'Yo sam, give it back' }], heard_names: ['Sam'] };
-  assert.deepEqual([bleepHeard(lower)[0].text, namedSpans({ start: 0, dur: 6 }, { desc: { heard: bleepHeard(lower) } })], ['Yo [bleep], give it back', [[0.9, 2.6]]]);
-  assert.ok(guessNames([{ text: 'Will, give it back' }]).includes('Will'));
-  // with word times only the name goes quiet, 0.06 s either side (at least 0.15 s), and the bleep is that long; the rest of the line plays
-  const worded = { desc: { heard: bleepHeard(lower) }, words: [[1, 1.2, 'Yo', 0], [1.25, 1.5, 'sam,', 0], [1.6, 1.8, 'give', 0], [1.8, 1.95, 'it', 0], [1.95, 2.4, 'back', 0]] };
+  const { bleepHeard } = await import('./lib/score.mjs'), lower = { heard: [{ t0: 1, t1: 2.5, text: 'Yo shit, give it back' }, { t0: 3, t1: 4, text: 'damn, f**k that' }] };
+  assert.deepEqual(bleepHeard(lower).map(h => h.text), ['Yo [bleep], give it back', 'damn, [bleep] that']);
+  assert.deepEqual(namedSpans({ start: 0, dur: 6 }, { desc: { heard: bleepHeard(lower).slice(0, 1) } }), [[0.9, 2.6]]);
+  // with word times only the swear goes quiet, 0.06 s either side (at least 0.15 s), and the bleep is that long; the rest of the line plays
+  const worded = { desc: { heard: bleepHeard(lower).slice(0, 1) }, words: [[1, 1.2, 'Yo', 0], [1.25, 1.5, 'shit,', 0], [1.6, 1.8, 'give', 0], [1.8, 1.95, 'it', 0], [1.95, 2.4, 'back', 0]] };
   assert.deepEqual(namedSpans({ start: 0, dur: 6 }, worded), [[1.19, 1.56]]);
   assert.deepEqual(namedSpans({ start: 1.3, dur: 2 }, worded), [[0, 0.26]], 'timed from the piece');
   const { heardWords } = await import('./lib/render.mjs');
   assert.deepEqual(heardWords({ desc: { heard: [{ t0: 0, t1: 2, text: 'so [bleep] and [bleep].', bleeped: true }] }, words: [[0, 0.2, 'so', 0], [0.3, 0.5, 'Sam', 0], [0.5, 0.7, 'Quinn', 0], [0.8, 1, 'and', 0], [1.1, 1.4, 'Avery.', 0]] }).map(w => w.w).join(' '), 'so [bleep] [bleep] and [bleep].', 'a name of two words is two bleeped words');
   const { muteNames } = await import('./lib/censor.mjs');
   assert.equal(typeof muteNames, 'function');
-  // the guess only quiets the clip: the narrator's own words stay, and a doubt said aloud still reads as one
+  // the narrator's own words stay, and a doubt said aloud still reads as one
   const { bleepNames } = await import('./lib/cast.mjs'), { threadOf } = await import('./lib/looks.mjs');
   const stale = { id: 'v8', kind: 'video', dur: 6, desc: { ...desc({ kind: 'video', heard: [{ t0: 1, t1: 2, text: 'Ahh! In here, come on.' }, { t0: 3, t1: 4, text: 'Never gonna lift that canoe.' }] }), heard_names: null } };
   finishNotes([stale]);
@@ -1826,7 +1851,7 @@ const ingestCache = (async () => {
   }
   assert.deepEqual(pick(shots, [], { seed: 'a', leaks }), pick(shots, [], { seed: 'a', leaks }));
   assert.equal(pick(shots, [], { seed: 'a', share: 0.5 }).length, 3); // half of the 6 cuts that may have one
-  assert.deepEqual([knobOf('recap')?.share, knobOf('roast')], [0.5, null]);
+  assert.deepEqual([knobOf('recap')?.share, knobOf('roast')?.share, knobOf('oneline')?.share, knobOf('nope')?.share], [0.5, 0.5, 0.5, 0.5], 'every genre has transitions');
   const ocr = [{ s: 'you coming tonight?', b: [0.05, 0.3, 0.5, 0.04] }, { s: 'yeah on my way', b: [0.55, 0.4, 0.4, 0.04] }];
   assert.deepEqual([sentLine('yeah on my way', ocr), sentLine('you coming tonight?', ocr), sentLine('yeah on my way', null)], [true, false, false]);
   // Each look as one shot's chain on 24 frames of test picture (a leak needs the licensed clips: only when they are here).

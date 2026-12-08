@@ -3,7 +3,7 @@
 //   pace(tl, look)                  the finished timeline (T1 to T10), and how long every text was up against how long it needed.
 // timeline() in render.mjs builds each beat to these rules and repairs what it can (talk share, length) by laying the reel out again;
 // pace() reports what is left. Nothing is fixed silently.
-import { readTime, glanceable, reads, shown, saysOf, moveOf, exitOf, FPS, SHOT_MIN, STILL_MIN, PRE_PAYOFF, POST_PAYOFF } from './text.mjs';
+import { readTime, glanceable, reads, shown, saysOf, moveOf, exitOf, FPS, SHOT_MIN, STILL_MIN, FLASH_MIN, PRE_PAYOFF, POST_PAYOFF } from './text.mjs';
 import { chatNeed, quotes } from './dress.mjs';
 
 export const REEL = { min: 12, max: 40 }; // seconds a finished reel may run; narrated genres usually land between 18 and 30
@@ -102,7 +102,7 @@ export function pace(tl, look = {}) {
   }
   // T3 a shot too short to take in: 1.6 s under a line or text, 1.2 s for anything (a music-led reel's plain photos may flash by)
   for (const s of tl.shots) {
-    const talked = lines.some(l => l.t0 < s.t0 + s.dur - 0.1 && l.t1 > s.t0 + 0.1), min = talked ? SHOT_MIN : tl.musicLed && s.kind === 'photo' ? 0.4 : STILL_MIN;
+    const talked = lines.some(l => l.t0 < s.t0 + s.dur - 0.1 && l.t1 > s.t0 + 0.1), min = talked ? SHOT_MIN : tl.musicLed && s.kind === 'photo' ? FLASH_MIN : STILL_MIN;
     if (s.dur < min - 0.02 && !s.short) out.push(`the shot at ${s.t0.toFixed(1)} s is ${s.dur.toFixed(2)} s; it needs ${min} s to be taken in`);
   }
   // T4 more than one text being read at once that is not glanceable, or more than three at all, while one of them needs reading. Text the

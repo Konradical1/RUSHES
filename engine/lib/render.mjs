@@ -8,7 +8,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { mkdir, rename, unlink, rm, writeFile } from 'node:fs/promises';
 import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
-import { captionSprite, faceSprite, layerSprite, exitOf, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP, readTime, reads, glanceable, soundTime, SHOT_MIN, STILL_MIN, DWELL, PRE_PAYOFF, POST_PAYOFF, TALK_MAX } from './text.mjs';
+import { captionSprite, faceSprite, layerSprite, exitOf, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP, readTime, reads, glanceable, soundTime, SHOT_MIN, STILL_MIN, FLASH_MIN, DWELL, PRE_PAYOFF, POST_PAYOFF, TALK_MAX } from './text.mjs';
 import { plainCard, chatCard, chatThread, chatLines, chatNeed, quotes, capFlashes, crowded } from './dress.mjs';
 import { pad, blurRects } from './ingest.mjs';
 import { REEL, GAP_MAX } from './pace.mjs';
@@ -236,10 +236,16 @@ function place(shots, byId, unit) {
       placed.add(u[0]);
       continue;
     }
+    // A stretch shorter than the shot: whole beats of it, unless that drops over a fifth of a second of a short clip (2026-12-08: a 1.2 s
+    // clip kept 0.67 s, its start, on a 90 bpm bed); a lone shot of something big (bigAt) plays it in slow motion, up to half speed, to fill
+    // up to whole beats of the slot, so the action is seen.
     const shorten = ([x, y]) => {
-      const fit = Math.min(len, snapDown(y - x));
+      const have = y - x, slow = u.length === 1 && !u[0].hook && have >= 0.5 && bigAt({ ...u[0], start: x, dur: have }, it);
+      let fit = Math.min(len, snapDown(slow ? Math.min(len, 2 * have) : have));
+      if (fit < have - 0.2 && fit < len) fit = Math.min(len, have);
       if (fit < 0.3 || len - fit >= u.at(-1).dur - 0.3) return null;
       if (fit < len - 1e-6) { give(shots, u.at(-1), len - fit, { used, byId, placed, out }); if (u.length === 1) u[0].short = true; len = fit; }
+      if (slow && fit > have + 0.05) { (u[0].effects ??= []).push({ kind: 'slowmo', at: +(2 * have - fit).toFixed(3) }); u[0].slowed = true; }
       return x;
     };
     // In the writer's region; else shorter there, when most of the shot still fits; else anywhere in the clip; else as much as is left.
@@ -252,7 +258,10 @@ function place(shots, byId, unit) {
     // a tease with no seconds of its own before the payoff run: it plays the run's opening, and ends before the payoff's own seconds
     if (a == null && wind) a = shorten([shots[run].start, last.start]);
     if (a == null) a = shorten(longestFree(mine, 0, end));
-    if (a == null) a = u[0].start; // nothing free at all: it shows what it showed
+    // nothing free at all: it shows seconds another shot shows, but never more of them than the clip has (2026-12-08: a 3 s hook on a
+    // 1.2 s clip a later beat had taken whole held its last frame for 1.8 s)
+    if (a == null && len > end + 1e-6) a = shorten([0, end]);
+    if (a == null) a = Math.max(0, Math.min(u[0].start, end - len));
     shift(u, a - u[0].start);
     mine.push(span(u));
     u.forEach(s => placed.add(s));
@@ -353,7 +362,31 @@ function ownBeats(plan, vo, byId) {
 }
 
 // One pass over the beats at one gap between lines: every time on the reel.
-function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = false, riser = true, more = 0 } = {}) {
+// A RISER only into something big that happens on screen (2026-12-08, Konrad: "only if something crazy happens, a video of Landen dunking
+// the basketball, an actual occurrence"): at most one a reel, in any genre, its peak on the second it happens. A clip shot is big when the
+// notes score its action 3 (a fail, a stunt, a crash), or 2 with a jump, a fall, a dunk... or a shout or a cheer starting in its seconds.
+// riser: the sounds to pick from ([{ file, dur, vol }], RISERS in lib/sounds.mjs), [] or false for none. The reel's item ids pick which one,
+// so reels take turns. The sound is cut from its start when there is less room before the peak than it lasts (never under a second).
+const BIG = /\b(jumps?|jumping|leaps?|leaping|dunks?|dunking|flips?|backflips?|falls?(?! asleep)|falling|crash(es|ing)?|tackles?|dives?|diving|slams?|catch(es)?|wipes? out|knocks? over|launch(es)?)\b/i;
+const LOUD = /shout|yell|scream|cheer|applause|battle cry/;
+export function bigAt(s, it) {
+  const act = it?.desc?.funny?.action ?? 0;
+  if (s.kind !== 'video' || act < 2) return null;
+  const a = s.start, b = s.start + s.dur, inside = x => x.t1 > a + 0.3 && x.t0 < b - 0.2;
+  const hit = [...(it.desc.moments ?? []).filter(m => inside(m) && (act >= 3 || BIG.test(m.what))).map(m => ({ t0: m.t0, loud: false })),
+    ...(it.desc.sounds ?? []).filter(x => LOUD.test(x.label) && x.t0 >= a && x.t0 < b - 0.2).map(x => ({ t0: x.t0, loud: true }))].sort((p, q) => p.t0 - q.t0)[0];
+  return hit ? { t: +(s.t0 + Math.max(0, hit.t0 - a)).toFixed(3), score: act * 10 + (hit.loud ? 2 : 0) + (s.payoff ? 1 : 0) } : null;
+}
+export function riserFor(shots, byId, pool) {
+  if (!pool?.length) return null;
+  const best = shots.filter(s => !s.hook).map(s => bigAt(s, byId.get(s.item))).filter(x => x && x.t >= 1.2).sort((p, q) => q.score - p.score || q.t - p.t)[0];
+  if (!best) return null;
+  const pick = pool[[...shots.map(s => s.item ?? '').join('')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7) % pool.length];
+  const dur = +Math.min(pick.dur, best.t - 0.2).toFixed(3);
+  return { t1: best.t, dur, skip: +(pick.dur - dur).toFixed(3), file: pick.file, vol: pick.vol ?? 1 };
+}
+
+function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = false, riser = [], more = 0 } = {}) {
   const want = []; // the plan's shot effects, at their time on the reel
   const unit = bed?.bpm ? 60 / bed.bpm : 0;
   const snap = (s, min) => (unit ? Math.max(Math.ceil(min / unit - 1e-6) * unit, Math.round(s / unit) * unit) : Math.max(min, s));
@@ -378,14 +411,14 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
     const card = beat.card?.kind ? beat.card : null; // a drawn card instead of footage
     const first = card ? null : byId.get(beat.shots[0].item);
     const chat = first?.desc?.said_in_chat?.length ? chatLines(first.desc.said_in_chat, beat.say) : null; // alone in its beat (ownBeats)
-    const quick = musicLed && !beat.text && !card && first.kind !== 'video'; // a plain photo with no words may flash by
+    const quick = musicLed && !beat.text && !card && first.kind !== 'video' && first.origin !== 'screenshot'; // a plain photo with no words may flash by
     const montage = montageOf(beat, v);
     // The same chat as the beat before carries on in its shot (below): it was read there, so this line does not wait for it again.
     const again = chat && first.kind !== 'video' && !payoff && shots.at(-1)?.item === first.id && !shots.at(-1).hook;
     // Lines argued over one picture share its shot, so a one-word reply can be as short as it is spoken.
     const shared = !card && [prev, next].some(o => o && o.shots[0]?.item === beat.shots[0].item);
     // The least a picture needs: 1.6 s under a line or text, 1.2 s for a silent photo (pacing.md 4.4).
-    const each = card ? 0 : quick ? 0.4 : !montage && (v || beat.text || first.kind === 'video') ? SHOT_MIN : STILL_MIN;
+    const each = card ? 0 : quick ? FLASH_MIN : !montage && (v || beat.text || first.kind === 'video') ? SHOT_MIN : STILL_MIN;
     // What this beat shows to be read, and whether the voice waits for it: it does for a chat, and for a card or a required label that
     // is too long to glance at, when the line says something else. Text the line reads out needs only the line (and DWELL after it); a
     // card it reads still stays up its own reading time from the cut (least).
@@ -527,8 +560,7 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
     talk.push(...said.map(x => ({ ...x, gain: s.quote ? 0.12 : 0.3 })));
   }
   for (const s of shots) if (tune(s) && !s.said && !(s === last && n > 1) && !silentHook(s)) s.vol = Math.min(s.vol ?? look.clipVol, 0.1);
-  // A riser: one bar of rising noise that ends exactly on the cut into the payoff.
-  const rise = look.riser && riser && n > 2 && payoffAt - shots[0].dur >= 1 ? { t1: payoffAt, dur: Math.min(Math.max(unit * 4 || 1.6, 1), 2, payoffAt - shots[0].dur) } : null;
+  const rise = riserFor(shots, byId, riser);
   // Overload: on top of the written cues, an effect roughly every second, cycling through everything the style owns.
   const pool = Object.entries(sfx);
   if (overload && pool.length) for (let x = 0.6, k = 0; x < t - 0.6; x += 1.1, k++) { const [name, e] = pool[(k * 7 + 3) % pool.length]; fx.push({ ...e, name, t: x, vol: (e.vol ?? 1) * 0.28 }); } // quiet enough that the voice stays on top
@@ -861,10 +893,8 @@ function soundOf(tl, look, bed, add, graph, audio, lift) {
     ducked.push('[bed]');
   }
   if (tl.riser) {
-    const B = sec(tl.riser.dur);
-    const a = add('-f', 'lavfi', '-t', B, '-i', 'anoisesrc=c=pink:r=48000:a=0.8');
-    const b = add('-f', 'lavfi', '-t', B, '-i', 'aevalsrc=0.3*sin(2*PI*(150*t+500*t*t)):s=48000');
-    graph.push(`[${a}:a]highpass=f=300[rn];[rn][${b}:a]amix=inputs=2:normalize=0,volume=eval=frame:volume='pow(t/${B},2)',afade=t=out:st=${sec(tl.riser.dur - 0.01)}:d=0.01,volume=${look.riserVol ?? 0.55},aformat=channel_layouts=stereo,adelay=${Math.round((tl.riser.t1 - tl.riser.dur) * 1000)}:all=1[riser]`);
+    const k = add('-i', tl.riser.file);
+    graph.push(`[${k}:a]atrim=start=${sec(tl.riser.skip)},asetpts=PTS-STARTPTS,afade=t=in:d=${tl.riser.skip > 0 ? 0.25 : 0.02},aresample=48000,volume=${((tl.riser.vol ?? 1) * (look.fxVol ?? 1)).toFixed(3)},aformat=channel_layouts=stereo,adelay=${Math.round((tl.riser.t1 - tl.riser.dur) * 1000)}:all=1[riser]`);
     audio.push('[riser]');
   }
   (tl.fx ?? []).forEach((e, i) => {

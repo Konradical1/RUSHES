@@ -240,7 +240,7 @@ Every spoken line is brought to the same level before mixing (lifted by up to 16
 | Setting | Meaning |
 |---|---|
 | `--style <id>` | which genre in `lib/genres/` (default `recap`) |
-| `--caps pill`, `--no-riser` | dark text on a white plate instead of outlined captions; leave out the rising sound before the payoff |
+| `--caps pill`, `--no-riser` | dark text on a white plate instead of outlined captions; leave out the riser (one a reel at most, only into something big on screen: lib/render.mjs riserFor) |
 | `--music file`, `--bpm n`, `--music none` | cut to your own song instead of the style's track, or use no music |
 | `--bed file`, `--bed Stack` | one track or stem stack from `beds.json` instead of the roll's pick (see Music) |
 | `--arrange plain\|drums-late\|build\|drop-in` | how a stem bed comes in, instead of the roll's pick (see Stem beds) |

@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Alert, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -74,6 +74,8 @@ export default function StyleScreen() {
   const pos = useSharedValue(0); // the wheel's scroll, in lines
   const [at, setAt] = useState(0); // the centred line: 0 is surprise me
   const [reviewing, setReviewing] = useState(false);
+  // Off on every visit: sharing is chosen for one make at a time (the worker deletes the uploads once the reel is made).
+  const [share, setShare] = useState(false);
   const gone = useRef(false);
   const asking = useRef(false);
   const left = useRef(false);
@@ -104,7 +106,7 @@ export default function StyleScreen() {
   const go = () => {
     if (gone.current || left.current) return; // one make per visit, however fast the button is pressed again
     gone.current = true;
-    makeReel(kind, picked?.id ?? 'auto'); // not awaited: the making screen follows the job from here
+    makeReel(kind, picked?.id ?? 'auto', share); // not awaited: the making screen follows the job from here
     success();
     router.replace('/making');
   };
@@ -164,6 +166,16 @@ export default function StyleScreen() {
           {area && <Wheel genres={genres} pos={pos} height={area.height} at={at} onCentre={setAt} />}
         </View>
         </Animated.View>
+        <Animated.View style={[s.share, settle]}>
+          <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.grow}>share these clips to help make RUSHES better</Text>
+          <Switch
+            value={share}
+            onValueChange={setShare}
+            trackColor={{ true: videoChrome.accent }}
+            accessibilityLabel="Share these clips to help make RUSHES better"
+            accessibilityHint="Keeps this day's photos and videos to improve RUSHES, until you stop sharing"
+          />
+        </Animated.View>
         <Animated.View style={[s.foot, { paddingBottom: foot }, grow]}>
           <Button
             title={picked ? `Go with ${picked.name}` : 'Surprise me'}
@@ -204,5 +216,7 @@ const s = StyleSheet.create({
   underline: { textDecorationLine: 'underline' },
   title: { marginTop: space.m, paddingHorizontal: space.side },
   wheel: { flex: 1, marginTop: space.xs },
+  share: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.side, paddingTop: space.m },
+  grow: { flex: 1 },
   foot: { paddingHorizontal: space.side, paddingTop: space.l },
 });

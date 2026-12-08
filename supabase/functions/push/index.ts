@@ -74,7 +74,9 @@ Deno.serve(async (req) => {
     const route = new URL(req.url).pathname.split('/').pop();
 
     if (route === 'job') {
-      if (token !== SERVICE_KEY) return json({ error: 'not_allowed' }, 403);
+      // The service role, whichever form of its key the caller holds: only it can read push_tokens.
+      const probe = createClient(env('SUPABASE_URL'), token, { auth: { persistSession: false } });
+      if ((await probe.from('push_tokens').select('token').limit(1)).error) return json({ error: 'not_allowed' }, 403);
       const { data: job, error } = await admin.from('jobs').select('user_id, status, reel_id, kind').eq('id', body.job).maybeSingle();
       if (error) throw error;
       if (!job) return json({ error: 'not_found' }, 404);

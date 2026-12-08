@@ -47,14 +47,17 @@ function App({ fontsReady }: { fontsReady: boolean }) {
     if (inApp) scheduleWeek().catch(() => {});
   }, [inApp]);
 
-  // A tapped "your reel is ready." opens that reel, once the store has it (the app may have been away the whole make);
-  // a comment opens that reel's comments, a friend request the Friends tab, each after a reload so it is there.
+  // A tapped notification opens its page: "your reel is ready." that reel, once the store has it (the app may have been
+  // away the whole make); a comment that reel's comments, a friend request the Friends tab, each after a reload so it is
+  // there; a nudge or the daily "film what you're doing" the camera. "your day is ready." and a failed make stay on Home.
   // In onboarding the first reel's page shows it instead (onboarding.tsx).
   const tapped = Notifications.useLastNotificationResponse();
   useEffect(() => {
     const { type, reelId } = pushData(tapped?.notification);
+    const toCamera = type === 'nudge' || type === 'film';
     const open =
-      type === 'reel' && reelId ? () => router.push({ pathname: '/reel/[id]', params: { id: reelId, sound: '1' } })
+      toCamera ? () => router.navigate('/camera')
+      : type === 'reel' && reelId ? () => router.push({ pathname: '/reel/[id]', params: { id: reelId, sound: '1' } })
       : type === 'comment' && reelId ? () => router.push({ pathname: '/comments/[reelId]', params: { reelId } })
       : type === 'request' ? () => router.navigate('/friends')
       : null;
@@ -62,7 +65,9 @@ function App({ fontsReady }: { fontsReady: boolean }) {
     // Opened once, not again on the next render or launch. In onboarding the reel's page shows it; left here, it would
     // open again on Home right after Done.
     Notifications.clearLastNotificationResponse();
-    if (inApp) refresh().finally(open);
+    if (!inApp) return;
+    if (toCamera) open();
+    else refresh().finally(open);
   }, [tapped, inApp, ready]);
 
   const onDark = { ...statusBar('light'), contentStyle: { backgroundColor: videoChrome.bg } };

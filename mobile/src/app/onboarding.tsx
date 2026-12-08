@@ -14,14 +14,14 @@ import { Glow, Grain } from '@/components/film';
 import { Channels } from '@/components/onboarding/Channels';
 import { Buzz, Credit, Opening, Rating, Stage } from '@/components/onboarding/Pictures';
 import { FirstReel } from '@/components/onboarding/FirstReel';
-import { Making, Roll, Wall } from '@/components/onboarding/Roll';
+import { Making, Picks, Roll, Wall } from '@/components/onboarding/Roll';
 import { Avatar, BigWords, Button, Press, Text, type Mascot } from '@/components/ui';
 import { previews } from '@/data/previews';
 import { CONSENT, useReels, useStore } from '@/data/store';
 import type { Job, Style } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { askNotifications } from '@/lib/notify';
-import { DAY_ITEMS, isoDate, isUnder13, usernameProblem } from '@/lib/rules';
+import { DAY_ITEMS, isoDate, isUnder13, MAX_ITEMS, usernameProblem } from '@/lib/rules';
 import { configured } from '@/lib/supabase';
 import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, fonts, motion, radius, space, statusBar, useTheme } from '@/theme';
 
@@ -187,11 +187,8 @@ export default function Onboarding() {
     setMe({ likedStyles: next });
   };
 
-  // The make waits for the consent to be saved: create_job refuses a job without it.
-  const agree = async () => {
-    if (!(await setMe({ aiConsentAt: new Date().toISOString() }))) return;
-    if (canRead && roll.weekCount) store.makeReel('first');
-  };
+  // Saved, the page turns to the picks (roll.first, once the week is looked at) to review before "Make my reel".
+  const agree = () => setMe({ aiConsentAt: new Date().toISOString() });
 
   const allowNotifications = async () => {
     await askNotifications().catch(() => false);
@@ -281,7 +278,7 @@ export default function Onboarding() {
         const line =
           roll.access === 'undetermined' ? 'your reel is made from the photos and videos already on your phone. you see them before anything is sent.'
           : !canRead ? "rushes can't make reels without your photos. you can let it see them in Settings."
-          : n ? `${n === 1 ? '1 photo or video' : `${n} photos and videos`} this week. let's use them.`
+          : n ? `${n === 1 ? '1 photo or video' : `${n} photos and videos`} this week. soon you pick which go in your reel.`
           : 'no photos or videos from this week yet. take some, and make your first reel from Home.';
         return (
           <>
@@ -333,9 +330,16 @@ export default function Onboarding() {
               />
             );
           case 'ready':
-            return (
+            return roll.first ? (
               <>
-                <Words words={['your first', 'reel.']} line="made from your last 7 days. it takes a few minutes." />
+                <Words words={['these go in.']} line={`the best ${roll.first.length} of your week. tap one to leave it out, + to add more.`} />
+                <Stage>
+                  {() => <Picks items={roll.first!} onLeaveOut={roll.leaveOutOfFirst} onAdd={roll.addToFirst} canAdd={roll.first!.length < MAX_ITEMS} />}
+                </Stage>
+              </>
+            ) : (
+              <>
+                <Words words={['picking your', 'best.']} line="looking through your week for the moments worth watching." mascot="hop" />
                 <Stage>{(w, h) => <Roll w={w} h={h} photos="allowed" />}</Stage>
               </>
             );
@@ -462,8 +466,7 @@ export default function Onboarding() {
           case 'ready':
             return (
               <>
-                <WeekPick count={roll.weekCount} />
-                <Button title="Make my reel" onPress={() => store.makeReel('first')} />
+                <Button title="Make my reel" disabled={!roll.first?.length} onPress={() => store.makeReel('first')} />
                 <Button variant="quiet" title="Skip for now" onPress={() => go(7)} />
               </>
             );
@@ -640,13 +643,12 @@ const s = StyleSheet.create({
   strong: { fontWeight: '600' },
 });
 
-/** Above the tap that makes the first reel ("I agree" for most people, "Make my reel" otherwise): the make picks the best
- *  of the week on the phone (make.ts judge, rules.ts pickBest). */
+/** Above "I agree": what comes next, the best of the week (store roll.first) to review before the make. */
 function WeekPick({ count }: { count: number }) {
   if (!count) return null;
   return (
     <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={1.3}>
-      {count > DAY_ITEMS ? `we'll pick the best ${DAY_ITEMS} of the ${count} from your week.` : `all ${count} from your week go in.`}
+      {count > DAY_ITEMS ? `next we pick the best ${DAY_ITEMS} of the ${count} from your week, and you can swap any.` : `next you see all ${count} from your week, and can add more.`}
     </Text>
   );
 }

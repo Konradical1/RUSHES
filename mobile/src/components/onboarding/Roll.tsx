@@ -1,16 +1,19 @@
-// The camera-roll pictures of onboarding: Roll (page 7, and page 5 with photos off), Wall (page 5) and Making (page 7
-// while the first reel is made). Photos are read here, shown here and kept nowhere.
+// The camera-roll pictures of onboarding: Roll (page 7, and page 5 with photos off), Wall (page 5), Picks (page 7: the
+// first reel's picks to review) and Making (page 7 while the first reel is made). Photos are read here, shown here and
+// kept nowhere.
 import { AssetField, Query } from 'expo-media-library';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { SymbolView } from 'expo-symbols';
 import Animated, {
-  Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
+  Easing, FadeIn, FadeOut, LinearTransition, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 
 import { Caps, Poster, Shade } from '@/components/film';
-import { shutter } from '@/lib/feedback';
-import { motion, space, useTheme, videoChrome } from '@/theme';
+import type { RollItem } from '@/data/types';
+import { shutter, tap } from '@/lib/feedback';
+import { motion, radius, space, useTheme, videoChrome } from '@/theme';
 import { CLIPS, landing } from './Pictures';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -169,6 +172,62 @@ export function Wall({ w, h, allowed }: Box & { allowed: boolean }) {
   );
 }
 
+// ---------- page 7: the picks, to review ----------
+
+const PICKS_GAP = 8;
+const PICKS_COLS = 3; // big enough to tell one moment from another; the rest scrolls
+
+/**
+ * The first reel's picks, three across, oldest first: a tap on one leaves it out (the store puts the next best in its
+ * place), the + tile opens iOS's photo picker. Scrolls when there are more than fit.
+ */
+export function Picks({ items, onLeaveOut, onAdd, canAdd }: { items: RollItem[]; onLeaveOut: (id: string) => void; onAdd: () => void; canAdd: boolean }) {
+  const { colors } = useTheme();
+  // The screen's width, not the stage's: the stage is measured while the page cuts in, smaller than it ends up.
+  const { width } = useWindowDimensions();
+  const tw = Math.floor((width - space.side * 2 - PICKS_GAP * (PICKS_COLS - 1)) / PICKS_COLS);
+  const tile = { width: tw, aspectRatio: 3 / 4 }; // Poster's own 9:16 would win over a height
+  return (
+    <ScrollView contentContainerStyle={s.picks} showsVerticalScrollIndicator={false}>
+      {items.map((item) => (
+        <Animated.View key={item.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
+          <Pressable
+            onPress={() => {
+              tap();
+              onLeaveOut(item.id);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`${item.kind === 'video' ? 'Video' : 'Photo'} from ${new Date(item.at).toLocaleDateString(undefined, { weekday: 'long' })}`}
+            accessibilityHint="Leaves it out of your reel"
+          >
+            <Poster source={item.id} style={tile} />
+            <View style={[s.out, { backgroundColor: 'rgba(20,17,15,0.7)' }]}>
+              <SymbolView name="xmark" size={12} weight="bold" tintColor="#F6EFE4" />
+            </View>
+            {item.kind === 'video' && (
+              <View style={s.video}>
+                <SymbolView name="play.fill" size={11} tintColor="#F6EFE4" />
+              </View>
+            )}
+          </Pressable>
+        </Animated.View>
+      ))}
+      {canAdd && (
+        <Animated.View layout={LinearTransition}>
+          <Pressable
+            onPress={onAdd}
+            accessibilityRole="button"
+            accessibilityLabel="Add photos or videos"
+            style={[tile, s.plus, { borderColor: colors.accent }]}
+          >
+            <SymbolView name="plus" size={26} weight="semibold" tintColor={colors.accent} />
+          </Pressable>
+        </Animated.View>
+      )}
+    </ScrollView>
+  );
+}
+
 // ---------- page 7: photos fly into the dot ----------
 
 // Where each photo waits beside the dot, in points from the centre of a 390 x 480 room, and its tilt (Making.dc.html).
@@ -246,6 +305,10 @@ export function Making({ w, h }: Box) {
 const s = StyleSheet.create({
   fill: { flex: 1 },
   slot: { position: 'absolute' },
+  picks: { flexDirection: 'row', flexWrap: 'wrap', gap: PICKS_GAP, paddingHorizontal: space.side, paddingTop: space.m, paddingBottom: space.xl },
+  out: { position: 'absolute', top: 8, right: 8, width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  video: { position: 'absolute', left: 9, bottom: 8 },
+  plus: { borderWidth: 2, borderStyle: 'dashed', borderRadius: radius.poster, alignItems: 'center', justifyContent: 'center' },
   seed: { position: 'absolute', shadowOpacity: 0.5, shadowRadius: 22, shadowOffset: { width: 0, height: 0 } },
   top: { position: 'absolute', left: 0, right: 0, top: space.l, alignItems: 'center' },
   bottom: { position: 'absolute', left: space.m, right: space.m, bottom: space.l, gap: space.s },

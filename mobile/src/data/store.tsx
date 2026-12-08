@@ -49,7 +49,7 @@
  *   addFromRoll()            iOS's photo picker, any day: the picks join today's reel (and clips) whatever day they were
  *                            taken; resolves to how many were added (0 when cancelled or none could be read)
  *   job                      the reel being made (Job in types.ts), or null; stays after it ends until the next make
- *   makeReel(kind, genre?, keep?)   keep: share the clips (set_keep); 'first' uses the best 12 of the last 7 days (make.ts judge, rules.ts pickBest), 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
+ *   makeReel(kind, genre?, keep?)   keep: share the clips (set_keep); 'first' uses the best 12 of the last 7 days (make.ts judge and understand, rules.ts pickBest), 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
  *   devMake(run)             dev tools: a pretend make on timers, no network ('normal', 'instant', 'slow', 'fail'); false while a real one runs
  *   postReel(id)             shows your reel to your friends
  *   toggleLike(reelId)       likes or unlikes
@@ -72,7 +72,7 @@ import { addListener } from 'expo-media-library';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
-import { forget, judge, make, poll, sendDay } from '@/lib/make';
+import { forget, judge, make, poll, sendDay, understand } from '@/lib/make';
 import { scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
@@ -86,7 +86,7 @@ const KEY = 'rushes.me.v2';
 export const COMMENT_MAX = 300;
 /** What saying yes to AI consent agrees to: onboarding page 7, and Home for anyone who skipped it there. */
 export const CONSENT =
-  'to make your reel, your photos and videos go to our server and to the AI services that write and voice it: Anthropic, ElevenLabs and Fish Audio. your clips are deleted once the reel is made.';
+  "to make your reel, small previews of this week's photos go to Anthropic to find your best moments, and the ones picked go to our server and to the AI services that write and voice it: Anthropic, ElevenLabs and Fish Audio. your clips are deleted once the reel is made.";
 const REEL_DAYS = 14;
 const URL_MAX_AGE = 50 * 60_000; // presigned links last an hour; ask again ten minutes early
 const AGE_PAGE = 1; // onboarding page 2, "how old are you": where a signed-out phone starts again
@@ -551,10 +551,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [canRead]);
 
   // In onboarding, the week is judged on the phone (make.ts judge) as soon as it is read, so the first reel's pick of
-  // the best of it does not wait at the tap. Only what is new is judged again.
+  // the best of it does not wait at the tap; once you said yes to AI consent the server looks at it too (understand).
+  // Only what is new is judged again.
   useEffect(() => {
-    if (!local.onboarded && week.length) judge(week);
-  }, [local.onboarded, week]);
+    if (local.onboarded || !week.length) return;
+    judge(week);
+    if (local.aiConsentAt) understand(week);
+  }, [local.onboarded, local.aiConsentAt, week]);
 
   // Friends see "filming today" from your day's count.
   const startOfToday = new Date().setHours(0, 0, 0, 0);

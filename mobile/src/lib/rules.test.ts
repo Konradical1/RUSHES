@@ -126,3 +126,15 @@ test('pickBest: the best of the week, no screenshots or utility shots, bursts th
   assert.deepEqual(pickBest(many, new Map(), 12), pickItems(many, 12));
   assert.deepEqual(pickBest([], new Map(), 12), []);
 });
+
+test('pickBest: the server\'s interest beats a sharper dull shot and leaves out its junk; scene labels stand in without it', () => {
+  const it = (id: string, h: number) => ({ id, kind: 'photo' as const, at: new Date(2026, 11, 1, h, 0).getTime(), duration: null });
+  const week = [it('wall', 9), it('party', 12), it('meme', 15)];
+  // The wall is sharper, but the party is what happened; the meme is junk however it scores.
+  const rated = new Map([['wall', { aesthetic: 0.5, interest: 1 }], ['party', { aesthetic: 0, interest: 9 }], ['meme', { aesthetic: 0.9, interest: 8, junk: true }]]);
+  assert.deepEqual(pickBest(week, rated, 1).map((i) => i.id), ['party']);
+  assert.deepEqual(pickBest(week, rated, 3).map((i) => i.id), ['wall', 'party']);
+  // No interest (no consent, offline): a lively label edges out a dull one of the same score.
+  const labelled = new Map([['wall', { aesthetic: 0.2, labels: ['furniture'] }], ['party', { aesthetic: 0.1, labels: ['people', 'celebration'] }]]);
+  assert.deepEqual(pickBest(week.slice(0, 2), labelled, 1).map((i) => i.id), ['party']);
+});

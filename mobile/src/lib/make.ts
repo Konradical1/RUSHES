@@ -10,7 +10,7 @@ import { AppState } from 'react-native';
 
 import Photos, { type Score } from '../../modules/photos';
 import type { Job, RollItem } from '@/data/types';
-import { DAY_ITEMS, LONG_CLIP_KBPS, LONG_CLIP_S, LONG_CLIP_SIZE, pickBest, pickItems, PIPELINE_UPLOADS, PREPARE_DAY, PREPARE_EARLY, QUICK_FIRST, withoutJunk } from './rules';
+import { DAY_ITEMS, LONG_CLIP_KBPS, LONG_CLIP_S, LONG_CLIP_SIZE, pickBest, pickItems, PIPELINE_UPLOADS, PREPARE_DAY, PREPARE_EARLY, QUICK_FIRST, withoutJunk, type Judged } from './rules';
 import {
   clientKey, dayPlan, entry, fromInbox, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, repick, why, type Ledger, type ReportItem,
 } from './sending';
@@ -258,11 +258,14 @@ export function noteNow() {
   if (PREPARE_DAY) supabase.rpc('inbox_note_now').then(() => {}, () => {});
 }
 
-// The first reel's judge: what the Photos module made of each roll item (`score`, on the phone, nothing sent), by id.
-// Kept for as long as the app runs; a new item is judged when it is first seen.
-const scores = new Map<string, Score>();
+// The first reel's judges, by id: what the Photos module made of each roll item (`score`, on the phone, nothing sent),
+// and once you said yes to AI consent what the server's look added (`understand`: interest, junk). Kept for as long as
+// the app runs; a new item is judged when it is first seen.
+const scores = new Map<string, Score & Judged>();
 let judging: Promise<void> = Promise.resolve();
-const JUDGE_WAIT_MS = 10_000; // a first reel waits this long at most for judging still under way, then picks with what it has
+// A first reel waits this long at most for judging still under way, then picks with what it has. The look starts at
+// the consent tap, right before the make: a week of 150 is a few seconds of previews and 8 Haiku calls side by side.
+const JUDGE_WAIT_MS = 20_000;
 
 /** Judges the items not judged yet, one call after another. The store calls it as soon as the week is read in onboarding. */
 export function judge(items: RollItem[]): Promise<void> {
@@ -270,6 +273,46 @@ export function judge(items: RollItem[]): Promise<void> {
     const ids = items.map((i) => i.id).filter((id) => !scores.has(id));
     if (!ids.length || !Photos.score) return; // an older build: the first reel picks as before
     for (const s of await Photos.score(ids)) scores.set(s.id, s);
+  }).catch(() => {});
+  return judging;
+}
+
+// The server's look (supabase/functions/judge): Claude Haiku rates a small preview of each item for how much it would
+// make the reel worth watching. ponytail: a week of more than LOOK_MAX sends an even spread of it (pickItems); the rest
+// is picked by the phone's judge alone. Rank by that first if heavy weeks show dull picks.
+const LOOK_MAX = 150;
+const LOOK_BATCH = 20; // previews per call (the function takes 25)
+const LOOK_PX = 384; // about 150 tokens a preview
+const looked = new Set<string>(); // rated, or being rated
+
+/**
+ * Has the server look at the items not looked at yet, after the phone's judge (so its junk is never sent). Only for
+ * someone who said yes to AI consent: the store calls it then, and a first reel waits for it as for `judge`. A call
+ * that fails leaves its items to the phone's judge, and to the next look.
+ */
+export function understand(items: RollItem[]): Promise<void> {
+  judging = judging.then(async () => {
+    if (!Photos.previews) return;
+    const todo = pickItems(withoutJunk(items, scores).filter((i) => !looked.has(i.id)), LOOK_MAX);
+    todo.forEach((i) => looked.add(i.id));
+    const batches = Array.from({ length: Math.ceil(todo.length / LOOK_BATCH) }, (_, n) => todo.slice(n * LOOK_BATCH, (n + 1) * LOOK_BATCH));
+    await Promise.all(batches.map(async (batch) => {
+      try {
+        const jpeg = new Map((await Photos.previews!(batch.map((i) => i.id), LOOK_PX)).map((p) => [p.id, p.jpeg]));
+        const sent = batch.filter((i) => jpeg.has(i.id));
+        if (!sent.length) return;
+        const got = await call<{ items: ({ interest: number; junk: boolean } | null)[] }>('judge', {
+          items: sent.map((i) => ({ jpeg: jpeg.get(i.id), kind: i.kind, seconds: (i.duration ?? 0) / 1000 })),
+        });
+        sent.forEach((i, n) => {
+          const r = got.items[n];
+          if (r) scores.set(i.id, { ...scores.get(i.id)!, ...r });
+        });
+      } catch (e) {
+        batch.forEach((i) => looked.delete(i.id));
+        if (__DEV__) console.warn('judge', e);
+      }
+    }));
   }).catch(() => {});
   return judging;
 }
@@ -408,7 +451,8 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     const max = kind === 'first' ? DAY_ITEMS : items.length;
     if (kind === 'first') {
       let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([judge(items), new Promise((go) => (timer = setTimeout(go, JUDGE_WAIT_MS)))]);
+      judge(items);
+      await Promise.race([understand(items), new Promise((go) => (timer = setTimeout(go, JUDGE_WAIT_MS)))]);
       clearTimeout(timer);
     }
     let pool = kind === 'first' ? withoutJunk(items, scores) : items;

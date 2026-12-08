@@ -105,8 +105,15 @@ export function pickItems<T extends { kind: 'photo' | 'video'; at: number }>(ite
   return [...videos, ...photos].sort((a, b) => a.at - b.at);
 }
 
-/** What the phone's judge says of an item (modules/photos `score`): only what pickBest reads. */
-export type Judged = { aesthetic?: number | null; utility?: boolean | null; faces?: number | null; favorite?: boolean; screen?: boolean };
+/**
+ * What the judges say of an item, as far as pickBest reads it: the phone's (modules/photos `score`: aesthetic, utility,
+ * faces, favorite, screen, labels) and, once you said yes to AI consent, the server's look (supabase/functions/judge,
+ * make.ts understand: interest 0-10, junk).
+ */
+export type Judged = {
+  aesthetic?: number | null; utility?: boolean | null; faces?: number | null; favorite?: boolean; screen?: boolean;
+  labels?: string[]; interest?: number | null; junk?: boolean | null;
+};
 
 // pickBest's weights, on the scale of Vision's aesthetic score (-1 to 1).
 const UNSCORED = -0.25; // no thumbnail on the phone: likely only in iCloud, so slow to get and may not come at all
@@ -117,16 +124,34 @@ const OTHER_CLIP = 0.1; // ...this (a blip, or a long one that is a big upload)
 const NEAR_MS = 3 * 60_000; // taken this close to one already picked: a burst or a near copy...
 const NEAR = 0.5; // ...costs this, for each one so close
 const OVER_DAY = 0.4; // each item past a day's even share costs this more, so one busy day can't take the whole reel
+const INTEREST = 0.8; // the server's interest, 10 adds this and 0 takes it away: what happens in a picture beats how sharp it is
+const LABEL = 0.15; // with no interest, a lively scene label adds this and a dull one takes it away (Vision's identifiers)
+const LIVELY = new Set([
+  'people', 'crowd', 'concert', 'dancing', 'celebration', 'wedding', 'sport', 'games', 'animal', 'dog', 'cat', 'baby', 'child',
+  'fireworks', 'amusement_park', 'beach', 'sunset_sunrise', 'mountain', 'snow', 'ocean', 'lake', 'hiking', 'camping',
+  'skateboard', 'surfboard', 'bicycle', 'musical_instrument', 'cake', 'night_sky',
+]);
+const DULL = new Set(['document', 'receipt', 'screenshot', 'whiteboard', 'computer', 'furniture', 'table']);
 
-/** `items` without screenshots, screen recordings and utility shots (receipts, documents), unless that leaves nothing. */
+/** What the judges' words add to an item's worth: the server's interest when it has one, else its scene labels. */
+export function understood(s: Judged | undefined): number {
+  if (s?.interest != null) return (INTEREST * (s.interest - 5)) / 5;
+  const labels = s?.labels ?? [];
+  return labels.some((l) => LIVELY.has(l)) ? LABEL : labels.some((l) => DULL.has(l)) ? -LABEL : 0;
+}
+
+/**
+ * `items` without screenshots, screen recordings, utility shots (receipts, documents) and what the server called junk
+ * (memes, notes...), unless that leaves nothing.
+ */
 export function withoutJunk<T extends { id: string; screen?: boolean }>(items: T[], scores: ReadonlyMap<string, Judged>): T[] {
-  const kept = items.filter((i) => !(i.screen || scores.get(i.id)?.screen || scores.get(i.id)?.utility));
+  const kept = items.filter((i) => !(i.screen || scores.get(i.id)?.screen || scores.get(i.id)?.utility || scores.get(i.id)?.junk));
   return kept.length ? kept : items;
 }
 
 /**
- * The first reel's pick: the `max` best of the week by the phone's judge, kept oldest first, withoutJunk. Each item is
- * worth its aesthetic score plus FAVORITE, FACES and CLIP; picked greedily, an item loses NEAR for each picked one
+ * The first reel's pick: the `max` best of the week by the judges, kept oldest first, withoutJunk. Each item is worth
+ * its aesthetic score plus FAVORITE, FACES, CLIP and what it is `understood` to show; picked greedily, an item loses NEAR for each picked one
  * within NEAR_MS of it and OVER_DAY for each one its day already has past an even share. With no scores at all: pickItems.
  */
 export function pickBest<T extends { id: string; kind: 'photo' | 'video'; at: number; duration: number | null; screen?: boolean }>(
@@ -138,7 +163,7 @@ export function pickBest<T extends { id: string; kind: 'photo' | 'video'; at: nu
     const s = scores.get(i.id);
     const seconds = (i.duration ?? 0) / 1000;
     const clip = i.kind !== 'video' ? 0 : seconds >= 3 && seconds <= 60 ? CLIP : OTHER_CLIP;
-    return [i, (s?.aesthetic ?? UNSCORED) + (s?.favorite ? FAVORITE : 0) + ((s?.faces ?? 0) > 0 ? FACES : 0) + clip];
+    return [i, (s?.aesthetic ?? UNSCORED) + (s?.favorite ? FAVORITE : 0) + ((s?.faces ?? 0) > 0 ? FACES : 0) + clip + understood(s)];
   }));
   const day = new Map(pool.map((i) => [i, isoDate(new Date(i.at))]));
   const share = Math.ceil(max / new Set(day.values()).size);

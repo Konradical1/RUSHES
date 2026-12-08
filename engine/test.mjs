@@ -1761,6 +1761,37 @@ const ingestCache = (async () => {
   assert.deepEqual([energy(talky(112, 12)), +energy(talky(6, 1)).toFixed(2), energy({ kind: 'photo', desc: {} })], [2.5, 0.3, 0]);
 }
 
+{ // 2026-12-07: transitions only at cuts between beats (never into the payoff, never one clip's own cuts), the reel's rules on every seed,
+  // and every look runs in ffmpeg on the shot's own frames without changing their count; a chat line is sent when its OCR sits on the right
+  const { pick, edges, knobOf, KINDS } = await import('./lib/transitions.mjs'), { sentLine } = await import('./lib/sounds.mjs');
+  const shot = (b, item, t0, dur, more = {}) => ({ b, item, t0, dur, ...more });
+  const shots = [shot(0, 'c1', 0, 2), shot(1, 'c2', 2, 2), shot(1, 'c3', 4, 2), shot(2, 'c3', 6, 2), shot(3, 'c4', 8, 2), shot(4, null, 10, 2), shot(5, 'c5', 12, 2), shot(6, 'c6', 14, 2), shot(7, 'c7', 16, 2), shot(8, 'c8', 18, 4, { payoff: true })];
+  const leaks = ['leak-02', 'leak-14', 'leak-20', 'leak-45'].map(id => ({ id, file: `${id}.mp4`, dur: 1, peak: 0.4, audio: true }));
+  for (let k = 0; k < 200; k++) {
+    const p = pick(shots, [], { seed: `roll${k}`, share: 1, leaks });
+    assert.ok(p.every(x => ![2, 3, 9].includes(x.i)), 'not inside a beat, not within one clip, not into the payoff');
+    assert.ok(p.every((x, j) => !j || (x.kind !== p[j - 1].kind && !(KINDS[x.kind].bright && KINDS[p[j - 1].kind].bright))), 'no kind twice in a row, no two bright ones together');
+    assert.ok(p.filter(x => KINDS[x.kind].optical).length <= 1 && p.filter(x => x.leak).length <= 2 && new Set(p.filter(x => x.leak).map(x => x.leak.id)).size === p.filter(x => x.leak).length);
+  }
+  assert.deepEqual(pick(shots, [], { seed: 'a', leaks }), pick(shots, [], { seed: 'a', leaks }));
+  assert.equal(pick(shots, [], { seed: 'a', share: 0.5 }).length, 3); // half of the 6 cuts that may have one
+  assert.deepEqual([knobOf('recap')?.share, knobOf('roast')], [0.5, null]);
+  const ocr = [{ s: 'you coming tonight?', b: [0.05, 0.3, 0.5, 0.04] }, { s: 'yeah on my way', b: [0.55, 0.4, 0.4, 0.04] }];
+  assert.deepEqual([sentLine('yeah on my way', ocr), sentLine('you coming tonight?', ocr), sentLine('yeah on my way', null)], [true, false, false]);
+  // Each look as one shot's chain on 24 frames of test picture (a leak needs the licensed clips: only when they are here).
+  const leakFile = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets', 'leaks-local', 'leak-02.mp4');
+  const kinds = Object.keys(KINDS).filter(k => k !== 'leak' || existsSync(leakFile));
+  await Promise.all(kinds.map(async kind => {
+    const s = { t0: 0, dur: 0.8, edges: [{ side: 'in', kind, n: 4, dir: 'up', leak: { file: leakFile }, from: 0.4 }, { side: 'out', kind, n: 4, dir: 'left', leak: { file: leakFile }, from: 0.27 }] };
+    const inputs = ['-f', 'lavfi', '-i', 'testsrc2=s=1080x1920:r=30:d=0.8'];
+    const add = (...a) => { inputs.push(...a); return inputs.filter(x => x === '-i').length - 1; };
+    const graph = `[0:v]format=yuv420p${edges(s, 0, add)},setsar=1,format=yuv420p[v]`;
+    const { stdout } = await import('node:child_process').then(c => new Promise((res, rej) => c.execFile('ffmpeg', ['-v', 'error', ...inputs, '-filter_complex', graph, '-map', '[v]', '-f', 'framemd5', '-'], (e, so) => (e ? rej(e) : res({ stdout: so })))));
+    assert.equal(stdout.split('\n').filter(l => /^0,/.test(l)).length, 24, `${kind} keeps the shot's frames`);
+  }));
+  assert.equal(edges({ t0: 0, dur: 1 }, 0, () => 0), '');
+}
+
 await ingestCache;
 console.log('ok');
 process.exit(0);

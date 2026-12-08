@@ -6,6 +6,8 @@ cache
 .DS_Store
 **/assets/sfx-local
 **/assets/characters-local
+# licensed light leaks (lib/transitions.mjs skips them when missing)
+**/assets/leaks-local
 # a genre's sounds are made by ffmpeg from the recipe in its genre file on first use
 **/assets/genres/**/*.wav
 # the cast list's face model (engine/tools/get-face-model.sh), downloaded, never committed

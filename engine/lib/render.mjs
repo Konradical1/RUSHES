@@ -12,6 +12,7 @@ import { captionSprite, faceSprite, layerSprite, exitOf, clearOf, groupWords, sh
 import { plainCard, chatCard, chatThread, chatLines, chatNeed, quotes, capFlashes, crowded } from './dress.mjs';
 import { pad, blurRects } from './ingest.mjs';
 import { REEL, GAP_MAX } from './pace.mjs';
+import { edges } from './transitions.mjs'; // a transition's sides, drawn on the end of each shot's chain (pictureGraph)
 
 export const W = 1080, H = 1920, FPS = 30;
 const VOICE_DB = -22, REEL_LUFS = -14; // each spoken line's average level, and the finished reel's loudness
@@ -723,18 +724,18 @@ export function pictureGraph(tl, look, { layers, pics, cards, tints }, { a = 0, 
       const k = add('-i', s.comp); // read once; zoompan turns the one picture into `frames` frames
       const zm = +Math.min(0.16, look.zoom * Math.max(1, s.dur / 2.5)).toFixed(4); // a longer hold travels further, so it never feels frozen
       const z = i % 2 ? `${(1 + zm).toFixed(4)}-${zm}*on/${frames}` : `1+${zm}*on/${frames}`; // alternate push in / pull out
-      graph.push(`[${k}:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${W}x${H}:fps=${FPS}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS},trim=end_frame=${frames},setpts=PTS-STARTPTS` : ''}${finish(s, look)},setsar=1,format=yuv420p${tag}[v${i}]`);
+      graph.push(`[${k}:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${W}x${H}:fps=${FPS}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS},trim=end_frame=${frames},setpts=PTS-STARTPTS` : ''}${finish(s, look)}${edges(s, i, add)},setsar=1,format=yuv420p${tag}[v${i}]`);
     } else if (s.kind === 'card') {
       const still = p => add('-loop', '1', '-framerate', String(FPS), '-t', sec(s.dur + 0.5), '-i', p), u = s.under;
       // the ground: a clip at half speed or slower, so a short piece still fills the card; a photo as it is
       const ground = u && `[${u.kind === 'video' ? `${add(...inputOf(u))}:v]${headOf(u)}setpts=${Math.max(2, s.dur / Math.max(0.1, u.len)).toFixed(3)}*PTS,fps=${FPS},tpad=stop_mode=clone:stop=-1,` : `${still(u.piece)}:v]`}trim=end_frame=${frames},setpts=PTS-STARTPTS,${BLUR}`;
       const drawn = s.comp && `[${still(s.comp)}:v]scale=out_color_matrix=bt709:out_range=tv,format=${ground ? 'yuva420p' : 'yuv420p'}`;
-      graph.push(`${ground && drawn ? `${ground}[u${i}];${drawn}[c${i}];[u${i}][c${i}]overlay=0:0` : ground || drawn}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS}` : ''},trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p${tag}[v${i}]`);
+      graph.push(`${ground && drawn ? `${ground}[u${i}];${drawn}[c${i}];[u${i}][c${i}]overlay=0:0` : ground || drawn}${warp ? `,setpts='(${warp.expr})/TB',fps=${FPS}` : ''},trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)}${edges(s, i, add)},setsar=1,format=yuv420p${tag}[v${i}]`);
     } else {
       const k = add(...shotIn(s));
       graph.push(layout(`[${k}:v]${pin && foreign(s) ? to709(s) : headOf(s)}fps=${FPS},`, i, s.w, s.h, W, H));
       // tpad holds the last frame for the few frames a clip can still be short of its slot
-      graph.push(`[lay${i}]${warp ? `setpts='(${warp.expr})/TB',fps=${FPS},` : ''}tpad=stop_mode=clone:stop=-1,trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)},setsar=1,format=yuv420p${tag}[v${i}]`);
+      graph.push(`[lay${i}]${warp ? `setpts='(${warp.expr})/TB',fps=${FPS},` : ''}tpad=stop_mode=clone:stop=-1,trim=end_frame=${frames},setpts=PTS-STARTPTS${finish(s, look)}${edges(s, i, add)},setsar=1,format=yuv420p${tag}[v${i}]`);
       if (sound && hears(s, look)) {
         graph.push(clipSound(s, i, k, look, i === tl.shots.length - 1));
         audio.push(`[ca${i}]`);

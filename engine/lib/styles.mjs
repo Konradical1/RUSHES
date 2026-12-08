@@ -65,7 +65,7 @@ THE PLAN
   - say: the spoken line, or "". text: on-screen text, or "".
   - hold: seconds on screen when say is "" (2 otherwise).
   - shots: each {item, start}: 0 for a photo, and for a clip the t0 of the moment the line is about (a few seconds play from there). The payoff starts on the wind-up, never on a moment that only shows the result.
-Place labels such as "place A" only say which items share a location: never put them in a line.`;
+Place labels such as "place A" only say which items share a location: never put them in a line. A distance in a place label is from where the roll starts: say it in miles, as miles out or from where the day started, never from another item's thing and never in km.`;
 
 // The shared looks and pill, for anything that imported them from here (genre files import them from looks.mjs).
 export * from './looks.mjs';

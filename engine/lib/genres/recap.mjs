@@ -11,10 +11,11 @@ Music, the clips' own sound and a few captions. No voice: say is always "" and w
 
 ${CAPTION_VOICE}
 
-- The hook beat always has text: three to seven words built from real facts (a time, a count, a place, the thing itself) that make the viewer want the outcome. hold 1.5.
+- Use most of the roll: every item marked must_use, and the rest wherever they fit, so a full roll runs 25 to 40 seconds. A clip gets 1.5 to 3 seconds of its best moment, and a long, lively one may come back later for another moment; stills go by in quick wordless runs (hold 0.5 to 0.8 each). Skip only near copies, codes and tickets.
+- Items in one group play back to back as one run. Two takes of one action: the try in one beat and how it ends in the next, from different moments, or only the better take.
+- The hook beat always has text: three to seven words about what someone is going for that make the viewer want the outcome, never what the shot shows. hold 1.5.
 - The payoff beat has NO text. The music stops for it and the clip plays with its own sound. hold 4.
-- The beat before the payoff may carry a short set-up line: the one fact the payoff turns on.
-- A day or an hour goes in one caption at most; the others say the odd detail or nothing.
+- The beat before the payoff may carry a short set-up line, or nothing.
 - end_card is "".`,
   subs: one('cut', 'Hook on the wind-up, time order with uneven holds and a fast run of stills, payoff last with no words.'),
   target: k.target, beats: k.beats,

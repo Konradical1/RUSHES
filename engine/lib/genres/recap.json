@@ -2,8 +2,8 @@
   "bed": "recap",
   "target": {
     "thin": 9,
-    "short": 13,
-    "full": 20
+    "short": 16,
+    "full": 32
   },
   "beats": {
     "thin": [
@@ -12,11 +12,11 @@
     ],
     "short": [
       5,
-      7
+      9
     ],
     "full": [
-      8,
-      11
+      9,
+      16
     ]
   },
   "captions": "some"

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
-import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, stageAt, run, handleJob, serve, factsOf, skippedFrom, sleep, ownSwitches, inboxPass } from './lib.mjs';
+import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, stageAt, run, handleJob, serve, factsOf, skippedFrom, sleep, ownSwitches, inboxPass, keepSweep } from './lib.mjs';
 
 const REPORT = {
   out: '/Users/someone/engine/out/x-quandale-arrest.mp4', style: 'quandale', sub: 'arrest', title: ' Quandale Arrest ', seconds: 14.48, usd: 0.45307,
@@ -88,9 +88,9 @@ function fakeDb(tables = {}, status = 'queued', { failStage, slowStage = [] } = 
       get: (_, k) => k === 'then'
         ? (res, rej) => {
           calls.push(q);
-          if (table === 'jobs' && q.ops.some(([op, v]) => op === 'update' && v?.stage === failStage)) return Promise.reject(new Error('down')).then(res, rej);
+          if (table === 'jobs' && failStage && q.ops.some(([op, v]) => op === 'update' && v?.stage === failStage)) return Promise.reject(new Error('down')).then(res, rej);
           if (table === 'jobs' && q.ops.some(([op, v]) => op === 'update' && v?.stage === slowStage[0])) return sleep(slowStage[1]).then(() => ({ data: null, error: null })).then(res, rej);
-          const data = table === 'jobs' ? [{ status }] : tables[table] ?? [];
+          const data = table === 'jobs' ? tables.jobs ?? [{ status }] : tables[table] ?? []; // tables.jobs: rows with keep or kept_at
           return Promise.resolve({ data: q.ops.some(([op]) => op === 'maybeSingle') ? data[0] ?? null : data, error: null }).then(res, rej);
         }
         : (...a) => { q.ops.push([k, ...a]); return chain; },
@@ -102,7 +102,7 @@ function fakeDb(tables = {}, status = 'queued', { failStage, slowStage = [] } = 
 
 // bucket: objects by key, for the inbox tests (head answers their size, or null); any other key reads as 'raw'.
 function fakeS3(bucket = new Map()) {
-  const log = { get: [], put: [], del: [], head: [] };
+  const log = { get: [], put: [], del: [], head: [], list: [] };
   const s3 = {
     get: async (key, file, bytes) => { // as worker.mjs: false for an object of another size than asked
       log.get.push(key);
@@ -112,6 +112,7 @@ function fakeS3(bucket = new Map()) {
     put: async (key, file, type) => { log.put.push([key, type]); await stat(file); }, // recorded as it starts: the reel and the poster go up together
     del: async key => { log.del.push(key); bucket.delete(key); },
     head: async key => { log.head.push(key); return bucket.get(key)?.length ?? null; },
+    list: async prefix => { log.list.push(prefix); return [...bucket.keys()].filter(k => k.startsWith(prefix)); },
   };
   return { s3, log };
 }
@@ -814,4 +815,77 @@ test('worker.mjs copies only the worker\'s own switches from .env, so an engine 
   const read = [...(await readFile(new URL('./lib.mjs', import.meta.url), 'utf8')).matchAll(/speed\('(RUSHES_\w+)'/g)].map(m => m[1]);
   assert.ok(read.length >= 4);
   for (const k of read) assert.deepEqual(ownSwitches({ [k]: '1' }), { [k]: '1' }, `${k} is a worker switch`);
+});
+
+// SHARED CLIPS (jobs.keep). An inbox item rides along: its copy was placed in media/ like the others.
+const KEEP_JOB = { ...JOB, genre: 'recap', items: [...JOB.items, { n: 2, ext: 'heic', kind: 'photo', taken_at: '2026-12-01T15:00:00.000Z', bytes: 3, inbox: ID('5') }] };
+const keepWrites = db => db.calls.filter(c => c.table === 'jobs' && c.ops.some(([op, v]) => op === 'update' && 'kept_at' in v));
+
+test('a job whose tester shares its clips (keep, read again once the reel is made) puts every item, then items.json, in keep/, then kept_at; off, nothing', async t => {
+  for (const keep of [true, false]) {
+    const engine = await tmpEngine(t), db = fakeDb({ genres: [{ id: 'recap' }], jobs: [{ status: 'queued', keep }] });
+    const { s3, log } = fakeS3(), sent = {};
+    const put = s3.put;
+    s3.put = async (key, file, type) => { sent[key] = await readFile(file, 'utf8'); return put(key, file, type); };
+    const res = await handleJob(KEEP_JOB, { db, s3, run: fakeRun(engine).run, engine });
+    assert.equal(res.ok, true);
+    const pre = `keep/u1/${JOB.id}/`, keptPuts = log.put.filter(([k]) => k.startsWith('keep/'));
+    if (!keep) {
+      assert.deepEqual([keptPuts, keepWrites(db), res.kept], [[], [], undefined]);
+      continue;
+    }
+    assert.equal(res.kept, true);
+    assert.deepEqual(keptPuts.slice(0, 3).map(([k]) => k).sort(), [`${pre}00.jpg`, `${pre}01.mov`, `${pre}02.heic`]);
+    assert.deepEqual(keptPuts[3], [`${pre}items.json`, 'application/json']); // last: there means whole
+    assert.equal(sent[`${pre}01.mov`], 'raw'); // the worker's own copy, not a second download
+    assert.deepEqual(JSON.parse(sent[`${pre}items.json`]), {
+      job: JOB.id, day: '2026-12-01', kind: 'daily', genre: 'recap',
+      items: KEEP_JOB.items.map(it => ({ n: it.n, name: `0${it.n}.${it.ext}`, kind: it.kind, ext: it.ext, taken_at: it.taken_at, bytes: it.bytes })),
+    });
+    // keep is read after finish_job, so a switch the app set after the claim counts; kept_at once everything is up.
+    const at = c => db.calls.indexOf(c);
+    const read = db.calls.find(c => c.table === 'jobs' && c.ops.some(([op, v]) => op === 'select' && v === 'keep'));
+    assert.ok(at(db.calls.find(c => c.rpc === 'finish_job')) < at(read));
+    assert.equal(keepWrites(db).length, 1);
+    assert.ok(Math.abs(Date.parse(keepWrites(db)[0].ops[0][1].kept_at) - Date.now()) < 60_000);
+    assert.deepEqual(log.del.toSorted(), [`raw/u1/${JOB.id}/00.jpg`, `raw/u1/${JOB.id}/01.mov`]); // the raw uploads go as before; inbox_trash takes the inbox's
+    await gone(path.join(engine, 'worker', 'jobs', JOB.id));
+  }
+});
+
+test('a keep that fails is logged and deletes what went up; the reel is still made and no kept_at is written', async t => {
+  const engine = await tmpEngine(t), db = fakeDb({ genres: [{ id: 'recap' }], jobs: [{ status: 'queued', keep: true }] });
+  const { s3, log } = fakeS3();
+  const put = s3.put;
+  s3.put = async (key, file, type) => { if (key.endsWith('01.mov') && key.startsWith('keep/')) { await sleep(20); throw new Error('storage answered 500'); } return put(key, file, type); };
+  const res = await handleJob(KEEP_JOB, { db, s3, run: fakeRun(engine).run, engine });
+  assert.deepEqual([res.ok, res.kept], [true, undefined]);
+  assert.equal(db.calls.find(c => c.rpc === 'finish_job').args.ok, true);
+  assert.deepEqual(keepWrites(db), []);
+  const pre = `keep/u1/${JOB.id}/`;
+  assert.deepEqual(log.del.filter(k => k.startsWith('keep/')).sort(), [`${pre}00.jpg`, `${pre}01.mov`, `${pre}02.heic`]); // each one started, failed or not
+  assert.equal(log.put.some(([k]) => k === `${pre}items.json`), false);
+  assert.equal(log.del.filter(k => k.startsWith('raw/')).length, 2);
+});
+
+test('keepSweep deletes the keep/ objects of a job no longer shared, then its kept_at, and nothing of any other job', async () => {
+  const bucket = new Map([`keep/${U}/${JOB.id}/00.jpg`, `keep/${U}/${JOB.id}/items.json`, `keep/${U}/${JOB2}/00.jpg`, `keep/${U}/${JOB.id}-x/00.jpg`].map(k => [k, 'x']));
+  const db = fakeDb({ jobs: [{ id: JOB.id, user_id: U }, { id: 'not-a-uuid', user_id: U }, { id: JOB2, user_id: '' }] });
+  const { s3, log } = fakeS3(bucket);
+  await keepSweep({ db, s3 });
+  const ask = db.calls.find(c => c.ops.some(([op]) => op === 'select'));
+  assert.deepEqual(ask.ops.slice(0, 3), [['select', 'id, user_id'], ['eq', 'keep', false], ['not', 'kept_at', 'is', null]]);
+  assert.deepEqual(log.list, [`keep/${U}/${JOB.id}/`]); // the rows that do not name one job are left alone
+  assert.deepEqual([...bucket.keys()], [`keep/${U}/${JOB2}/00.jpg`, `keep/${U}/${JOB.id}-x/00.jpg`]);
+  assert.deepEqual(keepWrites(db).map(c => c.ops), [[['update', { kept_at: null }], ['eq', 'id', JOB.id]]]);
+});
+
+test('serve sweeps shared clips at the start and every minute, on or off with the inbox', async t => {
+  withEnv(t, { RUSHES_INBOX: '0' });
+  const db = fakeDb({ jobs: [{ id: JOB.id, user_id: U }] }), bucket = new Map([[`keep/${U}/${JOB.id}/00.jpg`, 'x']]), ac = new AbortController();
+  db.rpc = async (name, args) => { db.calls.push({ rpc: name, args }); return { data: null, error: null }; };
+  setTimeout(() => ac.abort(), 100);
+  await serve({ db, s3: fakeS3(bucket).s3, engine: path.join(os.tmpdir(), 'rushes-no-engine'), worker: 'w', jobs: 1, signal: ac.signal, log: () => {} });
+  assert.equal(bucket.size, 0);
+  assert.equal(keepWrites(db).length, 1);
 });

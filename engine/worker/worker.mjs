@@ -60,6 +60,13 @@ const s3 = {
   })),
   del: async key => { const res = await aws.fetch(url(key), { method: 'DELETE' }); if (!res.ok && res.status !== 404) ok(res); },
   head: async key => { const res = await aws.fetch(url(key), { method: 'HEAD' }); if (res.status === 404) return null; return Number(ok(res).headers.get('content-length')); }, // the size, or null when it is not there
+  // The keys under a prefix (ListObjectsV2). Our keys are uuids, digits, dots and slashes, so there is nothing to unescape.
+  // ponytail: one page, up to 1,000 keys; keepSweep lists one job's keep/ folder, at most 100 clips and items.json. Follow
+  // NextContinuationToken (as supabase/functions/_shared/s3.ts does) if it ever lists more.
+  list: async prefix => {
+    const res = ok(await aws.fetch(`${env.S3_ENDPOINT.replace(/\/+$/, '')}/${env.S3_BUCKET}?list-type=2&prefix=${encodeURIComponent(prefix)}`));
+    return [...(await res.text()).matchAll(/<Key>([^<]+)<\/Key>/g)].map(m => m[1]);
+  },
 };
 
 // Leftovers of a crash: job folders older than a day hold someone's clips and are never needed again.

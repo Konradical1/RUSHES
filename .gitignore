@@ -18,5 +18,4 @@ engine/assets/models
 # local only
 docs/video-transcripts-local/
 /.claude/
-**/assets/leaks-local
 **/assets/music-local

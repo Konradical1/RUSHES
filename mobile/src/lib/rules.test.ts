@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { isoDate, isUnder13, pickItems, pickReel, reelFrom, reelGenre, shiftDay, usernameProblem } from './rules.ts';
+import { isoDate, isUnder13, pickBest, pickItems, pickReel, reelFrom, reelGenre, shiftDay, usernameProblem } from './rules.ts';
 
 test('under 13 until the 13th birthday, then not', () => {
   const born = new Date(2013, 5, 15);
@@ -83,4 +83,46 @@ test('reelGenre: surprise and a style no longer offered become auto; the saved o
   assert.equal(reelGenre('nature', ['nature', 'noir']), 'nature');
   assert.equal(reelGenre('gone', ['nature']), 'auto');
   assert.equal(reelGenre('nature', []), 'nature');
+});
+
+test('pickBest: the best of the week, no screenshots or utility shots, bursts thinned, days spread, oldest first', () => {
+  type It = { id: string; kind: 'photo' | 'video'; at: number; duration: number | null; screen?: boolean };
+  const it = (id: string, d: number, h: number, m: number, more: Partial<It> = {}): It =>
+    ({ id, kind: 'photo', at: new Date(2026, 11, d, h, m).getTime(), duration: null, ...more });
+  const judged = (list: [string, number, object?][]) => new Map(list.map(([id, aesthetic, more]) => [id, { aesthetic, ...more }]));
+
+  // Utility shots and screenshots are left out, unless there is nothing else.
+  const week = [it('receipt', 1, 9, 0), it('shot', 1, 10, 0, { screen: true }), it('a', 1, 11, 0), it('b', 1, 12, 0)];
+  const scores = judged([['receipt', 0.9, { utility: true }], ['shot', 0.9], ['a', 0], ['b', -0.5]]);
+  assert.deepEqual(pickBest(week, scores, 12).map((i) => i.id), ['a', 'b']);
+  assert.deepEqual(pickBest(week.slice(0, 2), scores, 12).map((i) => i.id), ['receipt', 'shot']); // nothing else
+  assert.deepEqual(pickBest(week, judged([['a', 0], ['b', 0], ['shot', 0, { screen: true }]]), 12).map((i) => i.id), ['receipt', 'a', 'b']);
+
+  // A burst of ten good ones a few seconds apart gives one, then the next best moments later in the day.
+  const burst = Array.from({ length: 10 }, (_, n) => it(`burst${n}`, 2, 9, 0, { at: new Date(2026, 11, 2, 9, 0, n).getTime() }));
+  const later = [it('noon', 2, 12, 0), it('evening', 2, 19, 0)];
+  const got = pickBest([...burst, ...later], judged([...burst.map((b): [string, number] => [b.id, 0.6]), ['noon', 0.3], ['evening', 0.2]]), 3);
+  assert.deepEqual(got.map((i) => i.id), ['burst0', 'noon', 'evening']);
+
+  // One busy day can't take the reel: four days, 12 to pick, the busy day's are a bit better and get about a share.
+  const busy = Array.from({ length: 30 }, (_, n) => it(`busy${n}`, 3, 8, n * 10));
+  const quiet = [4, 5, 6].flatMap((d) => Array.from({ length: 4 }, (_, n) => it(`q${d}-${n}`, d, 8, n * 10)));
+  const spread = pickBest([...busy, ...quiet], judged([...busy.map((b): [string, number] => [b.id, 0.5]), ...quiet.map((q): [string, number] => [q.id, 0.3])]), 12);
+  const perDay = (d: number) => spread.filter((i) => new Date(i.at).getDate() === d).length;
+  assert.equal(spread.length, 12);
+  assert.ok(perDay(3) <= 5, `the busy day took ${perDay(3)}`);
+  assert.ok([4, 5, 6].every((d) => perDay(d) >= 2), 'every quiet day is in it');
+  assert.deepEqual(spread.map((i) => i.at), [...spread.map((i) => i.at)].sort((a, b) => a - b), 'oldest first');
+
+  // A favorite wins a tie, and a clip of a usable length beats an equal photo.
+  const tie = [it('plain', 4, 9, 0), it('fav', 4, 12, 0), it('photo', 4, 15, 0), it('clip', 4, 18, 0, { kind: 'video', duration: 8000 })];
+  const tieScores = judged([['plain', 0.4], ['fav', 0.4, { favorite: true }], ['photo', 0.4], ['clip', 0.4]]);
+  assert.deepEqual(pickBest(tie, tieScores, 1).map((i) => i.id), ['fav']);
+  assert.deepEqual(pickBest(tie.filter((i) => i.id !== 'fav'), tieScores, 1).map((i) => i.id), ['clip']);
+
+  // max is kept to; with no scores at all it is pickItems, item for item.
+  const many = Array.from({ length: 40 }, (_, n) => it(`m${n}`, 5, 8, n * 7, n % 6 ? {} : { kind: 'video', duration: 5000 }));
+  assert.equal(pickBest(many, judged(many.map((m): [string, number] => [m.id, 0])), 12).length, 12);
+  assert.deepEqual(pickBest(many, new Map(), 12), pickItems(many, 12));
+  assert.deepEqual(pickBest([], new Map(), 12), []);
 });

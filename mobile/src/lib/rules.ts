@@ -105,7 +105,63 @@ export function pickItems<T extends { kind: 'photo' | 'video'; at: number }>(ite
   return [...videos, ...photos].sort((a, b) => a.at - b.at);
 }
 
-const dayOf = (day: string, plus: number) => {
+/** What the phone's judge says of an item (modules/photos `score`): only what pickBest reads. */
+export type Judged = { aesthetic?: number | null; utility?: boolean | null; faces?: number | null; favorite?: boolean; screen?: boolean };
+
+// pickBest's weights, on the scale of Vision's aesthetic score (-1 to 1).
+const UNSCORED = -0.25; // no thumbnail on the phone: likely only in iCloud, so slow to get and may not come at all
+const FAVORITE = 0.5; // you hearted it: beats a better-scored one that you did not
+const FACES = 0.2; // someone in it
+const CLIP = 0.3; // a clip of 3 to 60 s moves, which a reel wants; a shorter or longer one gets...
+const OTHER_CLIP = 0.1; // ...this (a blip, or a long one that is a big upload)
+const NEAR_MS = 3 * 60_000; // taken this close to one already picked: a burst or a near copy...
+const NEAR = 0.5; // ...costs this, for each one so close
+const OVER_DAY = 0.4; // each item past a day's even share costs this more, so one busy day can't take the whole reel
+
+/** `items` without screenshots, screen recordings and utility shots (receipts, documents), unless that leaves nothing. */
+export function withoutJunk<T extends { id: string; screen?: boolean }>(items: T[], scores: ReadonlyMap<string, Judged>): T[] {
+  const kept = items.filter((i) => !(i.screen || scores.get(i.id)?.screen || scores.get(i.id)?.utility));
+  return kept.length ? kept : items;
+}
+
+/**
+ * The first reel's pick: the `max` best of the week by the phone's judge, kept oldest first, withoutJunk. Each item is
+ * worth its aesthetic score plus FAVORITE, FACES and CLIP; picked greedily, an item loses NEAR for each picked one
+ * within NEAR_MS of it and OVER_DAY for each one its day already has past an even share. With no scores at all: pickItems.
+ */
+export function pickBest<T extends { id: string; kind: 'photo' | 'video'; at: number; duration: number | null; screen?: boolean }>(
+  items: T[], scores: ReadonlyMap<string, Judged>, max: number,
+): T[] {
+  if (!items.some((i) => scores.has(i.id))) return pickItems(items, max);
+  const pool = withoutJunk(items, scores);
+  const worth = new Map(pool.map((i) => {
+    const s = scores.get(i.id);
+    const seconds = (i.duration ?? 0) / 1000;
+    const clip = i.kind !== 'video' ? 0 : seconds >= 3 && seconds <= 60 ? CLIP : OTHER_CLIP;
+    return [i, (s?.aesthetic ?? UNSCORED) + (s?.favorite ? FAVORITE : 0) + ((s?.faces ?? 0) > 0 ? FACES : 0) + clip];
+  }));
+  const day = new Map(pool.map((i) => [i, isoDate(new Date(i.at))]));
+  const share = Math.ceil(max / new Set(day.values()).size);
+  const perDay = new Map<string, number>();
+  const picked: T[] = [];
+  // ponytail: O(max^2 x items), a few hundred thousand steps for a week of a few hundred; fine up to thousands.
+  while (picked.length < Math.min(max, pool.length)) {
+    let best = pool[0];
+    let top = -Infinity;
+    for (const i of pool) {
+      if (picked.includes(i)) continue;
+      const near = picked.filter((p) => Math.abs(p.at - i.at) < NEAR_MS).length;
+      const over = Math.max(0, (perDay.get(day.get(i)!) ?? 0) + 1 - share);
+      const v = worth.get(i)! - NEAR * near - OVER_DAY * over;
+      if (v > top) [best, top] = [i, v];
+    }
+    picked.push(best);
+    perDay.set(day.get(best)!, (perDay.get(day.get(best)!) ?? 0) + 1);
+  }
+  return picked.sort((a, b) => a.at - b.at);
+}
+
+const dayOf =(day: string, plus: number) => {
   const [y, m, d] = day.split('-').map(Number);
   return new Date(y, m - 1, d + plus);
 };

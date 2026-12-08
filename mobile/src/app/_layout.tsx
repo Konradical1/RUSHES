@@ -47,14 +47,17 @@ function App({ fontsReady }: { fontsReady: boolean }) {
     if (inApp) scheduleWeek().catch(() => {});
   }, [inApp]);
 
-  // A tapped "your reel is ready." opens that reel, once the store has it (the app may have been away the whole make).
-  // In onboarding the first reel's page shows it instead (onboarding.tsx).
+  // A tapped notification opens its page: "your reel is ready." that reel, once the store has it (the app may have been
+  // away the whole make); a nudge or the daily "film what you're doing" the camera. "your day is ready." and a failed
+  // make stay on Home, where tonight's reel is made. In onboarding the first reel's page shows it instead (onboarding.tsx).
   const tapped = Notifications.useLastNotificationResponse();
   useEffect(() => {
     const { type, reelId } = pushData(tapped?.notification);
-    if (!inApp || type !== 'reel' || !reelId) return;
+    const toCamera = type === 'nudge' || type === 'film';
+    if (!inApp || !(toCamera || (type === 'reel' && reelId))) return;
     Notifications.clearLastNotificationResponse(); // opened once, not again on the next render or launch
-    refresh().finally(() => router.push({ pathname: '/reel/[id]', params: { id: reelId, sound: '1' } }));
+    if (toCamera) router.navigate('/camera');
+    else refresh().finally(() => router.push({ pathname: '/reel/[id]', params: { id: reelId!, sound: '1' } }));
   }, [tapped, inApp]);
 
   const onDark = { ...statusBar('light'), contentStyle: { backgroundColor: videoChrome.bg } };

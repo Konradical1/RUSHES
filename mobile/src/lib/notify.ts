@@ -8,8 +8,9 @@ import * as Notifications from 'expo-notifications';
 import { supabase } from './supabase';
 import { nudgeTime, REEL_HOUR } from './time';
 
-/** What a push carries (its payload's "body"): a nudge, a reel ready (its id), or a make that failed for good. */
-export type PushData = { type?: 'nudge' | 'reel' | 'failed'; reelId?: string | null };
+/** What a notification carries: a nudge, a reel ready (its id), a make that failed for good (server pushes, in the
+ *  payload's "body"), or the daily "film what you're doing" reminder (local). A tap opens its page (_layout.tsx). */
+export type PushData = { type?: 'nudge' | 'reel' | 'failed' | 'film'; reelId?: string | null };
 export const pushData = (n: Notifications.Notification | undefined) => (n?.request.content.data ?? {}) as PushData;
 
 // With the app open a nudge still shows; a reel's push does not, since the app already shows the reel coming in.
@@ -53,14 +54,14 @@ export async function scheduleWeek(now = new Date()): Promise<void> {
   await Notifications.cancelAllScheduledNotificationsAsync();
   for (let d = 0; d < DAYS; d++) {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
-    const plan: [Date, string, string][] = [
-      [nudgeTime(day), "film what you're doing right now.", "it goes in tonight's reel."],
-      [new Date(day.getFullYear(), day.getMonth(), day.getDate(), REEL_HOUR), 'your day is ready.', "open RUSHES and make tonight's reel."],
+    const plan: [Date, string, string, PushData][] = [
+      [nudgeTime(day), "film what you're doing right now.", "it goes in tonight's reel.", { type: 'film' }],
+      [new Date(day.getFullYear(), day.getMonth(), day.getDate(), REEL_HOUR), 'your day is ready.', "open RUSHES and make tonight's reel.", {}],
     ];
-    for (const [date, title, body] of plan) {
+    for (const [date, title, body, data] of plan) {
       if (date > now) {
         await Notifications.scheduleNotificationAsync({
-          content: { title, body },
+          content: { title, body, data },
           trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date },
         });
       }

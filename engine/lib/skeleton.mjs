@@ -8,6 +8,14 @@
 // The recap has no voice and no pick: code cuts the whole reel (recapCut) and the lines are its few captions.
 import { z } from 'zod';
 import { styles } from './styles.mjs';
+import { vary } from './looks.mjs';
+
+// The frames code says, worded differently from roll to roll like the outlines' own {{a|b}} (2026-12-08: the same greeting, "arrested for
+// multiple crimes" and "But first." every reel read as a template). Every ARRESTS wording says "arrested": the ARRESTED stamp keys off it.
+export const GREETS = ["What's up guys, it's Quandale Dingle here.", "It's Quandale Dingle here.", 'Quandale Dingle here.', 'Quandale here, with an official statement.', 'Good evening. Quandale Dingle speaking.'];
+export const ARRESTS = ['I have been arrested for multiple crimes, including', 'I have once again been arrested for', 'Yes, I was arrested again. The charges are', 'I was arrested this week, starting with']; // eight words at most: the layout budgets eight
+export const REWINDS = ['But first.', 'Okay, rewind.', 'Back up.', 'Earlier, though.']; // two words each: the layout times the line with two
+const oneOf = (list, seed) => vary(`{{${list.join('|')}}}`, seed);
 import { hourOf } from './ai.mjs'; // a cycle (ai.mjs imports this file), safe: used only when called
 
 // What each style's running joke is, for the pick, and the job of each kind of line, for the lines. From the style outlines, shortened.
@@ -23,7 +31,9 @@ const LAYOUTS = {
       role === 'hook' ? '"Boy, if you don\'t get your" plus two describing words built from the hour and the action, then "ass" and a dash: "Boy, if you don\'t get your <word> <word> ass—". Only the last word is ass, and nothing comes after it'
       : role === 'payoff' ? 'finishes the hook\'s sentence: "Off that" and the object (THE RUNNING JOKE), then exactly two describing words each ending in "-ass". Nothing after them'
       : chat ? 'the short flat line: one line of the chat quoted whole, word for word, in quotation marks, then at most three words of your own. No "-ass" words'
-      : `one roast of this shot in one breath, no commas: it opens "${['Look at you', 'Out here', 'Talking about'][k % 3]}", then exactly two describing words made from the object, the activity or the hour, each ending in "-ass", then one plain fact`,
+      // one chain a reel (two from seven beats), the rest jabs: "ease up on the -ass chains, more creative jabs" (2026-12-08)
+      : k % 4 ? 'a jab: one plain sentence or fragment with no "-ass" in it and no commas, about what they seem to think they are doing in this shot against what it looks like ("thinking you sweet at drums"). It reads the moment, never lists what is in the shot'
+      : `the chain: one roast of this shot in one breath, no commas: it opens "${['Look at you', 'Out here', 'Talking about'][(k / 4) % 3]}", then exactly two describing words made from the object, the activity or the hour, each ending in "-ass", then one plain fact`,
   },
   // Code says "But first." before the first line after the hook: the outline's frame.
   // open: the hook starts mid-thought and is not cut off.
@@ -52,10 +62,10 @@ const LAYOUTS = {
   // left to the writer. ponytail: add it here if rolls with one read weaker on the skeleton.
   quandale: {
     angle: 'what he will be escaping: the thing in the payoff clip, in two or three words',
-    payCap: 14, hookCap: 7, hook: "What's up guys, it's Quandale Dingle here.",
+    payCap: 14, hookCap: 7, hook: GREETS,
     job: ({ role, b }) =>
       role === 'payoff' ? `the escape, one sentence: "I will be escaping", the thing from this shot (THE RUNNING JOKE), "${b.when}", then ", then" and one plan built from ${b.from}: a verb and what it acts on, from what that shows. label: the thing, exactly as the line says it`
-      : b.charge ? `the charge only, two or three words read out in court about the act or object in this shot${b.face ? ', built from what the face does here' : ''}, with a crime word no other charge uses (theft, loitering, forgery, failure to, unlicensed, reckless, in the first degree, without a permit). Software puts "${b.charge === 'first' ? 'I have been arrested for multiple crimes, including' : 'and'}" before it and stamps it over the shot. Never about a person`
+      : b.charge ? `the charge only, two or three words read out in court about the act or object in this shot${b.face ? ', built from what the face does here' : ''}, with a crime word no other charge uses (theft, loitering, forgery, failure to, unlicensed, reckless, in the first degree, without a permit). Software puts "${b.charge === 'first' ? 'I have been arrested for' : 'and'}" before it and stamps it over the shot. Never about a person`
       : 'the statement: one flat fact of seven or eight words about this shot, as evidence read out in court: "Exhibit A is" and what it holds, or, with people in it, "My associates" and what they do',
   },
   recap: {
@@ -264,7 +274,7 @@ export function skeleton(a, roll, id) {
     if (st && hookCap + 8 + 3 * charges.length + (charges.length > 1) + 8 + payCap > budget + 2) { beats.splice(beats.indexOf(st), 1); spoken.splice(spoken.indexOf(st), 1); notes.push('no statement: the word budget'); st = null; }
     charges.forEach((b, k) => { b.charge = !k ? 'first' : k === charges.length - 1 ? 'last' : 'mid'; b.only = charges.length === 1; b.cap = 3; b.sfxN = 2; });
     if (st) st.cap = 8;
-    Object.assign(beats[0], { fixed: S.hook });
+    Object.assign(beats[0], { fixed: oneOf(S.hook, [P.id, ...mids.map(b => b.item)].join('|')) });
     Object.assign(beats.at(-1), { sfxN: 1, askLabel: true, when: P.taken ? `at ${hourOf(P.taken)}` : 'tonight', from: [...new Set(mids.map(b => b.item))].filter(i => i !== P.id).at(-1) ?? 'another spine item' });
   }
   // Storytime: "But first." on the first line after the hook (the "Great night." verdict after the payoff read as a format tic and is gone,
@@ -378,16 +388,17 @@ Answer with the JSON only: {"title": "", "beats": [{"n": 1, "say": ""${limits.sf
 export function assemble({ usable, style, limits }, sk, got) {
   const by = new Map(got.beats.map(x => [x.n, x])), byId = new Map(usable.map(i => [i.id, i])), bare = s => (s ?? '').replace(/[.,;:!?\s]+$/, '');
   let effects = 0;
+  const pick = sk.spine.join('|');
   return {
     premise: sk.premise, spine: sk.spine, sub: limits.subs[0], title: got.title,
     beats: sk.beats.map((x, i) => {
       const line = by.get(i + 1), last = i === sk.beats.length - 1;
       let say = x.kind === 'montage' ? '' : x.fixed ?? line?.say ?? '', label = x.askLabel ? bare(line?.label) : '';
       if (x.charge) {
-        label = bare(say.replace(/^.*\bincluding\s+/i, '').replace(/^and\s+/i, '')).replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase()); // mid-sentence
-        say = !label ? '' : x.charge === 'first' ? `I have been arrested for multiple crimes, including ${label}${x.only ? '.' : ','}` : x.charge === 'last' ? `and ${label}.` : `${label},`;
+        label = bare(say.replace(/^.*\b(?:including|arrested for)\s+/i, '').replace(/^and\s+/i, '')).replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase()); // mid-sentence
+        say = !label ? '' : x.charge === 'first' ? `${oneOf(ARRESTS, pick)} ${label}${x.only ? '.' : ','}` : x.charge === 'last' ? `and ${label}.` : `${label},`;
       }
-      if (x.rewind && say) say = `But first. ${say}`;
+      if (x.rewind && say) say = `${oneOf(REWINDS, pick)} ${say}`;
       if (x.role === 'hook' && say && !x.fixed && !LAYOUTS[sk.id].open && !/[—–-]\s*$/.test(say)) say = `${say.replace(/[.!?,;:\s]+$/, '')}—`; // the hook is cut off
       let sfx = (line?.sfx ?? []).filter(s => s !== 'bass-drop' || last).slice(0, x.sfxN ?? 1);
       if (sk.id === 'roast' && sfx.length && (last || ++effects > 2)) sfx = [];

@@ -899,8 +899,11 @@ const LIST3 = /\b[\w'-]+(?: [\w'-]+){0,2}, [\w'-]+(?: [\w'-]+){0,2}, (?:and |or 
 const CHAINED = /,(?=\s+[\w'-]+-ass\b)|(?<=-ass),/gi; // the commas round a roast's chained "-ass" words are one insult, not a list
 // "Monday, around eleven," and "about 11 am" are one time stamp too (both were sent back as lists, 2026-12-07).
 const HOUR_WORD = '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight)';
-const STAMPED = new RegExp(String.raw`\b(?:${DAYS_RE},? )?(?:(?:at|about|around) )?\d{1,2}\s*[ap]\.?m\b|\b(?:${DAYS_RE},? )?(?:at|about|around) ${HOUR_WORD}\b`, 'gi');
-const OPENERS = ['yeah', 'okay', 'ok', 'so', 'well', 'oh', 'ahh?', 'hey', 'look', 'listen', 'wait', 'fine', 'right', 'no'];
+const STAMPED = new RegExp(String.raw`\b(?:${DAYS_RE},? )?(?:(?:at|about|around) )?(?:\d{1,2}|${HOUR_WORD})\s*[ap]\.?m\b|\b(?:${DAYS_RE},? )?(?:at|about|around) ${HOUR_WORD}\b`, 'gi');
+// A joining phrase at the head of a line ("Meanwhile,", "Days later, in a car,", "Back with the singer,") places the shot: it is not an
+// item of a list (2026-12-08: the lines every outline now asks for were sent back as lists of three, a paid rewrite each).
+const JOINS = ['meanwhile', 'elsewhere', 'earlier(?: still)?', '(?:much |a little )?later', '(?:[\\w-]+ )?(?:seconds?|minutes?|hours?|days?|nights?|weeks?) (?:later|earlier|before)', 'by [\\w-]+(?: [\\w-]+)?', '(?:back|down|up|over|out|in|on|at) (?:(?:in|at|on|with|by) )?(?:the |a )?[\\w-]+', 'that (?:night|morning|evening|afternoon)', 'the next (?:day|morning|night)', 'and so', 'and', 'but then', 'but', 'then', 'next', 'after that', 'which is why', 'here', 'unlike [^,]+'];
+const OPENERS = ['yeah', 'okay', 'ok', 'so', 'well', 'oh', 'ahh?', 'hey', 'look', 'listen', 'wait', 'fine', 'right', 'no', ...JOINS];
 const SLOP = [
   ['a simile', /\b(?<!would |['’]d )like an?\b|\bas (?:if|though)\b/i, 'Say the plain fact instead'],
   ['a lazy extreme', /\b(?:nobody|no one|everyone|everybody)\b/i, 'Say who, or cut it', true],
@@ -941,7 +944,7 @@ export function repeats(plan, { cast = [] } = {}) {
   const where = i => (i === 0 ? 'the hook' : i === n - 1 ? 'the payoff' : `beat ${i + 1}`), out = [];
   for (let j = 1; j < n - 1 && out.length < 2; j++) { // never the payoff: it picks up a word planted earlier (WRITER's callback)
     if (BUILDS.test(lines[j])) continue;
-    for (let i = 0; i < j; i++) {
+    for (let i = 1; i < j; i++) { // never against the hook: it names what the story is about, and the story may say so again
       const w = [...words[j]].find(x => words[i].has(x));
       if (!w) continue;
       out.push(`${where(j)}: "${w}" comes up 2 times (it is in ${where(i)} too). Nothing is said twice in a reel: call it something else, or build on it ("still", "again", "sadly, another")`);

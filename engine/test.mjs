@@ -1633,7 +1633,7 @@ const ingestCache = (async () => {
 { // RUSHES_STORY_SKELETON: on invented rolls of 3 to 24 items (clips minutes apart or within one, a chat now and then, untimed items, picks
   // that ignore the brief), the layout with lines at every word cap passes the whole rule check, or is a beat short on a roll with too few
   // moments, which story() sends to the writer; story() takes the skeleton when its lines are clean and the writer when it cannot be
-  const { skeleton, assemble, filler, payoffOf, slips } = await import('./lib/skeleton.mjs');
+  const { skeleton, assemble, filler, payoffOf, slips, GREETS, ARRESTS, REWINDS } = await import('./lib/skeleton.mjs');
   const { story, triggers, codeFix } = await import('./lib/ai.mjs');
   let s = 7;
   const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, some = (xs, n) => xs.filter(() => rnd() < n / xs.length);
@@ -1670,11 +1670,11 @@ const ingestCache = (async () => {
     cases++; montage += sk.beats.some(x => x.kind === 'montage');
     if (id === 'quandale') {
       const charges = plan.beats.filter(x => x.label && x !== plan.beats.at(-1)), fx = plan.beats.flatMap(x => x.effects.map(e => e.kind));
-      assert.ok(plan.beats[0].say === "What's up guys, it's Quandale Dingle here." && /^I have been arrested for multiple crimes, including that secret keyboard[,.]$/.test(charges[0].say) && charges.every(x => x.label === 'that secret keyboard' && x.say.includes(x.label)), JSON.stringify(plan.beats));
+      assert.ok(GREETS.includes(plan.beats[0].say) && ARRESTS.some(a => new RegExp(`^${a} that secret keyboard[,.]$`).test(charges[0].say)) && charges.every(x => x.label === 'that secret keyboard' && x.say.includes(x.label)), JSON.stringify(plan.beats));
       assert.ok(charges.length >= Math.min(2, sk.beats.length - 2) && fx.filter(k => k === 'shake').length === charges.length && fx.filter(k => k === 'punch').length === 1 && !plan.beats.some(x => usable.find(i => i.id === x.shots[0].item).desc.said_in_chat.length));
     }
     if (id === 'recap') assert.ok(plan.beats[0].text && !plan.beats.at(-1).text && plan.beats.at(-1).hold === 4 && (usable.find(i => i.id === roll.payoff).kind === 'video' || !usable.some(i => i.kind === 'video')) && !sk.beats.some(x => x.kind === 'montage') && sk.beats.every(x => usable.find(i => i.id === x.item).desc.kind !== 'screenshot' || x.hold >= 2));
-    if (id === 'story') assert.ok(!/—$/.test(plan.beats[0].say) && (plan.beats.slice(1, -1).find(x => x.say)?.say.startsWith('But first. ') ?? true) && !/\bGreat (?:night|day|week)\.$/.test(plan.beats.at(-1).say), JSON.stringify(plan.beats));
+    if (id === 'story') assert.ok(!/—$/.test(plan.beats[0].say) && (s => s == null || REWINDS.some(r => s.startsWith(`${r} `)))(plan.beats.slice(1, -1).find(x => x.say)?.say) && !/\bGreat (?:night|day|week)\.$/.test(plan.beats.at(-1).say), JSON.stringify(plan.beats));
     if (id === 'nature') assert.ok(!/—$/.test(plan.beats[0].say) && plan.beats[0].label && plan.beats.slice(1).every(x => !x.label), JSON.stringify(plan.beats));
     if (id === 'oneline') assert.ok(plan.beats[0].text && plan.beats.at(-1).text.split(' ').length <= 3 && plan.beats.slice(1, -1).every(x => !x.text) && plan.beats.at(-1).hold === 4 && sk.beats.slice(1, -1).every(x => x.hold < 2 || usable.find(i => i.id === x.item).desc.kind === 'screenshot'), JSON.stringify(plan.beats));
   }
@@ -1683,7 +1683,7 @@ const ingestCache = (async () => {
     const usable = fake(8), payoff = payoffOf(usable, 0, 'quandale'), r = { usable, style: styles.quandale, limits: brief(usable, styles.quandale).limits, payoff };
     const sk = skeleton({ payoff: { item: payoff, start: 0 }, premise: 'p', angle: 'x', spine: [], montage: [] }, r, 'quandale');
     const p = assemble(r, sk, { title: 'T', beats: sk.beats.map((x, i) => ({ n: i + 1, say: 'Unlicensed box lifting.' })) });
-    assert.match(p.beats[1].say, /including unlicensed box lifting[,.]$/);
+    assert.match(p.beats[1].say, / unlicensed box lifting[,.]$/);
     assert.deepEqual([slips('recap', { beats: [{ text: 'monday, 10 pm. keys' }, { text: '7 pm drums' }] }).length, slips('recap', { beats: [{ text: 'monday, 10 pm. keys' }, { text: 'drums' }] }).length], [1, 0]);
     // the payoff is a good clip when the roll has one, on every day's seed: never the chat second funniest; with no good clip, any item
     const pr = [['video', 6], ['video', 5], ['screenshot', 8], ['video', 10]].map(([kind, f], k) => ({ id: `p${k}`, kind: kind === 'video' ? 'video' : 'photo', desc: { kind, funny_score: f, interest: 3, said_in_chat: kind === 'screenshot' ? ['bring the van'] : [] } }));
@@ -1731,7 +1731,7 @@ const ingestCache = (async () => {
   // Quandale: the pick, then lines that are only the charges, framed by code; the recap: no pick, three caption calls, captions only
   sent.length = 0;
   const q = await story(roll, styles.quandale, { send: send(false) }), qc = q.beats.filter(x => x.label && x !== q.beats.at(-1));
-  assert.deepEqual([q.path.used, q.calls[0].kind, q.beats[0].say, qc[0].say.startsWith('I have been arrested for multiple crimes, including that box goes'), qc.at(-1).say, q.beats.at(-1).label], ['skeleton', 'skeleton-pick', "What's up guys, it's Quandale Dingle here.", true, 'and that box goes.', 'that box'], JSON.stringify(q.beats));
+  assert.deepEqual([q.path.used, q.calls[0].kind, GREETS.includes(q.beats[0].say), ARRESTS.some(a => qc[0].say.startsWith(`${a} that box goes`)), qc.at(-1).say, q.beats.at(-1).label], ['skeleton', 'skeleton-pick', true, true, 'and that box goes.', 'that box'], JSON.stringify(q.beats));
   assert.ok(/I will be escaping/.test(sent.find(x => x.kind === 'lines').body.messages[0].content.at(-1).text));
   const rc = await story(roll, styles.recap, { send: send(false) });
   assert.deepEqual([rc.path.used, rc.calls.map(c => c.kind), rc.beats.every(x => !x.say), rc.beats[0].text.length > 0, rc.beats.at(-1).text], ['skeleton', ['skeleton-lines', 'skeleton-lines', 'skeleton-lines'], true, true, ''], JSON.stringify(rc));

@@ -757,7 +757,7 @@ function copies(line, examples, noted) {
 
 // Make any plan safe to render: unknown or sensitive items out, numbers clamped, clip starts on a real moment,
 // lengths capped, and for caption styles enough time to read each caption.
-export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1, effects = [], effectsMax = 6, cards = [], cardMax = 3, label = false, quotes = 0 } = {}) {
+export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1, effects = [], effectsMax = 6, cards = [], cardMax = 3, label = false, quotes = 0, must = [], groups = [] } = {}) {
   const ok = new Map(usable.map(i => [i.id, i]));
   const tidy = s => String(s ?? '').replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[⃣‍️*_#`]/gu, '').replace(/\s+/g, ' ').trim();
   // Nothing with a link or a handle goes on screen or into the narrator's mouth, and no line is ever longer than n words.
@@ -807,6 +807,16 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
   });
   for (const b of beats.filter(x => x.card).slice(cardMax)) beats.splice(beats.indexOf(b), 1);
   if (!beats.length) throw new Error('the plan used no usable items');
+  // The roll's best (brief: must use) that the writer still left out get a short wordless beat of their own (2026-12-07: the lint alone
+  // left one out in 3 of 4 recaps): next to a group-mate already in the reel, else in time order between the hook and the set-up.
+  const inReel = id => beats.some(b => b.shots.some(s => s.item === id));
+  for (const id of must.filter(id => ok.has(id) && !inReel(id))) {
+    if (beats.length < 3) break;
+    const it = ok.get(id), mate = groups.find(g => g.includes(id))?.find(inReel);
+    let at = mate ? beats.findIndex(b => b.shots.some(s => s.item === mate)) + 1 : beats.findIndex((b, i) => i && (ok.get(b.shots[0]?.item)?.epoch ?? 0) > (it.epoch ?? 0));
+    at = Math.max(1, Math.min(at < 1 ? Infinity : at, beats.length - 2));
+    beats.splice(at, 0, { role: '', link: '', who: cast[0] ?? '', say: '', text: '', hold: it.kind === 'video' ? 1.5 : 0.8, sfx: [], ...(effects.length ? { effects: [] } : {}), shots: [{ item: id, start: startOf(it, it.desc?.moments?.[0]?.t0 ?? 0) }] });
+  }
   // Too many effects: the payoff keeps its own, the rest go in order until the reel's allowance is used up.
   let allowance = effectsMax;
   if (effects.length) for (const b of [beats.at(-1), ...beats.slice(0, -1)]) { b.effects = b.effects.slice(0, Math.max(0, allowance)); allowance -= b.effects.length; }
@@ -815,7 +825,7 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
   const dropMiddle = () => {
     const mid = Math.max(1, Math.floor((beats.length - 1) / 2));
     const free = i => i >= 1 && i <= beats.length - (beats[i].role === 'montage' ? 2 : 3) && !(beats[i - 1].who && beats[i - 1].who === beats[i + 1].who);
-    const rank = i => (beats[i].role === 'montage' ? 0 : spine.length && beats[i].shots.some(s => !spine.includes(s.item)) ? 1 : 2);
+    const rank = i => (beats[i].shots.some(s => must.includes(s.item)) ? 3 : beats[i].role === 'montage' ? 0 : spine.length && beats[i].shots.some(s => !spine.includes(s.item)) ? 1 : 2);
     beats.splice([...beats.keys()].sort((x, y) => rank(x) - rank(y) || Math.abs(x - mid) - Math.abs(y - mid)).find(free) ?? mid, 1);
   };
   while (beats.length > Math.max(3, maxBeats)) dropMiddle();

@@ -1806,6 +1806,10 @@ const ingestCache = (async () => {
   assert.deepEqual(q.beats.map(x => [!!x.quote, x.text]), [[false, 'hook'], [false, 'x'], [true, ''], [true, ''], [false, 'three'], [false, '']]);
   assert.ok(q.beats[2].hold >= 3.5, 'held until the words end');
   assert.equal(fix(plan([beat('c07'), beat('c07', '', 1, { quote: true })]), roll, brief(roll, styles.familyguy).limits).beats[1].quote, undefined, 'only where the style allows it');
+  // a must-use item the writer left out gets a wordless beat of its own, before the set-up and payoff; the lint then has nothing to say
+  const added = fix(plan([beat('c07', 'they wanted the whole stand up'), beat('c01'), beat('c02'), beat('c03', '', 1), beat('c07', '', 1)]), roll, b.limits);
+  assert.deepEqual(added.beats.map(x => x.shots[0].item), ['c07', 'c01', 'c02', 'c04', 'c03', 'c07']);
+  assert.doesNotMatch(lint(added, roll, b.limits).join('\n'), /must use/);
   // energy: a long clip talked over by a group, laughing, gains most; a short one little; a still nothing
   const talky = (dur, n) => ({ kind: 'video', dur, desc: { people_count: 5, sounds: Array.from({ length: n }, (_, k) => ({ t0: k, t1: k + 1, label: 'laughter' })), heard: [{ t0: 0, t1: dur / 2, text: 'no way' }] } });
   assert.deepEqual([energy(talky(112, 12)), +energy(talky(6, 1)).toFixed(2), energy({ kind: 'photo', desc: {} })], [2.5, 0.3, 0]);

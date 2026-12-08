@@ -6,7 +6,7 @@ import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSl
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf, tintFilters } from './lib/render.mjs';
 import { pool, childEnv } from './lib/ff.mjs';
 import { textCanvas, groupWords, sentences, shareTime, fitter, clearOf, readTime, glanceable, reads, saysOf, PRE_PAYOFF, POST_PAYOFF, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
-import { bar, counter, typewriter, plainCard, stamp, chatThread, chatLines, chatNeed, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded } from './lib/dress.mjs';
+import { bar, counter, typewriter, plainCard, stamp, chatThread, chatLines, chatNeed, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded, deal, inkOf } from './lib/dress.mjs';
 import os from 'node:os';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { ttsKey, fishOf, truncated, noCues, elevenPace } from './lib/voice.mjs';
@@ -448,6 +448,11 @@ assert.deepEqual([20, 60, 120, 200, 300, 500, 800, 1080, 1920].map(p => `${inFra
   assert.ok(near(p.height, Math.round(48 * 1.2) + 2 * 16, 2), 'a plate is its line plus a third of the size above and below');
   const r1 = stamp('UNSOLVED', { rough: true }).image, r2 = stamp('UNSOLVED', { rough: true }).image, smooth = stamp('UNSOLVED').image, px = c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
   assert.ok(Buffer.from(px(r1)).equals(Buffer.from(px(r2))) && !(r1.width === smooth.width && Buffer.from(px(r1)).equals(Buffer.from(px(smooth)))), 'a rough stamp differs from a clean one and is the same every time');
+  // a genre's layouts: the same roll deals the same, other rolls other orders, never one layout twice in a row; ink is what shows
+  const dealt = Array.from({ length: 12 }, (_, i) => deal(`roll${i}|stamp`, 3, 7).join(''));
+  assert.ok(dealt[0] === deal('roll0|stamp', 3, 7).join('') && new Set(dealt).size > 1 && dealt.every(d => [...d].every((v, i) => !i || v !== d[i - 1])), dealt.join(' '));
+  const caps = text('WANTED', { font: 'League Gothic', weight: '400', size: 200 }), capsInk = inkOf(caps);
+  assert.ok(capsInk.cy < caps.height / 2 - 15 && capsInk.h > 130 && capsInk.h < 160, `capitals ride high in their line box: ${JSON.stringify(capsInk)}`);
 }
 // staging and tints: parts of one graphic 2 frames apart count once; unrelated entrances 2 frames apart are reported; a flash on the
 // leader's contact frame is its accent; at most 3 flashes a reel, 1 s apart; tints become ffmpeg filters that are off outside their window

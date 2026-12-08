@@ -55,6 +55,8 @@ Fish community voices: Fish's terms put the rights on whoever uploaded the voice
 | SFace face model | Apache-2.0 | ok |
 | Apple Vision (`sense.swift`) | Apple SDK, on-device | ok |
 | Claude (Anthropic API) | commercial API terms | ok |
+| Apple Vision on the phone (scene labels, aesthetics, faces: `mobile/modules/photos`) | Apple SDK, on-device | ok |
+| Claude Haiku looking at week previews (`supabase/functions/judge`), 2026-12-08 | commercial API terms; users agree to it in the consent words | ok |
 | ffmpeg (Homebrew build) | LGPL/GPL, run as a separate program, not shipped in the app | ok |
 
 ## not allowed, whatever the tool says

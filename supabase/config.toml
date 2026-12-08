@@ -8,3 +8,6 @@ verify_jwt = false
 
 [functions.account]
 verify_jwt = false
+
+[functions.judge]
+verify_jwt = false

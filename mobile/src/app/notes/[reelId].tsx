@@ -145,6 +145,8 @@ export default function Notes() {
     setChips(saved.chips);
     setText(saved.text);
   };
+  // The card's form: asked for, being edited, or not answered yet on the plain notes list (not when writing a note).
+  const form = ask || editing || (!card && at === null);
   const flip = (id: string) => setChips((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const field = [s.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.line }];
 
@@ -163,7 +165,13 @@ export default function Notes() {
       {/* A real wrapper view: react-native-screens stretches a scroll view that is a sheet's direct child over all of it. */}
       <View style={s.grow} collapsable={false}>
         <ScrollView style={s.grow} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          {card && !editing ? (
+          {!form && !card ? (
+            // Opened by the flag to write a note: the card waits behind one line.
+            <View style={[s.section, s.shared]}>
+              <Text variant="subhead" style={[s.label, s.grow]}>how was it?</Text>
+              <Button variant="quiet" title="Rate it" onPress={() => setEditing(true)} />
+            </View>
+          ) : !form && card ? (
             <View style={s.section}>
               <Text variant="subhead" style={s.label}>how was it?</Text>
               <Text variant="title" style={s.bold}>{card.rating} of 5</Text>
@@ -182,7 +190,7 @@ export default function Notes() {
                     accessibilityRole="radio"
                     accessibilityLabel={`${n} of 5`}
                     accessibilityState={{ selected: rating === n }}
-                    style={[s.dot, rating === n ? { backgroundColor: colors.accent } : { backgroundColor: colors.surface, borderColor: colors.line }]}
+                    style={[s.dot, rating === n ? { backgroundColor: colors.accent, borderColor: colors.accent } : { backgroundColor: colors.surface, borderColor: colors.line }]}
                   >
                     <Text style={[s.bold, rating === n && { color: colors.onAccent }]} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{n}</Text>
                   </Press>
@@ -219,11 +227,11 @@ export default function Notes() {
               <Text variant="caption" color="textMuted">bug or crash? take a screenshot and tap Share Beta Feedback.</Text>
               {cardFailed && <Text variant="caption" color="accentText">didn't send. check your connection and try again.</Text>}
               <Button title="Send" onPress={sendCard} disabled={!rating} accessibilityHint="Sends how your reel was to RUSHES" />
-              {(ask || card) && (
+              {(ask || editing) && (
                 <Button
                   variant="quiet"
-                  title={card ? 'Cancel' : 'Not now'}
-                  onPress={card ? () => putBack(card) : () => router.back()}
+                  title={ask && !card ? 'Not now' : 'Cancel'}
+                  onPress={card ? () => putBack(card) : ask ? () => router.back() : () => setEditing(false)}
                 />
               )}
             </View>

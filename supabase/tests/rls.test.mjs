@@ -667,3 +667,69 @@ test('inbox: what notes cost counts toward the UTC day it was spent, not the day
   assert.equal(await mark(it.id, 'noted', null, 0.5), 'noted'); // the round ran after midnight
   assert.equal(+(await spent() - before).toFixed(4), 0.5);
 });
+
+test('feedback: the author writes one card per reel and any notes, on their own reels only; nobody else reads or writes them', async () => {
+  for (const fn of ['public.save_card(uuid,int,text[],text)', 'public.set_keep(uuid,boolean)']) {
+    const [g] = await sql(`select has_function_privilege('anon', $1, 'execute') as anon,
+                                  has_function_privilege('authenticated', $1, 'execute') as signed_in`, [fn]);
+    assert.deepEqual(g, { anon: false, signed_in: true }, fn);
+  }
+  const mine = await reel('a', true, 20); // posted, so b (a friend) can read the reel itself
+  const card = (who, rating, chips, text, r = mine) => q(U[who], 'select * from save_card($1, $2, $3::text[], $4)', [r, rating, chips, text]);
+  const note = (who, at, text, user = U[who], r = mine) =>
+    q(U[who], 'insert into feedback (user_id, reel_id, at_s, text) values ($1, $2, $3, $4) returning id', [user, r, at, text]);
+
+  const [first] = await card('a', 2, ['too_fast'], null);
+  const [again] = await card('a', 4, ['loved_it', 'music_off'], 'the ending was great');
+  assert.equal(again.id, first.id); // the same row, written again
+  assert.deepEqual([again.rating, again.chips, again.text, again.at_s], [4, ['loved_it', 'music_off'], 'the ending was great', null]);
+  assert.ok(again.updated_at >= first.updated_at);
+  await note('a', 3.5, 'this clip is the wrong one');
+  const [{ id: n2 }] = await note('a', 12, 'too long here');
+  assert.equal(await count('a', 'select 1 from feedback where reel_id = $1', [mine]), 3);
+  // A second card row cannot be written past save_card either.
+  await assert.rejects(q(U.a, 'insert into feedback (reel_id, rating) values ($1, 5)', [mine]), /feedback_one_card/);
+
+  // b can read the reel, but not its feedback, and cannot write any on it, as b or as a.
+  assert.equal(await count('b', 'select 1 from reels where id = $1', [mine]), 1);
+  assert.equal(await count('b', 'select 1 from feedback where reel_id = $1', [mine]), 0);
+  await assert.rejects(card('b', 1, [], null), /row-level security/);
+  await assert.rejects(note('b', 1, 'mine now'), /row-level security/);
+  await assert.rejects(note('b', 1, 'as a', U.a), /row-level security/);
+  await q(U.b, 'update feedback set text = $1 where reel_id = $2', ['changed', mine]); // matches no row b may write
+  await q(U.b, 'delete from feedback where id = $1', [n2]);
+  assert.equal((await sql('select count(*)::int as n from feedback where reel_id = $1', [mine]))[0].n, 3);
+  // Nor can a move a row onto someone else's reel.
+  await assert.rejects(q(U.a, 'update feedback set reel_id = $1 where id = $2', [bPosted, n2]), /row-level security/);
+
+  // The author deletes a note; the service role (the Studio) reads every row.
+  await q(U.a, 'delete from feedback where id = $1', [n2]);
+  assert.equal((await q('service', 'select 1 from feedback where reel_id = $1', [mine])).length, 2);
+});
+
+test('feedback: a note has words, and no rating or chips; no text is over 2000 characters', async () => {
+  const mine = await reel('a', false, 21);
+  const insert = (cols, vals) => q(U.a, `insert into feedback (reel_id, ${cols}) values ($1, ${vals.map((_, i) => `$${i + 2}`)})`, [mine, ...vals]);
+  for (const [cols, vals] of [
+    ['at_s', [2]], ['at_s, text', [2, '   ']], ['at_s, text, rating', [2, 'hi', 3]], ['at_s, text, chips', [2, 'hi', ['too_fast']]],
+  ]) await assert.rejects(insert(cols, vals), /feedback_check/, cols);
+  await assert.rejects(insert('at_s, text', [-1, 'hi']), /feedback_at_s_check/);
+  await assert.rejects(insert('at_s, text', [2, 'x'.repeat(2001)]), /feedback_text_check/);
+  await assert.rejects(insert('rating', [6]), /feedback_rating_check/);
+  await insert('at_s, text', [2, 'x'.repeat(2000)]);
+  await insert('at_s, text', [0, 'right at the start']);
+});
+
+test('set_keep: only the job\'s owner, in any status; a direct write changes nothing', async () => {
+  const [{ id }] = await sql(`select id from jobs where user_id = $1 and status = 'done'`, [U.a]); // the claim test's job
+  const keep = async () => (await sql('select keep, kept_at from jobs where id = $1', [id]))[0];
+  assert.deepEqual(await keep(), { keep: false, kept_at: null });
+  await q(U.a, 'select set_keep($1, true)', [id]);
+  assert.equal((await keep()).keep, true);
+  await assert.rejects(q(U.b, 'select set_keep($1, false)', [id]), /not_found/);
+  await q(U.b, 'update jobs set keep = false where id = $1', [id]);
+  await q(U.a, 'update jobs set kept_at = now() where id = $1', [id]); // jobs has no write policy
+  assert.deepEqual(await keep(), { keep: true, kept_at: null });
+  await q(U.a, `select set_keep(job => $1, "on" => false)`, [id]); // named, as PostgREST calls it
+  assert.equal((await keep()).keep, false);
+});

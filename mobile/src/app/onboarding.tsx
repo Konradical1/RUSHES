@@ -129,10 +129,11 @@ export default function Onboarding() {
     if (page === 5 && !genres.length) store.refresh();
   }, [page]);
 
-  // The first reel is done: show it.
+  // The first reel is done: show it. Also when it was made while the app was closed (opened again, or from its push):
+  // no job is followed then, but the reel is there.
   useEffect(() => {
-    if (page === 6 && job?.status === 'done') go(7);
-  }, [page, job?.status]);
+    if (page === 6 && (job?.status === 'done' || (!job && !!first && !me.replay))) go(7);
+  }, [page, job?.status, !!first]);
 
   // The username check, once typing pauses.
   useEffect(() => {
@@ -351,7 +352,7 @@ export default function Onboarding() {
               <>
                 <Words
                   words={['making', 'your reel.']}
-                  line={asked ? progress(job) : `${progress(job)} want a nudge at 9 each night?`}
+                  line={asked ? progress(job) : `${progress(job)} want to hear when it's ready, and a nudge at 9 each night?`}
                   mascot={asked ? 'hop' : 'buzz'}
                 />
                 <Stage>{(w, h) => (asked ? <Making w={w} h={h} /> : <Buzz w={w} h={h} />)}</Stage>

@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { router, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, Share, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
@@ -14,7 +14,7 @@ import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
 import { useReels, useStore, type Store } from '@/data/store';
 import type { User } from '@/data/types';
 import { success } from '@/lib/feedback';
-import { radius, space, type, useTheme } from '@/theme';
+import { defaultChannel, radius, space, type, useTheme } from '@/theme';
 
 type Found = Awaited<ReturnType<Store['searchUsers']>>[number];
 type Relation = Found['relation'];
@@ -32,7 +32,7 @@ const SEARCH_WAIT = 200; // ms after the last key before the server is asked
 export default function Friends() {
   const { colors } = useTheme();
   const { width, height } = useWindowDimensions();
-  const { me, error, loaded, genres, friends, requests, suggestions, acceptRequest, ignoreRequest, sendRequest, searchUsers, refresh } = useStore();
+  const { me, user, error, loaded, genres, friends, requests, suggestions, acceptRequest, ignoreRequest, sendRequest, nudge: push, searchUsers, refresh } = useStore();
   const pulling = usePull(refresh);
   const safe = useSafeAreaInsets();
   const reels = useReels();
@@ -40,6 +40,14 @@ export default function Friends() {
   // The last answer and the words it was for: it stays up while the next words are asked, so the list never blanks.
   const [found, setFound] = useState<{ q: string; list: Found[] } | null>(null);
   const [changed, setChanged] = useState<Record<string, Relation>>({}); // what you did to a search result here
+  const [nudged, setNudged] = useState<Record<string, true>>({}); // friends nudged from here
+  // A push to them; one who gets no pushes (notifications off, an older app) gets the message from your share sheet.
+  const nudgeFriend = async (u: Person) => {
+    setNudged((n) => ({ ...n, [u.id]: true }));
+    const sent = await push(u.id);
+    if (sent === 0) Share.share({ message: nudge(u.username) });
+    if (sent === null) setNudged(({ [u.id]: _, ...rest }) => rest);
+  };
 
   const q = query.trim();
   useEffect(() => {
@@ -105,7 +113,12 @@ export default function Friends() {
           contentContainerStyle={s.content}
         >
           <View style={s.pad}>
-            <BigWords words={['friends.']} variant="displayMedium" />
+            <View style={s.title}>
+              <BigWords words={['friends.']} variant="displayMedium" />
+              <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
+                <Avatar user={user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel }} size={36} />
+              </Press>
+            </View>
             <View style={[s.search, { backgroundColor: colors.surface, borderColor: colors.line }]}>
               <SymbolView name="magnifyingglass" size={16} weight="medium" tintColor={colors.textMuted} />
               <TextInput
@@ -220,8 +233,12 @@ export default function Friends() {
                   relation="friend"
                   line={u.streak ? `${u.streak} ${u.streak === 1 ? 'day' : 'days'} in a row` : 'no clips yet today'}
                 >
-                  {/* ponytail: share-sheet nudge; push when the push key exists */}
-                  <Chip title="Nudge" accessibilityLabel={`Nudge ${u.username}`} onPress={() => Share.share({ message: nudge(u.username) })} />
+                  <Chip
+                    title={nudged[u.id] ? 'Nudged' : 'Nudge'}
+                    disabled={nudged[u.id]}
+                    accessibilityLabel={nudged[u.id] ? `${u.username} was nudged` : `Nudge ${u.username}`}
+                    onPress={() => nudgeFriend(u)}
+                  />
                 </PersonRow>
               ))}
 
@@ -295,6 +312,8 @@ const s = StyleSheet.create({
   // The title's glyph tops stand as far under the status bar as Home's wordmark does; the last row clears the fade.
   content: { paddingTop: space.m, paddingBottom: FADE + space.s },
   pad: { paddingHorizontal: space.side },
+  title: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   search: {
     flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, marginTop: space.m, marginBottom: space.xs,
     paddingHorizontal: space.l, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth,

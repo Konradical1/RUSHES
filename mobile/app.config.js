@@ -79,7 +79,8 @@ module.exports = {
       [
         'expo-notifications',
         {
-          enableRemoteNotifications: false,
+          // Pushes from supabase/functions/push (APNs): a friend's nudge, and a reel made while the app was away.
+          enableRemoteNotifications: true,
         },
       ],
       'expo-asset',

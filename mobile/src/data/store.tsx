@@ -32,6 +32,7 @@
  *   searchUsers(q)           usernames with q anywhere or a near miss (20 at most), likeliest-known first, each with how
  *                            they relate to you and mutual friends
  *   sendRequest(id)          asks them; if they had already asked you, you are friends at once
+ *   nudge(id)                a push to a friend to film; limited (supabase/functions/push, the nudge RPC)
  *   removeFriend(id)         unfriends
  *   blocked                  people you blocked
  *   block(id)                hides them and their reels and comments both ways
@@ -76,7 +77,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { AppState } from 'react-native';
 
 import { bestOf, forget, judge, lookAt, make, poll, sendDay } from '@/lib/make';
-import { scheduleWeek } from '@/lib/notify';
+import { dropPush, scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
 import { DAY_ITEMS, dayStart, isoDate, MAX_ITEMS, pickReel, PREPARE_DAY, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
@@ -124,6 +125,8 @@ export type Store = {
   suggestions: (Person & { mutuals: number })[];
   searchUsers: (q: string) => Promise<(Person & { relation: Relation; mutuals: number })[]>;
   sendRequest: (userId: string) => void;
+  /** A push to a friend to film (at most once every few hours each, and a few a day). The number of their phones it reached, or null when refused. */
+  nudge: (userId: string) => Promise<number | null>;
   removeFriend: (userId: string) => void;
   blocked: User[];
   block: (userId: string) => void;
@@ -151,6 +154,8 @@ export type Store = {
   removeClip: (id: string) => void;
   job: Job | null;
   makeReel: (kind: Job['kind'], genre?: Style, keep?: boolean) => Promise<void>;
+  /** A remake now would remake the weekly (first) reel from the week, not today's clips. */
+  remakesWeek: boolean;
   devMake: (run: DevRun) => boolean;
   postReel: (reelId: string) => Promise<boolean>;
   toggleLike: (reelId: string) => void;
@@ -213,6 +218,9 @@ const PLAIN: Record<string, string> = {
   blocked_word: "That has a word we don't allow. Try other words.", // a comment or a username
   bad_photo: 'That picture is too big. Try another.',
   bad_genre: 'That style is not available any more. Pick another in Profile.',
+  too_soon: 'You nudged them a little while ago. Give it a few hours.',
+  too_many: "That's all the nudges for today.",
+  not_friends: 'You can only nudge friends.',
   'Network request failed': "No connection. Try again when you're online.",
 };
 /** A failure in plain words: the server's codes mapped, anything else as it came. */
@@ -588,6 +596,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const todayIso = isoDate(new Date());
   const devDay = local.devDay && local.devDay < todayIso && local.devDay >= shiftDay(todayIso, -6) ? local.devDay : undefined;
   const reelDay = devDay ?? todayIso;
+  // Today's reel is the weekly (first) one, with no daily to remake instead: a remake is made from the week again.
+  const remakesWeek =
+    !reels.some((r) => r.userId === uid && r.day === reelDay && r.kind === 'daily') &&
+    reels.some((r) => r.userId === uid && r.day === todayIso && r.kind === 'first');
   const from = devDay ? dayStart(devDay) : loaded ? dayStart(reelFrom(todayIso, reels.filter((r) => r.userId === uid))) : startOfToday;
   const until = devDay ? dayStart(devDay, 1) : Infinity;
   const stack = week.filter((i) => i.at >= from && i.at < until);
@@ -699,6 +711,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       : undefined,
     signOut: async () => {
+      await dropPush();
       const { error: refused } = await supabase.auth.signOut({ scope: 'local' });
       if (refused) return fail(refused);
       setLocal((l) => ({ ...fresh, under13Lock: l.under13Lock, onboardingPage: AGE_PAGE }));
@@ -793,6 +806,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       seen(data ?? []);
       loadPhotos((data ?? []).map((u: Person) => u.id));
       return data ?? [];
+    },
+    nudge: async (id) => {
+      try {
+        return (await call<{ sent: number }>('push/nudge', { friend: id })).sent;
+      } catch (e) {
+        fail(e);
+        return null;
+      }
     },
     sendRequest: (id) => {
       if (requestIds.includes(id)) return acceptRequest(id); // they asked first
@@ -893,6 +914,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     removeClip: removeFromRoll,
 
     job,
+    remakesWeek,
     makeReel: async (kind, genre, keep = false) => {
       if (!uid || making.current) return; // one at a time
       making.current = true;
@@ -900,8 +922,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         const style = reelGenre(me.style, genres.map((g) => g.id)); // a saved style that went private: 'auto', not bad_genre
         const reviewed = kind === 'first' && !!first?.length;
-        const items = kind === 'first' ? (reviewed ? first! : week) : picked;
-        const end = await make(kind, genre ?? style, items, kind === 'first' ? todayIso : reelDay, setJob, () => uidRef.current !== mine, keep, reviewed);
+        // A remake of the weekly (first) reel, with no daily one that day to remake instead, is made from the week again.
+        const weekly = kind === 'first' || (kind === 'remake' && remakesWeek);
+        const items = kind === 'first' ? (reviewed ? first! : week) : weekly ? week : picked;
+        const end = await make(kind, genre ?? style, items, weekly ? todayIso : reelDay, setJob, () => uidRef.current !== mine, keep, reviewed, weekly);
         await finish(end);
       } catch (e) {
         setJob((j) => j && { ...j, status: 'failed', error: plain(e) });

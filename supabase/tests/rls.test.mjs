@@ -733,3 +733,23 @@ test('set_keep: only the job\'s owner, in any status; a direct write changes not
   await q(U.a, `select set_keep(job => $1, "on" => false)`, [id]); // named, as PostgREST calls it
   assert.equal((await keep()).keep, false);
 });
+
+test('nudge: friends only, once per friend every few hours, a few a day; push tokens only through their functions', async () => {
+  await assert.rejects(q(U.a, 'select nudge($1)', [U.c]), /not_friends/); // a and c are strangers
+  assert.equal((await q(U.a, 'select nudge($1) as name', [U.b]))[0].name, (await sql('select username from profiles where id = $1', [U.a]))[0].username);
+  await assert.rejects(q(U.a, 'select nudge($1)', [U.b]), /too_soon/);
+  await sql(`update nudges set at = now() - interval '5 hours'`); // past the 4 hour gap
+  await q(U.a, 'select nudge($1)', [U.b]);
+  await sql(`insert into nudges (from_user, to_user) select $1, $2 from generate_series(1, 8)`, [U.a, U.e]); // 10 today now
+  await sql(`update nudges set at = now() - interval '5 hours' where to_user = $1`, [U.b]);
+  await assert.rejects(q(U.a, 'select nudge($1)', [U.b]), /too_many/);
+
+  const tok = 'ab'.repeat(32);
+  await q(U.a, 'select save_push_token($1, true)', [tok]);
+  await q(U.b, 'select save_push_token($1, false)', [tok]); // the phone signed in to b: b's now
+  assert.deepEqual(await sql('select user_id, sandbox from push_tokens'), [{ user_id: U.b, sandbox: false }]);
+  await assert.rejects(q(U.b, 'select * from push_tokens'), /permission denied/);
+  await q(U.a, 'select drop_push_token($1)', [tok]); // not a's to drop
+  await q(U.b, 'select drop_push_token($1)', [tok]);
+  assert.equal((await sql('select count(*)::int as n from push_tokens'))[0].n, 0);
+});

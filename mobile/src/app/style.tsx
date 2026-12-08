@@ -29,7 +29,7 @@ const BUTTON = 56; // the main button's height
 export default function StyleScreen() {
   const params = useLocalSearchParams<{ kind?: string; from?: string }>();
   const kind = params.kind === 'remake' ? 'remake' : 'daily';
-  const { genres, roll, me, setMe, makeReel } = useStore();
+  const { genres, roll, me, setMe, makeReel, remakesWeek } = useStore();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const reduced = useReducedMotion();
@@ -88,14 +88,15 @@ export default function StyleScreen() {
   }, []);
 
   const picked = at > 0 ? genres[at - 1] : undefined;
-  const clips = roll.picked.length;
+  // Remaking the weekly reel takes from the week, so it needs no clips today.
+  const clips = kind === 'remake' && remakesWeek ? roll.weekCount : roll.picked.length;
 
   // The picked items are got ready while the style is picked (make.ts prepareEarly, PREPARE_EARLY in lib/rules.ts): only
   // into the phone's cache, nothing is sent before the button. The make started below takes them over; a changed pick
   // swaps what changed, and leaving without a make throws them away.
   const pickedIds = roll.picked.map((i) => i.id).join();
   useEffect(() => {
-    prepareEarly(roll.picked);
+    if (!(kind === 'remake' && remakesWeek)) prepareEarly(roll.picked);
   }, [pickedIds]);
   useEffect(() => dropEarly, []);
   // Sending as you go (PREPARE_DAY): the tap is near, so the worker writes notes for what went ahead first.
@@ -180,7 +181,7 @@ export default function StyleScreen() {
           <Button
             title={picked ? `Go with ${picked.name}` : 'Surprise me'}
             onPress={me.aiConsentAt ? go : ask}
-            // A remake sends today's clips again too, so it needs them as much as the daily one.
+            // A remake sends today's clips again too (the weekly reel's, the week's), so it needs them as much as the daily one.
             disabled={!clips}
             accessibilityHint={picked ? 'Starts making your reel in this style' : 'RUSHES picks the style and starts making your reel'}
           />

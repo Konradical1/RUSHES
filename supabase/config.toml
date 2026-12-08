@@ -11,3 +11,6 @@ verify_jwt = false
 
 [functions.judge]
 verify_jwt = false
+
+[functions.push]
+verify_jwt = false

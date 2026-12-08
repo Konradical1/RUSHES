@@ -338,8 +338,9 @@ type Update = (job: Job) => void;
  * has an id, opened or created. A no from set_keep never stops the make.
  * `exact`: a first reel whose picks you reviewed in onboarding (store roll.first): `items` are those picks, and they go
  * in as they are, like a daily's (no best-of, no stand-ins from the rest of the week).
+ * `week`: `items` is the week to take the best of (a first reel; a remake of the weekly first reel too), unless `exact`.
  */
-export async function make(kind: Job['kind'], genre: string, items: RollItem[], day: string, onUpdate: Update, stopped: () => boolean, keep = false, exact = false): Promise<Job> {
+export async function make(kind: Job['kind'], genre: string, items: RollItem[], day: string, onUpdate: Update, stopped: () => boolean, keep = false, exact = false, week = kind === 'first'): Promise<Job> {
   const kept = (id: string) => {
     if (keep) Promise.resolve(supabase.rpc('set_keep', { job: id, on: true })).then(() => {}, () => {});
     return id;
@@ -398,7 +399,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
   // in the rounds after the last export. Any no from the server (a backend without open_job or upload-url included)
   // and this make carries on the old way: a job created from what is ready, every item sent to it.
   let fallback: string | null = null;
-  const plan = PIPELINE_UPLOADS && kind !== 'first' ? planned(items, MAX_BYTES) : null;
+  const plan = PIPELINE_UPLOADS && !week ? planned(items, MAX_BYTES) : null;
   const noOpen = (e: unknown) => {
     fallback = `open:${why(e)}`;
     return null;
@@ -460,7 +461,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     // roll.picked, which `items` then is), because the sheet promises nothing else leaves the phone.
     // A first reel takes the best of the week by the phone's judge (pickBest), and what stands in for a skipped item is
     // the next best; screenshots and the like never stand in (withoutJunk), unless the week has nothing else.
-    const best = kind === 'first' && !exact;
+    const best = week && !exact;
     const max = best ? DAY_ITEMS : items.length;
     if (best) await lookAt(items);
     let pool = best ? withoutJunk(items, scores) : items;

@@ -1,5 +1,6 @@
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -7,7 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Launch } from '@/components/brand';
 import { StoreProvider, useStore } from '@/data/store';
 import '@/lib/feedback'; // the sound players are made as the app starts, so the first sound is not late
-import { scheduleWeek } from '@/lib/notify';
+import { pushData, scheduleWeek } from '@/lib/notify';
 import { fonts, statusBar, useTheme, videoChrome } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -28,7 +29,7 @@ export default function RootLayout() {
 }
 
 function App({ fontsReady }: { fontsReady: boolean }) {
-  const { ready, me, session } = useStore();
+  const { ready, me, session, refresh } = useStore();
   const { colors, isDark } = useTheme();
   const shown = ready && fontsReady;
   // The app is mounted under the splash screen: only then does the splash go and Launch play, or its first half
@@ -45,6 +46,16 @@ function App({ fontsReady }: { fontsReady: boolean }) {
   useEffect(() => {
     if (inApp) scheduleWeek().catch(() => {});
   }, [inApp]);
+
+  // A tapped "your reel is ready." opens that reel, once the store has it (the app may have been away the whole make).
+  // In onboarding the first reel's page shows it instead (onboarding.tsx).
+  const tapped = Notifications.useLastNotificationResponse();
+  useEffect(() => {
+    const { type, reelId } = pushData(tapped?.notification);
+    if (!inApp || type !== 'reel' || !reelId) return;
+    Notifications.clearLastNotificationResponse(); // opened once, not again on the next render or launch
+    refresh().finally(() => router.push({ pathname: '/reel/[id]', params: { id: reelId, sound: '1' } }));
+  }, [tapped, inApp]);
 
   const onDark = { ...statusBar('light'), contentStyle: { backgroundColor: videoChrome.bg } };
   const base = isDark ? DarkTheme : DefaultTheme;

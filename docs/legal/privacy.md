@@ -22,6 +22,7 @@ RUSHES is a small independent app. "We" means the people who run it. You can rea
 - How many photos and videos you have today, so your friends can see who is filming.
 - The style you pick, and when you accepted these terms and agreed to send your photos to the AI services below.
 - The feedback you send about your reels: how you rated one, the quick answers you tapped, what you wrote, and the notes you pin to a moment of a reel.
+- If you allow notifications, a code from Apple that lets us send them to your phone, and when you nudge a friend.
 - If you turn on "share these clips to help make RUSHES better" when you make a reel, that day's photos and videos and when they were taken.
 
 Photos and videos can have the place they were taken saved inside them. We don't collect your location separately, and anything saved inside a photo or video is deleted with it. We don't collect your contacts or anything from other apps. The app has no ads and no analytics or tracking tools, and we never sell your information.
@@ -35,6 +36,7 @@ We use a few other companies to run RUSHES. Each gets only what it needs.
 - Our own computer makes the reel: it downloads your uploads, makes the reel, uploads it and deletes its copies.
 - Anthropic gets still frames from your photos and videos, to write the words of your reel.
 - ElevenLabs and Fish Audio get the text your reel says, to turn it into a voice. They don't get your photos or videos.
+- Apple delivers notifications: a friend's nudge, and word that your reel is ready. It gets the notification's words, not your photos or videos.
 - Apple and Google handle signing in. If you use Sign in with Apple, we keep a token from Apple so we can end that sign-in when you delete your account.
 
 Before your first reel the app asks you to agree to this. If you don't, no reel is made and nothing is sent.

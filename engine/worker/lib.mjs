@@ -267,6 +267,8 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
   const stageTo = stage => { if (!quiet) return setStage(stage); writes = writes.then(() => setStage(stage)); };
   // A retry whose earlier call went through but lost its reply finds the job no longer running: that is finished.
   const finish = args => retry(() => rpc(db, 'finish_job', { job: job.id, ...args }).catch(e => { if (!/not_running/.test(e.message)) throw e; }), 5);
+  // The phone hears the job ended even when the app is closed (supabase/functions/push: done or failed for good). Never fails the job.
+  const push = () => Promise.resolve().then(() => db.functions.invoke('push/job', { body: { job: job.id } })).then(() => {}, () => {});
   // The report finish_job keeps, also for a failed job (those are the ones worth reading): the reel's fields once there are any, the
   // engine's call timings (callsOf), when the job was claimed (this machine's clock: jobs.claimed_at is the heartbeat's), the skip log and
   // the stage times. A run that failed wrote no report, so its error line gives what it can.
@@ -427,6 +429,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     const done = await reportOf(), tf = Date.now();
     await finish({ ok: true, reel, error: null, usd: report.usd, report: done });
     const finishMs = Date.now() - tf; // the one step the report cannot hold (it is the report's write), so it goes in the log line
+    push(); // not waited for: the shared clips and the clean-up go on meanwhile
     const kept = await keepClips();
     await dropRaw();
     return { job: job.id, ok: true, genre, seconds: report.seconds, usd: report.usd, ms: Date.now() - t0, finish_ms: finishMs, ...(kept && { kept }) };
@@ -445,7 +448,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     await finish({ ok: false, reel: null, error, usd, report: await reportOf(e) });
     // The raw clips stay for the second try and go once the job has failed for good.
     const { data } = await db.from('jobs').select('status').eq('id', job.id).maybeSingle();
-    if (data?.status === 'failed') await dropRaw();
+    if (data?.status === 'failed') await Promise.all([dropRaw(), push()]);
     return { job: job.id, ok: false, genre, error, usd, ms: Date.now() - t0 };
   } finally {
     clearInterval(beat);

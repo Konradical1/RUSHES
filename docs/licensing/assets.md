@@ -1,0 +1,64 @@
+# assets and their licences
+
+Audit of 2026-12-07. Status: **ok** (cleared), **paid** (cleared once the plan is paid), **blocked** (never ship), **unknown** (ask Konrad before shipping). Update a row whenever an asset is added, swapped or removed.
+
+## music
+
+| asset | where | licence | status |
+|---|---|---|---|
+| 16 Splice Stacks (stems) | `engine/assets/music-local/` (gitignored) | Splice terms 2.3.1.3, Konrad's plan | ok, never commit or hand out raw |
+| bed tracks | `engine/assets/music/` | CC0 / CC BY / public domain, rows in `CREDITS.md`, none NC | ok |
+| local tracks | `engine/assets/music-local/` | same, credits in `beds.json` | ok |
+
+## sound effects
+
+| asset | where | licence | status |
+|---|---|---|---|
+| message sent / received | `engine/assets/sfx-local/message-*.wav` | Splice (replaced Apple's iMessage sounds, 2026-12-07) | ok |
+| fight, truecrime, timecards sounds | `engine/assets/sfx/<genre>/` | CC0 / CC BY / PD, rows in each `CREDITS.md` | ok |
+| bleep, riser, synth stings | made by ffmpeg in `lib/` | ours | ok |
+| undertaker-bell, low-honor, hells-kitchen, flashbang, among-us, taco-bell, travis-scott, don-pollo | `engine/assets/sfx-local/` | lifted from WWE, Red Dead Redemption 2, a TV show, Counter-Strike, Among Us, Taco Bell's trademark, an artist's ad-lib and a real person's meme | **blocked**: replace with Splice sounds of the same feel |
+| god-damn, mentality, fah, get-out, 999-credit-score, brain-fart, metal-pipe, vine-boom | `engine/assets/sfx-local/` | meme sounds, origin unknown | **unknown**: treat as blocked until a source and licence are found; Splice has stand-ins for most |
+
+## voices
+
+| genre | voice | source | status |
+|---|---|---|---|
+| mission | ec998956 Frank, 732ea755 Beau | Fish Official | paid (Fish paid plan) |
+| any (local) | Kokoro am_michael, bm_george | Apache-2.0 | ok |
+| ElevenLabs voices | premade and Voice Library | ElevenLabs terms | paid: needs RUSHES's own paid plan, not the Jarvis key |
+| fight | 88872b3d "Mortal Kombat Announcer" | Fish community clone | **blocked**: use 4c6a6762 ATOMIC (community, check below) |
+| timecards | 860d047f "French Narrator" (SpongeBob's) | Fish community clone | **blocked**: use f94dea27 (community, French accent) |
+| quandale | 6b5d8dab "Quandale Dingle" | Fish community, named after a meme and a real person | **unknown**: swap for an original goofy voice; the genre's name has the same problem |
+| roast | ba3f0356 "Funny nanny" | Fish community | unknown: check its owner shared it for commercial use |
+| tiktokvoice | b3a3709c "funny 1" | Fish community, may imitate TikTok's own TTS | unknown; never say "TikTok" in what users see |
+| reality | 802e3bc2 "Energetic Male" | Fish community | unknown |
+| truecrime | 55fbd228 "documentary" (safe: bf4a01ba Marcus) | Fish community | unknown |
+| familyguy | character clones | Fish community | **removed** 2026-12-07 with the genre |
+
+Fish community voices: Fish's terms put the rights on whoever uploaded the voice. Only Fish Official voices (and our own clones of people who agreed) are clearly cleared.
+
+## pictures and video
+
+| asset | where | licence | status |
+|---|---|---|---|
+| Family Guy character PNGs | `engine/assets/characters-local/` | Fox / Disney | **blocked**, genre removed; delete the folder |
+| light leaks (45) | `engine/assets/leaks-local/`, from SharedCut's transitions | cut from "supplied compilation reels" | **unknown**: who made the reels and under what licence? |
+| fonts | `engine/assets/fonts/` | SIL OFL 1.1, licence files beside them (TikTok Sans is OFL too) | ok |
+
+## models and tools
+
+| asset | licence | status |
+|---|---|---|
+| whisper.cpp / whisper models | MIT | ok |
+| SFace face model | Apache-2.0 | ok |
+| Apple Vision (`sense.swift`) | Apple SDK, on-device | ok |
+| Claude (Anthropic API) | commercial API terms | ok |
+| ffmpeg (Homebrew build) | LGPL/GPL, run as a separate program, not shipped in the app | ok |
+
+## not allowed, whatever the tool says
+
+- Characters, logos, theme tunes or stings from shows, films, games or brands.
+- Voices cloned from real people or characters (actors, streamers, announcers, meme people), on any service.
+- Sounds ripped from TikTok, YouTube or games, even when "everyone uses them".
+- Licences marked NC (non-commercial) or ND (no derivatives).

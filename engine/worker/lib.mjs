@@ -301,7 +301,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
       db.from('genres').select('id').eq('public', true),
     ]);
     for (const r of [priv, recent, pub]) if (r.error) throw new Error(r.error.message);
-    genre = pickGenre({ job, likedStyles: priv.data?.liked_styles, publicGenres: (pub.data ?? []).map(g => g.id) });
+    genre = pickGenre({ job, likedStyles: priv.data?.liked_styles, publicGenres: (pub.data ?? []).map(g => g.id).filter(id => Object.hasOwn(styles, id)) });
     if (!Object.hasOwn(styles, genre)) throw new Error('unknown style');
 
     await stageTo('download');

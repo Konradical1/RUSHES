@@ -2,8 +2,11 @@
 // with edits, slow motion and Cinematic focus rendered in, into the cache for make.ts to upload. iOS only.
 import { requireNativeModule } from 'expo';
 
-/** The original as Photos keeps it. `bytes` is null when iOS does not say. */
-export type Described = { ext: string; seconds: number; w: number; h: number; bytes: number | null };
+/**
+ * The original as Photos keeps it. `bytes` is null when iOS does not say. `name`: the file it was saved to Photos from
+ * (a RUSHES reel is rushes-…); absent from a build older than it.
+ */
+export type Described = { ext: string; seconds: number; w: number; h: number; bytes: number | null; name?: string | null };
 /**
  * A file in the cache, ready to upload: its size, pixel size and length, how long getting it took, and whether Photos
  * downloaded it from iCloud first (absent from a build older than that). `fallback`: why the module's own encode of a

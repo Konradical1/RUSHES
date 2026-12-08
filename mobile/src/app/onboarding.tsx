@@ -630,7 +630,7 @@ export default function Onboarding() {
     <View style={[s.fill, { backgroundColor: colors.bg }]}>
       <Stack.Screen options={statusBar(reelOn || opening ? 'light' : 'auto')} />
       {/* The style picker tints the room itself. */}
-      {glow && <Glow size={width * 1.6} style={[s.glow, { left: -width * 0.3, top: height * 0.4 - width * 0.8 }]} />}
+      {glow && <Glow keep size={width * 1.6} style={[s.glow, { left: -width * 0.3, top: height * 0.4 - width * 0.8 }]} />}
       {/* The keyboard covers the home indicator, so take back the safe-area padding the controls add. */}
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={s.fill}>
         <Page key={id} top={insets.top + HEADER} canBack={canBack} onBack={back}>{body}</Page>

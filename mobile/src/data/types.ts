@@ -50,6 +50,7 @@ export type Me = {
   devDay?: string; // phone; dev tools: a past day (YYYY-MM-DD, six days back at most) whose roll Home shows and whose reel is made
   replay?: boolean; // phone; dev tools: walking onboarding again while signed in, so it does not skip to Home
   firstSeen?: boolean; // phone; onboarding page 8: the first reel was watched or skipped, so a relaunch shows the friends page
+  spentDay?: string; // phone; the day (YYYY-MM-DD) whose daily reel you deleted: its done job still counts, so no new one
   under13Lock: boolean; // phone; an under-13 answer locks the app across relaunches
   username: string; // server; '' until createProfile
   birthday: string | null; // ISO date; the phone's answer until the profile exists, then the server's. Never stored for under 13

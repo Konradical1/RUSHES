@@ -220,8 +220,7 @@ function Making() {
 }
 
 /**
- * While `want`: whether notifications are off, so "you can leave" (and "we'll tell you when it's ready") would end with
- * nothing telling you. Then `ask` asks (the system prompt, once) or, once iOS won't ask again, opens Settings. Checked
+ * While `want`: whether notifications are off, so "you can leave" would end with nothing telling you. Then `ask` asks (the system prompt, once) or, once iOS won't ask again, opens Settings. Checked
  * again when the app comes back to the front, from Settings say.
  */
 function useNotifyOffer(want: boolean): { ask: () => Promise<void>; settings: boolean } | null {

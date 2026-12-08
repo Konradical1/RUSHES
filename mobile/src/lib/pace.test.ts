@@ -212,7 +212,7 @@ test("a reel waiting longer than it should stops being called quick: 3 min queue
   assert.equal(slow({ ...fresh, status: 'running' }, null, 0, EXPECT_MAX - 1), false);
   assert.equal(slow({ ...fresh, status: 'running' }, null, 0, EXPECT_MAX), true);
   assert.equal(slow({ ...fresh, status: 'uploading' }, 0, 0, 1e9), false); // the phone's part says its own
-  assert.equal(note('listening', queued, true), "taking longer than usual. we'll tell you when it's ready.");
+  assert.equal(note('listening', queued, true), 'taking longer than usual.');
   assert.equal(note('sending', { ...fresh, total: 0 }, true), 'long videos take a while. keep RUSHES open.');
 });
 

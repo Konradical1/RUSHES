@@ -20,6 +20,7 @@ RUSHES is a small independent app. "We" means the people who run it. You can rea
 - The photos and videos in your reel. They are uploaded only when you make your reel, and only the ones you leave in.
 - Your reels, and whether you posted them.
 - The comments and likes you leave, your friends and friend requests, the people you block and the reports you send.
+- Which of your friends' reels you watch. When you watch one for 2 seconds, we note it, so that friend can see you watched it.
 - How many photos and videos you have today, so your friends can see who is filming.
 - The style you pick, and when you accepted these terms and agreed to send your photos to the AI services below.
 - The feedback you send about your reels: how you rated one, the quick answers you tapped, what you wrote, and the notes you pin to a moment of a reel.
@@ -37,7 +38,7 @@ We use a few other companies to run RUSHES. Each gets only what it needs, and ea
 - Our own computer makes the reel: it downloads your uploads, makes the reel, uploads it and deletes its copies.
 - Anthropic gets the small previews of your week, to pick your best moments. For your reel it gets still frames from the photos and videos in it, the text of what is said in them and the rough place labels, to write the words of your reel.
 - ElevenLabs and Fish Audio get the text your reel says, to turn it into a voice. They don't get your photos or videos.
-- Apple delivers notifications: a friend's nudge, and word that your reel is ready. It gets the notification's words, not your photos or videos.
+- Apple delivers notifications: a friend's nudge, a friend request, a comment on your reel with its first words, and word that your reel is ready or couldn't be made. It gets the notification's words, not your photos or videos.
 - Apple and Google handle signing in. If you use Sign in with Apple, we keep a token from Apple so we can end that sign-in when you delete your account.
 
 Before anything goes to these AI services, the app asks you to agree. If you don't, nothing is sent to them and no reel is made. You can turn off Photos to AI in Profile at any time, and nothing more is sent until you agree again.
@@ -48,7 +49,8 @@ Before anything goes to these AI services, the app asks you to agree. If you don
 - Your profile photo is seen by you, your friends and people you have a friend request with.
 - Only your friends see the reels you post, the comments and likes on them, and how many photos and videos you have today.
 - A reel you haven't posted, or have unposted, is seen only by you.
-- A comment you leave on a friend's reel is seen by everyone who can see that reel, until you or the reel's owner delete it.
+- A comment you leave on a friend's reel is seen by everyone who can see that reel, until you or the reel's owner delete it, or the owner blocks you.
+- When you watch a friend's reel for 2 seconds, that friend can see that you watched it.
 - The feedback you send about your reels, and any photos and videos you share with us, are seen only by you and by us. Your friends never see them.
 
 ## how long we keep it
@@ -57,7 +59,7 @@ Before anything goes to these AI services, the app asks you to agree. If you don
 - The photos and videos you upload for a reel are deleted once the reel is made. Written notes on what they show and what is said in them are kept on our own computer for up to a day, so making the reel again does not study them twice, and are then deleted.
 - If you turn on sharing for a reel, that day's photos and videos are kept to improve RUSHES until you stop sharing or delete your account. You can stop sharing from the reel's notes at any time, and they are deleted.
 - Feedback you send is kept until you delete it or your account.
-- Your reels are kept until you delete them or your account. Deleting a reel deletes its comments and likes too.
+- Your reels are kept until you delete them or your account. Deleting a reel deletes its comments, its likes and the list of who watched it too.
 - Your comments are kept until you delete them or your account.
 - Everything else is kept while you have an account.
 - Our providers may keep what they get, and short technical logs such as IP addresses, for a limited time to run and protect their service. Copies in their routine backups expire on their own schedule.

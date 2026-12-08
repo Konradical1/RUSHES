@@ -49,7 +49,8 @@
  *   roll                     the camera roll: items (what the next reel is made from, oldest first: today's and those of
  *                            the missed days since your last reel, six back at most; with me.devDay that day's alone),
  *                            picked (the ones a reel takes, pickReel), day (the day that reel is of), days (how many days
- *                            items are from), weekCount, access, askAccess(), pickMore(), removeFromRoll(id);
+ *                            items are from), weekCount, access, askAccess(), pickMore(), removeFromRoll(id),
+ *                            saveReel(uri) (a reel's file to Photos, kept out of the roll, which then reloads);
  *                            first: the first reel's picks to review in onboarding (null until the week is looked at,
  *                            after AI consent), leaveOutOfFirst(id) (the next best takes its place while there are fewer
  *                            than 12), addToFirst() (iOS's photo picker, any day; resolves to how many were added)
@@ -175,6 +176,7 @@ export type Store = {
     askAccess: () => Promise<roll.Access>;
     pickMore: () => Promise<void>;
     removeFromRoll: (id: string) => void;
+    saveReel: (uri: string) => Promise<void>;
     first: RollItem[] | null;
     leaveOutOfFirst: (id: string) => void;
     /** Undo for leaveOutOfFirst: the picks as they were before (none of them left out any more). */
@@ -448,7 +450,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       supabase.from('friendships').select('user_a, user_b, status, requested_by'),
       supabase.rpc('incoming_requests'),
       supabase.rpc('suggest_friends', { max: 20 }),
-      supabase.rpc('blocked_users'), // with names, which the profiles policy hides from you
+      // With names, which the profiles policy hides from you. A server without 20261209000100_moderation.sql has no
+      // blocked_users(): the ids alone, and the names saved on this phone stay.
+      supabase.rpc('blocked_users').then((r) => (r.error ? supabase.from('blocks').select('id:blocked').eq('blocker', id) : r)),
       // RLS decides what is readable: your own reels, and friends' posted, unhidden, unblocked ones.
       supabase.from('reel_cards').select('*').gte('day', since).is('hidden_at', null)
         .order('day', { ascending: false }).order('created_at', { ascending: false }),
@@ -499,7 +503,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setRequestIds((inc ?? []).map((u: User) => u.id));
     setSuggestions(sug ?? []);
     setBlockedIds((blk ?? []).map((b: Person) => b.id));
-    setLocal((l) => ({ ...l, blockedCards: Object.fromEntries((blk ?? []).map((b: Person) => [b.id, { username: b.username, color: b.color }])) }));
+    setLocal((l) => ({
+      ...l,
+      blockedCards: Object.fromEntries((blk ?? []).flatMap((b: Person) => {
+        const card = b.username ? { username: b.username, color: b.color } : l.blockedCards[b.id]; // ids only: the saved name
+        return card ? [[b.id, card]] : [];
+      })),
+    }));
     setReels(reelRows.map((r) => ({ ...toReel(r, byReel.get(r.id) ?? []), seenBy: seenBy?.get(r.id) })));
     setLoaded(true);
     if (running) follow(running);
@@ -1022,6 +1032,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       pickMore: () => roll.pickMore().catch(fail),
       removeFromRoll,
+      // Photos' own change listener may reload the roll before the reel is marked left out: so once more after.
+      saveReel: (uri) => roll.saveReel(uri).then(() => void loadRoll().catch(fail)),
       first,
       leaveOutOfFirst: (id) => {
         leftOut.current.add(id);
@@ -1115,6 +1127,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return send(supabase.from('reels').update({ posted_at: null }).eq('id', id), () => updateReel(id, (r) => ({ ...r, postedAt: was })));
     },
     deleteReel: async (id) => {
+      const was = reels.find((r) => r.id === id);
       try {
         await call('media/reel-delete', { reel_id: id }); // the video and poster first, then the row
       } catch (e) {
@@ -1125,6 +1138,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setReels((rs) => rs.filter((r) => r.id !== id));
       // The job that made it would otherwise keep Home and the reel screen waiting for it to arrive.
       setJob((j) => (j?.reelId === id ? null : j));
+      // create_job still counts the day's done job: Home says so instead of offering a make it would refuse.
+      if (was?.kind === 'daily') setLocal((l) => ({ ...l, spentDay: was.day }));
       return true;
     },
     setCaption: (id, text) => {

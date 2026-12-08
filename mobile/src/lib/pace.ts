@@ -166,7 +166,7 @@ export function words(scene: Scene, job: Job | null): string {
 export function note(scene: Scene, job: Job | null, late = false): string {
   if (scene === 'ready' || scene === 'failed' || !job) return '';
   if (job.status === 'uploading') return job.total ? 'you can leave. your clips keep sending.' : 'long videos take a while. keep RUSHES open.';
-  if (late) return "taking longer than usual. we'll tell you when it's ready.";
+  if (late) return 'taking longer than usual.';
   const ahead = job.position ?? 0; // poll() fills it only while queued
   return ahead > 0 ? `${ahead} ${ahead === 1 ? 'reel' : 'reels'} ahead of yours. you can leave the app.` : "won't take long. you can leave the app.";
 }

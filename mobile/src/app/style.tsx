@@ -6,8 +6,8 @@ import { Alert, StyleSheet, Switch, useWindowDimensions, View } from 'react-nati
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { isTestFlight } from '../../modules/photos';
 import { Grain } from '@/components/film';
+import { TESTER } from '@/components/home/ReelPage';
 import { Review } from '@/components/style/Review';
 import { Backdrop, CENTRE, Wheel } from '@/components/style/Wheel';
 import { BigWords, Button, Press, Text } from '@/components/ui';
@@ -20,8 +20,6 @@ import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome 
 const TOP = 48;
 const BUTTON = 56; // the main button's height
 const STYLES_RETRY_MS = 5000; // no styles: how often to ask for them again
-// Keeping a make's clips to improve RUSHES is for testers only: TestFlight and dev builds. Never the App Store's.
-const TESTER = __DEV__ || isTestFlight();
 
 /**
  * Pick a style, before every make: the style names as a wheel of big words, the centred one picked, its picture dimmed

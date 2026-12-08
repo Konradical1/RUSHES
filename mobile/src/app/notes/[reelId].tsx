@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, DeviceEventEmitter, KeyboardAvoidingView, Scr
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Poster } from '@/components/film';
-import { dayLabel, REEL_GONE, SEEK, TESTER } from '@/components/home/ReelPage';
+import { dayLabel, REEL_GONE, SEEK } from '@/components/home/ReelPage';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
@@ -238,7 +238,6 @@ export default function Notes() {
                 accessibilityLabel="Anything else, optional"
                 style={field}
               />
-              {TESTER && <Text variant="caption" color="textMuted">bug or crash? take a screenshot and tap Share Beta Feedback.</Text>}
               {cardFailed && <Text variant="caption" color="accentText">didn't send. check your connection and try again.</Text>}
               <Button title="Send" onPress={sendCard} disabled={!rating} accessibilityHint="Sends how your reel was to RUSHES" />
               {(ask || editing) && (

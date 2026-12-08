@@ -113,7 +113,7 @@ const NINE = new Date(2000, 0, 1, 21).toLocaleTimeString(undefined, { hour: 'num
 function Day({ height, insets, active, friendsBelow, making }: Props & { making: boolean }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
-  const { roll, addFromRoll, loaded, error } = useStore();
+  const { me, roll, addFromRoll, loaded, error } = useStore();
   const focused = useIsFocused();
   // On screen: the page in front and Home not under another tab or screen. The slow loops pause otherwise.
   const awake = active && focused;
@@ -128,6 +128,8 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
   const cast = Math.max(44, 2 * type.subhead.lineHeight * scale);
   const viewer = height - insets.top - TOP - space.xs - strip - cast - BUTTON - insets.bottom - 4 * space.l;
   const early = isEarly(to);
+  // You deleted this day's reel: its done job still counts on the server, so no other is made of it.
+  const spent = !making && me.spentDay === roll.day;
   // Nothing filmed today: the main button is the camera.
   const filmFirst = !making && roll.access === 'all' && !roll.items.length;
   // The style pick opens by growing its button out of this one, so it is told where this one is on the screen.
@@ -159,7 +161,7 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
     <View style={[s.page, { height, backgroundColor: colors.bg, paddingTop: insets.top }]}>
       <TopBar />
       <Roll w={inner} h={viewer} strip={strip} awake={awake}>
-        <Ahead height={strip} making={making} awake={awake} onClock={setTo} />
+        <Ahead empty={filmFirst} height={strip} making={making} spent={spent} awake={awake} onClock={setTo} />
       </Roll>
       {making ? <MakingNote height={cast} /> : <Friends height={cast} friendsBelow={friendsBelow} />}
       <View ref={action} style={s.action}>
@@ -178,6 +180,8 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
         ) : roll.access === 'limited' && !roll.items.length ? (
           // With limited access nothing new shows up until it is picked, so an empty day needs the picker, not the camera.
           <Button title="Pick today's photos" onPress={roll.pickMore} style={s.grow} />
+        ) : spent ? (
+          <Button title="New reel tomorrow" onPress={() => {}} disabled style={s.grow} />
         ) : filmFirst ? (
           <Button title="Film something" onPress={() => router.navigate('/camera')} accessibilityHint="Opens the camera" style={s.grow} />
         ) : (
@@ -519,12 +523,12 @@ const Thumb = memo(function Thumb({ item, index, on, top, onPick }: { item: Roll
  * The strip's right side: the dot at now and the dashed line on to 9 pm, with the countdown sitting over it, so the
  * time left reads as the distance left. While a reel is being made, how far it has got sits there instead.
  */
-function Ahead({ height, making, awake, onClock }: { height: number; making: boolean; awake: boolean; onClock: (to: number) => void }) {
+function Ahead({ height, making, spent, empty, awake, onClock }: { height: number; making: boolean; spent: boolean; empty: boolean; awake: boolean; onClock: (to: number) => void }) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
   return (
     <View style={[s.column, { height }]}>
-      <View style={s.over}>{making ? <Progress awake={awake} /> : <Hero onClock={onClock} />}</View>
+      <View style={s.over}>{making ? <Progress awake={awake} /> : <Hero spent={spent} empty={empty} onClock={onClock} />}</View>
       <View style={s.line} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Animated.View style={[s.now, { backgroundColor: colors.accent }, !reduced && breatheDot, !awake && paused]} />
         <Svg height={2} style={s.grow}>
@@ -539,16 +543,16 @@ function Ahead({ height, making, awake, onClock }: { height: number; making: boo
 
 /**
  * The small line and the countdown to 9 pm; after 9, that the day is ready (tonight's reel is there to make, so no
- * countdown to tomorrow's). The one part of the page that follows the clock.
+ * countdown to tomorrow's). `spent`: you deleted this day's reel, so neither. The one part of the page that follows the clock.
  */
-function Hero({ onClock }: { onClock: (to: number) => void }) {
+function Hero({ spent, empty, onClock }: { spent: boolean; empty: boolean; onClock: (to: number) => void }) {
   const now = useNow();
   const to = reelTime(now);
   useEffect(() => onClock(to), [to]);
-  if (new Date(to).getDate() !== new Date(now).getDate()) {
+  if (spent || new Date(to).getDate() !== new Date(now).getDate()) {
     return (
-      <Text variant="subhead" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-        your day is ready.
+      <Text variant="subhead" color={spent || empty ? 'textMuted' : undefined} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+        {spent ? "you deleted today's reel. a new one tomorrow." : empty ? 'nothing filmed today.' : 'your day is ready.'}
       </Text>
     );
   }

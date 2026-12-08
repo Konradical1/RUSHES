@@ -19,6 +19,7 @@ struct Described: Record {
   @Field var w: Int = 0
   @Field var h: Int = 0
   @Field var bytes: Double? = nil
+  @Field var name: String? = nil
 }
 
 struct Fetched: Record {
@@ -79,8 +80,8 @@ public class RushesPhotosModule: Module {
       return "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
     }
 
-    // A TestFlight build: its App Store receipt is a sandbox one. The App Store gets the same binary, so no build
-    // setting can tell the two apart; this does. Beta-tester tools (the "how was it?" card, notes) show only then.
+    // A TestFlight build: its App Store receipt is a sandbox one. A build in App Review has one too, so the app also
+    // asks for a build flag before it shows beta-tester tools (ReelPage TESTER).
     Function("isTestFlight") { () -> Bool in
       Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
     }
@@ -91,7 +92,8 @@ public class RushesPhotosModule: Module {
       try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
     }
 
-    // The original as Photos keeps it, without the network: its type, length, pixel size and bytes. Null when gone.
+    // The original as Photos keeps it, without the network: its type, length, pixel size, bytes and the name of the
+    // file it was saved from. Null when gone.
     Function("describe") { (id: String) -> Described? in
       guard let asset = find(id) else { return nil }
       let resources = PHAssetResource.assetResources(for: asset)
@@ -102,6 +104,7 @@ public class RushesPhotosModule: Module {
       d.w = asset.pixelWidth
       d.h = asset.pixelHeight
       d.bytes = original.flatMap(size)
+      d.name = original?.originalFilename
       return d
     }
 

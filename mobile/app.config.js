@@ -95,8 +95,9 @@ module.exports = {
         ? [['@react-native-google-signin/google-signin', { iosUrlScheme: googleIos.split('.').reverse().join('.') }]]
         : []),
       ...(bgSync ? [['./plugins/with-photos-upload', { uploadBase: process.env.RUSHES_UPLOAD_BASE }]] : []),
-      // iOS's alerts, sheets and pickers in the logo's orange (theme.ts accent), not system blue.
-      ['./plugins/with-accent-color', { color: '#FF6A13' }],
+      // iOS's alerts, sheets and pickers in the logo's orange, not system blue: theme.ts light accentText (#FF6A13 is
+      // under 3:1 on a light alert) and dark accent.
+      ['./plugins/with-accent-color', { color: '#B8430A', dark: '#FF6A13' }],
     ],
     experiments: {
       typedRoutes: true,

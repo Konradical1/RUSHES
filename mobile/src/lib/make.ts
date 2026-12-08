@@ -690,18 +690,21 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
 
 /**
  * Polls a queued or running job every 2 s until it is done, failed or canceled, or until `stopped()` (signed out), or
- * POLL_MAX_MS have gone by: then it resolves with the job as it last was, still on its way.
+ * POLL_MAX_MS have gone by and a read since worked: then it resolves with the job as it is, still on its way.
  * While it is queued, `position` says how many jobs the worker takes before it.
  */
 export async function poll(job: Job, onUpdate: Update, stopped: () => boolean): Promise<Job> {
   const until = Date.now() + POLL_MAX_MS;
-  while (job.id && !finished(job.status) && !stopped() && Date.now() < until) {
+  while (job.id && !finished(job.status) && !stopped()) {
     await sleep(POLL_MS);
+    // First, so a job it fails for waiting too long (20261209000300_stuck_jobs.sql) reads as failed just below.
+    const ahead = job.status === 'queued' ? (await supabase.rpc('job_position', { job: job.id })).data : null;
     const { data } = await supabase.from('jobs').select('status, stage, error, reel_id').eq('id', job.id).maybeSingle();
     // No row or no network: ask again on the next tick.
     if (!data || stopped()) continue;
-    const ahead = data.status === 'queued' ? (await supabase.rpc('job_position', { job: job.id })).data : null;
-    onUpdate((job = { ...job, status: data.status, stage: data.stage, error: data.error, reelId: data.reel_id, position: typeof ahead === 'number' ? ahead : null }));
+    const position = data.status === 'queued' && typeof ahead === 'number' ? ahead : null;
+    onUpdate((job = { ...job, status: data.status, stage: data.stage, error: data.error, reelId: data.reel_id, position }));
+    if (Date.now() >= until) break; // only after a read that worked, so it never stops on an old status
   }
   return job;
 }

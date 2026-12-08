@@ -59,7 +59,7 @@ const WARN_AT = 40;
 export default function Comments() {
   const { reelId } = useLocalSearchParams<{ reelId: string }>();
   const router = useRouter();
-  const { me, error, clearError, loaded, user, genre, addComment, deleteComment, block, report, refresh, likers } = useStore();
+  const { me, error, clearError, loaded, user, genre, addComment, deleteComment, block, report, refresh, likers, seeComments } = useStore();
   const reels = useReels(true); // opened from a muted friend's page too
   const [liked, setLiked] = useState<string[] | null>(null); // who liked it, newest first; null until (or unless) known
   const { colors, isDark } = useTheme();
@@ -73,6 +73,11 @@ export default function Comments() {
 
   // Comments come with everything else at launch and on return to the app; opening the thread asks again, so what
   // friends said since is here. A cold link is loading already.
+  // Reading your own reel's comments clears the 'new' badge. ponytail: clears it for all your reels, per-reel if it matters
+  const ownCount = reel?.userId === me.id ? reel.comments.length : -1;
+  useEffect(() => {
+    if (ownCount >= 0) seeComments();
+  }, [ownCount]);
   useEffect(() => {
     if (loaded) refresh();
     let live = true;

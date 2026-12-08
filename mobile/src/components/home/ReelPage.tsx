@@ -19,10 +19,10 @@ import { reportOrBlock } from '@/components/home/moderation';
 import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
 import { ReelVideo } from '@/components/ReelVideo';
 import { Avatar, Press, Text } from '@/components/ui';
-import { CAPTION_MAX, useStore } from '@/data/store';
+import { CAPTION_MAX, DEV_TOOLS, useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
 import { select, success, tap } from '@/lib/feedback';
-import { REEL_FILE, saveReel } from '@/lib/roll';
+import { REEL_FILE } from '@/lib/roll';
 // Pages are exactly one window tall and never scroll, so their text stops growing at FIXED_MAX_SCALE.
 import { FIXED_MAX_SCALE, OnVideo, radius, space, videoChrome } from '@/theme';
 import { isTestFlight } from '../../../modules/photos';
@@ -35,10 +35,11 @@ export const REEL_GONE = "this reel isn't here. it was taken down, or you report
 export const NOT_LOADED = "this reel didn't load. tap to try again.";
 
 /**
- * Beta-tester tools (the "how was it?" card, notes pinned to moments, the beta feedback line) show only in dev builds
- * and TestFlight builds. The App Store gets the same binary as TestFlight, so this is asked of the phone, not the build.
+ * Beta-tester tools (the "how was it?" card, notes pinned to moments, keeping a make's clips) show only in dev builds,
+ * and in TestFlight builds made with EXPO_PUBLIC_DEV_TOOLS=1. App Review also runs a build with a sandbox receipt, so
+ * isTestFlight() alone would show them to the reviewer: the build sent for review is made without that flag.
  */
-export const TESTER = __DEV__ || isTestFlight();
+export const TESTER = __DEV__ || (DEV_TOOLS && isTestFlight());
 
 /** "today", "yesterday", or "Nov 28": the day a reel is of (YYYY-MM-DD). */
 export function dayLabel(day: string) {
@@ -109,7 +110,7 @@ export function useOwnReel(reel: Reel, post: () => void, note?: () => void, gone
       if (file.exists) file.delete(); // the sheet is done with it
     });
 
-  // Saved reels stay out of the roll (lib/roll saveReel), so tomorrow's reel isn't made of this one.
+  // Saved reels stay out of the roll (lib/roll saveReel, load), so tomorrow's reel isn't made of this one.
   const save = async () => {
     const access = roll.access === 'undetermined' ? await roll.askAccess() : roll.access;
     if (access === 'none') {
@@ -118,7 +119,7 @@ export function useOwnReel(reel: Reel, post: () => void, note?: () => void, gone
         { text: 'Open Settings', onPress: () => Linking.openSettings(), isPreferred: true },
       ]);
     }
-    if (!(await withFile('save', (file) => saveReel(file.uri)))) return;
+    if (!(await withFile('save', (file) => roll.saveReel(file.uri)))) return;
     success();
     setSaved(true);
     AccessibilityInfo.announceForAccessibility('Saved to Photos.');
@@ -248,20 +249,27 @@ export function Pill({ text, onPress }: { text: string; onPress?: () => void }) 
   );
 }
 
-/** The heart and the comments, each with its count: the top of the rail on every reel, and on your own posted one on Home. */
+/**
+ * The heart and the comments, each with its count: the top of the rail on every reel, and on your own posted one on Home.
+ * The heart likes; its count opens the comments, which say who liked it.
+ */
 export function Reactions({ reel }: { reel: Reel }) {
   const { toggleLike } = useStore();
+  const comments = () => router.push(`/comments/${reel.id}`);
+  const likes = `${reel.likes} ${reel.likes === 1 ? 'like' : 'likes'}`;
   return (
     <>
       <Action
         icon={reel.likedByMe ? 'heart.fill' : 'heart'}
         tint={reel.likedByMe ? videoChrome.red : undefined}
         count={reel.likes}
-        label={`Like, ${reel.likes} ${reel.likes === 1 ? 'like' : 'likes'}`}
+        label={`Like, ${likes}`}
         selected={reel.likedByMe}
         onPress={() => toggleLike(reel.id)}
+        onCount={comments}
+        countLabel={`${likes}, who liked it`}
       />
-      <Action icon="bubble.right.fill" count={reel.comments.length} label={`Comments, ${reel.comments.length}`} onPress={() => router.push(`/comments/${reel.id}`)} />
+      <Action icon="bubble.right.fill" count={reel.comments.length} label={`Comments, ${reel.comments.length}`} onPress={comments} />
     </>
   );
 }
@@ -491,33 +499,47 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
   );
 }
 
-type ActionProps = { icon: SFSymbol; label: string; onPress: () => void; count?: number; tint?: string; selected?: boolean; busy?: boolean };
+type ActionProps = {
+  icon: SFSymbol; label: string; onPress: () => void; count?: number; tint?: string; selected?: boolean; busy?: boolean;
+  onCount?: () => void; countLabel?: string;
+};
 
 /**
  * One step of the rail. It shrinks under the finger at once (Press), and a changed icon is swapped by the symbol itself.
- * `busy`: a spinner in the icon's place while what it started is still running (a download).
+ * `busy`: a spinner in the icon's place while what it started is still running (a download). `onCount`: the count is a
+ * button of its own under the icon (`countLabel`), in the same 64 pt step.
  */
-export function Action({ icon, label, onPress, count, tint = videoChrome.text, selected, busy }: ActionProps) {
-  return (
+export function Action({ icon, label, onPress, count, tint = videoChrome.text, selected, busy, onCount, countLabel }: ActionProps) {
+  const number = count !== undefined && (
+    // Capped lower than the other lines: at 1.5x a count fills its 64 pt step and reads as the next icon's.
+    // The number is in the button's label too.
+    <Text variant="caption" style={s.count} maxFontSizeMultiplier={1.2}>
+      {count}
+    </Text>
+  );
+  const button = (
     <Press
       onPress={onPress}
       accessibilityLabel={label}
       accessibilityState={selected === undefined && !busy ? undefined : { selected, busy }}
-      style={s.action}
+      style={onCount ? s.actionTop : s.action}
     >
       {busy ? (
         <ActivityIndicator color={videoChrome.text} style={s.spin} />
       ) : (
         <Image source={`sf:${icon}`} tintColor={tint} transition={SWAP} style={s.icon} />
       )}
-      {count !== undefined && (
-        // Capped lower than the other lines: at 1.5x a count fills its 64 pt step and reads as the next icon's.
-        // The number is in the button's label too.
-        <Text variant="caption" style={s.count} maxFontSizeMultiplier={1.2}>
-          {count}
-        </Text>
-      )}
+      {!onCount && number}
     </Press>
+  );
+  if (!onCount) return button;
+  return (
+    <View style={s.step}>
+      {button}
+      <Press onPress={onCount} accessibilityLabel={countLabel} style={s.countPress}>
+        {number}
+      </Press>
+    </View>
   );
 }
 
@@ -548,6 +570,10 @@ const s = StyleSheet.create({
   // No shadow: the bottom shade already sits behind this column, and a shadow on a clear view is slow to draw.
   // Every action is one 64 pt step with its icon at the same height, count or not, so the icons sit evenly spaced.
   action: { width: 52, height: 64, alignItems: 'center', paddingTop: space.s },
+  // The same step split in two: the icon above, its count below, each a button.
+  step: { width: 52, height: 64 },
+  actionTop: { alignItems: 'center', paddingTop: space.s },
+  countPress: { flex: 1, alignItems: 'center' },
   icon: { width: 30, height: 30, fontSize: 28 },
   spin: { width: 30, height: 30 },
   count: { fontWeight: '600', marginTop: 2 },

@@ -11,6 +11,7 @@ import {
 import { launchImageLibraryAsync, UIImagePickerPreferredAssetRepresentationMode } from 'expo-image-picker';
 
 import type { RollItem } from '@/data/types';
+import Photos from '../../modules/photos';
 import { isoDate } from './rules';
 
 /** 'limited': the user chose some photos only, and `pickMore()` lets them add to the choice. */
@@ -37,7 +38,8 @@ async function readRemoved(): Promise<Removed> {
 
 /**
  * Photos and videos from the start of the day `days - 1` days ago until now, oldest first, minus removed ones and
- * RUSHES's own reels saved back to Photos (named rushes-*), so the next reel is never made of the last one.
+ * RUSHES's own reels saved back to Photos (saved from a file named rushes-*, by Save to Photos or by the share sheet's
+ * Save Video), so the next reel is never made of the last one.
  */
 export async function load(days: number): Promise<RollItem[]> {
   const start = new Date();
@@ -51,8 +53,10 @@ export async function load(days: number): Promise<RollItem[]> {
       .exeForMetadata(), // cheap: no file paths resolved. On iOS each id is already a ph:// address
     readRemoved(),
   ]);
+  const out = new Set(Object.values(removed).flat()); // by id: Photos may date a saved reel by its own metadata
+  const reel = (r: (typeof rows)[number]) => !!r.filename?.startsWith(REEL_FILE) || (r.mediaType === MediaType.VIDEO && savedReel(r.id));
   return rows.flatMap((r): RollItem[] =>
-    r.creationTime == null || removed[isoDate(new Date(r.creationTime))]?.includes(r.id) || !!r.filename?.startsWith(REEL_FILE)
+    r.creationTime == null || out.has(r.id) || reel(r)
       ? []
       : [{
           id: r.id, uri: r.id.startsWith('ph://') ? r.id : `ph://${r.id}`, kind: r.mediaType === MediaType.VIDEO ? 'video' : 'photo', at: r.creationTime,
@@ -60,6 +64,15 @@ export async function load(days: number): Promise<RollItem[]> {
           screen: !!r.mediaSubtypes?.some((s) => s === MediaSubtype.SCREENSHOT || s === MediaSubtype.SCREEN_RECORDING),
         }],
   );
+}
+
+// Whether a video was saved from one of RUSHES's reel files, by its original file name: Photos often renames what it is
+// given (IMG_…). Asked of the module once per video, since that name never changes.
+const reels = new Map<string, boolean>();
+function savedReel(id: string) {
+  let is = reels.get(id);
+  if (is === undefined) reels.set(id, (is = !!Photos.describe(id)?.name?.startsWith(REEL_FILE)));
+  return is;
 }
 
 // Writes go one after another, so two quick removals cannot overwrite each other.

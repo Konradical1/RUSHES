@@ -232,13 +232,13 @@ function StillOf({ clip, onError }: { clip: RollItem; onError: () => void }) {
 /** The clip on screen, playing: its first frame stands in until the video shows its own, so it never flashes black. */
 function PlayingClip({ clip }: { clip: RollItem }) {
   const frame = useFirstFrame(clip.uri);
-  return <ReelVideo source={clip.uri} active muted={false} poster={frame} posterColor={videoChrome.bg} failed="This clip didn't load." />;
+  return <ReelVideo source={clip.uri} active muted={false} poster={frame} posterColor={videoChrome.bg} failed="this clip didn't load." />;
 }
 
 function NotLoaded() {
   return (
     <View style={[StyleSheet.absoluteFill, s.center]}>
-      <Text variant="subhead" color="textMuted">This clip didn't load.</Text>
+      <Text variant="subhead" color="textMuted">this clip didn't load.</Text>
     </View>
   );
 }

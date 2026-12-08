@@ -6,6 +6,11 @@
 //   POST /push/report {record} the service role only (a Database Webhook on public.reports INSERT, set up in the
 //                              dashboard): "new report." with what was reported and why, to the moderator, the user id
 //                              in the MODERATOR_ID secret. Without that secret it sends nothing.
+//   POST /push/event {type, table, record}  the service role only (Database Webhooks on friendships INSERT and comments
+//                              INSERT, set up in the dashboard): a new friend request tells the person asked, a comment
+//                              tells the reel's owner (not on their own reel). Nothing between blocked people.
+// Each push but the moderator's has a kind the person can turn off in Profile (profile_private.push_off): 'request',
+// 'comment', 'nudge', 'reel' (ready or failed). No pushes for likes.
 // Without the APNS_KEY_ID and APNS_P8 secrets (an APNs auth key from the Apple developer site) it sends nothing.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { importPKCS8, SignJWT } from 'npm:jose@6.2.17';
@@ -29,9 +34,17 @@ async function apnsToken() {
   return token;
 }
 
-/** Sends one alert to each of the user's phones; a token Apple says is dead is dropped. `data` reaches the app as content.data. */
-async function send(admin: SupabaseClient, user: string, title: string, body: string, data: Record<string, unknown>) {
+/**
+ * Sends one alert to each of the user's phones; a token Apple says is dead is dropped. `data` reaches the app as
+ * content.data. Nothing when the user turned this `kind` off (null: the moderator's, always sent).
+ */
+async function send(admin: SupabaseClient, user: string, kind: string | null, title: string, body: string, data: Record<string, unknown>) {
   if (!env('APNS_KEY_ID') || !env('APNS_P8')) return 0;
+  if (kind) {
+    // A database without push_off yet answers with an error: sent as before.
+    const { data: own } = await admin.from('profile_private').select('push_off').eq('id', user).maybeSingle();
+    if (own?.push_off?.includes(kind)) return 0;
+  }
   const { data: rows, error } = await admin.from('push_tokens').select('token, sandbox').eq('user_id', user);
   if (error) throw error;
   const auth = await apnsToken();
@@ -66,10 +79,10 @@ Deno.serve(async (req) => {
       if (error) throw error;
       if (!job) return json({ error: 'not_found' }, 404);
       if (job.status === 'done') {
-        return json({ sent: await send(admin, job.user_id, 'your reel is ready.', 'tap to watch it.', { type: 'reel', reelId: job.reel_id, kind: job.kind }) });
+        return json({ sent: await send(admin, job.user_id, 'reel', 'your reel is ready.', 'tap to watch it.', { type: 'reel', reelId: job.reel_id, kind: job.kind }) });
       }
       if (job.status === 'failed') {
-        return json({ sent: await send(admin, job.user_id, "your reel couldn't be made.", 'open RUSHES to try again.', { type: 'failed' }) });
+        return json({ sent: await send(admin, job.user_id, 'reel', "your reel couldn't be made.", 'open RUSHES to try again.', { type: 'failed' }) });
       }
       return json({ sent: 0 }); // queued again for its second try: nothing to say yet
     }
@@ -79,7 +92,39 @@ Deno.serve(async (req) => {
       const r = body.record ?? {};
       if (!env('MODERATOR_ID')) return json({ sent: 0 });
       const what = r.comment_id ? 'a comment' : r.reel_id ? 'a reel' : 'an account';
-      return json({ sent: await send(admin, env('MODERATOR_ID'), 'new report.', `${what}: ${r.reason ?? 'no reason given'}`, { type: 'report' }) });
+      return json({ sent: await send(admin, env('MODERATOR_ID'), null, 'new report.', `${what}: ${r.reason ?? 'no reason given'}`, { type: 'report' }) });
+    }
+
+    if (route === 'event') {
+      if (token !== SERVICE_KEY) return json({ error: 'not_allowed' }, 403);
+      const r = body.record ?? {};
+      // A friendship row is inserted only for a new request (one the other side had sent already is updated instead).
+      // ponytail: asking, taking it back and asking again pushes each time; the one asked can block. A per-pair gap if
+      // anyone does it.
+      const request = body.type === 'INSERT' && body.table === 'friendships' && r.status === 'pending';
+      const comment = body.type === 'INSERT' && body.table === 'comments';
+      if (!request && !comment) return json({ sent: 0 });
+      const from: string = request ? r.requested_by : r.user_id;
+      let to: string = request ? (from === r.user_a ? r.user_b : r.user_a) : '';
+      if (comment) {
+        const { data: reel, error } = await admin.from('reels').select('user_id').eq('id', r.reel_id).maybeSingle();
+        if (error) throw error;
+        to = reel?.user_id ?? '';
+      }
+      if (!from || !to || to === from) return json({ sent: 0 }); // a reel that is gone, or a comment on your own
+      const [who, blocks] = await Promise.all([
+        admin.from('profiles').select('username').eq('id', from).maybeSingle(),
+        admin.from('blocks').select('blocker').in('blocker', [from, to]).in('blocked', [from, to]),
+      ]);
+      if (who.error ?? blocks.error) throw who.error ?? blocks.error;
+      if (!who.data || blocks.data?.length) return json({ sent: 0 });
+      const name = who.data.username;
+      if (request) {
+        return json({ sent: await send(admin, to, 'request', `${name} wants to be friends.`, 'open Friends to say yes.', { type: 'request' }) });
+      }
+      const chars = [...String(r.text ?? '')]; // by character, so an emoji is never cut in half
+      const said = chars.length > 60 ? `${chars.slice(0, 60).join('').trimEnd()}…` : chars.join('');
+      return json({ sent: await send(admin, to, 'comment', `${name} commented.`, said, { type: 'comment', reelId: r.reel_id }) });
     }
 
     if (route === 'nudge') {
@@ -93,7 +138,7 @@ Deno.serve(async (req) => {
         if (known) return json({ error: known }, known === 'not_signed_in' ? 401 : 400);
         throw error;
       }
-      return json({ sent: await send(admin, body.friend, `${name} nudged you.`, 'film a bit of your day. it goes in your reel tonight.', { type: 'nudge' }) });
+      return json({ sent: await send(admin, body.friend, 'nudge', `${name} nudged you.`, 'film a bit of your day. it goes in your reel tonight.', { type: 'nudge' }) });
     }
 
     return json({ error: 'not_found' }, 404);

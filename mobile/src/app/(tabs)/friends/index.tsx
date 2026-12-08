@@ -8,7 +8,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { Caps, Grain, Poster, Streak, StyleTag } from '@/components/film';
-import { Chip, ErrorLine, Heading, INVITE_URL, invite, RelationAction, SearchField, Status, useRelation, useSearch, useStackedRows } from '@/components/friends/pieces';
+import {
+  Chip, ErrorLine, Heading, INVITE_URL, invite, RelationAction, SearchField, Status, useNewComments, useRelation, useSearch, useStackedRows,
+} from '@/components/friends/pieces';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
 import { useReels, useStore, type Relation } from '@/data/store';
@@ -23,16 +25,19 @@ const nudge = (username: string) => `hey ${username}, film a bit of your day? it
 
 const GAP = space.m;
 const FADE = space.xxl;
+const NEWS_MAX = 5; // rows of new comments; the heading counts them all
 const AVATAR = 40; // a row's picture, and how far stacked actions are indented to clear it
 
 export default function Friends() {
   const { colors } = useTheme();
   const { width, height } = useWindowDimensions();
-  const { me, user, error, loaded, genres, friends, requests, suggestions, acceptRequest, ignoreRequest, nudge: push, refresh } = useStore();
+  const { me, user, error, loaded, genres, friends, requests, suggestions, acceptRequest, ignoreRequest, nudge: push, refresh, seeComments } =
+    useStore();
   const pulling = usePull(refresh);
   const safe = useSafeAreaInsets();
   const reels = useReels();
   const relationOf = useRelation();
+  const news = useNewComments();
   const [query, setQuery] = useState('');
   const q = query.trim();
   const found = useSearch(q);
@@ -105,6 +110,24 @@ export default function Friends() {
                     </Text>
                   </View>
                 )}
+
+                {news.length > 0 && <Heading count={news.length}>new on your reels</Heading>}
+                {news.slice(0, NEWS_MAX).map(({ reel, comment }) => {
+                  const who = user(comment.userId) ?? { id: comment.userId, username: 'someone', color: defaultChannel };
+                  return (
+                    <PersonRow
+                      key={comment.id}
+                      person={who}
+                      relation={relationOf(who.id)}
+                      line={`“${comment.text.replace(/\s+/g, ' ')}”`}
+                      hint="Opens the comments"
+                      onPress={() => {
+                        seeComments();
+                        router.push(`/comments/${reel.id}`);
+                      }}
+                    />
+                  );
+                })}
 
                 {requests.length > 0 && <Heading count={requests.length}>asking to be friends</Heading>}
                 {requests.map((u) => (
@@ -222,27 +245,30 @@ function ShelfPoster({ person, label, children }: { person: User; label: string;
 
 const mutualLine = (n: number) => (n ? `${n} mutual ${n === 1 ? 'friend' : 'friends'}` : undefined);
 
-type PersonRowProps = { person: Person; relation: Relation; line?: string; children: ReactNode };
+type PersonRowProps = { person: Person; relation: Relation; line?: string; onPress?: () => void; hint?: string; children?: ReactNode };
 
-/** A person: avatar, name and a quiet line, opening their page; their actions on the right (under it at large text sizes). */
-function PersonRow({ person, relation, line, children }: PersonRowProps) {
+/**
+ * A person: avatar, name and a quiet line (two lines at most), opening their page unless `onPress` says otherwise;
+ * their actions on the right (under it at large text sizes).
+ */
+function PersonRow({ person, relation, line, onPress, hint = 'Opens their page', children }: PersonRowProps) {
   const open = useOpen();
   const stacked = useStackedRows();
   return (
     <View style={stacked ? s.rowStacked : s.row}>
       <Press
-        onPress={() => open(person, relation)}
+        onPress={onPress ?? (() => open(person, relation))}
         accessibilityLabel={line ? `${person.username}, ${line}` : person.username}
-        accessibilityHint="Opens their page"
+        accessibilityHint={hint}
         style={s.who}
       >
         <Avatar user={person} size={AVATAR} />
         <View style={s.shrink}>
           <Text style={s.bold}>{person.username}</Text>
-          {line && <Text variant="subhead" color="textMuted">{line}</Text>}
+          {line && <Text variant="subhead" color="textMuted" numberOfLines={2}>{line}</Text>}
         </View>
       </Press>
-      <View style={[s.actions, stacked && s.actionsStacked]}>{children}</View>
+      {children && <View style={[s.actions, stacked && s.actionsStacked]}>{children}</View>}
     </View>
   );
 }

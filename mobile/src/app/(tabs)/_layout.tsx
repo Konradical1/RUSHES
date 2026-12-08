@@ -3,6 +3,7 @@ import { NativeTabs } from 'expo-router/native-tabs';
 import { useEffect } from 'react';
 import { DynamicColorIOS, Platform } from 'react-native';
 
+import { useNewComments } from '@/components/friends/pieces';
 import { useStore } from '@/data/store';
 import { dark, light, statusBar } from '@/theme';
 
@@ -18,6 +19,7 @@ export default function TabsLayout() {
   const navigation = useNavigation();
   const path = usePathname();
   const { requests } = useStore();
+  const waiting = requests.length + useNewComments().length;
   // The camera is dark whatever the system scheme, so over it the bar takes the dark set's colours (by day it would be
   // ink on dark glass). Set both ways, never left unset, so leaving the camera puts them back.
   const onCamera = path === '/camera';
@@ -45,8 +47,8 @@ export default function TabsLayout() {
       <NativeTabs.Trigger name="friends" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Label>Friends</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="person.2.fill" md="group" />
-        {/* Friend requests waiting for an answer. */}
-        <NativeTabs.Trigger.Badge hidden={!requests.length}>{String(requests.length)}</NativeTabs.Trigger.Badge>
+        {/* Friend requests waiting for an answer, and new comments on your reels. */}
+        <NativeTabs.Trigger.Badge hidden={!waiting}>{String(waiting)}</NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
     </NativeTabs>
   );

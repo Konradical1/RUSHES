@@ -16,12 +16,14 @@
  *   setPhoto(uri | null)     your profile picture: a square photo from the picker (made 512 px and uploaded), or null to
  *                            remove it; false when it failed. Everyone's pictures: usePhoto(id), which <Avatar> reads
  *   me                       you (Me in types.ts): this phone's onboarding state merged with your server profile
- *   setMe(patch)             merges and saves; style, likedStyles, termsAt, aiConsentAt, prepareAt also go to the server. Resolves false
+ *   setMe(patch)             merges and saves; style, likedStyles, termsAt, aiConsentAt, prepareAt, pushOff also go to the server. Resolves false
  *                            (and puts them back) when the server refused. Never pass a birthday for someone under 13
  *   hasProfile               signed in: whether you have a profile yet; null while that is being read
  *   loaded                   true once friends, reels and styles have arrived for this sign in (false: still loading)
  *   usernameAvailable(name)  the live check, lowercased first; null when it could not ask
  *   createProfile(username)  creates your profile (lowercased) with me.birthday and this phone's time zone; false when refused (true when it exists already)
+ *   setUsername(name)        changes your username (lowercased; once a month); shows at once, put back if refused. Resolves
+ *                            null when done, else why in plain words
  *   user(id)                 anyone the app has seen, by id; user(me.id) is you, with clipsToday from your roll
  *   friends                  your friends, minus blocked users
  *   requests                 people asking to be your friend
@@ -34,7 +36,10 @@
  *                            they relate to you and mutual friends; null when the search failed
  *   sendRequest(id)          asks them; if they had already asked you, you are friends at once
  *   nudge(id)                a push to a friend to film; limited (supabase/functions/push, the nudge RPC)
- *   removeFriend(id)         unfriends
+ *   removeFriend(id)         unfriends, or takes back a request you sent
+ *   muted, setMuted(id, on)  friends whose reels you don't see (this phone only); useReels() leaves them out
+ *   likers(reelId)           who liked it, newest first (ids); null when it could not ask
+ *   commentsSeenAt           comments on your reels after this (epoch ms) are new; seeComments() marks them all seen
  *   blocked                  people you blocked
  *   block(id)                hides them and their reels and comments both ways
  *   unblock(id)              undoes it
@@ -52,12 +57,17 @@
  *   addClip({ uri, kind })   saves a capture to Photos, then refreshes the roll
  *   removeClip(id)           roll.removeFromRoll(id)
  *   addFromRoll()            iOS's photo picker, any day: the picks join today's reel (and clips) whatever day they were
- *                            taken; resolves to how many were added (0 when cancelled or none could be read)
+ *                            taken; resolves to how many were added (0: all already in), null when cancelled, false
+ *                            when it failed or none could be read (`error` says why)
  *   job                      the reel being made (Job in types.ts), or null; stays after it ends until the next make
  *   makeReel(kind, genre?, keep?)   keep: share the clips (set_keep); 'first' uses roll.first as reviewed, else the best 12 of the last 7 days (make.ts lookAt, rules.ts pickBest), 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
  *   devMake(run)             dev tools: a pretend make on timers, no network ('normal', 'instant', 'slow', 'fail'); false while a real one runs
  *   postReel(id)             shows your reel to your friends
  *   unpostReel(id)           only you see it again; put back (and says why) if the server refuses
+ *   deleteReel(id)           your reel, for good (media/reel-delete), then gone from here; not shown before the server
+ *                            agrees; false when it failed
+ *   setCaption(id, text)     your reel's caption (its title): tidied, CAPTION_MAX at most, empty for none; put back if refused
+ *   markSeen(reelId)         a friend's reel watched: once per reel, quietly (reel_views); your reels' Reel.seenBy say who
  *   reloadReel(id)           forgets the reel's video link and loads everything again (a link that ran out, a failed load)
  *   toggleLike(reelId)       likes or unlikes
  *   addComment(reelId, text) collapses spaces (line breaks stay, two in a row at most), trims, caps at COMMENT_MAX; false
@@ -66,9 +76,10 @@
  *   loadUser(id)             someone the app has not loaded (a stranger from search, a link): their card joins user(id);
  *                            false when there is nobody you may see
  *   refresh()                reloads everything (pull to refresh); also runs when the app comes back to the front
+ *   loadGenres()             the styles alone, for a screen that has none (that load failed); false when they still didn't come
  *
  * useReels(): your reels and your friends' posted ones from the last 14 days, newest day first, minus blocked users'
- * and reported ones. reelTime(now): the next 21:00 in epoch ms. COMMENT_MAX: 300. CONSENT: the AI consent words.
+ * and reported ones, and muted friends' (useReels(true) keeps those). reelTime(now): the next 21:00 in epoch ms. COMMENT_MAX: 300. CONSENT: the AI consent words.
  * Notifications are not in the store: askNotifications() from '@/lib/notify' asks and schedules (onboarding page 7);
  * the store reschedules the week on every launch and return to the front.
  * Reel, like, comment and friend actions show at once and are put back if the server refuses; every failure lands in
@@ -95,6 +106,7 @@ import type { Comment, Genre, Job, Me, Reel, RollItem, Style, User } from './typ
 
 const KEY = 'rushes.me.v2';
 export const COMMENT_MAX = 300;
+export const CAPTION_MAX = 100; // the server's cap too (20261209000400_own_reel.sql)
 /** What saying yes to AI consent agrees to: onboarding page 7, and Home for anyone who skipped it there. */
 export const CONSENT =
   "to make your reel, small previews of this week's photos go to Anthropic to find your best moments, and the ones picked go to our server and to the AI services that write and voice it: Anthropic, ElevenLabs and Fish Audio. your clips are deleted once the reel is made.";
@@ -125,6 +137,7 @@ export type Store = {
   loaded: boolean;
   usernameAvailable: (name: string) => Promise<boolean | null>;
   createProfile: (username: string) => Promise<boolean>;
+  setUsername: (name: string) => Promise<string | null>;
   user: (id: string) => User | undefined;
   friends: User[];
   requests: User[];
@@ -137,6 +150,15 @@ export type Store = {
   /** A push to a friend to film (at most once every few hours each, and a few a day). The number of their phones it reached, or null when refused. */
   nudge: (userId: string) => Promise<number | null>;
   removeFriend: (userId: string) => void;
+  /** Friends whose reels you don't see on Home or Friends, on this phone only; they're never told. Their page still shows them. */
+  muted: string[];
+  setMuted: (userId: string, on: boolean) => void;
+  /** Who liked a reel, newest first, as ids (blocked people left out); null when it could not ask. */
+  likers: (reelId: string) => Promise<string[] | null>;
+  /** Comments on your reels after this (epoch ms) are new: Friends' "new on your reels" and the tab's badge. */
+  commentsSeenAt: number;
+  /** Marks every comment on your reels seen. */
+  seeComments: () => void;
   blocked: User[];
   block: (userId: string) => void;
   unblock: (userId: string) => void;
@@ -160,7 +182,7 @@ export type Store = {
     addToFirst: () => Promise<number>;
   };
   clips: RollItem[];
-  addFromRoll: () => Promise<number>;
+  addFromRoll: () => Promise<number | null | false>;
   addClip: (clip: { uri: string; kind: RollItem['kind'] }) => Promise<void>;
   removeClip: (id: string) => void;
   job: Job | null;
@@ -170,12 +192,16 @@ export type Store = {
   devMake: (run: DevRun) => boolean;
   postReel: (reelId: string) => Promise<boolean>;
   unpostReel: (reelId: string) => Promise<boolean>;
+  deleteReel: (reelId: string) => Promise<boolean>;
+  setCaption: (reelId: string, text: string) => Promise<boolean>;
+  markSeen: (reelId: string) => void;
   reloadReel: (reelId: string) => Promise<void>;
   toggleLike: (reelId: string) => void;
   addComment: (reelId: string, text: string) => boolean;
   deleteComment: (reelId: string, commentId: string) => void;
   loadUser: (userId: string) => Promise<boolean>;
   refresh: () => Promise<void>;
+  loadGenres: () => Promise<boolean>;
 };
 
 /**
@@ -209,15 +235,18 @@ export function reelTime(now: number): number {
 }
 
 // What this phone keeps: the onboarding state, a copy of your profile (so it shows offline), what you reported, and
-// the names of people you blocked (from blocked_users() on every load, and the moment you block someone).
-type Local = Omit<Me, 'id'> & { reported: string[]; blockedCards: Record<string, Omit<Person, 'id'>> };
+// the names of people you blocked (from blocked_users() on every load, and the moment you block someone), who you
+// muted, and when you last looked at comments on your reels (null: not yet, set once the reels are in).
+type Local = Omit<Me, 'id'> & {
+  reported: string[]; blockedCards: Record<string, Omit<Person, 'id'>>; muted: string[]; commentsSeenAt: number | null;
+};
 const fresh: Local = {
   onboarded: false, onboardingPage: 0, under13Lock: false, username: '', birthday: null, style: 'surprise', likedStyles: [],
-  termsAt: null, aiConsentAt: null, prepareAt: null, reported: [], blockedCards: {},
+  termsAt: null, aiConsentAt: null, prepareAt: null, reported: [], blockedCards: {}, muted: [], commentsSeenAt: null,
 };
 /** The Me fields that live in profile_private, and their columns. prepare_at is read only with PREPARE_DAY on: a server
- * without the inbox migration has no such column. */
-const COLUMNS = { style: 'style', likedStyles: 'liked_styles', termsAt: 'terms_at', aiConsentAt: 'ai_consent_at', prepareAt: 'prepare_at' } as const;
+ * without the inbox migration has no such column. push_off is read on its own (loadProfile) for the same reason. */
+const COLUMNS = { style: 'style', likedStyles: 'liked_styles', termsAt: 'terms_at', aiConsentAt: 'ai_consent_at', prepareAt: 'prepare_at', pushOff: 'push_off' } as const;
 const OWN: string = `birthday, style, liked_styles, terms_at, ai_consent_at${PREPARE_DAY ? ', prepare_at' : ''}`;
 
 const OFFLINE = "No connection. Try again when you're online.";
@@ -230,9 +259,11 @@ const PLAIN: Record<string, string> = {
   nothing_to_remake: 'There is no reel today to remake yet.',
   bad_day: 'That day is too far back to make a reel of.',
   username_taken: 'Someone has that username. Try another.',
+  name_cooldown: 'You can change your username once a month.',
   bad_username: 'Only a to z, 0 to 9, dots and underscores, 3 to 20.',
   under_13: 'RUSHES is for people 13 and older.',
   blocked_word: "That has a word we don't allow. Try other words.", // a comment or a username
+  too_long: 'A caption can be 100 characters at most.',
   bad_photo: 'That picture is too big. Try another.',
   bad_genre: 'That style is not available any more. Pick another in Profile.',
   too_soon: 'You nudged them a little while ago. Give it a few hours.',
@@ -268,6 +299,8 @@ function plain(e: unknown): string {
 
 // Presigned links by reel id, kept until they are 50 minutes old, so a reel's video URL (and its player) stays the same.
 const links = new Map<string, { video: string; poster: string; at: number }>();
+// Friends' reels already marked seen this session ("you:reel"), so watching one again sends nothing.
+const viewed = new Set<string>();
 
 // Rows arrive untyped (no generated database types); these turn them into the app's shapes.
 const toUser = (r: any): User => ({ id: r.id, username: r.username, color: r.color ?? defaultChannel, streak: r.streak ?? 0, clipsToday: r.clips_today ?? 0 });
@@ -288,6 +321,7 @@ type Photo = { url: string; at: string };
 const StoreContext = createContext<Store | null>(null);
 const PhotosContext = createContext<Record<string, Photo>>({});
 const ReelsContext = createContext<Reel[]>([]);
+const WithMutedContext = createContext<Reel[]>([]);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [booted, setBooted] = useState(false);
@@ -381,9 +415,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   async function loadProfile(id: string) {
-    const [card, own] = await Promise.all([
+    const [card, own, off] = await Promise.all([
       supabase.from('profile_cards').select('*').eq('id', id).maybeSingle(),
       supabase.from('profile_private').select<string, any>(OWN).eq('id', id).maybeSingle(),
+      // On its own: a server without 20261209000500_username_push.sql refuses it, and only the push switches hide.
+      supabase.from('profile_private').select('push_off').eq('id', id).maybeSingle(),
     ]);
     if (card.error ?? own.error) throw card.error ?? own.error;
     if (uidRef.current !== id) return;
@@ -400,6 +436,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setLocal((l) => ({
       ...l, username: card.data.username, birthday: p.birthday, style: p.style ?? 'surprise', likedStyles: p.liked_styles ?? [],
       termsAt: p.terms_at, aiConsentAt: p.ai_consent_at, prepareAt: p.prepare_at ?? null,
+      pushOff: off.error ? null : (off.data?.push_off ?? []),
     }));
   }
 
@@ -426,15 +463,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const other = (x: Pair) => (x.user_a === id ? x.user_b : x.user_a);
     const friends: string[] = (f ?? []).filter((x: Pair) => x.status === 'accepted').map(other);
     const sent: string[] = (f ?? []).filter((x: Pair) => x.status === 'pending' && x.requested_by === id).map(other);
-    const reelRows: { id: string }[] = rc ?? [];
-    const [cards, comments] = await Promise.all([
+    const reelRows: { id: string; user_id: string }[] = rc ?? [];
+    const mine = reelRows.filter((r) => r.user_id === id).map((r) => r.id);
+    const [cards, comments, views] = await Promise.all([
       friends.length ? supabase.from('profile_cards').select('*').in('id', friends) : { data: [], error: null },
       // ponytail: every comment of the 14 days in one query; page per reel when reels get busy
       reelRows.length
         ? supabase.from('comments').select('id, reel_id, user_id, text, created_at').in('reel_id', reelRows.map((r) => r.id)).order('created_at')
         : { data: [], error: null },
+      // Who watched your reels. Its failure (a server without reel_views yet) only leaves "seen by" out.
+      mine.length
+        ? supabase.from('reel_views').select('reel_id, user_id').in('reel_id', mine).order('at', { ascending: false })
+        : { data: [], error: null },
     ]);
     if (cards.error ?? comments.error) throw cards.error ?? comments.error;
+    const seenBy = views.error ? null : new Map<string, string[]>(mine.map((r) => [r, []]));
+    for (const v of views.data ?? []) seenBy?.get(v.reel_id)?.push(v.user_id);
 
     // Commenters who are not your friends: their cards too, so every comment has a name.
     const known = new Set([id, ...friends, ...(inc ?? []).map((u: User) => u.id)]);
@@ -456,7 +500,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSuggestions(sug ?? []);
     setBlockedIds((blk ?? []).map((b: Person) => b.id));
     setLocal((l) => ({ ...l, blockedCards: Object.fromEntries((blk ?? []).map((b: Person) => [b.id, { username: b.username, color: b.color }])) }));
-    setReels(reelRows.map((r) => toReel(r, byReel.get(r.id) ?? [])));
+    setReels(reelRows.map((r) => ({ ...toReel(r, byReel.get(r.id) ?? []), seenBy: seenBy?.get(r.id) })));
     setLoaded(true);
     if (running) follow(running);
     loadPhotos([id, ...friends, ...(inc ?? []).map((u: User) => u.id), ...strangers, ...(sug ?? []).map((u: Person) => u.id)]);
@@ -477,6 +521,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       id ? loadProfile(id).then(() => loadRest(id)).catch(fail) : null,
       id ? scheduleWeek().catch(fail) : null,
     ]);
+  }
+
+  /** The styles on their own: loadRest gives them only when all of it succeeds. Quiet: the caller says it in its own words. */
+  async function loadGenres() {
+    try {
+      const { data, error: refused } = await supabase.from('genres').select('id, name, line, color, voiced').eq('public', true).order('sort');
+      if (refused || !data?.length) return false;
+      setGenres(data.map(toGenre));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // ---------- making ----------
@@ -664,9 +720,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (sendAhead) sendDay(uid, stack, picked, startOfToday);
   }, [sendAhead, uid, rollKey, front]);
 
+  // The first time this phone counts comments on your reels (or after a sign out), the ones already there are not new.
+  useEffect(() => {
+    if (loaded && local.commentsSeenAt === null) setLocal((l) => ({ ...l, commentsSeenAt: Date.now() }));
+  }, [loaded, local.commentsSeenAt]);
+
   // ---------- the store ----------
 
-  const { reported: _reported, blockedCards, ...saved } = local;
+  const { reported: _reported, blockedCards, muted: _muted, commentsSeenAt: _seenAt, ...saved } = local;
   const me: Me = { ...saved, devDay, id: uid, onboarded: saved.onboarded && !!uid };
 
   const user = (id: string): User | undefined => (id === uid && people[id] ? { ...people[id], clipsToday: today.length } : people[id]);
@@ -834,6 +895,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await loadProfile(uid).catch(fail);
       return true;
     },
+    setUsername: async (name) => {
+      const next = name.trim().toLowerCase();
+      const was = local.username;
+      if (!uid || next === was) return null;
+      setLocal((l) => ({ ...l, username: next }));
+      try {
+        const { error: refused } = await supabase.rpc('change_username', { name: next });
+        if (refused) throw refused;
+      } catch (e) {
+        if (__DEV__) console.warn(e);
+        setLocal((l) => ({ ...l, username: was }));
+        return plain(e);
+      }
+      await loadProfile(uid).catch(fail); // your card too, which comments and lists show
+      return null;
+    },
 
     user,
     friends: visible(friendIds),
@@ -873,9 +950,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       send(supabase.rpc('request_friend', { target: id }), () => setSentIds((ids) => ids.filter((x) => x !== id)));
     },
     removeFriend: (id) => {
+      // A failure puts them back where they were: a friend, or a request you sent.
+      const was = sentIds.includes(id) ? setSentIds : friendIds.includes(id) ? setFriendIds : null;
       setFriendIds((ids) => ids.filter((x) => x !== id));
       setSentIds((ids) => ids.filter((x) => x !== id)); // it takes back a request too
-      send(supabase.rpc('remove_friend', { other: id }), () => setFriendIds((ids) => [...ids, id]));
+      send(supabase.rpc('remove_friend', { other: id }), () => was?.((ids) => (ids.includes(id) ? ids : [...ids, id])));
+    },
+    muted: local.muted,
+    setMuted: (id, on) => setLocal((l) => ({ ...l, muted: [...l.muted.filter((x) => x !== id), ...(on ? [id] : [])] })),
+    likers: async (reelId) => {
+      const { data, error: refused } = await supabase.from('likes').select('user_id').eq('reel_id', reelId).order('created_at', { ascending: false });
+      if (refused) {
+        if (__DEV__) console.warn('likers', refused.message); // a line under a heading, not worth a banner
+        return null;
+      }
+      return (data ?? []).map((l: { user_id: string }) => l.user_id).filter((u) => !blockedIds.includes(u));
+    },
+    commentsSeenAt: local.commentsSeenAt ?? Infinity, // not set yet: nothing is new
+    seeComments: () => {
+      // The newest comment's time too, in case this phone's clock is behind the server's.
+      const newest = reels.reduce((t, r) => (r.userId === uid ? r.comments.reduce((u, c) => Math.max(u, c.at), t) : t), Date.now());
+      setLocal((l) => ({ ...l, commentsSeenAt: newest }));
     },
     blocked: blockedIds.map(
       (id) => people[id] ?? { id, username: blockedCards[id]?.username ?? 'someone', color: blockedCards[id]?.color ?? defaultChannel, streak: 0, clipsToday: 0 },
@@ -962,7 +1057,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     addFromRoll: async () => {
       try {
         const got = await roll.pickFromRoll();
-        if (!got?.length) return 0;
+        if (!got) return null;
+        // Picked, but none readable: Photos is off, or Limited without these.
+        if (!got.length) throw new Error("RUSHES can't open those. Let it see your photos in Settings.");
         const fresh = got.filter((g) => !added.some((a) => a.id === g.id) && !stack.some((i) => i.id === g.id));
         const next = [...added, ...fresh];
         setAdded(next);
@@ -970,7 +1067,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return fresh.length;
       } catch (e) {
         fail(e);
-        return 0;
+        return false;
       }
     },
     addClip: ({ uri }) => roll.save(uri).then(loadRoll).catch(fail),
@@ -1016,6 +1113,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const was = reels.find((r) => r.id === id)?.postedAt ?? null;
       updateReel(id, (r) => ({ ...r, postedAt: null }));
       return send(supabase.from('reels').update({ posted_at: null }).eq('id', id), () => updateReel(id, (r) => ({ ...r, postedAt: was })));
+    },
+    deleteReel: async (id) => {
+      try {
+        await call('media/reel-delete', { reel_id: id }); // the video and poster first, then the row
+      } catch (e) {
+        fail(e);
+        return false;
+      }
+      links.delete(id);
+      setReels((rs) => rs.filter((r) => r.id !== id));
+      // The job that made it would otherwise keep Home and the reel screen waiting for it to arrive.
+      setJob((j) => (j?.reelId === id ? null : j));
+      return true;
+    },
+    setCaption: (id, text) => {
+      const title = Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, CAPTION_MAX).join('').trim() || null; // Array.from keeps emoji whole
+      const was = reels.find((r) => r.id === id)?.title ?? null;
+      if (title === was) return Promise.resolve(true);
+      updateReel(id, (r) => ({ ...r, title }));
+      return send(supabase.from('reels').update({ title }).eq('id', id), () => updateReel(id, (r) => ({ ...r, title: was })));
+    },
+    markSeen: (reelId) => {
+      const key = `${uid}:${reelId}`;
+      if (!uid || viewed.has(key)) return;
+      viewed.add(key);
+      // A count for the reel's author, never worth a banner (and a server without reel_views just says no).
+      supabase
+        .from('reel_views')
+        .upsert({ reel_id: reelId, user_id: uid }, { onConflict: 'reel_id,user_id', ignoreDuplicates: true })
+        .then(({ error: refused }) => refused && __DEV__ && console.warn('reel_views', refused.message));
     },
     reloadReel: (id) => {
       links.delete(id);
@@ -1076,12 +1203,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return !!data;
     },
     refresh,
+    loadGenres,
   };
 
   return (
     <StoreContext.Provider value={store}>
       <PhotosContext.Provider value={photos}>
-        <ReelsProvider all={reels} blockedIds={blockedIds} reported={local.reported}>{children}</ReelsProvider>
+        <ReelsProvider all={reels} blockedIds={blockedIds} reported={local.reported} muted={local.muted}>{children}</ReelsProvider>
       </PhotosContext.Provider>
     </StoreContext.Provider>
   );
@@ -1089,20 +1217,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
 // A component of its own, so that nothing in the store above is worked out again when a reel changes: a like then
 // leaves `useStore()` untouched and reaches only what calls `useReels()`.
-function ReelsProvider({ all, blockedIds, reported, children }: { all: Reel[]; blockedIds: string[]; reported: string[]; children: ReactNode }) {
+function ReelsProvider({ all, blockedIds, reported, muted, children }: { all: Reel[]; blockedIds: string[]; reported: string[]; muted: string[]; children: ReactNode }) {
   const hide = (id: string) => blockedIds.includes(id) || reported.includes(id);
   const reels =
     blockedIds.length || reported.length
       ? all.filter((r) => !hide(r.userId) && !hide(r.id)).map((r) => ({ ...r, comments: r.comments.filter((c) => !hide(c.userId) && !hide(c.id)) }))
       : all;
-  return <ReelsContext.Provider value={reels}>{children}</ReelsContext.Provider>;
+  const unmuted = muted.length ? reels.filter((r) => !muted.includes(r.userId)) : reels;
+  return (
+    <WithMutedContext.Provider value={reels}>
+      <ReelsContext.Provider value={unmuted}>{children}</ReelsContext.Provider>
+    </WithMutedContext.Provider>
+  );
 }
 
 /** Someone's profile picture, or undefined (no picture, not loaded yet, or blocked either way). */
 export const usePhoto = (id: string): Photo | undefined => useContext(PhotosContext)[id];
 
-/** Your reels and friends' posted ones, newest day first, without blocked users' or reported ones. */
-export const useReels = () => useContext(ReelsContext);
+/** Your reels and friends' posted ones, newest day first, without blocked users' or reported ones, and without muted
+ * friends' unless `withMuted` (their page, and screens that find a reel by id). */
+export const useReels = (withMuted = false) => useContext(withMuted ? WithMutedContext : ReelsContext);
 
 export function useStore(): Store {
   const store = useContext(StoreContext);

@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { CameraView, useCameraPermissions, useMicrophonePermissions, type CameraType } from 'expo-camera';
+import { CameraView, useCameraPermissions, useMicrophonePermissions, type CameraType, type CameraViewProps } from 'expo-camera';
 import { Image } from 'expo-image';
 import { useIsFocused } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Alert, AppState, Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, useCompetingGestures, usePinchGesture, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
@@ -14,13 +15,17 @@ import { Caps, Glow, Grain, Poster, Shade } from '@/components/film';
 import { Glass, GlassButton } from '@/components/Glass';
 import { BigWords, Button, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
-import { holdAudio, lock, shutter } from '@/lib/feedback';
+import { holdAudio, lock, select, shutter, tap } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, videoChrome } from '@/theme';
 
 const STACK_W = 48;
 const SIDE = 52; // the slots either side of the shutter
 const TAUGHT = 'rushes.camera.taught.v1'; // set once a clip has been filmed: the hold-for-a-clip hint is done
 const BLINK = { duration: motion.press.ms / 2, easing: motion.ease }; // half of the photo's 80 ms blink
+// expo-camera spreads zoom 0-1 over the lens's range exponentially (1x up to its max), so a pinch that doubles the gap
+// between the fingers adds log(2) / ZOOM_SPAN and about doubles the picture.
+// ponytail: assumes the lens reaches about 30x; JS can't read its real max. Tune this if a pinch feels fast or slow.
+const ZOOM_SPAN = Math.log(30);
 
 // With the microphone in the camera's session iOS silences haptics, the shutter's and every tap's, until told not to.
 // ponytail: called as the camera turns on and again once it runs; which call sticks is not checked on a device.
@@ -41,6 +46,55 @@ const photosOff = () =>
 // (a lone capital before a lowercase one), so Photos, Settings and RUSHES keep theirs.
 const lower = (text: string) => text.replace(/(^|\. )[A-Z](?=[a-z])/g, (m) => m.toLowerCase());
 
+type ViewfinderProps = CameraViewProps & { camera: RefObject<CameraView | null>; canFlip: boolean; onFlip: () => void };
+
+/**
+ * The live picture: pinch to zoom, double-tap to flip. Its own component, so a pinch re-renders only the camera. The
+ * shutter and buttons sit over it in their own views, so their touches and VoiceOver actions never reach these.
+ */
+function Viewfinder({ camera, canFlip, onFlip, facing, ...props }: ViewfinderProps) {
+  const [zoom, setZoom] = useState(0);
+  const at = useRef(0); // the zoom as last set, read by the gesture between renders
+  const from = useRef(0); // the zoom when this pinch began
+
+  // Each camera starts at 1x.
+  useEffect(() => {
+    at.current = 0;
+    setZoom(0);
+  }, [facing]);
+
+  const pinch = usePinchGesture({
+    runOnJS: true,
+    onActivate: () => {
+      from.current = at.current;
+    },
+    onUpdate: (e) => {
+      const z = Math.min(1, Math.max(0, from.current + Math.log(e.scale) / ZOOM_SPAN));
+      if (z === at.current) return;
+      if (z === 0) select(); // back to 1x
+      at.current = z;
+      setZoom(z);
+    },
+  });
+  // No flipping mid-clip: the Flip button is hidden then too.
+  const doubleTap = useTapGesture({
+    runOnJS: true,
+    numberOfTaps: 2,
+    enabled: canFlip,
+    onActivate: () => {
+      tap(); // the Flip button's haptic
+      onFlip();
+    },
+  });
+  const gesture = useCompetingGestures(pinch, doubleTap);
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <CameraView ref={camera} style={StyleSheet.absoluteFill} facing={facing} zoom={zoom} {...props} />
+    </GestureDetector>
+  );
+}
+
 export default function CameraScreen() {
   const { clips, addClip, addFromRoll, removeClip, roll, genres, error, clearError } = useStore();
   const { width, height, fontScale } = useWindowDimensions();
@@ -52,6 +106,7 @@ export default function CameraScreen() {
   const focused = useIsFocused();
   const [appState, setAppState] = useState(AppState.currentState);
   const [facing, setFacing] = useState<CameraType>('back');
+  const [flash, setFlash] = useState(false); // photos fire it; a clip on the back camera keeps the torch on
   const [ready, setReady] = useState(false);
   const [noCamera, setNoCamera] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
@@ -217,6 +272,8 @@ export default function CameraScreen() {
     if (!holding.current || !live) camera.current?.stopRecording();
   };
 
+  const flip = () => setFacing((f) => (f === 'back' ? 'front' : 'back'));
+
   const allow = async () => {
     const res = await requestCam();
     if (res.granted && mic && !mic.granted && mic.canAskAgain) await requestMic();
@@ -248,12 +305,24 @@ export default function CameraScreen() {
           ? { title: 'holding to record needs the microphone.', line: 'photos still work. turn on Microphone in Settings.', button: 'Open Settings', act: Linking.openSettings }
           : null;
 
-  // Add photos and the notice: over the viewfinder, and over the words when there is none.
+  // Add photos and the notice: over the viewfinder, and over the words when there is none. Touches between them fall
+  // through to the viewfinder, so a pinch can start anywhere on the picture.
   const top = (
-    <View style={s.top}>
-      {/* Any day's photos and videos join today's reel. Hidden while a clip rolls. */}
+    <View pointerEvents="box-none" style={s.top}>
+      {/* Any day's photos and videos join today's reel. Hidden while a clip rolls. Flash at the top left, as in the
+          iPhone's own camera; set before a clip, which keeps the torch on while it rolls. */}
       {!recording && (
         <View style={s.addRow}>
+          {!problem && (
+            <View style={s.flash}>
+              <GlassButton
+                label={flash ? 'Flash, on' : 'Flash, off'}
+                icon={flash ? 'bolt.fill' : 'bolt.slash.fill'}
+                iconColor={flash ? videoChrome.bulb : undefined}
+                onPress={() => setFlash((on) => !on)}
+              />
+            </View>
+          )}
           <GlassButton label="Add photos and videos from any day" title="Add photos" icon="photo.badge.plus" onPress={addPhotos} />
         </View>
       )}
@@ -282,13 +351,17 @@ export default function CameraScreen() {
     <OnVideo>
       <View style={s.root}>
         {cam.granted && !noCamera && !startFailed && (
-          <CameraView
-            ref={camera}
-            style={StyleSheet.absoluteFill}
+          <Viewfinder
+            camera={camera}
+            canFlip={!recording}
+            onFlip={flip}
             active={cameraOn}
             facing={facing}
             mode={mic?.granted ? 'video' : 'picture'}
             mirror={facing === 'front'}
+            flash={flash ? 'on' : 'off'}
+            // The front camera has no torch: there the flag does nothing, and its photos use the screen as a flash.
+            enableTorch={flash && recording}
             onCameraReady={onReady}
             // iOS restarting its media services resets the session, which expo-camera starts again itself: not a failure.
             onMountError={(e) => {
@@ -343,10 +416,10 @@ export default function CameraScreen() {
             <Shade from="top" height={150} />
             {/* Solid by the time it reaches the controls, so they stay readable over a white wall. */}
             <Shade height="42%" />
-            <SafeAreaView edges={{ top: true, bottom: true }} style={s.chrome}>
+            <SafeAreaView edges={{ top: true, bottom: true }} pointerEvents="box-none" style={s.chrome}>
               {top}
 
-              <View style={s.bottom}>
+              <View pointerEvents="box-none" style={s.bottom}>
                 {/* The clip about to be shot. Red while it is rolling. */}
                 <Caps
                   size={24}
@@ -387,11 +460,7 @@ export default function CameraScreen() {
                   />
                   <View style={s.side}>
                     {!recording && (
-                      <GlassButton
-                        label="Flip camera"
-                        icon="arrow.triangle.2.circlepath.camera"
-                        onPress={() => setFacing((f) => (f === 'back' ? 'front' : 'back'))}
-                      />
+                      <GlassButton label="Flip camera" icon="arrow.triangle.2.circlepath.camera" onPress={flip} />
                     )}
                   </View>
                 </View>
@@ -424,7 +493,8 @@ const s = StyleSheet.create({
   chrome: { flex: 1, justifyContent: 'space-between' },
   glow: { position: 'absolute' },
   top: { alignItems: 'center', gap: space.s, paddingTop: space.s, paddingHorizontal: space.side },
-  addRow: { alignSelf: 'stretch', flexDirection: 'row', justifyContent: 'flex-end' },
+  addRow: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
+  flash: { marginRight: 'auto' }, // pushes Add photos to the right
   bold: { fontWeight: '600' },
   notice: { alignSelf: 'stretch', borderRadius: radius.card, paddingTop: space.m, paddingHorizontal: space.l, paddingBottom: space.xs },
   noticeText: { gap: space.xs },

@@ -1,10 +1,10 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { ActionSheetIOS, Alert, ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Grain } from '@/components/film';
-import { ErrorLine, NameAndStreak, ReelsWall } from '@/components/friends/pieces';
+import { cancelRequest, ErrorLine, NameAndStreak, ReelsWall } from '@/components/friends/pieces';
 import { reportOrBlock } from '@/components/home/moderation';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Avatar, BigWords, Button, Text } from '@/components/ui';
@@ -17,10 +17,13 @@ export default function UserPage() {
   const { id, username, relation } = useLocalSearchParams<{ id: string; username?: string; relation?: string }>();
   const router = useRouter();
   const { colors } = useTheme();
-  const { me, user, friends, requests, sent, loaded, error, sendRequest, acceptRequest, removeFriend, block, report, refresh, loadUser } =
-    useStore();
-  const reels = useReels();
-  const [asked, setAsked] = useState(relation === 'requested' || sent.includes(id));
+  const {
+    me, user, friends, requests, sent, loaded, error, sendRequest, acceptRequest, ignoreRequest, removeFriend, muted, setMuted, block, report, refresh,
+    loadUser,
+  } = useStore();
+  const reels = useReels(true); // a muted friend's reels still show here
+  // The store's list once it is in (it changes the moment you tap, and back if the server refuses); search's word before.
+  const asked = sent.includes(id) || (!loaded && relation === 'requested');
   const [looked, setLooked] = useState(false); // the server was asked for someone the app had not loaded
   const u = user(id);
   const name = u?.username ?? username;
@@ -54,7 +57,7 @@ export default function UserPage() {
   const theirs = reels.filter((r) => r.userId === id); // the server only sends what you may see
   const loading = !loaded && !error;
 
-  const more = () =>
+  const reportBlock = () =>
     reportOrBlock(
       'user',
       name,
@@ -65,6 +68,23 @@ export default function UserPage() {
       (reason) => report({ userId: id, reason }),
     );
 
+  const isMuted = muted.includes(id);
+  const mute = () =>
+    isMuted
+      ? setMuted(id, false)
+      : Alert.alert(`Mute ${name}?`, "Their reels won't show on Home. They won't know, and you can still see them here.", [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Mute', onPress: () => setMuted(id, true) },
+        ]);
+  // A friend's page also has Mute, ahead of the report sheet that reels and comments share.
+  const more = () =>
+    isFriend
+      ? ActionSheetIOS.showActionSheetWithOptions(
+          { title: name, options: [isMuted ? `Unmute ${name}` : `Mute ${name}`, 'Report or block', 'Cancel'], cancelButtonIndex: 2 },
+          (i) => (i === 0 ? mute() : i === 1 ? reportBlock() : undefined),
+        )
+      : reportBlock();
+
   const unfriend = () =>
     Alert.alert(`Remove ${name}?`, "You won't see each other's reels anymore.", [
       { text: 'Cancel', style: 'cancel' },
@@ -74,23 +94,26 @@ export default function UserPage() {
   const action = isMe ? null : isFriend ? (
     <Button variant="quiet" title="Remove friend" onPress={unfriend} style={s.quiet} />
   ) : asksYou ? (
-    <Button
-      title={`Accept ${name}`}
-      onPress={() => {
-        success();
-        acceptRequest(id);
-      }}
-    />
+    <View style={s.row}>
+      <Button
+        title={`Accept ${name}`}
+        onPress={() => {
+          success();
+          acceptRequest(id);
+        }}
+      />
+      <Button variant="quiet" title="Ignore" accessibilityHint={`Turns down ${name}'s friend request`} onPress={() => ignoreRequest(id)} />
+    </View>
   ) : asked ? (
-    <Text color="textMuted">friend request sent.</Text>
-  ) : (
     <Button
-      title="Add friend"
-      onPress={() => {
-        sendRequest(id);
-        setAsked(true);
-      }}
+      variant="quiet"
+      title="Requested"
+      accessibilityHint="Asks to cancel your friend request"
+      onPress={() => cancelRequest(name, () => removeFriend(id))}
+      style={s.quiet}
     />
+  ) : (
+    <Button title="Add friend" onPress={() => sendRequest(id)} />
   );
 
   return (
@@ -104,7 +127,7 @@ export default function UserPage() {
       >
         {!isMe && (
           <Stack.Toolbar placement="right">
-            <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="Report or block" onPress={more} />
+            <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel={isFriend ? 'More' : 'Report or block'} onPress={more} />
           </Stack.Toolbar>
         )}
         <View style={s.photo}>
@@ -136,5 +159,6 @@ const s = StyleSheet.create({
   error: { marginTop: space.l },
   action: { marginTop: space.l, alignItems: 'flex-start' },
   quiet: { paddingHorizontal: 0 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s },
   wall: { marginTop: space.xl },
 });

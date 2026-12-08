@@ -13,7 +13,7 @@ import { OnVideo, space, statusBar, useTheme, videoChrome } from '@/theme';
 export default function ReelScreen() {
   // sound=1: opened from "Watch it" when a reel was just made, so it plays out loud.
   const { id, sound } = useLocalSearchParams<{ id: string; sound?: string }>();
-  const reels = useReels();
+  const reels = useReels(true); // opened from a muted friend's page too
   const { colors } = useTheme();
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -58,8 +58,11 @@ export default function ReelScreen() {
   return (
     <>
       <Stack.Screen options={statusBar('light')} />
-      {/* Reported, or its maker blocked: it is gone for you, so the screen goes too. */}
-      <ReelPage reel={reel} height={height} insets={insets} near active muted={muted} onToggleMute={() => setMuted((m) => !m)} onGone={() => router.back()} />
+      {/* Reported, its maker blocked, or your own deleted: it is gone, so the screen goes too (to Home from a cold link). */}
+      <ReelPage
+        reel={reel} height={height} insets={insets} near active muted={muted} onToggleMute={() => setMuted((m) => !m)}
+        onGone={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+      />
       {/* Under the transparent header's back button. */}
       <Problem style={{ position: 'absolute', top: insets.top + 52, left: space.side, right: space.side }} />
     </>

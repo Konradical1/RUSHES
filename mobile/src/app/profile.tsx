@@ -15,8 +15,8 @@ import { CONSENT, DEV_TOOLS, usePhoto, useReels, useStore, type DevRun } from '@
 import type { Me } from '@/data/types';
 import * as feedback from '@/lib/feedback';
 import { stopDay } from '@/lib/make';
-import { askNotifications } from '@/lib/notify';
-import { dayStart, isoDate, PREPARE_DAY, shiftDay } from '@/lib/rules';
+import { askNotifications, remindersOn, setReminders } from '@/lib/notify';
+import { dayStart, isoDate, PREPARE_DAY, shiftDay, usernameProblem } from '@/lib/rules';
 import { defaultChannel, radius, space, useTheme, videoChrome } from '@/theme';
 
 const FRAME_GAP = space.s;
@@ -28,14 +28,22 @@ const PAGES = ['What it is', 'Age', 'Sign in', 'Username', 'Last 7 days', 'Style
  * day after it was taken (inbox_trash), used in a reel or not; nothing holds the upload to Wi-Fi. */
 const SEND_AHEAD =
   "your reel is ready sooner: while the app is open, today's photos and short clips that go into your reel are sent ahead, so there's less to send when you tap. this can use mobile data. what's sent ahead is deleted from our server the day after it was taken, used in a reel or not. turn it off here any time.";
+/** The pushes that can be turned off one by one (profile_private.push_off, which supabase/functions/push reads). */
+const PUSHES = [
+  { kind: 'request', label: 'Friend requests', hint: 'When someone wants to be your friend' },
+  { kind: 'comment', label: 'Comments', hint: 'When someone comments on your reel' },
+  { kind: 'nudge', label: 'Nudges', hint: 'When a friend nudges you to film' },
+  { kind: 'reel', label: 'Reel ready', hint: "When your reel is made, or couldn't be" },
+];
 
 export default function Profile() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
   const { width } = useWindowDimensions();
-  const { me, setMe, user, clips, genres, loaded, error, blocked, unblock, signOut, deleteAccount, devMake, refresh } = useStore();
+  const { me, setMe, setUsername, user, clips, genres, loaded, error, blocked, unblock, signOut, deleteAccount, devMake, refresh } = useStore();
   const reels = useReels();
   const [notif, setNotif] = useState<Notifications.NotificationPermissionsStatus | null>(null);
+  const [reminders, setRemindersShown] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const pullRefresh = () => {
@@ -48,6 +56,7 @@ export default function Profile() {
       Notifications.getPermissionsAsync().then(setNotif, () => {});
     };
     check();
+    remindersOn().then(setRemindersShown);
     const sub = AppState.addEventListener('change', (state) => state === 'active' && check());
     return () => sub.remove();
   }, []);
@@ -74,6 +83,42 @@ export default function Profile() {
     await askNotifications().catch(() => {}); // a refusal is an answer too; the row shows it
     setNotif(await Notifications.getPermissionsAsync());
   };
+
+  // One push kind on or off: shows at once, and setMe puts it back if the server refuses.
+  const pushOff = me.pushOff ?? [];
+  const setPush = (kind: string, on: boolean) => {
+    setMe({ pushOff: on ? pushOff.filter((k) => k !== kind) : [...pushOff, kind] });
+  };
+  const turnReminders = (on: boolean) => {
+    setRemindersShown(on);
+    setReminders(on).catch(() => setRemindersShown(!on));
+  };
+
+  // A native prompt with your name in it. A name in the wrong shape is caught here, the rest by the server; a refusal
+  // says why and offers the prompt again with what was typed.
+  const changeUsername = (typed = me.username) =>
+    Alert.prompt(
+      'Username',
+      'You can change it once a month.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Save',
+          onPress: async (value?: string) => {
+            const name = (value ?? '').trim().toLowerCase();
+            if (!name || name === me.username) return; // left empty or as it was: nothing to change
+            const why = usernameProblem(name) ?? (await setUsername(name));
+            if (!why) return feedback.success();
+            Alert.alert("That didn't change", why, [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Try again', onPress: () => changeUsername(name) },
+            ]);
+          },
+        },
+      ],
+      'plain-text',
+      typed,
+    );
 
   // Asked once, in plain words, before anything goes ahead; off stops sending at once and drops everything sent (make.ts
   // stopDay), before the server hears it, so nothing goes meanwhile.
@@ -209,6 +254,11 @@ export default function Profile() {
 
       <View style={s.below}>
         <Group title="settings">
+          <Row label="Username" chevron onPress={() => changeUsername()} hint="Change your username, once a month">
+            <Text color="textMuted" maxFontSizeMultiplier={2.5}>
+              {me.username}
+            </Text>
+          </Row>
           <Row label="Style">
             <Host matchContents colorScheme={isDark ? 'dark' : 'light'} alignment="trailing">
               <Picker
@@ -258,6 +308,33 @@ export default function Profile() {
           <Text variant="caption" color="textMuted" style={s.footer}>
             Notifications are off, so you won't hear when your day is ready. Tap Notifications to turn them on in Settings.
           </Text>
+        )}
+
+        {/* Which ones, once they are allowed. The push switches wait for the server's list (and hide on a server
+            without it); the daily reminders are this phone's. */}
+        {notif?.granted && (
+          <Group title="notifications">
+            {me.pushOff
+              ? PUSHES.map((p) => (
+                  <Row key={p.kind} label={p.label}>
+                    <Switch
+                      value={!pushOff.includes(p.kind)}
+                      onValueChange={(on) => setPush(p.kind, on)}
+                      accessibilityLabel={p.label}
+                      accessibilityHint={p.hint}
+                    />
+                  </Row>
+                ))
+              : null}
+            <Row label="Daily reminders">
+              <Switch
+                value={reminders}
+                onValueChange={turnReminders}
+                accessibilityLabel="Daily reminders"
+                accessibilityHint="A reminder to film in the day, and one at 9 pm"
+              />
+            </Row>
+          </Group>
         )}
 
         {blocked.length > 0 && (

@@ -163,9 +163,9 @@ export default function Onboarding() {
     if (page === 3 && store.hasProfile && !creating.current) me.replay ? go(4) : finish();
   }, [page, store.hasProfile]);
 
-  // The styles load with the rest after signing in; ask again if they are not here (that load failed).
+  // The styles load with the rest after signing in; ask for them on their own if they are not here (that load failed).
   useEffect(() => {
-    if (page === 5 && !genres.length) store.refresh();
+    if (page === 5 && !genres.length) store.loadGenres();
   }, [page]);
 
   // The first reel is done: show it. Also when it was made while the app was closed (opened again, or from its push):

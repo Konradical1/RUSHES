@@ -6,7 +6,7 @@ import {
   AccessibilityInfo, Alert, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance,
 } from 'react-native';
 import Animated, {
-  Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring,
+  Extrapolation, FadeIn, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring,
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
@@ -16,7 +16,9 @@ import { ClipImage } from '@/components/ClipImage';
 import { Caps, Grain, Shade, Streak, StyleTag } from '@/components/film';
 import { Wordmark } from '@/components/brand';
 import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
-import { Action, MusicCredit, NOT_LOADED, Pill, useLoad, useNote, useOwnReel, type Insets } from '@/components/home/ReelPage';
+import {
+  Action, FirstComment, MusicCredit, NOT_LOADED, Pill, Reactions, SeenBy, useLoad, useNote, useOwnReel, type Insets,
+} from '@/components/home/ReelPage';
 import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
 import { Avatar, BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
 import { DEV_TOOLS, reelTime, useReels, useStore } from '@/data/store';
@@ -662,8 +664,9 @@ function Friends({ height, friendsBelow }: { height: number; friendsBelow: boole
 // ---------- your reel ----------
 
 /**
- * Your reel of today, full screen, with Remake, Share, the "…" sheet (Unpost, Save to Photos: ReelPage useOwnReel) and
- * Post (Post.tsx: the dot flies up into the stamp).
+ * Your reel of today, full screen, with Remake, Share, the "…" sheet (Unpost, Edit caption, Save to Photos, Delete:
+ * ReelPage useOwnReel) and Post (Post.tsx: the dot flies up into the stamp). Once posted, what friends made of it, as on
+ * every reel (ReelPage Reactions, FirstComment) and who saw it (SeenBy).
  */
 function MyReel({ reel, height, insets, near, active, muted, onToggleMute, friendsBelow }: Props & { reel: Reel }) {
   const p = usePost(reel);
@@ -714,11 +717,25 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute, frien
             <View style={s.side}>
               <Action icon={muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'} label={muted ? 'Turn sound on' : 'Turn sound off'} onPress={onToggleMute} />
               <Action icon="square.and.arrow.up" label="Share" busy={own.busy === 'share'} onPress={own.share} />
-              <Action icon="ellipsis" label="More for your reel" busy={own.busy === 'save'} onPress={own.open} />
+              <Action icon="ellipsis" label="More for your reel" busy={own.busy === 'save' || own.busy === 'delete'} onPress={own.open} />
             </View>
           </View>
-          <View pointerEvents="box-none" style={s.grow}>
+          {/* The stamp stands at a fixed height in here, and the reactions at its foot don't move it. On an iPhone SE at
+              the largest text there is still about 30 pt between them. */}
+          <View pointerEvents="box-none" style={s.lower}>
             <PostStamp p={p} style={s.stampAt} />
+            {p.done && (
+              // As on every reel: the first comment (and who saw it) on the left, the heart and comments on the right.
+              <Animated.View entering={p.fresh ? FadeIn.duration(motion.screenMs) : undefined} pointerEvents="box-none" style={s.social}>
+                <View pointerEvents="box-none" style={s.grow}>
+                  <FirstComment reel={reel} />
+                  <SeenBy reel={reel} />
+                </View>
+                <View style={s.side}>
+                  <Reactions reel={reel} />
+                </View>
+              </Animated.View>
+            )}
           </View>
           <View style={s.mine}>
             <Button
@@ -793,6 +810,8 @@ const s = StyleSheet.create({
   side: { marginRight: -space.m },
   mineTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.s },
   mineWords: { flexShrink: 1, gap: space.xs, marginTop: space.m },
+  lower: { flex: 1, justifyContent: 'flex-end' },
+  social: { flexDirection: 'row', alignItems: 'flex-end', gap: space.m, marginBottom: space.s },
   stampAt: { position: 'absolute', right: space.xs, top: '26%' },
   mine: { flexDirection: 'row', alignItems: 'center', gap: space.m },
   tagRow: { flexDirection: 'row', alignItems: 'center', gap: space.s, flexShrink: 1 },

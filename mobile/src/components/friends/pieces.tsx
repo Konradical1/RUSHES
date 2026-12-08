@@ -2,11 +2,11 @@
 import { Stack, useIsFocused, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Alert, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Caps, Poster, Shade, Streak, StyleTag } from '@/components/film';
 import { BigWords, Press, Text } from '@/components/ui';
-import { useStore, type Relation, type Store } from '@/data/store';
+import { useReels, useStore, type Relation, type Store } from '@/data/store';
 import type { Reel, User } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { isoDate } from '@/lib/rules';
@@ -69,17 +69,36 @@ export function SearchField({ value, onChangeText, style }: { value: string; onC
 
 /** How someone stands with you now: the store's lists first (they change the moment you tap), else what the server said. */
 export function useRelation() {
-  const { friends, sent, requests } = useStore();
+  const { friends, sent, requests, loaded } = useStore();
   return (id: string, said: Relation = 'none'): Relation =>
     friends.some((f) => f.id === id) ? 'friend'
     : sent.includes(id) ? 'requested'
     : requests.some((r) => r.id === id) ? 'incoming'
+    // Once loaded, `sent` has every request you sent: one the server's answer still had was taken back since.
+    : said === 'requested' && loaded ? 'none'
     : said;
 }
 
-/** What you can do about someone: Add or Accept; once there is nothing to do, where it stands, as words, not a dead button. */
+/** Asks before taking back a friend request you sent (a tap on Requested here, in search and on their page). */
+export function cancelRequest(username: string, cancel: () => void) {
+  Alert.alert(`Cancel your request to ${username}?`, undefined, [
+    { text: 'Keep it', style: 'cancel' },
+    { text: 'Cancel request', style: 'destructive', onPress: cancel },
+  ]);
+}
+
+/** Friends' comments on your reels since you last looked (seeComments), newest first, with their reel. */
+export function useNewComments() {
+  const { me, commentsSeenAt } = useStore();
+  return useReels(true)
+    .filter((r) => r.userId === me.id)
+    .flatMap((r) => r.comments.filter((c) => c.userId !== me.id && c.at > commentsSeenAt).map((comment) => ({ reel: r, comment })))
+    .sort((a, b) => b.comment.at - a.comment.at);
+}
+
+/** What you can do about someone: Add or Accept, or take back a request; once friends, that as words, not a dead button. */
 export function RelationAction({ person, said }: { person: Pick<User, 'id' | 'username'>; said?: Relation }) {
-  const { sendRequest, acceptRequest } = useStore();
+  const { sendRequest, acceptRequest, removeFriend } = useStore();
   const relation = useRelation()(person.id, said);
   if (relation === 'none') {
     return <Chip title="Add" accessibilityLabel={`Add ${person.username} as a friend`} onPress={() => sendRequest(person.id)} />;
@@ -97,9 +116,18 @@ export function RelationAction({ person, said }: { person: Pick<User, 'id' | 'us
       />
     );
   }
-  return relation === 'friend'
-    ? <Status label={`${person.username} is your friend`}>Friends</Status>
-    : <Status label={`Friend request sent to ${person.username}`}>Requested</Status>;
+  if (relation === 'friend') return <Status label={`${person.username} is your friend`}>Friends</Status>;
+  // Quiet words that can still be tapped: a request sent by mistake can be taken back.
+  return (
+    <Press
+      onPress={() => cancelRequest(person.username, () => removeFriend(person.id))}
+      hitSlop={4}
+      accessibilityLabel={`Friend request sent to ${person.username}`}
+      accessibilityHint="Asks to cancel it"
+    >
+      <Status label={`Friend request sent to ${person.username}`}>Requested</Status>
+    </Press>
+  );
 }
 
 /** A row's finished state (Requested, Friends, Nudged): quiet words where its button was, readable, not faded. */

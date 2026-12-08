@@ -28,6 +28,7 @@ export type Reel = {
   likes: number;
   likedByMe: boolean;
   comments: Comment[]; // oldest first
+  seenBy?: string[]; // your own reels: the friends who watched it, newest first; absent on others' and where the server can't say
 };
 /** A photo or video from the camera roll. `uri` is `ph://<id>`, which expo-image and expo-video both play. */
 export type RollItem = {
@@ -57,6 +58,9 @@ export type Me = {
   termsAt: string | null; // ISO; set at sign in
   aiConsentAt: string | null; // ISO; set on the consent page
   prepareAt: string | null; // ISO; the yes to send as you go (rules.ts PREPARE_DAY), in Profile
+  // server; the pushes turned off in Profile ('request', 'comment', 'nudge', 'reel'); null or absent until read, or on
+  // a server without the column (its switches hide)
+  pushOff?: string[] | null;
 };
 
 /** A reel being made: gathered and uploaded by the phone, then rendered by the Dell worker. */

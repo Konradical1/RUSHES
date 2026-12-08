@@ -4,6 +4,11 @@ const googleIos = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
 // The background upload spike (plugins/with-photos-upload.js): only a build prebuilt with RUSHES_BG_SYNC=1 gets the
 // PhotoKit extension and the App Group, which need their own App ID and the group on the Apple team first.
 const bgSync = process.env.RUSHES_BG_SYNC === '1';
+// A release build without the server settings would ship a sign-in page with nothing to sign in to: stop it instead.
+// Xcode sets CONFIGURATION for the build phases that read this file (expo-constants' app.config, the JS bundle).
+if (process.env.CONFIGURATION === 'Release' && !(process.env.EXPO_PUBLIC_SUPABASE_URL && process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY)) {
+  throw new Error('Release build without EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY: add them to mobile/.env');
+}
 
 // Apple's required reasons for the APIs React Native and Expo modules touch (privacy manifest).
 const api = (type, ...reasons) => ({ NSPrivacyAccessedAPIType: `NSPrivacyAccessedAPICategory${type}`, NSPrivacyAccessedAPITypeReasons: reasons });
@@ -90,6 +95,8 @@ module.exports = {
         ? [['@react-native-google-signin/google-signin', { iosUrlScheme: googleIos.split('.').reverse().join('.') }]]
         : []),
       ...(bgSync ? [['./plugins/with-photos-upload', { uploadBase: process.env.RUSHES_UPLOAD_BASE }]] : []),
+      // iOS's alerts, sheets and pickers in the logo's orange (theme.ts accent), not system blue.
+      ['./plugins/with-accent-color', { color: '#FF6A13' }],
     ],
     experiments: {
       typedRoutes: true,

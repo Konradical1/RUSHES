@@ -15,6 +15,9 @@
 //                                        asset is), so the worker's check of the stored size is what holds it to 150 MB.
 //                                        Bind each used one with inbox_bind.
 //   POST /media/urls {reel_ids}       -> {[reel_id]: {video, poster}}: GETs for the reels the caller can read.
+//   POST /media/reel-delete {reel_id} -> {deleted: true}: one of the caller's own reels, for good: its video and poster
+//                                        leave the bucket first, then the row (20261209000400_own_reel.sql lets the author
+//                                        delete it; likes, comments and views go with it). 404 not_found otherwise.
 //   POST /media/photo-upload {bytes}  -> {url, headers}: one PUT of the caller's profile picture (a JPEG, at most 1 MB)
 //                                        to photos/{uid}.jpg. Send exactly `headers`, then call set_photo(true).
 //   POST /media/photo-remove          -> {removed: true}: deletes that object and clears profiles.photo_at.
@@ -122,6 +125,20 @@ Deno.serve(async (req) => {
         out[r.id] = { video: await presign('GET', r.video_key, 3600), poster: await presign('GET', r.poster_key, 3600) };
       }));
       return json(out);
+    }
+
+    if (route === 'reel-delete') {
+      if (!isId(body.reel_id)) return json({ error: 'not_found' }, 404);
+      const { data: reel, error } = await db.from('reels').select('id, user_id, video_key, poster_key').eq('id', body.reel_id).maybeSingle();
+      if (error) throw error;
+      if (!reel || reel.user_id !== user.id) return json({ error: 'not_found' }, 404); // a friend's reel reads fine; it isn't theirs to delete
+      // The files first: if this fails the reel is still there to try again, and no video is left behind with no row.
+      await Promise.all([remove(reel.video_key), remove(reel.poster_key)]);
+      const { data: gone, error: refused } = await db.from('reels').delete().eq('id', reel.id).select('id');
+      if (refused) throw refused;
+      // A delete RLS turns down is no error, only no rows: the migration with the "author deletes" policy isn't there.
+      if (!gone?.length) throw new Error(`reel ${reel.id} not deleted: is 20261209000400_own_reel.sql deployed?`);
+      return json({ deleted: true });
     }
 
     if (route === 'photo-upload') {

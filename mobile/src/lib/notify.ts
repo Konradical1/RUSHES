@@ -1,22 +1,27 @@
 // Two local notifications a day, scheduled a week ahead every time the app opens: "your day is ready" at 9 pm, and
 // "film what you're doing right now" at a daytime moment worked out from the date. Clearing everything first and
 // scheduling again makes it safe to call any number of times.
-// Pushes from the server (supabase/functions/push): a friend's nudge, and a reel made or failed while the app was away.
+// The Daily reminders switch in Profile turns both off, on this phone only.
+// Pushes from the server (supabase/functions/push): a friend's nudge, a friend request, a comment on your reel, and a
+// reel made or failed while the app was away; each can be turned off in Profile (profile_private.push_off).
 // This phone's APNs token is saved for the signed-in account on every open, and dropped on sign out. Signing out or
 // deleting the account also clears the week of local ones.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
 import { supabase } from './supabase';
 import { nudgeTime, REEL_HOUR } from './time';
 
-/** What a push carries (its payload's "body"): a nudge, a reel ready (its id), or a make that failed for good. */
-export type PushData = { type?: 'nudge' | 'reel' | 'failed'; reelId?: string | null };
+/** What a push carries (its payload's "body"): a nudge, a friend request, a comment (on reelId), a reel ready (its id),
+ * or a make that failed for good. */
+export type PushData = { type?: 'nudge' | 'request' | 'comment' | 'reel' | 'failed'; reelId?: string | null };
 export const pushData = (n: Notifications.Notification | undefined) => (n?.request.content.data ?? {}) as PushData;
 
-// With the app open a nudge still shows; a reel's push does not, since the app already shows the reel coming in.
+// With the app open a nudge, a request or a comment still shows; a reel's push does not, since the app already shows
+// the reel coming in.
 Notifications.setNotificationHandler({
   handleNotification: async (n) => {
-    const show = pushData(n).type === 'nudge';
+    const show = ['nudge', 'request', 'comment'].includes(pushData(n).type ?? '');
     return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
   },
 });
@@ -43,6 +48,16 @@ export async function dropPush() {
 }
 
 const DAYS = 7;
+const REMINDERS_OFF = 'rushes.remindersOff';
+
+/** The Daily reminders switch: on unless turned off on this phone. */
+export const remindersOn = async () => (await AsyncStorage.getItem(REMINDERS_OFF).catch(() => null)) !== '1';
+
+/** Turns the two daily reminders on or off on this phone, and schedules the week again to match. */
+export async function setReminders(on: boolean) {
+  await AsyncStorage.setItem(REMINDERS_OFF, on ? '0' : '1');
+  await scheduleWeek();
+}
 
 /** Asks for permission (the system prompt, once) and schedules the week when granted. */
 export async function askNotifications(): Promise<boolean> {
@@ -51,11 +66,13 @@ export async function askNotifications(): Promise<boolean> {
   return granted;
 }
 
-/** Replaces whatever is scheduled with the next 7 days of both notifications. Does nothing without permission. */
+/** Replaces whatever is scheduled with the next 7 days of both notifications (none with Daily reminders off). Does
+ * nothing without permission. */
 export async function scheduleWeek(now = new Date()): Promise<void> {
   if (!(await Notifications.getPermissionsAsync()).granted) return;
   registerPush().catch(() => {}); // the token can change, and the account too: saved again on every open
   await Notifications.cancelAllScheduledNotificationsAsync();
+  if (!(await remindersOn())) return;
   for (let d = 0; d < DAYS; d++) {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
     const plan: [Date, string, string][] = [

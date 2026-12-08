@@ -24,19 +24,44 @@ function ago(at: number): [string, string] {
 }
 
 const flat = (t: string) => t.replace(/\s+/g, ' ').trim();
+
+/**
+ * "liked by a, b and 3 more", newest first. Names are undefined for likers the app has not loaded (friends of the
+ * author you don't know): they're counted, not named.
+ */
+function likedBy(names: (string | undefined)[]): string {
+  const shown = names.filter((n): n is string => !!n).slice(0, 2);
+  const more = names.length - shown.length;
+  if (!shown.length) return `liked by ${more} ${more === 1 ? 'person' : 'people'}`;
+  const last = more ? `${more} more` : shown.pop();
+  return `liked by ${shown.length ? `${shown.join(', ')} and ` : ''}${last}`;
+}
+if (__DEV__) {
+  const cases: [(string | undefined)[], string][] = [
+    [['a'], 'liked by a'],
+    [['a', 'b'], 'liked by a and b'],
+    [['a', undefined], 'liked by a and 1 more'],
+    [['a', 'b', 'c', undefined], 'liked by a, b and 2 more'],
+    [[undefined, undefined], 'liked by 2 people'],
+  ];
+  for (const [names, want] of cases) console.assert(likedBy(names) === want, `likedBy: ${likedBy(names)} != ${want}`);
+}
+
 /** Fewer characters left than this, and the field says how many. */
 const WARN_AT = 40;
 
 /**
  * The comments on one reel, in a native form sheet, each set big with who said it underneath. A new one shows at once
  * and goes again if the server turns it down. Every row has a "..." (and a long-press): Delete on your own comment and
- * on any comment on your own reel, Report and Block on someone else's. The name opens their page.
+ * on any comment on your own reel, Report and Block on someone else's. The name opens their page. Under the heading,
+ * who liked the reel.
  */
 export default function Comments() {
   const { reelId } = useLocalSearchParams<{ reelId: string }>();
   const router = useRouter();
-  const { me, error, clearError, loaded, user, genre, addComment, deleteComment, block, report, refresh } = useStore();
-  const reels = useReels();
+  const { me, error, clearError, loaded, user, genre, addComment, deleteComment, block, report, refresh, likers } = useStore();
+  const reels = useReels(true); // opened from a muted friend's page too
+  const [liked, setLiked] = useState<string[] | null>(null); // who liked it, newest first; null until (or unless) known
   const { colors, isDark } = useTheme();
   const { top, bottom } = useSafeAreaInsets();
   const [text, setText] = useState('');
@@ -50,6 +75,11 @@ export default function Comments() {
   // friends said since is here. A cold link is loading already.
   useEffect(() => {
     if (loaded) refresh();
+    let live = true;
+    likers(reelId).then((ids) => live && setLiked(ids)); // a failure leaves the line out
+    return () => {
+      live = false;
+    };
   }, [reelId]);
 
   // A comment the server turned down (the store has already taken it off the list) comes back into the field, so it
@@ -105,6 +135,11 @@ export default function Comments() {
           <Text variant="subhead" color="textMuted" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
             {count > 0 && `${count} on `}{whose} reel, {dayLabel(reel.day)}
           </Text>
+          {!!liked?.length && (
+            <Text variant="subhead" color="textMuted" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+              {likedBy(liked.map((u) => (u === me.id ? 'you' : user(u)?.username)))}
+            </Text>
+          )}
         </View>
       </View>
       {/* react-native-screens stretches a scroll view that is a direct child of a form sheet over the whole sheet,

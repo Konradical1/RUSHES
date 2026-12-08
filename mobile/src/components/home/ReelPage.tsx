@@ -19,7 +19,7 @@ import { reportOrBlock } from '@/components/home/moderation';
 import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
 import { ReelVideo } from '@/components/ReelVideo';
 import { Avatar, Press, Text } from '@/components/ui';
-import { useStore } from '@/data/store';
+import { CAPTION_MAX, useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
 import { select, success, tap } from '@/lib/feedback';
 import { REEL_FILE, saveReel } from '@/lib/roll';
@@ -68,12 +68,13 @@ const SAVED_MS = 2500; // how long "saved to Photos." stays
 
 /**
  * Your own reel's actions, the same on Home and on the reel screen: `share` (the share sheet), and `open`, the one "…"
- * sheet: Post or Unpost, Save to Photos and, for testers, Add a note. New entries (Delete, Edit caption) go in here.
- * `busy`: which of the two is downloading the reel; `saved`: show "saved to Photos." (<Pill>).
+ * sheet: Post or Unpost, Edit caption, Save to Photos, for testers Add a note, and Delete reel. `gone`: after a delete
+ * (the reel screen goes back; Home shows your day again by itself).
+ * `busy`: what is running (downloading the reel, or deleting it); `saved`: show "saved to Photos." (<Pill>).
  */
-export function useOwnReel(reel: Reel, post: () => void, note?: () => void) {
-  const { roll, unpostReel } = useStore();
-  const [busy, setBusy] = useState<'share' | 'save' | null>(null);
+export function useOwnReel(reel: Reel, post: () => void, note?: () => void, gone?: () => void) {
+  const { roll, unpostReel, setCaption, deleteReel } = useStore();
+  const [busy, setBusy] = useState<'share' | 'save' | 'delete' | null>(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     if (!saved) return;
@@ -129,14 +130,51 @@ export function useOwnReel(reel: Reel, post: () => void, note?: () => void) {
     AccessibilityInfo.announceForAccessibility('Unposted. Only you can see it.');
   };
 
+  // The line under the reel, the engine's to start with. Shows at once; the store puts it back and says why if refused.
+  const caption = () =>
+    Alert.prompt(
+      'Edit caption',
+      `Up to ${CAPTION_MAX} characters. Leave it empty for none.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Save', isPreferred: true, onPress: (text) => setCaption(reel.id, text ?? '') },
+      ],
+      'plain-text',
+      reel.title ?? '',
+    );
+
+  // Not shown until the server agrees: the video goes first, and that can fail.
+  const remove = () => {
+    // A done daily job still counts toward the day's limit (create_job), and the streak counts daily reels.
+    const daily = reel.kind === 'daily' ? " You can't make another reel of this day, and it can break your streak." : '';
+    Alert.alert('Delete this reel?', `It's gone for everyone, with its likes and comments.${daily}`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy('delete');
+          const done = await deleteReel(reel.id);
+          setBusy(null);
+          if (!done) return; // the store says why
+          AccessibilityInfo.announceForAccessibility('Reel deleted.');
+          gone?.();
+        },
+      },
+    ]);
+  };
+
   const open = () => {
+    if (busy === 'delete') return;
     const items: [string, () => unknown][] = [
       reel.postedAt === null ? ['Post', post] : ['Unpost', unpost],
+      ['Edit caption', caption],
       ['Save to Photos', save],
       ...(TESTER && note ? [['Add a note', note] as [string, () => unknown]] : []),
+      ['Delete reel', remove],
     ];
     ActionSheetIOS.showActionSheetWithOptions(
-      { options: [...items.map(([title]) => title), 'Cancel'], cancelButtonIndex: items.length },
+      { options: [...items.map(([title]) => title), 'Cancel'], cancelButtonIndex: items.length, destructiveButtonIndex: items.length - 1 },
       (i) => items[i]?.[1](),
     );
   };
@@ -210,6 +248,61 @@ export function Pill({ text, onPress }: { text: string; onPress?: () => void }) 
   );
 }
 
+/** The heart and the comments, each with its count: the top of the rail on every reel, and on your own posted one on Home. */
+export function Reactions({ reel }: { reel: Reel }) {
+  const { toggleLike } = useStore();
+  return (
+    <>
+      <Action
+        icon={reel.likedByMe ? 'heart.fill' : 'heart'}
+        tint={reel.likedByMe ? videoChrome.red : undefined}
+        count={reel.likes}
+        label={`Like, ${reel.likes} ${reel.likes === 1 ? 'like' : 'likes'}`}
+        selected={reel.likedByMe}
+        onPress={() => toggleLike(reel.id)}
+      />
+      <Action icon="bubble.right.fill" count={reel.comments.length} label={`Comments, ${reel.comments.length}`} onPress={() => router.push(`/comments/${reel.id}`)} />
+    </>
+  );
+}
+
+/** The first comment, who said it straight after. A tap opens the comments. Where Reactions are. */
+export function FirstComment({ reel }: { reel: Reel }) {
+  const { user } = useStore();
+  const first = reel.comments.at(0);
+  if (!first) return null;
+  const commenter = user(first.userId)?.username ?? 'someone';
+  return (
+    // One run of text, who said it straight after: kept short, it stays under the band where the reels burn in their
+    // captions (down to about 76% of the frame on the recap hook).
+    <Press onPress={() => router.push(`/comments/${reel.id}`)} accessibilityLabel={`${commenter} says: ${first.text}`} accessibilityHint="Opens the comments" style={s.quote}>
+      <Text variant="subhead" style={s.quoteText} numberOfLines={2} maxFontSizeMultiplier={1.3}>
+        {first.text}<Text variant="subhead" style={s.commenter}>{`  ${commenter}`}</Text>
+      </Text>
+    </Press>
+  );
+}
+
+/**
+ * Your own posted reel: "seen by 3.", and a tap lists who. Nothing until a friend has watched it, and nothing where the
+ * server can't say (Reel.seenBy absent: reel_views not there yet).
+ */
+export function SeenBy({ reel }: { reel: Reel }) {
+  const { user } = useStore();
+  if (reel.postedAt === null || !reel.seenBy?.length) return null;
+  const names = reel.seenBy.map((id) => user(id)?.username ?? 'someone');
+  return (
+    <Press
+      onPress={() => Alert.alert(`Seen by ${names.length}`, names.join('\n'))}
+      accessibilityLabel={`Seen by ${names.length}`}
+      accessibilityHint="Lists who watched it"
+      style={s.quote}
+    >
+      <Text variant="subhead" style={s.meta} numberOfLines={1} maxFontSizeMultiplier={1.3}>{`seen by ${names.length}.`}</Text>
+    </Press>
+  );
+}
+
 /** The music licence asks for the credit wherever the reel plays. Two lines at most: a long one wraps clear of the rail. */
 export function MusicCredit({ credit }: { credit: string }) {
   return (
@@ -235,22 +328,31 @@ const DOUBLE_MS = 300;
 // The heart lands inside 200 ms; the rest is it fading, which holds nothing up and restarts on the next double tap.
 const BURST_MS = 450;
 const BURST = 96;
+const SEEN_S = 2; // played this far, a friend's reel counts as seen
 
 /** One posted reel, full bleed: tap for sound, double-tap to like, the first comment, actions on the right. */
 export function ReelPage({ reel, height, insets, near, active, muted, onToggleMute, onGone }: Props) {
-  const { me, user, genre, toggleLike, block, report } = useStore();
+  const { me, user, genre, toggleLike, block, report, markSeen } = useStore();
   const reduced = useReducedMotion();
   const author = user(reel.userId);
   const name = author?.username ?? 'someone';
   const mine = reel.userId === me.id;
-  const first = reel.comments.at(0);
-  const commenter = first ? (user(first.userId)?.username ?? 'someone') : '';
   // Your own reel not posted yet (any kind): Post, the most obvious thing on it. Stays (posted) for the rest of the visit.
   const p = usePost(reel);
   const posting = mine && p.offer;
   const { video, note } = useNote(reel, mine);
-  const own = useOwnReel(reel, p.post, note);
+  const own = useOwnReel(reel, p.post, note, onGone);
   const load = useLoad(reel);
+  // A friend's reel that has played SEEN_S seconds is seen, for its author's "seen by" (the store sends it once).
+  useEffect(() => {
+    if (mine || !active || !reel.videoUrl) return;
+    const t = setInterval(() => {
+      if ((video.current?.currentTime ?? 0) < SEEN_S) return;
+      clearInterval(t);
+      markSeen(reel.id);
+    }, 500);
+    return () => clearInterval(t);
+  }, [mine, active, reel.id, reel.videoUrl]);
   const [ended, setEnded] = useState(false);
   const lastTap = useSharedValue(0);
   const heart = useSharedValue(1); // how far the burst has run; 1 is over
@@ -287,7 +389,6 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
     ],
   }));
 
-  const openComments = () => router.push(`/comments/${reel.id}`);
   // Your own reel, watched to the end: "how was it?" comes up once, for testers, and never over Post: once the reel is
   // posted, the next full watch asks.
   const watched = () => {
@@ -347,15 +448,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
         </View>
         <View pointerEvents="box-none" style={[s.chrome, { paddingBottom: insets.bottom + space.l }]}>
           <View pointerEvents="box-none" style={s.grow}>
-            {first && (
-              // One run of text, who said it straight after: kept short, it stays under the band where the reels burn
-              // in their captions (down to about 76% of the frame on the recap hook).
-              <Press onPress={openComments} accessibilityLabel={`${commenter} says: ${first.text}`} accessibilityHint="Opens the comments" style={s.quote}>
-                <Text variant="subhead" style={s.quoteText} numberOfLines={2} maxFontSizeMultiplier={1.3}>
-                  {first.text}<Text variant="subhead" style={s.commenter}>{`  ${commenter}`}</Text>
-                </Text>
-              </Press>
-            )}
+            <FirstComment reel={reel} />
             <Press
               onPress={() => router.push(mine ? '/profile' : `/user/${reel.userId}`)}
               accessibilityLabel={`${name}${reel.title ? `, ${reel.title}` : ''}, ${genre(reel.style).name} style, ${dayLabel(reel.day)}`}
@@ -373,6 +466,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
               </View>
             </Press>
             {!!reel.musicCredit && <MusicCredit credit={reel.musicCredit} />}
+            {mine && <SeenBy reel={reel} />}
             {posting && (
               <PostButton p={p} ended={ended} style={s.post}>
                 {p.alone && <AddFriends />}
@@ -380,20 +474,12 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
             )}
           </View>
           <View style={s.actions}>
-            <Action
-              icon={reel.likedByMe ? 'heart.fill' : 'heart'}
-              tint={reel.likedByMe ? videoChrome.red : undefined}
-              count={reel.likes}
-              label={`Like, ${reel.likes} ${reel.likes === 1 ? 'like' : 'likes'}`}
-              selected={reel.likedByMe}
-              onPress={() => toggleLike(reel.id)}
-            />
-            <Action icon="bubble.right.fill" count={reel.comments.length} label={`Comments, ${reel.comments.length}`} onPress={openComments} />
+            <Reactions reel={reel} />
             {/* Saving and sharing the video file are for your own reels only: a friend's stays theirs. */}
             {mine ? (
               <>
                 <Action icon="square.and.arrow.up" label="Share" busy={own.busy === 'share'} onPress={own.share} />
-                <Action icon="ellipsis" label="More for your reel" busy={own.busy === 'save'} onPress={own.open} />
+                <Action icon="ellipsis" label="More for your reel" busy={own.busy === 'save' || own.busy === 'delete'} onPress={own.open} />
               </>
             ) : (
               <Action icon="ellipsis" label="Report or block" onPress={more} />

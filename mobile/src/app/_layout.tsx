@@ -47,16 +47,22 @@ function App({ fontsReady }: { fontsReady: boolean }) {
     if (inApp) scheduleWeek().catch(() => {});
   }, [inApp]);
 
-  // A tapped "your reel is ready." opens that reel, once the store has it (the app may have been away the whole make).
+  // A tapped "your reel is ready." opens that reel, once the store has it (the app may have been away the whole make);
+  // a comment opens that reel's comments, a friend request the Friends tab, each after a reload so it is there.
   // In onboarding the first reel's page shows it instead (onboarding.tsx).
   const tapped = Notifications.useLastNotificationResponse();
   useEffect(() => {
     const { type, reelId } = pushData(tapped?.notification);
-    if (!ready || type !== 'reel' || !reelId) return;
-    // In onboarding the reel's page shows it; left here, it would open again on Home right after Done.
-    if (!inApp) return void Notifications.clearLastNotificationResponse();
-    Notifications.clearLastNotificationResponse(); // opened once, not again on the next render or launch
-    refresh().finally(() => router.push({ pathname: '/reel/[id]', params: { id: reelId, sound: '1' } }));
+    const open =
+      type === 'reel' && reelId ? () => router.push({ pathname: '/reel/[id]', params: { id: reelId, sound: '1' } })
+      : type === 'comment' && reelId ? () => router.push({ pathname: '/comments/[reelId]', params: { reelId } })
+      : type === 'request' ? () => router.navigate('/friends')
+      : null;
+    if (!ready || !open) return;
+    // Opened once, not again on the next render or launch. In onboarding the reel's page shows it; left here, it would
+    // open again on Home right after Done.
+    Notifications.clearLastNotificationResponse();
+    if (inApp) refresh().finally(open);
   }, [tapped, inApp, ready]);
 
   const onDark = { ...statusBar('light'), contentStyle: { backgroundColor: videoChrome.bg } };

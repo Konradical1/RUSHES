@@ -19,6 +19,7 @@ import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome 
 
 const TOP = 48;
 const BUTTON = 56; // the main button's height
+const STYLES_RETRY_MS = 5000; // no styles: how often to ask for them again
 // Keeping a make's clips to improve RUSHES is for testers only: TestFlight and dev builds. Never the App Store's.
 const TESTER = __DEV__ || isTestFlight();
 
@@ -34,7 +35,7 @@ const TESTER = __DEV__ || isTestFlight();
 export default function StyleScreen() {
   const params = useLocalSearchParams<{ kind?: string; from?: string }>();
   const kind = params.kind === 'remake' ? 'remake' : 'daily';
-  const { genres, roll, me, setMe, makeReel, remakesWeek, addFromRoll, loaded, error, clearError, refresh } = useStore();
+  const { genres, roll, me, setMe, makeReel, remakesWeek, addFromRoll, clearError, loadGenres } = useStore();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const reduced = useReducedMotion();
@@ -105,10 +106,16 @@ export default function StyleScreen() {
   }, []);
 
   // The styles come with everything else at launch: offline, or still on their way, the wheel has only surprise me.
-  const noStyles = !genres.length && (loaded || !!error);
+  // Then they're asked for on their own, now and every few seconds while this is open, until they come.
+  const none = !genres.length;
+  const [noStyles, setNoStyles] = useState(false);
   useEffect(() => {
-    if (noStyles) refresh();
-  }, []);
+    if (!none) return;
+    const ask = () => loadGenres().then((ok) => !ok && setNoStyles(true));
+    ask();
+    const again = setInterval(ask, STYLES_RETRY_MS);
+    return () => clearInterval(again);
+  }, [none]);
 
   // The picked items are got ready while the style is picked (make.ts prepareEarly, PREPARE_EARLY in lib/rules.ts): only
   // into the phone's cache, nothing is sent before the button. The make started below takes them over; a changed pick
@@ -196,9 +203,9 @@ export default function StyleScreen() {
         >
           {area && <Wheel genres={genres} pos={pos} height={area.height} at={at} onCentre={setAt} />}
         </View>
-        {!genres.length && (
+        {none && (
           <Text variant="caption" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>
-            {noStyles ? "styles didn't load. RUSHES will pick one for you." : 'getting the styles.'}
+            {noStyles ? "styles didn't load. trying again, or RUSHES picks one for you." : 'getting the styles.'}
           </Text>
         )}
         </Animated.View>

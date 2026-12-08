@@ -1,35 +1,39 @@
 import { DatePicker, Host } from '@expo/ui/swift-ui';
 import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers';
 import { AppleAuthenticationButton, AppleAuthenticationButtonStyle, AppleAuthenticationButtonType } from 'expo-apple-authentication';
+import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Keyboard, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Linking, ScrollView, Share, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { Glow, Grain } from '@/components/film';
+import { invite, RelationAction, SearchField, useSearch } from '@/components/friends/pieces';
 import { Channels } from '@/components/onboarding/Channels';
 import { Buzz, Credit, Opening, Rating, Stage } from '@/components/onboarding/Pictures';
 import { FirstReel } from '@/components/onboarding/FirstReel';
 import { Making, Picks, Roll, Wall } from '@/components/onboarding/Roll';
 import { Avatar, BigWords, Button, Press, Text, type Mascot } from '@/components/ui';
 import { previews } from '@/data/previews';
-import { CONSENT, useReels, useStore } from '@/data/store';
-import type { Job, Style } from '@/data/types';
+import { CONSENT, useReels, useStore, type Relation } from '@/data/store';
+import type { Job, RollItem, Style, User } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { askNotifications } from '@/lib/notify';
 import { DAY_ITEMS, isoDate, isUnder13, MAX_ITEMS, usernameProblem } from '@/lib/rules';
 import { configured } from '@/lib/supabase';
-import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, fonts, motion, radius, space, statusBar, useTheme } from '@/theme';
+import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, fonts, motion, radius, space, statusBar, type, useTheme } from '@/theme';
 
 const STEPS = 8;
 const HEADER = 44; // the row with the progress bar and the back button
 const DEFAULT_BIRTHDAY = new Date(2010, 5, 15);
 const SNAP = motion.snap;
 const CHECK_MS = 300; // the username check waits for a pause in typing
+const CUT_MS = 300; // a page's main button ignores a tap this soon after the cut (a double tap's second, meant for the page before)
+const UNDO_MS = 4000; // how long Undo stays after a pick is left out
 
 // What the Dell does next, from the stage it last reported (engine/worker/lib.mjs).
 const NEXT: Record<string, string> = {
@@ -37,11 +41,13 @@ const NEXT: Record<string, string> = {
   ingest: 'looking through your photos.',
   describe: 'writing the story.',
   story: 'adding the sound.',
-  voice: 'cutting it together.',
+  voice: 'putting it together.',
   cut: 'finishing the video.',
   render: 'almost there.',
   upload: 'almost there.',
 };
+
+const PUSH_ASK = "want a nudge to film each day, and one at 9 when your reel's ready?";
 
 /** The making of the first reel, in plain words. */
 function progress(job: Job | null): string {
@@ -49,9 +55,6 @@ function progress(job: Job | null): string {
   if (job.status === 'queued') return 'waiting its turn. this takes a few minutes.';
   return NEXT[job.stage ?? ''] ?? 'making your reel.';
 }
-
-const yearsOld = (born: Date, now = new Date()) =>
-  now.getFullYear() - born.getFullYear() - (now < new Date(now.getFullYear(), born.getMonth(), born.getDate()) ? 1 : 0);
 
 /**
  * Eight pages on one screen: what RUSHES is, age, sign in, username, the last 7 days, style, consent and the first
@@ -64,13 +67,18 @@ const yearsOld = (born: Date, now = new Date()) =>
  */
 export default function Onboarding() {
   const store = useStore();
-  const { me, setMe, session, error, clearError, roll, genres, job } = store;
+  const { me, setMe, session, error, clearError, roll, genres } = store;
+  // A make that had failed or been stopped before this screen opened (a relaunch, a replay) is not this visit's.
+  const [stale] = useState(() => (store.job?.status === 'failed' || store.job?.status === 'canceled' ? store.job : null));
+  const job = store.job === stale ? null : store.job;
   const reels = useReels();
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
 
-  const [page, setPage] = useState(me.onboardingPage);
+  // Set up before, then signed out by the server (the session ran out): straight back to signing in, saying why.
+  const [expired] = useState(!session && !!me.username);
+  const [page, setPage] = useState(expired ? 2 : me.onboardingPage);
   const [birthday, setBirthday] = useState(() => (me.birthday ? new Date(`${me.birthday}T12:00`) : DEFAULT_BIRTHDAY));
   // "That's me" waits until the wheels have been turned, so a double tap on "Get started" cannot answer with the default.
   const [answered, setAnswered] = useState(me.birthday !== null);
@@ -80,8 +88,11 @@ export default function Onboarding() {
   const [free, setFree] = useState<boolean | null | 'checking'>(); // the username check; undefined while there is nothing to check
   const [liked, setLiked] = useState<Style[]>(me.likedStyles);
   const [why, setWhy] = useState(false); // page 7: "Not now" was pressed once
-  const [asked, setAsked] = useState(false); // page 7: notifications were answered
-  const [kept, setKept] = useState(false); // page 8: the reel was watched, or skipped
+  const [asked, setAsked] = useState<boolean | null>(null); // notifications were answered (on this phone, ever); null until known
+  const kept = !!me.firstSeen; // page 8: the reel was watched, or skipped (saved, so a relaunch shows the friends page)
+  const [signingIn, setSigningIn] = useState(false);
+  const [undo, setUndo] = useState<RollItem[] | null>(null); // page 7: the picks as they were before the last leave-out
+  const cutAt = useRef(0);
   const [reelOn, setReelOn] = useState(false);
   const busy = useRef(false); // a sign in is running
   const creating = useRef(false); // createProfile is running: the username that turns up is new, not a returning user's
@@ -90,14 +101,20 @@ export default function Onboarding() {
   const opening = page === 0 && !locked; // page 1 is the whole screen: <Opening>
   const canRead = roll.access === 'all' || roll.access === 'limited';
   const first = reels.find((r) => r.userId === me.id && r.kind === 'first');
+  // Without photos there is nothing to agree to yet: 'empty' says how to let rushes see them.
   const consent =
-    !me.aiConsentAt ? (why ? 'why' : 'ask')
+    !me.aiConsentAt && canRead ? (why ? 'why' : 'ask')
     : job?.status === 'failed' || job?.status === 'canceled' ? 'failed'
     : job ? 'making'
-    : canRead && roll.weekCount ? 'ready' : 'empty';
+    : canRead && (roll.weekCount || roll.first?.length) ? 'ready' : 'empty';
   const showReel = !kept && (!!first || job?.status === 'done');
   const canBack = !locked && (page === 1 || page === 2 || page === 5 || (page === 6 && !job));
-  const id = locked ? 'locked' : `${page}${page === 6 ? consent : page === 7 ? showReel : ''}`;
+  const id = locked ? 'locked' : `${page}${page === 6 ? consent : page === 7 ? `${showReel}${asked}` : ''}`;
+  // Page 8 asks for notifications first when nothing has yet (a first reel that was skipped never asked).
+  const askPush = page === 7 && !showReel && asked === false;
+  // The glow is for the welcome, the styles' own tint and the making; not behind a list (the picks, friends) or a failure.
+  const glow = !(page === 5 && genres.length) && !(page === 6 && (consent === 'failed' || (consent === 'ready' && roll.first)))
+    && !(page === 7 && !showReel && !askPush);
 
   const go = (next: number) => {
     clearError();
@@ -108,8 +125,30 @@ export default function Onboarding() {
   const finish = () => {
     Keyboard.dismiss();
     success();
-    setMe({ onboarded: true, onboardingPage: 0, replay: false });
+    setMe({ onboarded: true, onboardingPage: 0, replay: false, firstSeen: false });
   };
+  const keep = () => setMe({ firstSeen: true });
+  // A quick double tap lands its second tap on the next page's main button, in the same place: those ignore it.
+  const settled = (press: () => void) => () => {
+    if (Date.now() - cutAt.current > CUT_MS) press();
+  };
+
+  useEffect(() => {
+    cutAt.current = Date.now();
+  }, [id]);
+
+  useEffect(() => {
+    Notifications.getPermissionsAsync().then(
+      (p) => setAsked(p.status !== Notifications.PermissionStatus.UNDETERMINED),
+      () => setAsked(true),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!undo) return;
+    const gone = setTimeout(() => setUndo(null), UNDO_MS);
+    return () => clearTimeout(gone);
+  }, [undo]);
 
   // Signed out (or the session ran out) part way: back to signing in. Signed in on that page: on to the username.
   useEffect(() => {
@@ -165,8 +204,10 @@ export default function Onboarding() {
   const signIn = async (how: () => Promise<boolean>) => {
     if (busy.current) return;
     busy.current = true;
+    setSigningIn(true);
     await how().finally(() => {
       busy.current = false;
+      setSigningIn(false);
     });
   };
 
@@ -178,7 +219,7 @@ export default function Onboarding() {
     if (await store.createProfile(name)) {
       success();
       go(4);
-    }
+    } else setFree(undefined); // the banner says why: the line must not still say it's free
     creating.current = false;
   };
 
@@ -197,8 +238,13 @@ export default function Onboarding() {
   };
 
   const skipWait = () => {
-    setKept(true); // the reel turns up on Home when it is done
+    keep(); // the reel turns up on Home when it is done
     go(7);
+  };
+
+  const leaveOut = (item: string) => {
+    setUndo(roll.first);
+    roll.leaveOutOfFirst(item);
   };
 
   // ---------- each page: its words and its picture ----------
@@ -216,26 +262,44 @@ export default function Onboarding() {
       case 1:
         return (
           <>
-            <Words words={['how old', 'are you.']} line="you need to be 13 or older to use rushes." />
-            <Stage>{(w, h) => <Rating w={w} h={h} strip={['Your age', answered ? String(yearsOld(birthday)) : '?']} />}</Stage>
-            <Host matchContents={{ vertical: true }} alignment="top" colorScheme={isDark ? 'dark' : 'light'} style={s.wheels}>
-              <DatePicker
-                title="Birthday"
-                selection={birthday}
-                range={{ start: new Date(1900, 0, 1), end: new Date() }}
-                displayedComponents={['date']}
-                onDateChange={(d) => {
-                  setBirthday(d);
-                  setAnswered(true);
-                }}
-                modifiers={[datePickerStyle('wheel'), labelsHidden()]}
-              />
-            </Host>
+            {/* Neutral: no age limit and no age shown before the answer (the lock page says it after). */}
+            <Words words={['how old', 'are you.']} line="turn the wheels to your birthday. nobody else sees it." />
+            <View style={s.centre}>
+              <Host matchContents={{ vertical: true }} alignment="top" colorScheme={isDark ? 'dark' : 'light'} style={s.wheels}>
+                <DatePicker
+                  title="Birthday"
+                  selection={birthday}
+                  range={{ start: new Date(1900, 0, 1), end: new Date() }}
+                  displayedComponents={['date']}
+                  onDateChange={(d) => {
+                    setBirthday(d);
+                    setAnswered(true);
+                  }}
+                  modifiers={[datePickerStyle('wheel'), labelsHidden()]}
+                />
+              </Host>
+            </View>
           </>
         );
       case 2:
-        return <Words words={['make it', 'yours.']} line="sign in, so your reels and your friends stay with you." />;
+        return (
+          <>
+            <Words
+              words={['make it', 'yours.']}
+              line={signingIn ? 'signing in.' : expired ? 'you were signed out. sign in again.' : 'sign in, so your reels and your friends stay with you.'}
+            />
+            <Stage>
+              {(w, h) => (
+                <View style={s.centre}>
+                  <Credit name={me.username} height={Math.min(h * 0.9, 320)} source={previews.nature.poster} />
+                </View>
+              )}
+            </Stage>
+          </>
+        );
       case 3:
+        // Signed in: is there a profile already? A returning user moves on from here, so no field (and keyboard) yet.
+        if (store.hasProfile === null && !creating.current) return <Words words={['one', 'moment.']} line="" mascot="hop" />;
         return (
           <View style={s.namePage}>
             <View style={s.nameRow}>
@@ -264,11 +328,11 @@ export default function Onboarding() {
               accessibilityHint="3 to 20 letters, numbers, dots or underscores."
               style={[s.field, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.line }]}
             />
-            <Text variant="caption" color={free === false ? 'red' : 'textMuted'} maxFontSizeMultiplier={1.3} style={s.under}>
-              {usernameProblem(name) ??
+            <Text variant="caption" color={free === false || /[^a-z0-9._]/.test(name) ? 'red' : 'textMuted'} maxFontSizeMultiplier={1.3} style={s.under}>
+              {usernameProblem(name)?.toLowerCase() ??
                 (free === 'checking' ? 'checking.'
                   : free === true ? "that one's free."
-                  : free === false ? 'someone has that one. try another.'
+                  : free === false ? "that one can't be used. try another."
                   : free === null ? "couldn't check it. you can still try."
                   : 'letters, numbers, dots and underscores.')}
             </Text>
@@ -277,7 +341,7 @@ export default function Onboarding() {
       case 4: {
         const n = roll.weekCount;
         const line =
-          roll.access === 'undetermined' ? 'your reel is made from the photos and videos already on your phone. you see them before anything is sent.'
+          roll.access === 'undetermined' ? "your reel is made from the photos and videos already on your phone. you choose which go in before it's made."
           : !canRead ? "rushes can't make reels without your photos. you can let it see them in Settings."
           : n ? `${n === 1 ? '1 photo or video' : `${n} photos and videos`} this week. soon you pick which go in your reel.`
           : 'no photos or videos from this week yet. take some, and make your first reel from Home.';
@@ -321,38 +385,53 @@ export default function Onboarding() {
             );
           case 'empty':
             return (
-              <Words
-                words={['your reel', 'can wait.']}
-                line={
-                  canRead
-                    ? 'there are no photos or videos from this week on your phone yet. take some, and make your first reel from Home.'
-                    : "rushes can't see your photos. let it in Settings, then make your first reel from Home."
-                }
-              />
-            );
-          case 'ready':
-            return roll.first ? (
               <>
-                <Words words={['these go in.']} line={`the best ${roll.first.length} of your week. tap one to leave it out, + to add more.`} />
+                <Words
+                  words={['your reel', 'can wait.']}
+                  line={
+                    !canRead ? "rushes can't see your photos. let it in Settings, then make your first reel from Home."
+                    : roll.access === 'limited' ? "you haven't let rushes see any photos from this week yet. pick some from any day, or skip for now."
+                    : 'there are no photos or videos from this week on your phone yet. pick some from any day, or skip for now.'
+                  }
+                />
+                <Stage>{(w, h) => <Roll w={w} h={h} photos={canRead ? 'allowed' : 'denied'} />}</Stage>
+              </>
+            );
+          case 'ready': {
+            if (!roll.first) {
+              return (
+                <>
+                  <Words words={['picking your', 'best.']} line="looking through your week for the moments worth watching." mascot="hop" />
+                  <Stage>{(w, h) => <Roll w={w} h={h} photos="allowed" />}</Stage>
+                </>
+              );
+            }
+            const n = roll.first.length;
+            const what = n < roll.weekCount ? `the best ${n} of your week` : n === 1 ? '1 photo or video' : `${n} photos and videos`;
+            return (
+              <>
+                <Words words={['these go in.']} line={n ? `${what}. tap one to leave it out, + to add more.` : 'tap + to add some.'} />
                 <Stage>
-                  {() => <Picks items={roll.first!} onLeaveOut={roll.leaveOutOfFirst} onAdd={roll.addToFirst} canAdd={roll.first!.length < MAX_ITEMS} />}
+                  {() => <Picks items={roll.first!} onLeaveOut={leaveOut} onAdd={roll.addToFirst} canAdd={roll.first!.length < MAX_ITEMS} />}
                 </Stage>
               </>
-            ) : (
+            );
+          }
+          case 'failed':
+            // The reason is in the error line above the buttons.
+            return (
               <>
-                <Words words={['picking your', 'best.']} line="looking through your week for the moments worth watching." mascot="hop" />
+                <Words words={["that didn't", 'work.']} line="your reel couldn't be made this time. you can make one from Home later." />
                 <Stage>{(w, h) => <Roll w={w} h={h} photos="allowed" />}</Stage>
               </>
             );
-          case 'failed':
-            // The reason is in the error line above the buttons.
-            return <Words words={["that didn't", 'work.']} line="your reel couldn't be made this time. you can make one from Home later." />;
           default:
+            // The question has a line of its own; how the make is going shows above the button (controls).
             return (
               <>
                 <Words
                   words={['making', 'your reel.']}
-                  line={asked ? progress(job) : `${progress(job)} want to hear when it's ready, and a nudge at 9 each night?`}
+                  line={asked ? progress(job) : PUSH_ASK}
                   mascot={asked ? 'hop' : 'buzz'}
                 />
                 <Stage>{(w, h) => (asked ? <Making w={w} h={h} /> : <Buzz w={w} h={h} />)}</Stage>
@@ -362,7 +441,15 @@ export default function Onboarding() {
       case 7:
         if (showReel) {
           // Playing: all <FirstReel>. Otherwise the reel or its link is still on its way.
-          return first?.videoUrl ? null : <Words words={['your reel', 'is ready.']} line={error ? "it didn't load here. it's saved, and it'll be on Home." : 'loading it.'} />;
+          return first?.videoUrl ? null : <Words words={['your reel', 'is ready.']} line={error ? "your reel didn't load here. it's saved, and it'll be on Home." : 'loading it.'} />;
+        }
+        if (askPush) {
+          return (
+            <>
+              <Words words={['every', 'night at 9.']} line={PUSH_ASK} mascot="buzz" />
+              <Stage>{(w, h) => <Buzz w={w} h={h} />}</Stage>
+            </>
+          );
         }
         return (
           <>
@@ -381,32 +468,41 @@ export default function Onboarding() {
       case 1:
         return <Button title="That's me" onPress={confirmAge} disabled={!answered} accessibilityHint={answered ? undefined : 'Turn the wheels to your birthday first.'} />;
       case 2:
-        // A build made without mobile/.env has no server to sign in to: say so rather than fail on a tap.
+        // A build made without its server settings (mobile/.env) has nothing to sign in to: say so rather than fail on a tap.
         if (!configured) {
           return (
             <Text color="textMuted" accessibilityRole="alert">
-              not connected. this build has no server settings (mobile/.env), so signing in is off.
+              can't reach rushes right now. try again later.
             </Text>
           );
         }
         return (
           <>
             {/* Apple's own button, above Google's, as Apple asks. Keyed by scheme: its colours are set when it is made. */}
-            <AppleAuthenticationButton
-              key={isDark ? 'dark' : 'light'}
-              buttonType={AppleAuthenticationButtonType.CONTINUE}
-              buttonStyle={isDark ? AppleAuthenticationButtonStyle.WHITE : AppleAuthenticationButtonStyle.BLACK}
-              cornerRadius={28}
-              onPress={() => signIn(store.signInWithApple)}
-              style={s.apple}
-            />
-            {store.hasGoogle && <Button variant="quiet" title="Continue with Google" onPress={() => signIn(store.signInWithGoogle)} />}
+            {/* Both wait while a sign in is running. */}
+            <View pointerEvents={signingIn ? 'none' : 'auto'} style={signingIn && s.waiting}>
+              <AppleAuthenticationButton
+                key={isDark ? 'dark' : 'light'}
+                buttonType={AppleAuthenticationButtonType.CONTINUE}
+                buttonStyle={isDark ? AppleAuthenticationButtonStyle.WHITE : AppleAuthenticationButtonStyle.BLACK}
+                cornerRadius={28}
+                onPress={() => signIn(store.signInWithApple)}
+                style={s.apple}
+              />
+            </View>
+            {store.hasGoogle && <Button variant="quiet" title="Continue with Google" disabled={signingIn} onPress={() => signIn(store.signInWithGoogle)} />}
             <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3} style={s.legal}>
-              By continuing you agree to the{' '}
-              <Text variant="caption" accessibilityRole="link" onPress={() => router.push('/terms')} style={s.link}>Terms</Text>
-              {' '}and the{' '}
-              <Text variant="caption" accessibilityRole="link" onPress={() => router.push('/privacy')} style={s.link}>Privacy Policy</Text>.
+              By continuing you agree to the Terms and the Privacy Policy.
             </Text>
+            {/* Links of their own, each a full-size target. */}
+            <View style={s.links}>
+              <Press accessibilityRole="link" accessibilityLabel="Terms" onPress={() => router.push('/terms')} style={s.linkHit}>
+                <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3} style={s.link}>Terms</Text>
+              </Press>
+              <Press accessibilityRole="link" accessibilityLabel="Privacy Policy" onPress={() => router.push('/privacy')} style={s.linkHit}>
+                <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3} style={s.link}>Privacy Policy</Text>
+              </Press>
+            </View>
             {store.devSignIn && (
               <View style={s.dev}>
                 <TextInput
@@ -437,7 +533,7 @@ export default function Onboarding() {
       // Waits until the profile has been looked for: a returning user moves on instead of picking a name twice.
       case 3: return <Button title="Use this username" onPress={saveName} disabled={!nameOk || store.hasProfile !== false} />;
       case 4:
-        if (roll.access === 'undetermined') return <Button title="Allow photos" onPress={() => roll.askAccess().catch(() => {})} />;
+        if (roll.access === 'undetermined') return <Button title="Continue" onPress={() => roll.askAccess().catch(() => {})} />;
         return (
           <>
             <Button title="Keep going" onPress={() => go(5)} />
@@ -448,7 +544,7 @@ export default function Onboarding() {
       case 5:
         return (
           <>
-            <Button title={liked.length ? 'These ones' : 'Surprise me'} onPress={() => go(6)} />
+            <Button title={liked.length ? 'These ones' : 'Surprise me'} onPress={settled(() => go(6))} />
             {!genres.length && error && <Button variant="quiet" title="Try again" onPress={store.refresh} />}
           </>
         );
@@ -463,12 +559,41 @@ export default function Onboarding() {
                 <Button variant="quiet" title={why ? 'Skip for now' : 'Not now'} onPress={() => (why ? go(7) : setWhy(true))} />
               </>
             );
-          case 'empty': return <Button title="Keep going" onPress={() => go(7)} />;
+          case 'empty':
+            if (!canRead) {
+              return (
+                <>
+                  <Button title="Keep going" onPress={() => go(7)} />
+                  <Button variant="quiet" title="Open Settings" onPress={() => Linking.openSettings()} />
+                </>
+              );
+            }
+            // Nothing from this week: the picker has every day.
+            return (
+              <>
+                <Button title="Pick from your photos" onPress={roll.addToFirst} />
+                {roll.access === 'limited' && <Button variant="quiet" title="Choose more photos" onPress={roll.pickMore} />}
+                <Button variant="quiet" title="Skip for now" onPress={() => go(7)} />
+              </>
+            );
           case 'ready':
             return (
               <>
                 <Button title="Make my reel" disabled={!roll.first?.length} onPress={() => store.makeReel('first')} />
-                <Button variant="quiet" title="Skip for now" onPress={() => go(7)} />
+                {/* For a few seconds after a pick is left out, Undo stands where Skip for now is. */}
+                {undo ? (
+                  <Button
+                    variant="quiet"
+                    title="Undo"
+                    accessibilityHint="Puts back the one you left out."
+                    onPress={() => {
+                      roll.restoreFirst(undo);
+                      setUndo(null);
+                    }}
+                  />
+                ) : (
+                  <Button variant="quiet" title="Skip for now" onPress={() => go(7)} />
+                )}
               </>
             );
           case 'failed':
@@ -480,16 +605,23 @@ export default function Onboarding() {
             );
           default:
             if (asked) return <Button variant="quiet" title="Skip the wait" onPress={skipWait} />;
+            // The system alert's Don't Allow is the way out: asked either way, so Skip the wait follows.
             return (
               <>
-                <Button title="Allow notifications" onPress={allowNotifications} />
-                <Button variant="quiet" title="Not now" onPress={() => setAsked(true)} />
+                <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={1.3}>{progress(job)}</Text>
+                <Button title="Continue" onPress={allowNotifications} />
               </>
             );
         }
       case 7:
-        if (showReel) return first?.videoUrl ? null : <Button variant="quiet" title="Keep going" onPress={() => setKept(true)} />;
-        return <Button title="Done" onPress={finish} />;
+        if (showReel) return first?.videoUrl ? null : <Button variant="quiet" title="Keep going" onPress={keep} />;
+        if (askPush) return <Button title="Continue" onPress={allowNotifications} />;
+        return (
+          <>
+            <Button title="Done" onPress={settled(finish)} />
+            <Button variant="quiet" title="Invite friends" onPress={() => Share.share({ message: invite(me.username) })} />
+          </>
+        );
       default: return null;
     }
   })();
@@ -498,7 +630,7 @@ export default function Onboarding() {
     <View style={[s.fill, { backgroundColor: colors.bg }]}>
       <Stack.Screen options={statusBar(reelOn || opening ? 'light' : 'auto')} />
       {/* The style picker tints the room itself. */}
-      {!(page === 5 && genres.length) && <Glow size={width * 1.6} style={[s.glow, { left: -width * 0.3, top: height * 0.4 - width * 0.8 }]} />}
+      {glow && <Glow size={width * 1.6} style={[s.glow, { left: -width * 0.3, top: height * 0.4 - width * 0.8 }]} />}
       {/* The keyboard covers the home indicator, so take back the safe-area padding the controls add. */}
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={s.fill}>
         <Page key={id} top={insets.top + HEADER} canBack={canBack} onBack={back}>{body}</Page>
@@ -513,16 +645,19 @@ export default function Onboarding() {
       </KeyboardAvoidingView>
       {opening && <Opening onStart={() => go(1)} />}
       <Grain />
-      {page === 7 && !locked && showReel && first?.videoUrl && <FirstReel reel={first} onPlaying={setReelOn} onKeep={() => setKept(true)} />}
+      {page === 7 && !locked && showReel && first?.videoUrl && <FirstReel reel={first} onPlaying={setReelOn} onKeep={keep} />}
       {/* Page 1 is the reel, the wordmark and one button: no progress bar yet. */}
       {page > 0 && !locked && !reelOn && (
         <View pointerEvents="box-none" style={[s.header, { top: insets.top }]}>
-          {canBack && (
+          {/* The back button's room is kept without it, so the bar never moves between pages. */}
+          {canBack ? (
             <Press onPress={back} accessibilityLabel="Back" style={s.back}>
               <SymbolView name="chevron.left" size={20} weight="semibold" tintColor={colors.text} />
             </Press>
+          ) : (
+            <View style={s.back} />
           )}
-          <View accessible accessibilityRole="progressbar" accessibilityLabel={`Step ${page + 1} of ${STEPS}`} style={[s.progress, !canBack && s.progressAlone]}>
+          <View accessible accessibilityRole="progressbar" accessibilityLabel={`Step ${page + 1} of ${STEPS}`} style={s.progress}>
             {Array.from({ length: STEPS }, (_, i) => (
               <View key={i} style={[s.segment, { backgroundColor: i <= page ? colors.accent : colors.line }]} />
             ))}
@@ -533,31 +668,46 @@ export default function Onboarding() {
   );
 }
 
-/** Page 8, after the reel: people you may know, each with an Add button. Someone asked leaves the list. */
+type Someone = Pick<User, 'id' | 'username' | 'color'> & { mutuals: number; relation?: Relation };
+
+/**
+ * Page 8, after the reel: friends of your friends, and a search by username. Someone you ask stays, marked Requested.
+ * Nothing until your friends have loaded, so the empty line never flashes.
+ */
 function People() {
-  const { suggestions, sendRequest } = useStore();
-  if (!suggestions.length) {
-    return (
-      <View style={s.words}>
-        <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>no one to suggest yet. find people by username in the Friends tab.</Text>
-      </View>
-    );
-  }
+  const { loaded, suggestions } = useStore();
+  const [query, setQuery] = useState('');
+  const q = query.trim();
+  const found = useSearch(q);
+  if (!loaded) return null;
+  const list: Someone[] | null | undefined = q ? found?.list : suggestions.slice(0, 8);
+  const note =
+    q && (!found || (found.q !== q && !found.list?.length)) ? 'looking…'
+    : !list ? "couldn't search right now. check your connection."
+    : !list.length ? (q ? `nobody called “${q}”.` : 'no one to suggest yet. search for a username, or invite friends.')
+    : null;
   return (
-    <ScrollView contentContainerStyle={s.people}>
-      {suggestions.slice(0, 8).map((p) => (
-        <View key={p.id} style={s.person}>
-          <Avatar user={p} />
-          <View style={s.fill}>
-            <Text numberOfLines={1}>{p.username}</Text>
-            <Text variant="caption" color="textMuted">{p.mutuals ? `${p.mutuals} mutual ${p.mutuals === 1 ? 'friend' : 'friends'}` : 'new here'}</Text>
-          </View>
-          <Press onPress={() => sendRequest(p.id)} accessibilityLabel={`Add ${p.username}`} style={s.add}>
-            <Text variant="subhead" color="accentText" style={s.strong}>Add</Text>
-          </Press>
-        </View>
-      ))}
-    </ScrollView>
+    <View style={s.fill}>
+      <SearchField value={query} onChangeText={setQuery} style={s.search} />
+      <ScrollView style={s.fill} contentContainerStyle={s.people} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+        {note ? (
+          <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{note}</Text>
+        ) : (
+          list!.map((p) => (
+            <View key={p.id} style={s.person}>
+              <Avatar user={p} />
+              <View style={s.fill}>
+                <Text numberOfLines={1}>{p.username}</Text>
+                {p.mutuals > 0 && (
+                  <Text variant="caption" color="textMuted">{`${p.mutuals} mutual ${p.mutuals === 1 ? 'friend' : 'friends'}`}</Text>
+                )}
+              </View>
+              <RelationAction person={p} said={p.relation} />
+            </View>
+          ))
+        )}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -595,10 +745,11 @@ function Page({ top, canBack, onBack, children }: { top: number; canBack: boolea
 /** A page's big words, one entry per line, and the small line under them. */
 function Words({ words, line, mascot }: { words: string[]; line: string; mascot?: Mascot }) {
   return (
-    <View style={s.words}>
+    // Scrolls when a long line at a large text size would run under the buttons; the picture below gives way first.
+    <ScrollView style={s.wordsBox} contentContainerStyle={s.words} alwaysBounceVertical={false}>
       <BigWords words={words} variant="displayMedium" mascot={mascot} style={s.column} />
-      <Line>{line}</Line>
-    </View>
+      {!!line && <Line>{line}</Line>}
+    </ScrollView>
   );
 }
 
@@ -616,17 +767,21 @@ const s = StyleSheet.create({
   header: { position: 'absolute', left: 0, right: 0, height: HEADER, flexDirection: 'row', alignItems: 'center', paddingRight: space.side },
   back: { width: 44, height: HEADER, alignItems: 'center', justifyContent: 'center' },
   progress: { flex: 1, flexDirection: 'row', gap: space.xs },
-  progressAlone: { marginLeft: space.side },
   segment: { flex: 1, height: 3, borderRadius: 1.5 },
   edge: { position: 'absolute', left: 0, bottom: 0, width: space.xl },
+  wordsBox: { flexGrow: 0, flexShrink: 1 },
   words: { paddingHorizontal: space.side, paddingTop: space.s },
+  centre: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   column: { flexDirection: 'column' },
   line: { marginTop: space.s },
   controls: { paddingHorizontal: space.side, paddingTop: space.m, gap: space.xs },
   error: { paddingVertical: space.xs },
   wheels: { alignSelf: 'stretch', marginHorizontal: space.side },
   apple: { height: 56, alignSelf: 'stretch' },
+  waiting: { opacity: 0.4 },
   legal: { textAlign: 'center', marginTop: space.xs },
+  links: { flexDirection: 'row', justifyContent: 'center', gap: space.l },
+  linkHit: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.s },
   link: { textDecorationLine: 'underline' },
   dev: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.s },
   devField: { flex: 1, minHeight: 36, paddingHorizontal: space.s, borderRadius: radius.card / 2, borderWidth: StyleSheet.hairlineWidth },
@@ -635,13 +790,12 @@ const s = StyleSheet.create({
   nameWords: { flex: 1, gap: space.s },
   field: {
     marginTop: space.l, minHeight: 56, paddingHorizontal: space.l, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth,
-    fontFamily: fonts.display, fontSize: 26,
+    fontFamily: fonts.display, fontSize: type.title.fontSize,
   },
   under: { marginTop: space.s },
-  people: { paddingHorizontal: space.side, paddingTop: space.l, gap: space.m },
+  search: { marginHorizontal: space.side },
+  people: { paddingHorizontal: space.side, paddingTop: space.m, paddingBottom: space.l, gap: space.m },
   person: { flexDirection: 'row', alignItems: 'center', gap: space.m },
-  add: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s },
-  strong: { fontWeight: '600' },
 });
 
 /** Above "I agree": what comes next, the best of the week (store roll.first) to review before the make. */

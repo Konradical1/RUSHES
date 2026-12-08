@@ -1,11 +1,13 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CameraView, useCameraPermissions, useMicrophonePermissions, type CameraType } from 'expo-camera';
 import { Image } from 'expo-image';
 import { useIsFocused } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
+import Photos from '../../../modules/photos';
 import { ClipPreview, ClipStack } from '@/components/camera/Clips';
 import { MAX_CLIP_S, MAX_LOCKED_S, Shutter } from '@/components/camera/Shutter';
 import { Caps, Glow, Grain, Poster, Shade } from '@/components/film';
@@ -17,6 +19,27 @@ import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, videoChrome } from '@/
 
 const STACK_W = 48;
 const SIDE = 52; // the slots either side of the shutter
+const TAUGHT = 'rushes.camera.taught.v1'; // set once a clip has been filmed: the hold-for-a-clip hint is done
+const BLINK = { duration: motion.press.ms / 2, easing: motion.ease }; // half of the photo's 80 ms blink
+
+// With the microphone in the camera's session iOS silences haptics, the shutter's and every tap's, until told not to.
+// ponytail: called as the camera turns on and again once it runs; which call sticks is not checked on a device.
+const allowHaptics = () => {
+  try {
+    Photos.allowHapticsWhileRecording?.();
+  } catch {}
+};
+
+/** Captures and the reel both live in Photos: with no access, say where to turn it on. */
+const photosOff = () =>
+  Alert.alert('Turn on Photos', 'RUSHES saves your clips to Photos and makes your reel from them.', [
+    { text: 'Not now', style: 'cancel' },
+    { text: 'Open Settings', onPress: () => Linking.openSettings() },
+  ]);
+
+// The notice speaks in lowercase sentences, the store's failures in sentence case: lower each sentence's first letter
+// (a lone capital before a lowercase one), so Photos, Settings and RUSHES keep theirs.
+const lower = (text: string) => text.replace(/(^|\. )[A-Z](?=[a-z])/g, (m) => m.toLowerCase());
 
 export default function CameraScreen() {
   const { clips, addClip, addFromRoll, removeClip, roll, genres, error, clearError } = useStore();
@@ -33,10 +56,15 @@ export default function CameraScreen() {
   const [noCamera, setNoCamera] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
   const [recording, setRecording] = useState(false);
+  const rolling = useRef(false); // `recording` as it is now, for callbacks that may run a render behind it
   const [locked, setLocked] = useState(false);
   const lockedRef = useRef(false);
   const heldLimit = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [viewing, setViewing] = useState(false);
+  const [taught, setTaught] = useState(true); // no hint until the phone says it has not been shown
+  const [before, setBefore] = useState(error); // the failure as it stood when the camera came on screen
+  const blink = useSharedValue(0);
+  const blinkStyle = useAnimatedStyle(() => ({ opacity: blink.get() }));
 
   const live = focused && appState === 'active';
   // The camera stays mounted and is switched off instead: it runs only while this tab is on screen, the app is in
@@ -46,8 +74,15 @@ export default function CameraScreen() {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', setAppState);
+    AsyncStorage.getItem(TAUGHT).then((v) => setTaught(!!v), () => {});
     return () => sub.remove();
   }, []);
+
+  // Failures from other tabs stay on their own screens: one shows here only if it came while the camera was on screen.
+  useEffect(() => {
+    if (!focused) setBefore(error);
+  }, [focused, error]);
+  const failure = error !== before ? error : null;
 
   // Coming back from Settings: read the switches again.
   useEffect(() => {
@@ -71,20 +106,47 @@ export default function CameraScreen() {
   // re-setting the session under it; ambient comes back when the camera stops.
   useEffect(() => {
     holdAudio('camera', cameraOn);
+    if (cameraOn) allowHaptics();
     return () => holdAudio('camera', false);
   }, [cameraOn]);
 
   const onReady = () => {
     setReady(true);
+    allowHaptics();
     camera.current?.getAvailableLensesAsync().then((lenses) => setNoCamera(lenses.length === 0), () => {});
   };
 
-  // A capture goes to Photos, where the roll (and so tonight's reel) picks it up. Saving it can fail on its own
-  // (no Photos access, a full phone): the store says so in `error`, shown at the top here.
+  // Captures go to Photos: with no way in there is nowhere to keep them, so nothing is taken. Not asked yet, this
+  // press asks and the next one takes it. Synchronous, so VoiceOver's record-and-lock still starts before it locks.
+  const canSave = () => {
+    if (roll.access === 'all' || roll.access === 'limited') return true;
+    if (roll.access === 'undetermined') roll.askAccess();
+    else photosOff();
+    return false;
+  };
+
+  // "Add photos" picks from the whole camera roll, but a reel can only use what RUSHES may read: with some photos
+  // allowed, a pick outside them would be a blank card.
+  const addPhotos = async () => {
+    if (roll.access === 'none') return photosOff();
+    if (roll.access === 'limited') {
+      return Alert.alert('RUSHES can see only some photos', 'To add others, choose more first.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Choose more', onPress: () => roll.pickMore() },
+        { text: 'Add photos', onPress: () => addFromRoll() },
+      ]);
+    }
+    if (roll.access === 'all' || (await roll.askAccess()) === 'all') addFromRoll();
+  };
+
+  // A capture goes to Photos, where the roll (and so tonight's reel) picks it up. Saving it can still fail on its own
+  // (a full phone): the store says so in `error`, shown at the top here.
   const takePhoto = async () => {
-    if (busy.current) return; // one exposure at a time; the next tap after it lands is taken
+    if (busy.current || !canSave()) return; // one exposure at a time; the next tap after it lands is taken
     busy.current = true;
     shutter();
+    // A blink of ink over the viewfinder: the photo shows it was taken on the frame of the click, not once it is saved.
+    blink.set(withSequence(withTiming(0.6, BLINK), withTiming(0, BLINK)));
     try {
       // Our recorded shutter is the sound of a photo here, so the system's is turned off.
       const photo = await camera.current?.takePictureAsync({ shutterSound: false });
@@ -97,23 +159,32 @@ export default function CameraScreen() {
   };
 
   const startClip = async () => {
+    if (!canSave()) return;
     if (!mic?.granted) {
       await requestMic(); // the first hold asks; the next one records
       return;
     }
-    if (recording) return;
+    if (rolling.current) return;
     holding.current = true;
+    rolling.current = true;
     setRecording(true);
     // Recorded up to the locked limit; a clip still held at 15 s is stopped here, a locked one runs on to 60 s.
     heldLimit.current = setTimeout(() => !lockedRef.current && camera.current?.stopRecording(), MAX_CLIP_S * 1000);
     try {
       const clip = await camera.current?.recordAsync({ maxDuration: MAX_LOCKED_S, progressUpdateInterval: 0.25 });
-      if (clip) addClip({ uri: clip.uri, kind: 'video' });
+      if (clip) {
+        addClip({ uri: clip.uri, kind: 'video' });
+        if (!taught) {
+          setTaught(true);
+          AsyncStorage.setItem(TAUGHT, '1').catch(() => {});
+        }
+      }
     } catch {
       Alert.alert("That clip didn't save", 'Try again.');
     } finally {
       clearTimeout(heldLimit.current);
       holding.current = false;
+      rolling.current = false;
       lockedRef.current = false;
       setLocked(false);
       setRecording(false);
@@ -126,8 +197,10 @@ export default function CameraScreen() {
     camera.current?.stopRecording();
   };
 
-  // Slid onto the lock: the finger can let go and the clip keeps rolling until Stop.
+  // Slid onto the lock: the finger can let go and the clip keeps rolling until Stop. A clip that already ended (its
+  // 15 s ran out under the finger) or never started (the hold asked for the microphone) has nothing to lock.
   const lockClip = () => {
+    if (!rolling.current) return;
     lockedRef.current = true;
     setLocked(true);
     lock();
@@ -151,27 +224,56 @@ export default function CameraScreen() {
 
   if (!cam) return <View style={s.root} />;
 
-  // No viewfinder to show: say why. The reel still has the photos and videos already on the phone.
+  // No viewfinder to show: say why. The reel still has the photos and videos already on the phone, if it may read them.
+  const canRead = roll.access === 'all' || roll.access === 'limited';
   const problem = !cam.granted
     ? cam.canAskAgain
-      ? { words: ['lights.', 'camera.'], line: 'rushes uses your camera for photos, and your microphone for the sound in clips. they go to your Photos.', main: 'Allow camera', act: allow }
-      : { words: ['no', 'camera.'], line: 'turn on Camera in Settings to film here. your reel still uses the photos and videos already on your phone.', main: 'Open Settings', act: Linking.openSettings }
+      ? { words: ['film', 'your day.'], line: 'rushes uses your camera for photos and your microphone for the sound in clips. they go to your Photos.', main: 'Continue', act: allow }
+      : { words: ['no', 'camera.'], line: `turn on Camera in Settings to film here.${canRead ? ' your reel still uses the photos and videos already on your phone.' : ''}`, main: 'Open Settings', act: Linking.openSettings }
     : noCamera
-      ? { words: ['no', 'camera', 'here.'], line: "this device doesn't have one. your reel uses the photos and videos already on it." }
+      ? { words: ['no', 'camera', 'here.'], line: `this device doesn't have one.${canRead ? ' your reel uses the photos and videos already on it.' : ''}` }
       : startFailed
-        ? { words: ['camera', 'stalled.'], line: "it didn't start. leave this tab and come back." }
+        ? { words: ['camera', 'stalled.'], line: "it didn't start.", main: 'Try again', act: () => { setReady(false); setStartFailed(false); } }
         : null;
 
-  // One line at the top over the viewfinder, most pressing first: something failed, captures cannot reach Photos, no microphone.
-  const notice = error
-    ? { title: error, line: null, button: 'OK', act: clearError }
+  // One line at the top, most pressing first: a capture failed, captures cannot reach Photos, no microphone (only
+  // with a viewfinder: without one there is nothing to hold).
+  const notice = failure
+    ? { title: lower(failure), line: null, button: 'OK', act: clearError }
     : roll.access === 'none'
       ? { title: 'clips are saved to your Photos.', line: 'turn on Photos access in Settings so they go in your reel.', button: 'Open Settings', act: Linking.openSettings }
       : roll.access === 'undetermined'
-        ? { title: 'clips are saved to your Photos.', line: 'allow Photos so they go in your reel.', button: 'Allow Photos', act: roll.askAccess }
-        : mic && !mic.granted && !mic.canAskAgain
+        ? { title: 'clips are saved to your Photos.', line: 'allow Photos so they go in your reel.', button: 'Continue', act: roll.askAccess }
+        : !problem && mic && !mic.granted && !mic.canAskAgain
           ? { title: 'holding to record needs the microphone.', line: 'photos still work. turn on Microphone in Settings.', button: 'Open Settings', act: Linking.openSettings }
           : null;
+
+  // Add photos and the notice: over the viewfinder, and over the words when there is none.
+  const top = (
+    <View style={s.top}>
+      {/* Any day's photos and videos join today's reel. Hidden while a clip rolls. */}
+      {!recording && (
+        <View style={s.addRow}>
+          <GlassButton label="Add photos and videos from any day" title="Add photos" icon="photo.badge.plus" onPress={addPhotos} />
+        </View>
+      )}
+      {notice && (
+        <Glass style={s.notice}>
+          <View style={s.noticeText}>
+            <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} accessibilityRole={failure ? 'alert' : undefined} style={s.bold}>
+              {notice.title}
+            </Text>
+            {notice.line && (
+              <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+                {notice.line}
+              </Text>
+            )}
+          </View>
+          <Button variant="quiet" title={notice.button} onPress={notice.act} style={s.noticeButton} />
+        </Glass>
+      )}
+    </View>
+  );
 
   const fanWidth = Math.round(Math.min(170, Math.max(84, height * 0.16)));
   const cover = genres.find((g) => g.poster)?.poster; // a style's poster, blurred, stands in for the first clip
@@ -188,7 +290,10 @@ export default function CameraScreen() {
             mode={mic?.granted ? 'video' : 'picture'}
             mirror={facing === 'front'}
             onCameraReady={onReady}
-            onMountError={() => setStartFailed(true)}
+            // iOS restarting its media services resets the session, which expo-camera starts again itself: not a failure.
+            onMountError={(e) => {
+              if (e.message !== 'Camera session was reset') setStartFailed(true);
+            }}
             onRecordingProgress={onProgress}
           />
         )}
@@ -198,6 +303,7 @@ export default function CameraScreen() {
             <Glow size={width * 1.5} style={[s.glow, { left: -width * 0.25, top: height * 0.02 }]} />
             <Grain />
             <SafeAreaView edges={{ top: true, bottom: true }} style={s.chrome}>
+              {top}
               <ScrollView contentContainerStyle={s.ask}>
                 {/* Today's clips so far; with none yet, the first clip's poster waiting for its picture. At the
                     accessibility text sizes the words need the room, and the glow has it to itself. */}
@@ -232,33 +338,13 @@ export default function CameraScreen() {
           </>
         ) : (
           <>
+            {/* The photo's blink, over the picture and under everything else. */}
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, s.blink, blinkStyle]} />
             <Shade from="top" height={150} />
             {/* Solid by the time it reaches the controls, so they stay readable over a white wall. */}
             <Shade height="42%" />
             <SafeAreaView edges={{ top: true, bottom: true }} style={s.chrome}>
-              <View style={s.top}>
-                {/* Any day's photos and videos join today's reel. Hidden while a clip rolls. */}
-                {!recording && (
-                  <View style={s.addRow}>
-                    <GlassButton label="Add photos and videos from any day" title="Add photos" icon="photo.badge.plus" onPress={addFromRoll} />
-                  </View>
-                )}
-                {notice && (
-                  <Glass style={s.notice}>
-                    <View style={s.noticeText}>
-                      <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} accessibilityRole={error ? 'alert' : undefined} style={s.bold}>
-                        {notice.title}
-                      </Text>
-                      {notice.line && (
-                        <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-                          {notice.line}
-                        </Text>
-                      )}
-                    </View>
-                    <Button variant="quiet" title={notice.button} onPress={notice.act} style={s.noticeButton} />
-                  </Glass>
-                )}
-              </View>
+              {top}
 
               <View style={s.bottom}>
                 {/* The clip about to be shot. Red while it is rolling. */}
@@ -269,6 +355,13 @@ export default function CameraScreen() {
                 >
                   {`clip ${clips.length + 1}`}
                 </Caps>
+                {/* Until the first clip on this phone: how to film one, then how to keep it rolling hands-free. VoiceOver
+                    has the shutter's own hint instead. */}
+                {!taught && canRecord && (
+                  <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} accessibilityElementsHidden>
+                    {recording ? (locked ? 'tap to stop.' : 'slide left to keep filming.') : 'tap for a photo. hold for a clip.'}
+                  </Text>
+                )}
                 <View style={s.controls}>
                   <Animated.View style={[s.side, fade, { opacity: recording ? 0 : 1, pointerEvents: recording ? 'none' : 'auto' }]}>
                     <ClipStack
@@ -311,9 +404,10 @@ export default function CameraScreen() {
           <ClipPreview
             clips={clips}
             onClose={() => setViewing(false)}
+            // Stays open on the next clip; the last one closes it (ClipPreview has faded out by then).
             onDelete={(clip) => {
               removeClip(clip.id);
-              setViewing(false);
+              if (clips.length === 1) setViewing(false);
             }}
           />
         )}
@@ -334,7 +428,9 @@ const s = StyleSheet.create({
   bold: { fontWeight: '600' },
   notice: { alignSelf: 'stretch', borderRadius: radius.card, paddingTop: space.m, paddingHorizontal: space.l, paddingBottom: space.xs },
   noticeText: { gap: space.xs },
-  noticeButton: { alignSelf: 'flex-start', paddingHorizontal: 0 },
+  // The quiet button's own padding keeps a 44 pt target; pulled left by it, its text lines up with the title.
+  noticeButton: { alignSelf: 'flex-start', minWidth: 44, marginLeft: -space.m },
+  blink: { backgroundColor: videoChrome.bg },
   bottom: { alignItems: 'center', gap: space.m, paddingBottom: space.xl },
   controls: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xxl },
   side: { width: SIDE, minHeight: SIDE, alignItems: 'center', justifyContent: 'center' },

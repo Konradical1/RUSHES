@@ -1,11 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
-import { Alert, DeviceEventEmitter, KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, DeviceEventEmitter, KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Poster } from '@/components/film';
-import { dayLabel, REEL_GONE, SEEK } from '@/components/home/ReelPage';
+import { dayLabel, REEL_GONE, SEEK, TESTER } from '@/components/home/ReelPage';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
@@ -21,6 +21,7 @@ const chipWord = (id: string) => CHIPS.find(([c]) => c === id)?.[1] ?? id;
 const TEXT_MAX = 2000; // feedback.text's check
 
 type Note = { id: string; at: number; text: string };
+type Problem = { text: string; retry: () => void }; // a failure, and the tap that tries it again
 type Card = { rating: number; chips: string[]; text: string };
 
 /** 12.4 -> "0:12" */
@@ -31,8 +32,9 @@ const refused = (write: PromiseLike<{ error: unknown }>) => Promise.resolve(writ
 /**
  * Your own reel's feedback, private to you and RUSHES, in a form sheet over the reel: the "how was it?" card (or its
  * answer, to edit), whether you shared the day's clips, and the notes pinned to moments, oldest second first (tap one
- * to go there, the bin to delete it). Params: ask=1 when it came up by itself after the first watch; at=<seconds>
- * when the flag opened it, which adds a note at that second. Nothing typed is lost to a failed send.
+ * to go there, the bin to delete it). Params: ask=1 when it came up by itself after a full watch; at=<seconds>
+ * when Add a note (the reel's "…" sheet) opened it, which adds a note at that second. Nothing typed is lost to a failed
+ * send. Reached only from beta-tester tools (ReelPage TESTER).
  */
 export default function Notes() {
   const params = useLocalSearchParams<{ reelId: string; ask?: string; at?: string }>();
@@ -53,7 +55,7 @@ export default function Notes() {
   const [cardFailed, setCardFailed] = useState(false);
   const [notes, setNotes] = useState<Note[] | null>(null); // null until loaded
   const [kept, setKept] = useState<string[]>([]); // this reel's jobs that keep the day's clips
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [draft, setDraft] = useState('');
   const [noteFailed, setNoteFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -65,7 +67,7 @@ export default function Notes() {
       Promise.resolve(supabase.from('jobs').select('id').eq('reel_id', reelId).eq('keep', true)).catch((e: unknown) => ({ data: null, error: e })),
     ]);
     setKept(jobs.error || !jobs.data ? [] : jobs.data.map((j: { id: string }) => j.id));
-    if (fb.error || !fb.data) return setProblem("couldn't load your notes. tap to try again.");
+    if (fb.error || !fb.data) return setProblem({ text: "couldn't load your notes. tap to try again.", retry: load });
     type Row = { id: string; at_s: number | string | null; rating: number | null; chips: string[] | null; text: string | null };
     const rows = fb.data as Row[];
     const answer = rows.find((r) => r.at_s === null);
@@ -83,7 +85,8 @@ export default function Notes() {
   }, [reelId]);
 
   if (!reel || reel.userId !== me.id) {
-    if (!loaded && !error) return null; // a cold link: the reels are still on their way
+    // A cold link: the reels are still on their way.
+    if (!loaded && !error) return <View style={[s.sheet, s.center, { backgroundColor: colors.bg }]}><ActivityIndicator /></View>;
     return (
       <View style={[s.sheet, s.gone, { backgroundColor: colors.bg }]}>
         <BigWords words={['not', 'here.']} variant="displayMedium" />
@@ -123,20 +126,22 @@ export default function Notes() {
     const no = await refused(supabase.from('feedback').delete().eq('id', n.id));
     if (!no) return;
     setNotes((ns) => ns && [...ns, n].sort((a, b) => a.at - b.at));
-    setProblem("couldn't delete that note. try again.");
+    setProblem({ text: "couldn't delete that note. tap to try again.", retry: () => remove(n) });
+  };
+  const confirmRemove = (n: Note) =>
+    Alert.alert('Delete this note?', undefined, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => remove(n) },
+    ]);
+  const stop = async () => {
+    const nos = await Promise.all(kept.map((job) => refused(supabase.rpc('set_keep', { job, on: false }))));
+    if (nos.some(Boolean)) setProblem({ text: "couldn't stop sharing. tap to try again.", retry: stop });
+    else setKept([]);
   };
   const stopSharing = () =>
     Alert.alert("Stop sharing this day's clips?", "They're deleted from RUSHES. Your reel stays.", [
       { text: 'Keep sharing', style: 'cancel' },
-      {
-        text: 'Stop sharing',
-        style: 'destructive',
-        onPress: async () => {
-          const nos = await Promise.all(kept.map((job) => refused(supabase.rpc('set_keep', { job, on: false }))));
-          if (nos.some(Boolean)) setProblem("couldn't stop sharing. try again.");
-          else setKept([]);
-        },
-      },
+      { text: 'Stop sharing', style: 'destructive', onPress: stop },
     ]);
   // Edit, then Cancel: the form goes back to the saved answer.
   const putBack = (saved: Card) => {
@@ -145,8 +150,9 @@ export default function Notes() {
     setChips(saved.chips);
     setText(saved.text);
   };
-  // The card's form: asked for, being edited, or not answered yet on the plain notes list (not when writing a note).
-  const form = ask || editing || (!card && at === null);
+  // The card's form: asked for and not answered yet, being edited, or not answered yet on the plain notes list (not
+  // when writing a note). Asked for again after an answer, it shows that answer, with Edit.
+  const form = (ask && !card) || editing || (!card && at === null);
   const flip = (id: string) => setChips((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const field = [s.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.line }];
 
@@ -165,7 +171,10 @@ export default function Notes() {
       {/* A real wrapper view: react-native-screens stretches a scroll view that is a sheet's direct child over all of it. */}
       <View style={s.grow} collapsable={false}>
         <ScrollView style={s.grow} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          {!form && !card ? (
+          {notes === null && !problem ? (
+            // Until the notes and the saved answer are in, so the card doesn't change under the finger.
+            <ActivityIndicator style={s.section} />
+          ) : !form && !card ? (
             // Opened by the flag to write a note: the card waits behind one line.
             <View style={[s.section, s.shared]}>
               <Text variant="subhead" style={[s.label, s.grow]}>how was it?</Text>
@@ -188,13 +197,18 @@ export default function Notes() {
                     key={n}
                     onPress={() => setRating(n)}
                     accessibilityRole="radio"
-                    accessibilityLabel={`${n} of 5`}
+                    accessibilityLabel={`${n} of 5${n === 1 ? ', meh' : n === 5 ? ', loved it' : ''}`}
                     accessibilityState={{ selected: rating === n }}
                     style={[s.dot, rating === n ? { backgroundColor: colors.accent, borderColor: colors.accent } : { backgroundColor: colors.surface, borderColor: colors.line }]}
                   >
                     <Text style={[s.bold, rating === n && { color: colors.onAccent }]} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{n}</Text>
                   </Press>
                 ))}
+              </View>
+              {/* Which end is good. */}
+              <View style={s.ends} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                <Text variant="caption" color="textMuted">meh</Text>
+                <Text variant="caption" color="textMuted">loved it</Text>
               </View>
               <View style={s.chips}>
                 {CHIPS.map(([id, words]) => {
@@ -224,7 +238,7 @@ export default function Notes() {
                 accessibilityLabel="Anything else, optional"
                 style={field}
               />
-              <Text variant="caption" color="textMuted">bug or crash? take a screenshot and tap Share Beta Feedback.</Text>
+              {TESTER && <Text variant="caption" color="textMuted">bug or crash? take a screenshot and tap Share Beta Feedback.</Text>}
               {cardFailed && <Text variant="caption" color="accentText">didn't send. check your connection and try again.</Text>}
               <Button title="Send" onPress={sendCard} disabled={!rating} accessibilityHint="Sends how your reel was to RUSHES" />
               {(ask || editing) && (
@@ -258,7 +272,7 @@ export default function Notes() {
                     <Text variant="subhead" color="accentText" style={s.time}>{clock(n.at)}</Text>
                     <Text style={s.grow}>{n.text}</Text>
                   </Press>
-                  <Press onPress={() => remove(n)} accessibilityLabel={`Delete the note at ${clock(n.at)}`} style={s.bin}>
+                  <Press onPress={() => confirmRemove(n)} accessibilityLabel={`Delete the note at ${clock(n.at)}`} style={s.bin}>
                     <SymbolView name="trash" size={17} tintColor={colors.textMuted} />
                   </Press>
                 </View>
@@ -266,11 +280,18 @@ export default function Notes() {
             </View>
           )}
           {notes?.length === 0 && at === null && (
-            <Text variant="subhead" color="textMuted" style={s.section}>tap the flag on your reel to pin a note to that moment.</Text>
+            <Text variant="subhead" color="textMuted" style={s.section}>pick Add a note in your reel's … menu to pin a note to that moment.</Text>
           )}
           {!!problem && (
-            <Press onPress={() => (notes ? setProblem(null) : load())} accessibilityLabel={problem} style={s.section}>
-              <Text variant="subhead" color="accentText">{problem}</Text>
+            <Press
+              onPress={() => {
+                setProblem(null);
+                problem.retry();
+              }}
+              accessibilityLabel={problem.text}
+              style={s.section}
+            >
+              <Text variant="subhead" color="accentText">{problem.text}</Text>
             </Press>
           )}
         </ScrollView>
@@ -306,6 +327,7 @@ export default function Notes() {
 const s = StyleSheet.create({
   sheet: { flex: 1 },
   gone: { paddingHorizontal: space.side, paddingTop: space.xl, gap: space.s },
+  center: { alignItems: 'center', justifyContent: 'center' },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.l, paddingHorizontal: space.side, paddingTop: space.xxl, paddingBottom: space.m },
   film: { width: 54 },
   grow: { flex: 1 },
@@ -315,9 +337,10 @@ const s = StyleSheet.create({
   bold: { fontWeight: '700' },
   start: { alignSelf: 'flex-start' },
   row: { flexDirection: 'row', justifyContent: 'space-between' },
+  ends: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -space.s },
   dot: { width: 52, height: 52, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
-  chip: { minHeight: 40, justifyContent: 'center', paddingHorizontal: space.m, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
+  chip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.m, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
   input: {
     minHeight: 44, maxHeight: 132, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: space.m, paddingTop: space.m, paddingBottom: space.m, fontSize: type.body.fontSize,

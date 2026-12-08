@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
-import { useEffect, useState, type ComponentProps } from 'react';
-import { Alert, Modal, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { Alert, Modal, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation, FadeIn, interpolate, LayoutAnimationConfig, useAnimatedStyle, useReducedMotion, useSharedValue,
@@ -107,7 +107,7 @@ export function ClipStack({ clips, width, from, onOpen }: ClipStackProps) {
 type ClipPreviewProps = {
   clips: RollItem[]; // oldest first, never empty
   onClose: () => void;
-  onDelete: (clip: RollItem) => void; // leave it out of the reel, after the system alert confirms it
+  onDelete: (clip: RollItem) => void; // leave it out of the reel, after the system alert confirms it. The last one is passed once the preview has faded out
 };
 
 /**
@@ -121,6 +121,7 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
   const shown = useSharedValue(0); // 0 to 1: in on mount, out on close
   const y = useSharedValue(0); // how far it has been dragged down
   const grabbedAt = useSharedValue(0);
+  const pages = useRef<ScrollViewInstance>(null);
   const clip = clips[Math.min(index, clips.length - 1)];
 
   useEffect(() => {
@@ -159,11 +160,22 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
     transform: [{ translateY: y.get() }, { scale: (0.94 + 0.06 * shown.get()) * (1 - (0.3 * y.get()) / height) }],
   }));
 
+  // The preview stays open on the clip next to it; the last one fades out with the preview.
+  const leaveOut = () => {
+    if (clips.length === 1) {
+      shown.set(withTiming(0, LEAVE, () => scheduleOnRN(onDelete, clip)));
+      return;
+    }
+    // The last page would go out from under the scroll and leave it on nothing: turn back a page first.
+    if (clip === clips[clips.length - 1]) pages.current?.scrollTo({ x: (clips.length - 2) * width, animated: true });
+    onDelete(clip);
+  };
+
   // It only leaves the reel: the photo or video stays in Photos.
   const confirmDelete = () =>
     Alert.alert("Leave this out of tonight's reel?", 'It stays in your Photos.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Leave out', style: 'destructive', onPress: () => onDelete(clip) },
+      { text: 'Leave out', style: 'destructive', onPress: leaveOut },
     ]);
 
   return (
@@ -173,6 +185,7 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
         <GestureDetector gesture={drag}>
           <Animated.View style={[s.card, card]}>
             <ScrollView
+              ref={pages}
               horizontal
               pagingEnabled
               showsHorizontalScrollIndicator={false}
@@ -184,11 +197,9 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
               {clips.map((c, i) => (
                 <View key={c.id} accessible accessibilityRole="image" accessibilityLabel={describe(c, i + 1)} style={{ width, height }}>
                   {failed.includes(c.id) ? (
-                    <View style={[StyleSheet.absoluteFill, s.center]}>
-                      <Text variant="subhead" color="textMuted">This clip didn't load.</Text>
-                    </View>
+                    <NotLoaded />
                   ) : c.kind === 'video' && c === clip ? (
-                    <ReelVideo source={c.uri} active muted={false} posterColor={videoChrome.bg} />
+                    <PlayingClip clip={c} />
                   ) : (
                     <StillOf clip={c} onError={() => setFailed((ids) => [...ids, c.id])} />
                   )}
@@ -214,7 +225,22 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
 /** A photo, or the first frame of a clip that is not the one playing. */
 function StillOf({ clip, onError }: { clip: RollItem; onError: () => void }) {
   const frame = useFirstFrame(clip.kind === 'video' ? clip.uri : null);
+  if (frame === null) return <NotLoaded />; // a video with no frame to read: Image would get no source, and no error
   return <Image source={clip.kind === 'video' ? frame : clip.uri} contentFit="cover" style={StyleSheet.absoluteFill} onError={onError} />;
+}
+
+/** The clip on screen, playing: its first frame stands in until the video shows its own, so it never flashes black. */
+function PlayingClip({ clip }: { clip: RollItem }) {
+  const frame = useFirstFrame(clip.uri);
+  return <ReelVideo source={clip.uri} active muted={false} poster={frame} posterColor={videoChrome.bg} failed="This clip didn't load." />;
+}
+
+function NotLoaded() {
+  return (
+    <View style={[StyleSheet.absoluteFill, s.center]}>
+      <Text variant="subhead" color="textMuted">This clip didn't load.</Text>
+    </View>
+  );
 }
 
 const s = StyleSheet.create({

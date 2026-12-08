@@ -7,11 +7,13 @@ import {
   type DimensionValue, type StyleProp, type TextProps as RNTextProps, type ViewStyle,
 } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
+import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 
 import { useStore } from '@/data/store';
 import type { Style } from '@/data/types';
 import {
-  DISPLAY_MAX_SCALE, fonts, light, motion, OnVideo, radius, space, useTheme, velvet, videoChrome, type ColorToken,
+  DISPLAY_MAX_SCALE, edge, FIXED_MAX_SCALE, fonts, light, motion, OnVideo, radius, space, type, useTheme, velvet, videoChrome,
+  type ColorToken,
 } from '@/theme';
 
 // ---------- Poster ----------
@@ -113,7 +115,7 @@ export function StyleTag({ id, style }: { id: Style; style?: StyleProp<ViewStyle
   const g = useStore().genre(id);
   return (
     <View style={[s.tag, { backgroundColor: g.color }, style]}>
-      <RNText maxFontSizeMultiplier={1.3} numberOfLines={1} style={s.tagText}>{g.name.toLowerCase()}</RNText>
+      <RNText maxFontSizeMultiplier={FIXED_MAX_SCALE} numberOfLines={1} style={s.tagText}>{g.name.toLowerCase()}</RNText>
     </View>
   );
 }
@@ -130,18 +132,41 @@ export function Grain() {
   );
 }
 
+// The fall-off, (1 - r²)⁴: flat at the centre and flat into the rim, so neither a hot spot nor a ring shows (the old
+// image's near-straight cone showed both). Twelve steps, so the straight runs between stops don't show either.
+const FALL = Array.from({ length: 13 }, (_, i) => [i / 12, (1 - (i / 12) ** 2) ** 4] as const);
+/** By day the core's strongest point: muted grey text still reads at 4.7:1 on it. */
+const DAY_PEAK = 0.1;
+
+function Light({ id, color, peak }: { id: string; color: string; peak: number }) {
+  return (
+    <RadialGradient id={id}>
+      {FALL.map(([at, a]) => <Stop key={at} offset={at} stopColor={color} stopOpacity={peak * a} />)}
+    </RadialGradient>
+  );
+}
+
 /**
- * The warm light behind a screen's hero: an orange core falling off into a wider velvet one. `size` is the width of
- * the velvet; place it with `style` (position absolute, behind the hero). `color` swaps the core, for a style's
- * colour. By day it is a faint warm wash with no velvet.
+ * The warm light behind a screen's hero: an orange core falling off into a wider velvet one, smooth all the way out.
+ * Only the welcome, style and making pages have one, so it draws nothing without `keep`: lists, Home and error pages
+ * stay quiet. `size` is the width of the velvet; place it with `style` (position absolute, behind the hero). `color`
+ * swaps the core, for a style's colour. By day it is a faint warm wash with no velvet.
  */
-export function Glow({ size, color, style }: { size: number; color?: string; style?: StyleProp<ViewStyle> }) {
+export function Glow({ size, color, keep = false, style }: { size: number; color?: string; keep?: boolean; style?: StyleProp<ViewStyle> }) {
   const { colors, isDark } = useTheme();
-  const source = require('../../assets/images/glow.png');
+  if (!keep) return null;
+  const r = size / 2;
   return (
     <View pointerEvents="none" style={[{ width: size, height: size }, style]}>
-      {isDark && <Image source={source} tintColor={velvet} style={StyleSheet.absoluteFill} />}
-      <Image source={source} tintColor={color ?? colors.accent} style={[s.core, { opacity: isDark ? 0.5 : 0.22 }]} />
+      {/* Gradient ids are per Svg on iOS, so two glows on one screen don't clash. */}
+      <Svg width={size} height={size}>
+        <Defs>
+          {isDark && <Light id="velvet" color={velvet} peak={1} />}
+          <Light id="core" color={color ?? colors.accent} peak={isDark ? 0.5 : DAY_PEAK} />
+        </Defs>
+        {isDark && <Circle cx={r} cy={r} r={r} fill="url(#velvet)" />}
+        <Circle cx={r} cy={r} r={r * 0.62} fill="url(#core)" />
+      </Svg>
     </View>
   );
 }
@@ -154,14 +179,13 @@ const s = StyleSheet.create({
   },
   posterByDay: { shadowOpacity: 0.28 },
   frame: { flex: 1, borderRadius: radius.poster, overflow: 'hidden' },
-  edge: { ...StyleSheet.absoluteFill, borderRadius: radius.poster, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(246,239,228,0.32)' },
+  edge: { ...StyleSheet.absoluteFill, borderRadius: radius.poster, borderWidth: StyleSheet.hairlineWidth, borderColor: edge.cream },
   shade: { position: 'absolute', left: 0, right: 0 },
   // The hairline keeps the cream "one line" tag visible on the cream ground by day.
   tag: {
     alignSelf: 'flex-start', minHeight: 22, justifyContent: 'center', paddingHorizontal: space.s, borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(20,17,15,0.3)',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: edge.ink,
   },
-  tagText: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: light.text },
+  tagText: { ...type.caption, fontWeight: '700', color: light.text },
   grain: { width: '100%', height: '100%', opacity: 0.07 },
-  core: { position: 'absolute', left: '19%', top: '19%', width: '62%', height: '62%' },
 });

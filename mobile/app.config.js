@@ -56,7 +56,7 @@ module.exports = {
       [
         'expo-camera',
         {
-          cameraPermission: 'RUSHES uses the camera to film photos and clips for your day.',
+          cameraPermission: 'RUSHES uses the camera to take photos and clips for your day, and your profile picture.',
           microphonePermission: 'RUSHES uses the microphone to record sound with your clips.',
           barcodeScannerEnabled: false,
         },
@@ -72,8 +72,8 @@ module.exports = {
         'expo-media-library',
         {
           photosPermission:
-            "RUSHES gathers today's photos and videos to make your reel. You see them first, and nothing leaves your phone until you say so.",
-          savePhotosPermission: 'RUSHES saves what you film in the app to your Photos, so it joins your day.',
+            "RUSHES looks through this week's photos and videos to pick the best for your reel. Small previews go to AI only after you agree.",
+          savePhotosPermission: 'RUSHES saves what you film in the app, and the reels you save, to your Photos.',
         },
       ],
       [

@@ -1,32 +1,49 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
-import { ActionSheetIOS, Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { Grain } from '@/components/film';
 import { ErrorLine, NameAndStreak, ReelsWall } from '@/components/friends/pieces';
+import { reportOrBlock } from '@/components/home/moderation';
+import { PullMascot, usePull } from '@/components/Pull';
 import { Avatar, BigWords, Button, Text } from '@/components/ui';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
 import { defaultChannel, space, useTheme } from '@/theme';
-
-const REASONS = ['Bullying or harassment', 'Nudity or sexual content', 'Violence or threats', 'Hate', 'Spam or a fake account', 'Something else'];
 
 export default function UserPage() {
   // Friends and search pass the name (and how you relate) along, so a stranger's page has them too.
   const { id, username, relation } = useLocalSearchParams<{ id: string; username?: string; relation?: string }>();
   const router = useRouter();
   const { colors } = useTheme();
-  const { me, user, friends, requests, sent, loaded, error, sendRequest, acceptRequest, removeFriend, block, report } = useStore();
+  const { me, user, friends, requests, sent, loaded, error, sendRequest, acceptRequest, removeFriend, block, report, refresh, loadUser } =
+    useStore();
   const reels = useReels();
   const [asked, setAsked] = useState(relation === 'requested' || sent.includes(id));
+  const [looked, setLooked] = useState(false); // the server was asked for someone the app had not loaded
   const u = user(id);
   const name = u?.username ?? username;
+  const pulling = usePull(() => Promise.all([refresh(), loadUser(id)]));
+
+  // Someone met in search or suggestions, or opened from a link: their card, streak and all, once the app has loaded.
+  const known = !!u;
+  useEffect(() => {
+    if (known || !loaded) return;
+    loadUser(id).finally(() => setLooked(true));
+  }, [id, loaded]);
 
   if (!name) {
     return (
       <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={s.content}>
-        <BigWords words={['nobody', 'here.']} variant="displayMedium" />
-        <Text color="textMuted" style={s.wall}>this account is gone, or you can't see it.</Text>
+        {!looked && !error ? (
+          <Text color="textMuted" style={s.wall}>getting their page…</Text>
+        ) : (
+          <>
+            <BigWords words={['nobody', 'here.']} variant="displayMedium" />
+            <Text color="textMuted" style={s.wall}>this account is gone, or you can't see it.</Text>
+          </>
+        )}
       </ScrollView>
     );
   }
@@ -37,32 +54,15 @@ export default function UserPage() {
   const theirs = reels.filter((r) => r.userId === id); // the server only sends what you may see
   const loading = !loaded && !error;
 
-  const reportThem = () =>
-    ActionSheetIOS.showActionSheetWithOptions({ title: `What's wrong with ${name}'s account?`, options: [...REASONS, 'Cancel'], cancelButtonIndex: REASONS.length }, (i) => {
-      if (i === REASONS.length) return;
-      report({ userId: id, reason: REASONS[i] });
-      Alert.alert('Thanks for telling us', 'We look at every report within 24 hours. You can block them too, from the same menu.');
-    });
-
   const more = () =>
-    ActionSheetIOS.showActionSheetWithOptions(
-      { title: name, options: [`Report ${name}`, `Block ${name}`, 'Cancel'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
-      (i) => {
-        if (i === 0) reportThem();
-        else if (i === 1) {
-          Alert.alert(`Block ${name}?`, "You won't see each other's reels or comments, and you won't be friends. You can unblock them in Profile.", [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Block',
-              style: 'destructive',
-              onPress: () => {
-                block(id);
-                router.back();
-              },
-            },
-          ]);
-        }
+    reportOrBlock(
+      'user',
+      name,
+      () => {
+        block(id);
+        router.back();
       },
+      (reason) => report({ userId: id, reason }),
     );
 
   const unfriend = () =>
@@ -96,7 +96,12 @@ export default function UserPage() {
   return (
     // A fragment: the scroll view stays the screen's first child, and the grain lies over the whole screen.
     <>
-      <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={s.content}>
+      <Animated.ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        onScroll={pulling.onScroll}
+        style={[{ backgroundColor: colors.bg }, pulling.held]}
+        contentContainerStyle={s.content}
+      >
         {!isMe && (
           <Stack.Toolbar placement="right">
             <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="Report or block" onPress={more} />
@@ -117,8 +122,10 @@ export default function UserPage() {
             </Text>
           )}
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
       <Grain />
+      {/* Pull down to refresh: the logo, in the gap the pull opens under the header. */}
+      <PullMascot {...pulling} top={0} />
     </>
   );
 }

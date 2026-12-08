@@ -1,3 +1,4 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
@@ -5,17 +6,21 @@ import { Alert, StyleSheet, Switch, useWindowDimensions, View } from 'react-nati
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { isTestFlight } from '../../modules/photos';
 import { Grain } from '@/components/film';
 import { Review } from '@/components/style/Review';
 import { Backdrop, CENTRE, Wheel } from '@/components/style/Wheel';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { CONSENT, useStore } from '@/data/store';
-import { success } from '@/lib/feedback';
+import { fail, success } from '@/lib/feedback';
 import { dropEarly, noteNow, prepareEarly } from '@/lib/make';
+import { supabase } from '@/lib/supabase';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 const TOP = 48;
 const BUTTON = 56; // the main button's height
+// Keeping a make's clips to improve RUSHES is for testers only: TestFlight and dev builds. Never the App Store's.
+const TESTER = __DEV__ || isTestFlight();
 
 /**
  * Pick a style, before every make: the style names as a wheel of big words, the centred one picked, its picture dimmed
@@ -29,7 +34,7 @@ const BUTTON = 56; // the main button's height
 export default function StyleScreen() {
   const params = useLocalSearchParams<{ kind?: string; from?: string }>();
   const kind = params.kind === 'remake' ? 'remake' : 'daily';
-  const { genres, roll, me, setMe, makeReel, remakesWeek } = useStore();
+  const { genres, roll, me, setMe, makeReel, remakesWeek, addFromRoll, loaded, error, clearError, refresh } = useStore();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const reduced = useReducedMotion();
@@ -88,8 +93,22 @@ export default function StyleScreen() {
   }, []);
 
   const picked = at > 0 ? genres[at - 1] : undefined;
-  // Remaking the weekly reel takes from the week, so it needs no clips today.
-  const clips = kind === 'remake' && remakesWeek ? roll.weekCount : roll.picked.length;
+  // Remaking the weekly reel takes the best of the week, so it needs no clips today, and there is no pick to review.
+  const weekly = kind === 'remake' && remakesWeek;
+  const clips = weekly ? roll.weekCount : roll.picked.length;
+
+  // How many remakes are left today, as the server counts them; null while asking, with no answer, or with no limit (dev).
+  const [remakes, setRemakes] = useState<number | null>(null);
+  useEffect(() => {
+    if (kind !== 'remake') return;
+    Promise.resolve(supabase.rpc('remakes_left', { day: roll.day })).then(({ data }) => typeof data === 'number' && setRemakes(data), () => {});
+  }, []);
+
+  // The styles come with everything else at launch: offline, or still on their way, the wheel has only surprise me.
+  const noStyles = !genres.length && (loaded || !!error);
+  useEffect(() => {
+    if (noStyles) refresh();
+  }, []);
 
   // The picked items are got ready while the style is picked (make.ts prepareEarly, PREPARE_EARLY in lib/rules.ts): only
   // into the phone's cache, nothing is sent before the button. The make started below takes them over; a changed pick
@@ -109,7 +128,8 @@ export default function StyleScreen() {
     gone.current = true;
     makeReel(kind, picked?.id ?? 'auto', share); // not awaited: the making screen follows the job from here
     success();
-    router.replace('/making');
+    // The hand-off from Home's countdown only when that is where this came from.
+    router.replace({ pathname: '/making', params: { handoff: kind === 'daily' && params.from ? '1' : '' } });
   };
   // Consent skipped in onboarding is asked for here, in the same words, before anything leaves the phone. One alert at
   // a time: a quick second press would queue another, which iOS then shows over the making screen.
@@ -129,7 +149,12 @@ export default function StyleScreen() {
         onPress: async () => {
           const saved = await setMe({ aiConsentAt: new Date().toISOString() }).catch(() => false); // a throw must not leave the button dead
           asking.current = false;
-          if (saved) go();
+          if (saved) return go();
+          if (left.current) return;
+          // Said here, where it was asked, and not again later on Home.
+          clearError();
+          fail();
+          Alert.alert("Couldn't save that", 'Check your connection and try again.');
         },
       },
     ]);
@@ -139,12 +164,12 @@ export default function StyleScreen() {
     <OnVideo>
       <View style={s.page}>
         <Backdrop genres={genres} pos={pos} y={area && area.y + Math.round(area.height * CENTRE)} />
+        {/* The switch's words sit over the style's picture: a fade under them keeps them readable. */}
+        {TESTER && <LinearGradient colors={[`${videoChrome.bg}00`, `${videoChrome.bg}E6`]} pointerEvents="none" style={s.scrim} />}
         <Animated.View style={[s.body, settle]}>
         <View style={[s.top, { marginTop: insets.top }]}>
           <Close />
-          {kind === 'remake' ? (
-            <Text variant="caption" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.note}>you can remake it twice a day.</Text>
-          ) : (
+          {!weekly && (
             <Press
               onPress={() => setReviewing(true)}
               accessibilityLabel={`${count(clips)} going in. Review`}
@@ -157,6 +182,11 @@ export default function StyleScreen() {
           )}
         </View>
         <BigWords words={['pick', 'a', 'style.']} variant="displaySmall" style={s.title} />
+        {kind === 'remake' && (
+          <Text variant="caption" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>
+            {remakes === null ? 'you can remake it twice a day.' : remakes ? `${remakes} ${remakes === 1 ? 'remake' : 'remakes'} left today.` : 'no remakes left today.'}
+          </Text>
+        )}
         <View
           style={s.wheel}
           onLayout={(e) => {
@@ -166,28 +196,43 @@ export default function StyleScreen() {
         >
           {area && <Wheel genres={genres} pos={pos} height={area.height} at={at} onCentre={setAt} />}
         </View>
+        {!genres.length && (
+          <Text variant="caption" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>
+            {noStyles ? "styles didn't load. RUSHES will pick one for you." : 'getting the styles.'}
+          </Text>
+        )}
         </Animated.View>
-        <Animated.View style={[s.share, settle]}>
-          <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.grow}>share these clips to help make RUSHES better</Text>
-          <Switch
-            value={share}
-            onValueChange={setShare}
-            trackColor={{ true: videoChrome.accent }}
-            accessibilityLabel="Share these clips to help make RUSHES better"
-            accessibilityHint="Keeps this day's photos and videos to improve RUSHES, until you stop sharing"
-          />
-        </Animated.View>
+        {TESTER && (
+          <Animated.View style={[s.share, settle]}>
+            <View style={s.grow}>
+              <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE}>let RUSHES keep these clips to improve the app</Text>
+              <Text variant="caption" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>off by default. stop any time from the reel's notes.</Text>
+            </View>
+            <Switch
+              value={share}
+              onValueChange={setShare}
+              trackColor={{ true: videoChrome.accent }}
+              accessibilityLabel="Let RUSHES keep these clips to improve the app"
+              accessibilityHint="Off by default. Stop any time from the reel's notes"
+            />
+          </Animated.View>
+        )}
         <Animated.View style={[s.foot, { paddingBottom: foot }, grow]}>
-          <Button
-            title={picked ? `Go with ${picked.name}` : 'Surprise me'}
-            onPress={me.aiConsentAt ? go : ask}
-            // A remake sends today's clips again too (the weekly reel's, the week's), so it needs them as much as the daily one.
-            disabled={!clips}
-            accessibilityHint={picked ? 'Starts making your reel in this style' : 'RUSHES picks the style and starts making your reel'}
-          />
+          {/* Nothing going in: the way to put something in, not a dead button. */}
+          {!clips && !weekly ? (
+            <Button title="Add clips" onPress={addFromRoll} accessibilityHint="Picks photos and videos from your camera roll for this reel" />
+          ) : (
+            <Button
+              title={picked ? `Go with ${picked.name}` : 'Surprise me'}
+              onPress={me.aiConsentAt ? go : ask}
+              // A remake sends today's clips again too (the weekly reel's, the week's), so it needs them as much as the daily one.
+              disabled={!clips || remakes === 0}
+              accessibilityHint={picked ? 'Starts making your reel in this style' : 'RUSHES picks the style and starts making your reel'}
+            />
+          )}
         </Animated.View>
         <Grain />
-        {kind === 'daily' && <Review open={reviewing} onClose={() => setReviewing(false)} />}
+        {!weekly && <Review open={reviewing} onClose={() => setReviewing(false)} />}
       </View>
     </OnVideo>
   );
@@ -208,15 +253,16 @@ function Close() {
 const s = StyleSheet.create({
   page: { flex: 1, overflow: 'hidden', backgroundColor: videoChrome.bg },
   body: { flex: 1 },
-  top: { height: TOP, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.side },
+  top: { minHeight: TOP, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.side },
   close: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  review: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.s },
-  // At large text on a narrow phone it wraps beside the close button instead of running off the edge.
-  note: { flexShrink: 1, marginLeft: space.m, textAlign: 'right' },
+  // Padded out past the words, so the whole of "N clips review" is easy to hit; the negative margin keeps the edge.
+  review: { minHeight: 44, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: space.s, paddingHorizontal: space.m, marginRight: -space.m },
   strong: { fontWeight: '600' },
   underline: { textDecorationLine: 'underline' },
   title: { marginTop: space.m, paddingHorizontal: space.side },
+  line: { marginTop: space.xs, paddingHorizontal: space.side },
   wheel: { flex: 1, marginTop: space.xs },
+  scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 240 },
   share: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.side, paddingTop: space.m },
   grow: { flex: 1 },
   foot: { paddingHorizontal: space.side, paddingTop: space.l },

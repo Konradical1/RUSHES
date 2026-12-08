@@ -6,6 +6,7 @@
 // each item it considered goes to jobs.phone, whether the make worked or not.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, File, Paths } from 'expo-file-system';
+import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
 
 import Photos, { type Score } from '../../modules/photos';
@@ -23,6 +24,19 @@ const MAX_JOB_BYTES = 1.5e9;
 const MIN_CLIP_BYTES = 5e6; // less room than this left in the job would cut a clip to nothing: it is 'big' instead
 const STALL_MS = 60_000; // Photos making no progress on one item (a download or an export) for this long: 'cloud'
 const POLL_MS = 2000;
+// A poll gives up after this, so another make can start; the store follows the job again on the next open. Just past
+// job_position's 30 minutes (20261209000300_stuck_jobs.sql), which fails a job that has waited that long.
+const POLL_MAX_MS = 32 * 60_000;
+// The waits between delivery rounds that sent nothing (no connection for a moment), and before each new try at queueing
+// the job: the make gives up when they run out, about half a minute after the first one.
+const RETRY_MS = [2000, 5000, 10_000, 20_000];
+/** How long to wait before try `n` + 1 after `n` that came to nothing (1 is the first); null: give up. */
+export const retryWait = (n: number): number | null => RETRY_MS[n - 1] ?? null;
+// What open_job refuses for every way this make could go (create_job asks the same): failed at the tap, not after
+// every clip has been got ready.
+const REFUSED = ['user_limit', 'daily_cap', 'no_consent', 'bad_genre', 'bad_day', 'nothing_to_remake', 'too_many_items'];
+// Of those, what trying again today can't change: the screens offer no Try again.
+const FOR_TODAY = ['user_limit', 'daily_cap', 'nothing_to_remake', 'bad_day'];
 // Items got ready at once. ponytail: three, a guess that keeps the phone's video encoder and an iCloud download busy
 // without starving either; the phone's report has each export's ms to tune it by.
 const PREPARING = 3;
@@ -361,14 +375,29 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
   const gone = { count: 0, ms: 0, since: 0 };
   let createdMs: number | null = null;
   let firstUploadMs: number | null = null;
+  // Left while clips are still being got ready (iOS stops an export in the background): a reminder 20 s later, taken
+  // back if the app is in front again by then. Once they are all ready (total set) the uploads go on without the app.
+  let reminder: Promise<string | void> | null = null;
+  const remind = (on: boolean) => {
+    const was = reminder;
+    reminder = on
+      ? Notifications.scheduleNotificationAsync({
+          content: { title: "your reel isn't sent yet.", body: 'open RUSHES to finish it.' },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 20 },
+        }).catch(() => {})
+      : null;
+    was?.then((id) => id && Notifications.cancelScheduledNotificationAsync(id)).catch(() => {});
+  };
   const leaving = AppState.addEventListener('change', (s) => {
     if (s !== 'active') away++;
     if (s === 'background' && !gone.since) {
       gone.count++;
       gone.since = Date.now();
+      if (job.status === 'uploading' && !job.total) remind(true);
     } else if (s === 'active' && gone.since) {
       gone.ms += Date.now() - gone.since;
       gone.since = 0;
+      remind(false);
     }
   });
   // What the style screen got ready (PREPARE_EARLY) is this make's now; that began by emptying the folder. Taken before
@@ -399,9 +428,11 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
   // in the rounds after the last export. Any no from the server (a backend without open_job or upload-url included)
   // and this make carries on the old way: a job created from what is ready, every item sent to it.
   let fallback: string | null = null;
+  let refusal: unknown = null; // a REFUSED no from open_job: the exports stop and the make fails with it
   const plan = PIPELINE_UPLOADS && !week ? planned(items, MAX_BYTES) : null;
   const noOpen = (e: unknown) => {
-    fallback = `open:${why(e)}`;
+    if (REFUSED.includes(why(e))) refusal = e;
+    else fallback = `open:${why(e)}`;
     return null;
   };
   const opening: Promise<string | null> = plan
@@ -470,6 +501,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     // network, so a bad connection costs one stall and not one per item.
     let network = true;
     const one = async (item: RollItem) => {
+      if (refusal) return; // the make fails once the exports under way are done
       const ref = refs.get(item.id);
       if (ref && (await inboxed).includes(ref.n) && !fallback) {
         taken.push(item);
@@ -513,7 +545,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
         if (plan) sending.push(sendNow(got.ready)); // not waited for: the next export starts at once
       }
     };
-    while (ready.length < max && pool.length) {
+    while (!refusal && ready.length < max && pool.length) {
       const batch = best ? pickBest(pool, scores, max - ready.length) : pickItems(pool, max - ready.length);
       pool = pool.filter((i) => !batch.includes(i));
       set({ ready: { done: ready.length + taken.length, of: max } });
@@ -522,6 +554,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
         for (let item = line.shift(); item; item = line.shift()) await one(item);
       }));
     }
+    if (refusal) throw refusal;
     if (!ready.length && !taken.length) {
       // A job opened for nothing is sealed empty, which cancels it: it holds no estimate against the daily cap.
       opening.then((id) => {
@@ -562,7 +595,8 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     // Every item not up yet goes on the background session. A round signs every link still needed (each good for 10
     // minutes); what failed, such as a link that expired while waiting its turn, goes again in the next round, once the
     // app is in front (iOS holds back a transfer started in the background). An item already up is never sent twice.
-    // Two rounds in a row that send nothing end the make. Then the job is queued.
+    // A round that sends nothing (the connection dropped for a moment) is tried again after a wait (retryWait); when
+    // the waits run out, the make ends. Then the job is queued.
     // ponytail: the function signs every item on each call (24 at most); ask for one n if that ever shows up
     const deliver = async (opened: string | null) => {
       if (opened) for (const r of ready) r.n = plan!.n.get(r.item.id);
@@ -570,7 +604,11 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       set({ id, total: ready.length + taken.length });
       let problem = '';
       for (let idle = 0; job.sent < ready.length + taken.length; ) {
-        if (idle === 2) throw new Error(`${problem} Try again.`);
+        if (idle) {
+          const wait = retryWait(idle);
+          if (wait === null) throw new Error(`${problem} Try again.`);
+          await sleep(wait);
+        }
         await active();
         const before = job.sent;
         // A call cut off (the app was left just as it went out, or no network) is a round that sent nothing, not the end.
@@ -595,10 +633,14 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       }
 
       // The last upload may finish while the app is away, and iOS can suspend it again mid-call: then try once more
-      // when the user is back. not_uploading on that try means the first one got through.
+      // when the user is back. Every clip is up by now, so a call that did not get through (no connection) is tried
+      // again with the rounds' waits. not_uploading on a later try means an earlier one got through.
       const queue = () => supabase.rpc(opened ? 'seal_job' : 'queue_job', { job: id });
       let { error: queueError } = await queue();
-      if (queueError) {
+      for (let n = 1; queueError && (n === 1 || !refused(queueError)); n++) {
+        const wait = retryWait(n);
+        if (wait === null) break;
+        await sleep(wait);
         await active();
         ({ error: queueError } = await queue());
         if (queueError?.message === 'not_uploading') queueError = null;
@@ -609,6 +651,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
 
     await Promise.all(sending);
     const opened = fallback ? null : await opening;
+    if (refusal) throw refusal; // heard only after the last export
     try {
       await deliver(opened);
     } catch (e) {
@@ -618,9 +661,11 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     }
   } catch (e) {
     failure = message(e);
+    if (FOR_TODAY.includes(why(e))) set({ noRetry: true });
     throw e;
   } finally {
     leaving.remove();
+    remind(false);
     for (const r of ready) {
       try {
         r.file.delete(); // only our cache copy; the original stays in Photos
@@ -644,11 +689,13 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
 }
 
 /**
- * Polls a queued or running job every 2 s until it is done, failed or canceled, or until `stopped()` (signed out).
+ * Polls a queued or running job every 2 s until it is done, failed or canceled, or until `stopped()` (signed out), or
+ * POLL_MAX_MS have gone by: then it resolves with the job as it last was, still on its way.
  * While it is queued, `position` says how many jobs the worker takes before it.
  */
 export async function poll(job: Job, onUpdate: Update, stopped: () => boolean): Promise<Job> {
-  while (job.id && !finished(job.status) && !stopped()) {
+  const until = Date.now() + POLL_MAX_MS;
+  while (job.id && !finished(job.status) && !stopped() && Date.now() < until) {
     await sleep(POLL_MS);
     const { data } = await supabase.from('jobs').select('status, stage, error, reel_id').eq('id', job.id).maybeSingle();
     // No row or no network: ask again on the next tick.

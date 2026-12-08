@@ -30,6 +30,8 @@ type Photos = {
   app: string;
   /** Lets haptics play while the camera records sound. Absent from a build older than the slide-to-lock. */
   allowHapticsWhileRecording?: () => void;
+  /** A TestFlight build (sandbox receipt). Absent from a build older than this check: use isTestFlight(). */
+  isTestFlight?: () => boolean;
   /** Null when the item is no longer in Photos. Never touches the network. */
   describe(id: string): Described | null;
   /**
@@ -58,4 +60,14 @@ type Photos = {
  */
 export type SyncStatus = { enabled: boolean; on: boolean; cellular: boolean; slots: string | null; used: string | null; ledger: string | null; log: string | null };
 
-export default requireNativeModule<Photos>('RushesPhotos');
+const native = requireNativeModule<Photos>('RushesPhotos');
+export default native;
+
+/** Whether this build came from TestFlight. False in a build older than the check, and if it can't tell. */
+export function isTestFlight() {
+  try {
+    return native.isTestFlight?.() === true;
+  } catch {
+    return false;
+  }
+}

@@ -1,4 +1,4 @@
-// Keep rolling: the dot rolls along a strip of today's clips and hops the cuts between them. The rules are in roll.ts;
+// Keep rolling: the dot rolls along a strip of today's clips and hops the gaps between them. The rules are in roll.ts;
 // this draws them. The game steps on the UI thread (a frame callback) and a finger lands there too: down hops, up
 // ends a held hop. Only the count crosses to React, when it changes.
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
@@ -131,7 +131,7 @@ export function KeepRolling({ running, top, bottom }: GameProps) {
   return (
     <>
       <GestureDetector gesture={touch}>
-        <View accessible accessibilityLabel="Keep rolling" accessibilityHint="Tap to hop the cuts. Hold to hop higher." style={StyleSheet.absoluteFill}>
+        <View accessible accessibilityLabel="Keep rolling" accessibilityHint="Tap to hop the gaps. Hold to hop higher." style={StyleSheet.absoluteFill}>
           {/* Under the strip, so it drops behind the clips into a cut. */}
           <Animated.View style={[s.at, { left, top: roadTop - size, width: size, height: size, transformOrigin: 'center bottom' }, dot]}>
             <Animated.View style={[s.ball, { borderRadius: size / 2, backgroundColor: colors.accent }, rolling]}>
@@ -151,7 +151,7 @@ export function KeepRolling({ running, top, bottom }: GameProps) {
           </Animated.View>
         </View>
       </GestureDetector>
-      <Hint text="tap to hop the cuts." top={roadTop - 136 * k} shown={hint} />
+      <Hint text="tap to hop the gaps." top={roadTop - 136 * k} shown={hint} />
       <Score top={bottom} left={['clips', count]} right={['best', best]} />
     </>
   );

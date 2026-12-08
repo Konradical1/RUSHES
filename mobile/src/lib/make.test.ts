@@ -7,6 +7,7 @@ import { test } from 'node:test';
 const FAKES: Record<string, string> = {
   'react-native': 'export const AppState = globalThis.fake.AppState;',
   'expo-file-system': 'export const { File, Directory, Paths } = globalThis.fake;',
+  'expo-notifications': 'export const { scheduleNotificationAsync, cancelScheduledNotificationAsync, SchedulableTriggerInputTypes } = globalThis.fake.Notifications;',
   '../../modules/photos': 'export default globalThis.fake.Photos;',
   './supabase': 'export const { call, supabase } = globalThis.fake;',
   '@react-native-async-storage/async-storage': 'export default globalThis.fake.AsyncStorage;',
@@ -76,10 +77,11 @@ type Ref = { n: number; inbox: string };
 let inbox: { open: boolean; take: (refs: Ref[]) => { data?: number[] | null; error?: { message: string } } };
 const dropped: unknown[] = [];
 const reports: { inbox?: unknown; fallback?: string | null }[] = [];
+let openRefused: string | null = null; // open_job's no
 const supabase = {
   rpc: async (name: string, args: { items?: unknown[]; refs?: Ref[]; ids?: unknown; report?: never }) => {
     rpcs.push(name);
-    if (name === 'open_job') return { data: { id: 'opened' }, error: null };
+    if (name === 'open_job') return openRefused ? { data: null, error: { message: openRefused } } : { data: { id: 'opened' }, error: null };
     if (name === 'create_job') return (created = args.items!), { data: { id: 'created' }, error: null };
     // The probe: the switch and both yeses are checked before the (impossible) key.
     if (name === 'inbox_sign') return { data: null, error: { message: inbox.open ? 'bad_item' : 'inbox_off' } };
@@ -100,9 +102,21 @@ const AsyncStorage = {
   setItem: async (k: string, v: string) => void stored.set(k, v),
   removeItem: async (k: string) => void stored.delete(k),
 };
-Object.assign(globalThis, { __DEV__: false, fake: { AppState, File, Directory: class { delete() {} }, Paths: { cache: '/cache' }, Photos, supabase, call, AsyncStorage } });
+// The reminder when the app is left mid-export: what is scheduled now, by id.
+const reminders = new Set<string>();
+let reminded = 0;
+const Notifications = {
+  scheduleNotificationAsync: async () => {
+    const id = `n${++reminded}`;
+    reminders.add(id);
+    return id;
+  },
+  cancelScheduledNotificationAsync: async (id: string) => void reminders.delete(id),
+  SchedulableTriggerInputTypes: { TIME_INTERVAL: 'timeInterval' },
+};
+Object.assign(globalThis, { __DEV__: false, fake: { AppState, File, Directory: class { delete() {} }, Paths: { cache: '/cache' }, Photos, supabase, call, AsyncStorage, Notifications } });
 
-const { forget, make, prepareEarly, sendDay, stopDay } = await import('./make.ts');
+const { forget, make, prepareEarly, retryWait, sendDay, stopDay } = await import('./make.ts');
 
 const clips = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${i + 1}`, uri: '', kind: 'video' as const, at: 1000 * (i + 1), duration: 1000 * (i + 1) }));
 const run = (items: ReturnType<typeof clips>) => make('daily', 'auto', items, '2026-12-05', () => {}, () => true);
@@ -114,6 +128,7 @@ const reset = () => {
   exported = (_, max) => Math.min(30e6, max);
   sign = () => {};
   signing = uploading = null;
+  openRefused = null;
   inbox = { open: true, take: (refs) => ({ data: refs.map((r) => r.n) }) };
   AppState.currentState = 'active';
 };
@@ -143,10 +158,32 @@ test('an item got ready before the tap is not put while the app is in the backgr
   const making = run(items);
   AppState.go('background'); // the phone locked right after the tap
   await sleep(20);
+  assert.equal(reminders.size, 1, 'left mid-export: a reminder to come back');
   AppState.go('active');
   const job = await making;
   assert.equal(job.sent, 3);
   assert.deepEqual(puts.map((p) => p.state), ['active', 'active', 'active']);
+  assert.equal(reminders.size, 0, 'back in time: no reminder');
+});
+
+test('a daily limit from open_job fails the make at the tap, after only the exports already under way, with no Try again', async () => {
+  reset();
+  openRefused = 'user_limit';
+  let last: { noRetry?: boolean } = {};
+  await assert.rejects(make('daily', 'auto', clips(9), '2026-12-05', (j) => (last = j), () => true), { message: 'user_limit' });
+  assert.ok(exports.length <= 3, `${exports.length} exported`);
+  assert.ok(!rpcs.includes('create_job'));
+  assert.equal(last.noRetry, true);
+  assert.equal(files.size, 0);
+
+  reset();
+  openRefused = 'bad_genre'; // refused too, but another style can be picked: Try again stays
+  await assert.rejects(make('daily', 'auto', clips(3), '2026-12-05', (j) => (last = j), () => true), { message: 'bad_genre' });
+  assert.equal(last.noRetry, undefined);
+});
+
+test('rounds that send nothing are tried again after 2, 5, 10 and 20 s, then the make gives up', () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map(retryWait), [2000, 5000, 10_000, 20_000, null]);
 });
 
 test('a clip got ready for an empty job that no longer fits the room left is exported again to fit, not left out', async () => {

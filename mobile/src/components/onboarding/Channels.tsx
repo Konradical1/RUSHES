@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { SymbolView } from 'expo-symbols';
 import { createVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { useEffect, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
@@ -19,7 +20,7 @@ const FADE_MS = 200;
 const DOTS = 28; // height of the position indicator
 const DOT = 6;
 const DOT_PITCH = DOT + space.s;
-const PILL = 20;
+const PILL = 16; // clear of the next dot
 const STAMP = 28;
 const OBJECT = motion.object;
 
@@ -282,7 +283,12 @@ function Channel({ g, index, pos, width, still, focused, picked, player, onPress
             {/* Printed on the poster, so a narrow one keeps it at print size: larger, it covers the reel's captions. */}
             <Text variant={width >= 230 ? 'body' : 'subhead'} maxFontSizeMultiplier={width >= 230 ? 1.15 : 1} style={!focused && s.hidden}>{g.line}</Text>
           </View>
-          {picked && <Animated.View entering={stampIn} exiting={FadeOut.duration(motion.swapMs)} style={s.stamp} />}
+          {/* A tick in the dot, so picked reads without telling orange from the poster. */}
+          {picked && (
+            <Animated.View entering={stampIn} exiting={FadeOut.duration(motion.swapMs)} style={s.stamp}>
+              <SymbolView name="checkmark" size={14} weight="bold" tintColor={videoChrome.onAccent} />
+            </Animated.View>
+          )}
         </Poster>
       </Press>
     </Animated.View>
@@ -323,6 +329,7 @@ const s = StyleSheet.create({
   hidden: { opacity: 0 },
   stamp: {
     position: 'absolute', right: space.m, top: space.m, width: STAMP, height: STAMP, borderRadius: STAMP / 2,
+    alignItems: 'center', justifyContent: 'center',
     backgroundColor: videoChrome.accent, borderWidth: 2, borderColor: videoChrome.text,
     shadowColor: videoChrome.bg, shadowOpacity: 0.4, shadowRadius: 4, shadowOffset: { width: 0, height: 1 },
   },
@@ -332,6 +339,6 @@ const s = StyleSheet.create({
   // Centred on the first dot; the hairline keeps the cream "one line" pill visible on the cream ground by day.
   pill: {
     position: 'absolute', left: (DOT - PILL) / 2, top: 0, width: PILL, height: DOT, borderRadius: DOT / 2,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(20,17,15,0.3)',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: `${videoChrome.bg}4D`,
   },
 });

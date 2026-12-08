@@ -13,7 +13,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { LOGO } from '@/components/brand-data';
 import { useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
-import { success, tap } from '@/lib/feedback';
+import { fail, success, tap } from '@/lib/feedback';
 import type { Scene } from '@/lib/pace';
 import { MAX_ITEMS } from '@/lib/rules';
 import { useTheme } from '@/theme';
@@ -92,6 +92,7 @@ export function Stage({ k, scene, fresh, total, focused, onAct }: Props) {
     setShown({ cur: to, old: reduced ? null : was });
     onAct(to);
     if (to === 'ready') success();
+    else if (to === 'failed') fail();
     else tap();
   };
   const landed = () => setShown((v) => (v.old ? { ...v, old: null } : v));

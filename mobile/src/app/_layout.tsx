@@ -52,10 +52,12 @@ function App({ fontsReady }: { fontsReady: boolean }) {
   const tapped = Notifications.useLastNotificationResponse();
   useEffect(() => {
     const { type, reelId } = pushData(tapped?.notification);
-    if (!inApp || type !== 'reel' || !reelId) return;
+    if (!ready || type !== 'reel' || !reelId) return;
+    // In onboarding the reel's page shows it; left here, it would open again on Home right after Done.
+    if (!inApp) return void Notifications.clearLastNotificationResponse();
     Notifications.clearLastNotificationResponse(); // opened once, not again on the next render or launch
     refresh().finally(() => router.push({ pathname: '/reel/[id]', params: { id: reelId, sound: '1' } }));
-  }, [tapped, inApp]);
+  }, [tapped, inApp, ready]);
 
   const onDark = { ...statusBar('light'), contentStyle: { backgroundColor: videoChrome.bg } };
   const base = isDark ? DarkTheme : DefaultTheme;
@@ -82,6 +84,8 @@ function App({ fontsReady }: { fontsReady: boolean }) {
             >
               <Stack.Protected guard={inApp} redirectTo="/onboarding">
                 <Stack.Screen name="(tabs)" />
+                {/* Dev tools only (the page sends anyone else Home); declared here so a link can't open it signed out. */}
+                <Stack.Screen name="background-upload" />
                 <Stack.Screen name="profile" options={{ headerShown: true, title: 'Profile' }} />
                 <Stack.Screen name="user/[id]" options={{ headerShown: true, title: '' }} />
                 <Stack.Screen

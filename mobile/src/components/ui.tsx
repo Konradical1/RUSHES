@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import {
-  AppState, Pressable, Text as RNText, StyleSheet, useWindowDimensions, View,
+  ActivityIndicator, AppState, Pressable, Text as RNText, ScrollView, StyleSheet, useWindowDimensions, View,
   type PressableProps, type StyleProp, type TextProps as RNTextProps, type ViewStyle,
 } from 'react-native';
 import Animated, {
@@ -13,7 +13,7 @@ import { reelTime, usePhoto } from '@/data/store';
 import type { User } from '@/data/types';
 import { tap } from '@/lib/feedback';
 import { formatCountdown } from '@/lib/time';
-import { DISPLAY_MAX_SCALE, displayLine, displayType, light, motion, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
+import { DISPLAY_MAX_SCALE, displayLine, displayType, FIXED_MAX_SCALE, light, motion, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
 
 const isDisplay = (v: TypeVariant) => v.startsWith('display');
 
@@ -56,30 +56,46 @@ type PressProps = Omit<PressableProps, 'style' | 'children'> & {
   children?: ReactNode;
 };
 
+/** In a scroll view a touch waits this long before it counts as a press, as UIKit's do: a scroll that starts on a row neither buzzes nor shrinks it. */
+const LIST_DELAY = 100;
+
 /**
  * The one pressable. It shrinks to 0.96 the moment a finger lands, on the UI thread (no JavaScript in between), gives
- * a light haptic on touch-down and calls `onPress` on release. No timers and no locks: guard a double fire with your
- * own state. Takes every Pressable prop (hitSlop, onLongPress, accessibility props); the role defaults to button, so
- * give it an `accessibilityLabel` and at least 44 pt. With Reduce Motion it dims instead of shrinking.
+ * a light haptic on touch-down and calls `onPress` on release. Inside a scroll view both wait LIST_DELAY ms, and a
+ * scroll that starts in that time cancels them. No locks: guard a double fire with your own state. Takes every
+ * Pressable prop (hitSlop, onLongPress, accessibility props); the role defaults to button, so give it an
+ * `accessibilityLabel` and at least 44 pt. With Reduce Motion it dims instead of shrinking.
  */
-export function Press({ haptic = true, disabled, onPressIn, accessibilityState, style, ...rest }: PressProps) {
+export function Press({ haptic = true, disabled, onPressIn, onPressOut, accessibilityState, style, ...rest }: PressProps) {
   const reduced = useReducedMotion();
+  const inList = useContext(ScrollView.Context) != null;
+  const [down, setDown] = useState(false); // in a scroll view: pressed, after the wait
+  const look = disabled ? s.disabled
+    : inList ? (reduced ? { ...pressDim, opacity: down ? 0.6 : 1 } : { ...pressShrink, transform: [{ scale: down ? motion.press.scale : 1 }] })
+    : reduced ? pressDim : pressShrink;
   return (
     <AnimatedPressable
       accessibilityRole="button"
+      unstable_pressDelay={inList ? LIST_DELAY : undefined}
       {...rest}
       disabled={disabled}
       accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
       onPressIn={(e) => {
+        if (inList) setDown(true);
         if (haptic) tap();
         onPressIn?.(e);
       }}
-      style={[disabled ? s.disabled : reduced ? pressDim : pressShrink, style]}
+      onPressOut={(e) => {
+        if (inList) setDown(false);
+        onPressOut?.(e);
+      }}
+      style={[look, style]}
     />
   );
 }
 
-// Reanimated's ':active' selector: the native side swaps the value while a finger is down, with no round trip.
+// Reanimated's ':active' selector: the native side swaps the value while a finger is down, with no round trip. It
+// can't wait, so in a scroll view Press swaps the value itself, from the delayed press-in.
 const pressShrink = {
   transform: { default: [{ scale: 1 }], ':active': [{ scale: motion.press.scale }] },
   transitionProperty: 'transform',
@@ -104,14 +120,16 @@ type ButtonProps = {
 };
 
 /**
- * `main`: the one full-width orange pill per screen, 56 pt. `quiet`: plain text, 44 pt tap target.
+ * `main`: the one full-width orange pill per screen, 56 pt. `quiet`: plain orange text, 44 pt tap target.
  * Sentence-case titles that say what the button does. While an async `onPress` is pending the button ignores presses
- * (and looks the same); a synchronous one can be pressed again at once, so make the action safe to repeat.
+ * and a spinner stands in for its title, in the same box; a synchronous one can be pressed again at once, so make the
+ * action safe to repeat.
  */
 export function Button({ title, onPress, variant = 'main', disabled = false, accessibilityHint, style }: ButtonProps) {
   const { colors } = useTheme();
   const [pending, setPending] = useState(false);
   const main = variant === 'main';
+  const ink = main ? colors.onAccent : colors.accentText;
 
   const press = () => {
     const result = onPress();
@@ -127,11 +145,14 @@ export function Button({ title, onPress, variant = 'main', disabled = false, acc
       disabled={disabled || pending}
       accessibilityLabel={title}
       accessibilityHint={accessibilityHint}
+      accessibilityState={{ busy: pending }}
       style={[main ? [s.main, { backgroundColor: colors.accent }] : s.quiet, pending && !disabled && s.pending, style]}
     >
-      <RNText maxFontSizeMultiplier={1.4} style={[s.label, { color: main ? colors.onAccent : colors.text }]}>
+      {/* Still laid out while the spinner shows, so the button keeps its size. */}
+      <RNText maxFontSizeMultiplier={FIXED_MAX_SCALE} style={[s.label, { color: ink }, pending && s.hidden]}>
         {title}
       </RNText>
+      {pending && <ActivityIndicator color={ink} style={StyleSheet.absoluteFill} />}
     </Press>
   );
 }
@@ -174,14 +195,15 @@ type BigWordsProps = {
   words: string[]; // e.g. ['your', 'day.']; forced to lowercase
   variant?: 'display' | 'displayMedium' | 'displaySmall';
   size?: number; // font size in pt, instead of a variant's (a title on a poster)
-  dot?: string; // colour of the full stop; default orange (a style's name takes its colour)
+  dot?: string; // colour of the full stop on the dark set (a style's name takes its colour); default and by day orange
   mascot?: Mascot; // the full stop becomes a Dot that does this
   style?: StyleProp<ViewStyle>;
 };
 
 /** The big lowercase words. The last full stop is the orange dot, still unless `mascot` gives it something to do. */
-export function BigWords({ words, variant = 'display', size, dot, mascot, style }: BigWordsProps) {
-  const { colors } = useTheme();
+export function BigWords({ words, variant = 'display', size, dot: wanted, mascot, style }: BigWordsProps) {
+  const { colors, isDark } = useTheme();
+  const dot = isDark ? wanted : undefined; // by day some style colours vanish on cream (one line's is the cream itself)
   const { fontScale } = useWindowDimensions();
   const fontSize = size ?? type[variant].fontSize;
   const k = Math.min(fontScale, DISPLAY_MAX_SCALE); // as Text draws it
@@ -440,6 +462,7 @@ const s = StyleSheet.create({
   quiet: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.m },
   disabled: { opacity: 0.4 },
   pending: { opacity: 1 },
+  hidden: { opacity: 0 },
   label: { fontSize: type.body.fontSize, lineHeight: type.body.lineHeight, fontWeight: '600', textAlign: 'center' },
   words: { flexDirection: 'row', flexWrap: 'wrap' },
   dotted: { flexDirection: 'row', alignItems: 'flex-end' },

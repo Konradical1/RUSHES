@@ -1,12 +1,12 @@
 import { Legal } from '@/components/friends/pieces';
 
-// The same words as docs/legal/terms.md, which is the copy people review: change both together.
+// The same words as docs/legal/terms.md, which is the copy people review: change both together (lib/legal.test.ts checks).
 const TEXT = `
 # terms of use.
 
 > DRAFT, not in force yet. The owner must read and approve every line before launch, replace GOVERNING_LAW, and have it checked by someone who knows the law where RUSHES is offered. This is not legal advice.
 
-Last updated 1 December 2026.
+Last updated 8 December 2026.
 
 ## the deal
 
@@ -19,6 +19,8 @@ You must be 13 or older. Give your real birthday, keep to one account, and keep 
 ## your content
 
 Your photos, videos, reels and comments stay yours. To run RUSHES you let us store them, send them to the services named in the privacy policy to make your reel, and show them to the people you share them with. That permission ends when you delete them or your account, apart from short-lived backups.
+
+You can unpost a reel so only you see it again, delete a reel, and delete your own comments at any time.
 
 Only upload what you have the right to. If other people are in your photos and videos, make sure they're OK with being in your reel.
 
@@ -38,11 +40,11 @@ We remove content that breaks these rules and ban the accounts that post it. Any
 
 ## report and block
 
-Every reel, comment and profile has Report and Block. Blocking someone hides you from each other straight away. We look at every report within 24 hours, remove what breaks the rules, and remove the user who posted it.
+Every reel, comment and profile has Report and Block. Blocking someone hides you from each other straight away. You can also delete any comment on your own reels. We look at every report within 24 hours, remove what breaks the rules, and remove the user who posted it.
 
 ## reels made by AI
 
-Your reel is written and voiced by AI from your photos and videos. It can get things wrong or say something odd, so watch it before you post it: you decide whether your friends see it. Some styles are inspired by shows and internet characters. RUSHES isn't made, sponsored or endorsed by their owners.
+Your reel is written and voiced by AI from your photos and videos. It can get things wrong or say something odd, so watch it before you post it: you decide whether your friends see it.
 
 ## limits
 
@@ -56,7 +58,7 @@ We may change or stop parts of RUSHES. If we change these terms in a way that ma
 
 ## ending
 
-You can delete your account at any time in Profile. We may suspend or end an account that breaks these terms.
+You can delete your account at any time in Profile. That deletes your reels, comments and everything you uploaded. We may suspend or end an account that breaks these terms.
 
 ## the App Store
 
@@ -66,11 +68,21 @@ If you got RUSHES from the App Store, these terms are between you and us, not Ap
 
 GOVERNING_LAW (placeholder: the owner writes which law governs these terms and where disputes are heard, before launch)
 
+## music credits
+
+The style previews use these tracks by Kevin MacLeod (incompetech.com), shortened and faded, under the Creative Commons Attribution 4.0 licence (creativecommons.org/licenses/by/4.0):
+
+- "Vicious"
+- "Sneaky Snitch"
+- "Scheming Weasel (faster version)"
+- "Fluffing a Duck"
+
 ## contact
 
 konrad@konradfischer.com
 `;
 
+// No header title: the big words are the title (SOC-22).
 export default function Terms() {
-  return <Legal title="Terms" text={TEXT} />;
+  return <Legal title="" text={TEXT} />;
 }

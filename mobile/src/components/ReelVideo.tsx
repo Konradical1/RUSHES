@@ -7,7 +7,7 @@ import { AppState, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/ui';
 import { holdAudio } from '@/lib/feedback';
-import { videoChrome } from '@/theme';
+import { radius, space, videoChrome } from '@/theme';
 
 type ReelVideoProps = {
   source: VideoSource; // a require()'d mp4, or a file/remote uri
@@ -18,17 +18,21 @@ type ReelVideoProps = {
   failed?: string | null; // said over the poster when it can't load; null leaves the poster alone
   accessibilityLabel?: string;
   onEnd?: () => void; // each time it plays to the end, before it loops
+  onError?: () => void; // it couldn't load (a link that ran out, no connection)
   ref?: Ref<VideoPlayer>; // the player, to read or set where it is (notes)
 };
 
 /** One looping reel filling its parent, always cover-fit, no native controls. Pauses in the background and off-screen. */
-export function ReelVideo({ source, active, muted = true, poster, posterColor = videoChrome.surface, failed = "This reel didn't load.", accessibilityLabel, onEnd, ref }: ReelVideoProps) {
+export function ReelVideo({ source, active, muted = true, poster, posterColor = videoChrome.surface, failed = "this reel didn't load.", accessibilityLabel, onEnd, onError, ref }: ReelVideoProps) {
   const player = useVideoPlayer(source, (p) => {
     p.loop = true;
     p.muted = muted;
   });
   const { status } = useEvent(player, 'statusChange', { status: player.status });
   useEventListener(player, 'playToEnd', () => onEnd?.());
+  useEffect(() => {
+    if (status === 'error') onError?.();
+  }, [status]);
   useImperativeHandle(ref, () => player, [player]);
   const [firstFrame, setFirstFrame] = useState(false);
   const focused = useIsFocused();
@@ -129,5 +133,5 @@ export function useFirstFrame(video: number | string | null) {
 const s = StyleSheet.create({
   poster: { alignItems: 'center', justifyContent: 'center' },
   // On a pill of its own, so it reads over any poster.
-  failed: { color: videoChrome.text, backgroundColor: `${videoChrome.bg}CC`, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, overflow: 'hidden' },
+  failed: { color: videoChrome.text, backgroundColor: `${videoChrome.bg}CC`, paddingHorizontal: space.m, paddingVertical: space.xs, borderRadius: radius.pill, overflow: 'hidden' },
 });

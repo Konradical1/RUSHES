@@ -2,6 +2,7 @@
 // took out (kept per day in AsyncStorage). Clips filmed in the app are saved to Photos, so they come back in here.
 // expo-media-library 58's Query API: the legacy getAssetsAsync throws in SDK 58.
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { File } from 'expo-file-system';
 import {
   Asset, AssetField, getPermissionsAsync, MediaSubtype, MediaType, presentPermissionsPicker, Query, requestPermissionsAsync,
   type PermissionResponse,
@@ -34,7 +35,10 @@ async function readRemoved(): Promise<Removed> {
   }
 }
 
-/** Photos and videos from the start of the day `days - 1` days ago until now, oldest first, minus removed ones. */
+/**
+ * Photos and videos from the start of the day `days - 1` days ago until now, oldest first, minus removed ones and
+ * RUSHES's own reels saved back to Photos (named rushes-*), so the next reel is never made of the last one.
+ */
 export async function load(days: number): Promise<RollItem[]> {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
@@ -48,7 +52,7 @@ export async function load(days: number): Promise<RollItem[]> {
     readRemoved(),
   ]);
   return rows.flatMap((r): RollItem[] =>
-    r.creationTime == null || removed[isoDate(new Date(r.creationTime))]?.includes(r.id)
+    r.creationTime == null || removed[isoDate(new Date(r.creationTime))]?.includes(r.id) || !!r.filename?.startsWith(REEL_FILE)
       ? []
       : [{
           id: r.id, uri: r.id.startsWith('ph://') ? r.id : `ph://${r.id}`, kind: r.mediaType === MediaType.VIDEO ? 'video' : 'photo', at: r.creationTime,
@@ -73,12 +77,27 @@ export function remove(item: RollItem): Promise<void> {
   return writing;
 }
 
-/** Saves a capture (the camera's file uri) to Photos, where the roll picks it up. */
-export const save = (uri: string) => Asset.create(uri);
+/** Saves a capture (the camera's file uri) to Photos, where the roll picks it up, then deletes the app's own copy. */
+export async function save(uri: string) {
+  const asset = await Asset.create(uri);
+  try {
+    new File(uri).delete(); // Photos has its own now. Not saved: the file stays for a retry.
+  } catch {}
+  return asset;
+}
+
+/** What a reel's file is called on the phone (`${REEL_FILE}2026-12-08.mp4`), and so in Photos once saved. */
+export const REEL_FILE = 'rushes-';
+
+/** Saves one of RUSHES's reels (a file named REEL_FILE…) to Photos, and leaves it out of the roll as well. */
+export async function saveReel(uri: string) {
+  const asset = await save(uri);
+  await remove({ id: asset.id, uri: asset.id, kind: 'video', at: Date.now(), duration: null });
+}
 
 // ---------- added from other days ----------
-// For testing with thin days: photos and videos picked by hand from anywhere in the camera roll join that day's reel,
-// whatever day they were taken. Kept for the day they were added on only (a new day starts empty).
+// For thin days: photos and videos picked by hand from anywhere in the camera roll join that day's reel, whatever day
+// they were taken. Kept for the day they were added on only (a new day starts empty).
 
 const ADDED = 'rushes.added.v1';
 
@@ -113,7 +132,8 @@ export async function pickFromRoll(): Promise<RollItem[] | null> {
       if (!a.assetId) return null;
       const id = a.assetId.startsWith('ph://') ? a.assetId : `ph://${a.assetId}`;
       const at = await new Asset(id).getCreationTime().catch(() => null);
-      return { id, uri: id, kind: a.type === 'video' ? 'video' : 'photo', at: at ?? Date.now(), duration: a.duration ?? null };
+      if (at == null) return null; // RUSHES can't read it (Photos set to Limited): a blank card otherwise
+      return { id, uri: id, kind: a.type === 'video' ? 'video' : 'photo', at, duration: a.duration ?? null };
     }),
   );
   return items.filter((i): i is RollItem => !!i);

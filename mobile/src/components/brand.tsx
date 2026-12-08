@@ -1,7 +1,7 @@
 // The brand: the logo (a dot and a wink), the RUSHES wordmark, and Launch, which turns one into the other each time
 // the app opens. The shapes are in brand-data.ts (scripts/brand.mjs makes it from the artwork in assets/brand).
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { AppState, StyleSheet, useWindowDimensions, View, type HostInstance } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type HostInstance } from 'react-native';
 import Animated, {
   Easing, ReduceMotion, useAnimatedProps, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withDelay,
   withSpring, withTiming, type SharedValue,
@@ -89,7 +89,6 @@ const END = 1260; // the morph's length in timeline ms: the times below are all 
 const SPEED = 1.5; // it plays this much faster than written, 840 ms
 const R_DONE = 510; // from here the true letters stand in for the morphed dot and wink
 const S_DONE = 580;
-const AWAY_MS = 10 * 60_000; // back after this long in the background, the app opens with the launch again
 
 const c01 = (v: number) => {
   'worklet';
@@ -185,7 +184,7 @@ function Arm({ arm, t }: { arm: (typeof ARMS)[number]; t: SharedValue<number> })
 }
 
 /**
- * Over everything, each time the app opens (and on coming back after ten minutes away): the splash screen's logo
+ * Over everything, each time the app starts (not on coming back to it, which may find a sheet open): the splash screen's logo
  * winds up, the dot becomes the R and the wink flies in as the S, the other letters rush in, and RUSHES flies to the
  * screen's own wordmark (`<Wordmark launch>`: Home's top bar, the first page of onboarding) as the ground clears. A
  * screen without one just appears as the wordmark fades. `start` is false until the app has something to show.
@@ -201,15 +200,6 @@ export function Launch({ start }: { start: boolean }) {
   const fly = useSharedValue(0); // 0 in the middle of the screen, 1 on the screen's wordmark (or gone)
   const veil = useSharedValue(1); // the ground
   const goal = useSharedValue({ x: 0, y: 0, k: 1.12, lands: false });
-
-  useEffect(() => {
-    let left = 0;
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'background') left = Date.now();
-      else if (state === 'active' && left && Date.now() - left > AWAY_MS && !launch.playing) setPlaying(true);
-    });
-    return () => sub.remove();
-  }, []);
 
   useEffect(() => {
     if (!start || !playing) return;

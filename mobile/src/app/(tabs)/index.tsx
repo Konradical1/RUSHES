@@ -1,6 +1,6 @@
 import { useFocusEffect, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useReducedMotion, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
@@ -10,9 +10,10 @@ import { Glass } from '@/components/Glass';
 import { DayPage, useDay } from '@/components/home/DayPage';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Problem, ReelPage } from '@/components/home/ReelPage';
-import { Countdown, Press } from '@/components/ui';
+import { Countdown } from '@/components/ui';
 import { useReels, useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
+import { tap } from '@/lib/feedback';
 import { motion, OnVideo, radius, space, statusBar, useTheme, videoChrome } from '@/theme';
 
 type Page = 'day' | Reel;
@@ -21,6 +22,9 @@ type Page = 'day' | Reel;
 const TAB_BAR = 83;
 // A page is the one on screen once most of it is. FlatList refuses a config that changes, so it lives out here.
 const VIEWABLE = { itemVisiblePercentThreshold: 60 };
+// A refresh (every return to the app) that brings in a newer reel puts it above the one being watched: the pager holds
+// on the page in view instead of the reel under it changing. From 0: your day, always first, anchors itself.
+const HOLD = { minIndexForVisible: 0 };
 
 /** Home: a vertical pager, one window-tall page per flick. Page 1 is your day, then friends' posted reels, newest first. */
 export default function Home() {
@@ -98,6 +102,7 @@ export default function Home() {
         }}
         getItemLayout={(_, i) => ({ length: height, offset: height * i, index: i })}
         pagingEnabled
+        maintainVisibleContentPosition={HOLD}
         onScroll={pulling.onScroll} // pull down on page 1 to refresh
         showsVerticalScrollIndicator={false}
         scrollsToTop={false}
@@ -135,10 +140,13 @@ function pillOut() {
   return { initialValues: { transform: [{ translateY: 0 }] }, animations: { transform: [{ translateY: withTiming(PILL_FROM, PILL_OUT) }] } };
 }
 
-/** The countdown to your reel and the streak, on liquid glass. */
+/**
+ * The countdown to your reel and the streak, on liquid glass. A plain Pressable, as GlassButton: interactive glass
+ * answers the finger itself, and Press's scale (or its fade with Reduce Motion) would fight it.
+ */
 function DayPill({ streak, onPress }: { streak: number; onPress: () => void }) {
   return (
-    <Press onPress={onPress} accessibilityLabel="Back to your day" accessibilityHint="Shows your clips and the time until your reel">
+    <Pressable onPressIn={tap} onPress={onPress} accessibilityRole="button" accessibilityLabel="Back to your day" accessibilityHint="Shows your clips and the time until your reel">
       <OnVideo>
         <Glass interactive style={s.pill}>
           <Countdown size={17} />
@@ -150,7 +158,7 @@ function DayPill({ streak, onPress }: { streak: number; onPress: () => void }) {
           )}
         </Glass>
       </OnVideo>
-    </Press>
+    </Pressable>
   );
 }
 

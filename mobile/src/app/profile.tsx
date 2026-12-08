@@ -2,28 +2,27 @@ import { Host, Picker, Text as SwiftText } from '@expo/ui/swift-ui';
 import { pickerStyle, tag, tint } from '@expo/ui/swift-ui/modifiers';
 import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Children, useEffect, useState, type ReactNode } from 'react';
-import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
 
 import { ClipPoster } from '@/components/camera/Clips';
 import { Caps, Grain, Poster, Shade } from '@/components/film';
 import { Chip, ErrorLine, Heading, NameAndStreak, ReelsWall, useStackedRows } from '@/components/friends/pieces';
-import { Avatar, Press, Text } from '@/components/ui';
-import { usePhoto, useReels, useStore, type DevRun } from '@/data/store';
+import { Avatar, BigWords, Press, Text } from '@/components/ui';
+import { CONSENT, DEV_TOOLS, usePhoto, useReels, useStore, type DevRun } from '@/data/store';
 import type { Me } from '@/data/types';
 import * as feedback from '@/lib/feedback';
 import { stopDay } from '@/lib/make';
 import { askNotifications } from '@/lib/notify';
 import { dayStart, isoDate, PREPARE_DAY, shiftDay } from '@/lib/rules';
-import { defaultChannel, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
+import { defaultChannel, radius, space, useTheme, videoChrome } from '@/theme';
 
-const FRAME_GAP = 6;
+const FRAME_GAP = space.s;
 const PHOTO = 88; // your picture at the top, in pt
 const PICK: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 };
-// Dev tools: on in dev builds, and in a release build made with EXPO_PUBLIC_DEV_TOOLS=1 (Konrad's phone).
-const DEV_TOOLS = __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1';
+const CONTACT = 'konrad@konradfischer.com'; // as in the Privacy Policy and Terms
 const PAGES = ['What it is', 'Age', 'Sign in', 'Username', 'Last 7 days', 'Style', 'Consent', 'First reel'];
 /** What turning on send as you go (rules.ts PREPARE_DAY) agrees to. The worker deletes what went ahead from 3 am the
  * day after it was taken (inbox_trash), used in a reel or not; nothing holds the upload to Wi-Fi. */
@@ -34,10 +33,15 @@ export default function Profile() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
   const { width } = useWindowDimensions();
-  const { me, setMe, user, clips, genres, loaded, error, blocked, unblock, signOut, deleteAccount, devMake } = useStore();
+  const { me, setMe, user, clips, genres, loaded, error, blocked, unblock, signOut, deleteAccount, devMake, refresh } = useStore();
   const reels = useReels();
   const [notif, setNotif] = useState<Notifications.NotificationPermissionsStatus | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const pullRefresh = () => {
+    setRefreshing(true);
+    refresh().finally(() => setRefreshing(false));
+  };
 
   useEffect(() => {
     const check = () => {
@@ -85,6 +89,20 @@ export default function Profile() {
     ]);
   };
 
+  // The yes from onboarding ("one thing first.") can be taken back: nothing more goes to AI, and what was sent ahead is
+  // dropped (Send as you go goes with it). On again asks the same question onboarding did.
+  const photosToAi = (on: boolean) => {
+    if (!on) {
+      if (PREPARE_DAY) stopDay();
+      setMe(PREPARE_DAY ? { aiConsentAt: null, prepareAt: null } : { aiConsentAt: null });
+      return;
+    }
+    Alert.alert('One thing first', CONSENT, [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'I agree', onPress: () => void setMe({ aiConsentAt: new Date().toISOString() }) },
+    ]);
+  };
+
   const pretend = (run: DevRun) =>
     devMake(run) ? router.push('/making') : Alert.alert('A reel is being made', 'Try again once it is done.');
 
@@ -109,8 +127,10 @@ export default function Profile() {
               style: 'destructive',
               onPress: async () => {
                 setDeleting(true);
-                // Done: the store signs out and the app goes back to the start. Not done: say so here, where the finger is.
-                if (!(await deleteAccount())) {
+                // Done: the store signs out and the app goes back to the start, under this alert. Not done: say so here.
+                if (await deleteAccount()) {
+                  Alert.alert('Your account is deleted.', 'Your reels and everything in them are gone.');
+                } else {
                   setDeleting(false);
                   Alert.alert("Your account wasn't deleted", 'Nothing was removed. Check your connection and try again.');
                 }
@@ -123,13 +143,21 @@ export default function Profile() {
   return (
     // A fragment: the scroll view stays the screen's first child, and the grain lies over the whole screen.
     <>
-    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={s.content}>
+    <ScrollView
+      contentInsetAdjustmentBehavior="automatic"
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={pullRefresh} tintColor={colors.textMuted} />}
+      style={{ backgroundColor: colors.bg }}
+      contentContainerStyle={s.content}
+    >
+      {/* The page's name is the big words, as on Friends, not the bar's. */}
+      <Stack.Screen options={{ title: '' }} />
       <View style={s.pad}>
+        <BigWords words={['profile.']} variant="displayMedium" />
         <PhotoButton />
         <NameAndStreak name={me.username} streak={user(me.id)?.streak ?? 0} />
         <ErrorLine style={s.error} />
 
-        <Heading count={mine.length}>your reels</Heading>
+        <Heading count={mine.length || undefined}>your reels</Heading>
         {mine.length ? (
           <ReelsWall reels={mine} />
         ) : (
@@ -138,46 +166,45 @@ export default function Profile() {
 
         <Heading count={`${weekDays} of 7`}>this week</Heading>
         {/* Seven frames from Monday to Sunday. A day with a reel holds its poster, today holds its newest clip until
-            then, and the rest stay dark. Today's name is lit. */}
-        <OnVideo>
-          <View
-            accessible
-            accessibilityRole="progressbar"
-            accessibilityLabel="This week"
-            accessibilityValue={{ min: 0, max: 7, now: weekDays, text: `${weekDays} of 7 days` }}
-            style={s.week}
-          >
-            {week.map((d) => {
-              const isToday = d.iso === today;
-              const clip = isToday && !d.reel ? clips.at(-1) : undefined;
-              const name = (
-                <Caps size={15} color={isToday ? 'bulb' : clip || d.reel ? 'text' : 'textMuted'} style={s.dayName}>
-                  {d.name}
-                </Caps>
-              );
-              if (clip) {
-                return (
-                  <ClipPoster key={d.iso} clip={clip} style={{ width: frameW }}>
-                    <Shade />
-                    {name}
-                  </ClipPoster>
-                );
-              }
-              if (d.reel) {
-                return (
-                  <Poster key={d.iso} source={d.reel.posterUrl} shade style={{ width: frameW }}>
-                    {name}
-                  </Poster>
-                );
-              }
+            then, and the rest are empty outlines on the page. Today's name is lit. */}
+        <View
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel="This week"
+          accessibilityValue={{ min: 0, max: 7, now: weekDays, text: `${weekDays} of 7 days` }}
+          style={s.week}
+        >
+          {week.map((d) => {
+            const isToday = d.iso === today;
+            const clip = isToday && !d.reel ? clips.at(-1) : undefined;
+            // On a poster the name is in its dark colours (Poster's own OnVideo); on an empty frame, the page's.
+            const name = (
+              <Caps size={15} color={isToday ? 'bulb' : clip || d.reel ? 'text' : 'textMuted'} style={s.dayName}>
+                {d.name}
+              </Caps>
+            );
+            if (clip) {
               return (
-                <View key={d.iso} style={[s.frame, { width: frameW }]}>
+                <ClipPoster key={d.iso} clip={clip} style={{ width: frameW }}>
+                  <Shade />
                   {name}
-                </View>
+                </ClipPoster>
               );
-            })}
-          </View>
-        </OnVideo>
+            }
+            if (d.reel) {
+              return (
+                <Poster key={d.iso} source={d.reel.posterUrl} shade style={{ width: frameW }}>
+                  {name}
+                </Poster>
+              );
+            }
+            return (
+              <View key={d.iso} style={[s.frame, { width: frameW, borderColor: colors.line }]}>
+                {name}
+              </View>
+            );
+          })}
+        </View>
       </View>
 
       <View style={s.below}>
@@ -186,7 +213,8 @@ export default function Profile() {
             <Host matchContents colorScheme={isDark ? 'dark' : 'light'} alignment="trailing">
               <Picker
                 label="Style"
-                selection={me.style}
+                // A saved style that is gone (no longer offered) shows as Surprise me, which is what making then does.
+                selection={genres.some((g) => g.id === me.style) ? me.style : 'surprise'}
                 onSelectionChange={(style: Me['style']) => setMe({ style })}
                 modifiers={[pickerStyle('menu'), tint(colors.textMuted)]}
               >
@@ -209,6 +237,14 @@ export default function Profile() {
               {notifValue}
             </Text>
           </Row>
+          <Row label="Photos to AI">
+            <Switch
+              value={!!me.aiConsentAt}
+              onValueChange={photosToAi}
+              accessibilityLabel="Photos to AI"
+              accessibilityHint="Lets rushes send previews of your photos and videos to AI to make your reels"
+            />
+          </Row>
           {PREPARE_DAY && !!me.aiConsentAt && (
             <Row label="Send as you go">
               <Switch value={!!me.prepareAt} onValueChange={sendAhead} accessibilityLabel="Send as you go" accessibilityHint="Sends today's photos and short clips ahead, so your reel is ready sooner" />
@@ -216,6 +252,7 @@ export default function Profile() {
           )}
           <Row label="Privacy" chevron onPress={() => router.push('/privacy')} />
           <Row label="Terms" chevron onPress={() => router.push('/terms')} />
+          <Row label="Contact us" chevron hint="Opens Mail" onPress={() => Linking.openURL(`mailto:${CONTACT}`).catch(() => Alert.alert('No mail app', `Write to ${CONTACT}.`))} />
         </Group>
         {notif?.status === 'denied' && (
           <Text variant="caption" color="textMuted" style={s.footer}>
@@ -235,13 +272,13 @@ export default function Profile() {
 
         {DEV_TOOLS && (
           <Group title="dev">
-            <Row label="Replay onboarding" onPress={() => setMe({ onboarded: false, onboardingPage: 0, replay: true })} />
+            <Row label="Replay onboarding" onPress={() => setMe({ onboarded: false, onboardingPage: 0, replay: true, firstSeen: false })} />
             <Row
               label="Onboarding from page…"
               chevron
               onPress={() =>
                 Alert.alert('Start onboarding at', 'Signed in, Sign in and Username step on to the next page.', [
-                  ...PAGES.map((p, i) => ({ text: `${i + 1}. ${p}`, onPress: () => setMe({ onboarded: false, onboardingPage: i, replay: true }) })),
+                  ...PAGES.map((p, i) => ({ text: `${i + 1}. ${p}`, onPress: () => setMe({ onboarded: false, onboardingPage: i, replay: true, firstSeen: false }) })),
                   { text: 'Cancel', style: 'cancel' as const },
                 ])
               }
@@ -384,7 +421,7 @@ function PhotoButton() {
       style={s.photo}
     >
       <Avatar user={{ id: me.id, username: me.username, color: user(me.id)?.color ?? defaultChannel }} size={PHOTO} />
-      {busy && <ActivityIndicator color="white" style={[StyleSheet.absoluteFill, s.photoBusy]} />}
+      {busy && <ActivityIndicator color={videoChrome.text} style={[StyleSheet.absoluteFill, s.photoBusy]} />}
       <View style={[s.badge, { backgroundColor: colors.accent, borderColor: colors.bg }]}>
         <SymbolView name={has ? 'pencil' : 'plus'} size={14} weight="bold" tintColor={colors.onAccent} />
       </View>
@@ -460,7 +497,7 @@ const s = StyleSheet.create({
   content: { paddingBottom: space.xxl },
   pad: { paddingHorizontal: space.side },
   photo: { alignSelf: 'flex-start', marginTop: space.l },
-  photoBusy: { borderRadius: PHOTO / 2, backgroundColor: 'rgba(0,0,0,0.35)' },
+  photoBusy: { borderRadius: PHOTO / 2, backgroundColor: `${videoChrome.bg}59` },
   badge: {
     position: 'absolute', right: -2, bottom: -2, width: 30, height: 30, borderRadius: 15, borderWidth: 3,
     alignItems: 'center', justifyContent: 'center',
@@ -468,7 +505,7 @@ const s = StyleSheet.create({
   error: { marginTop: space.l },
   week: { flexDirection: 'row', gap: FRAME_GAP },
   dayName: { position: 'absolute', left: space.xs, bottom: space.xs },
-  frame: { aspectRatio: 9 / 16, borderRadius: radius.poster, backgroundColor: videoChrome.surface },
+  frame: { aspectRatio: 9 / 16, borderRadius: radius.poster, borderWidth: 1 },
   below: { paddingHorizontal: space.side },
   card: { borderRadius: radius.card, overflow: 'hidden' },
   hairline: { height: StyleSheet.hairlineWidth, marginLeft: space.l },

@@ -671,14 +671,10 @@ function readyPose(t0: number): Pose {
   L.wink.open = EASE(seg(t, 0.55, 0.65)) * (1 - EASE(seg(t, 0.78, 0.9)));
   return L;
 }
-/** Still: the dot sat low and a little squashed, the wink gone flat and drooping beside it. */
-function failedPose(t: number): Pose {
+/** Still and calm: the logo at rest where the hand-off left it, and the words under it say what happened. */
+function failedPose(): Pose {
   'worklet';
-  const L = logo(160, 252, 96);
-  const sy = 0.9 + 0.02 * Math.sin((2 * Math.PI * t) / 3.2); // a slow sigh
-  L.dot = { ...L.dot, sy, sx: vol(sy), y: L.dot.y + (96 * (1 - sy)) / 2 };
-  L.wink = { ...L.wink, y: L.wink.y + 10, r: 8, flat: 1 };
-  return L;
+  return logo(160, HY, 84);
 }
 
 // ---------- every scene ----------
@@ -698,7 +694,7 @@ export function poseOf(act: Act, t: number, x: Ctx): Pose {
     case 'cutting': return cutting(t, x.clips);
     case 'almost': return almost(t);
     case 'ready': return readyPose(t);
-    default: return failedPose(t);
+    default: return failedPose();
   }
 }
 

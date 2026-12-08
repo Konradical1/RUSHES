@@ -92,6 +92,11 @@ export const success = () => {
   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 };
 
+/** Something the user asked for failed (the error words are on screen with it). */
+export const fail = () => {
+  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+};
+
 /** A held clip locked to keep recording (the camera's slide to the lock). Plays mid-recording. */
 export const lock = () => {
   try {

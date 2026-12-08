@@ -2,7 +2,7 @@ import { useEvent, useEventListener } from 'expo';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState } from 'react';
-import { AppState, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -21,12 +21,14 @@ type Props = {
 
 /**
  * Page 8: your first reel, full screen with sound, from its link. Post (and "Not now") appear when the reel ends or on
- * a tap; posted, the stamp lands and "Keep going" moves on. "Keep it" alone, at once, when it fails to load.
+ * a tap; posted, the stamp lands and "Keep going" moves on. "Keep going" alone, at once, when it fails to load. Its
+ * poster and a spinner cover it until the first frame is drawn.
  */
 export function FirstReel({ reel, onPlaying, onKeep }: Props) {
   const insets = useSafeAreaInsets();
   const [keep, setKeep] = useState(false);
   const [ended, setEnded] = useState(false);
+  const [shown, setShown] = useState(false); // the first frame is on screen
   const p = usePost(reel);
   const player = useVideoPlayer(reel.videoUrl);
   useEventListener(player, 'playToEnd', () => {
@@ -59,7 +61,6 @@ export function FirstReel({ reel, onPlaying, onKeep }: Props) {
   return (
     <OnVideo>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: videoChrome.bg }]}>
-        {reel.posterUrl && <Image source={reel.posterUrl} style={StyleSheet.absoluteFill} contentFit="cover" />}
         <Pressable
           style={StyleSheet.absoluteFill}
           onPressIn={() => setKeep(true)}
@@ -67,13 +68,26 @@ export function FirstReel({ reel, onPlaying, onKeep }: Props) {
           accessibilityLabel="Your first reel"
           accessibilityHint="Shows the Post button."
         >
-          <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsVideoFrameAnalysis={false} />
+          <VideoView
+            player={player}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            nativeControls={false}
+            allowsVideoFrameAnalysis={false}
+            onFirstFrameRender={() => setShown(true)}
+          />
         </Pressable>
+        {!shown && !failed && (
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, s.loading]}>
+            {reel.posterUrl && <Image source={reel.posterUrl} style={StyleSheet.absoluteFill} contentFit="cover" />}
+            <ActivityIndicator color={videoChrome.text} accessibilityLabel="Loading your reel" />
+          </View>
+        )}
         {/* So the status bar reads over a bright sky. */}
         <Shade from="top" height={insets.top + space.xxl} />
         {failed && (
           <View style={[StyleSheet.absoluteFill, s.failed]} pointerEvents="none">
-            <Text variant="subhead" color="textMuted" style={s.centred}>Your reel didn't load. It's saved, and you can watch it on Home.</Text>
+            <Text variant="subhead" color="textMuted" style={s.centred}>your reel didn't load here. it's saved, and it'll be on Home.</Text>
           </View>
         )}
         {!failed && <PostStamp p={p} style={s.stampAt} />}
@@ -81,7 +95,7 @@ export function FirstReel({ reel, onPlaying, onKeep }: Props) {
         {(keep || failed) && (
           <Animated.View entering={FadeIn.duration(motion.swapMs).reduceMotion(ReduceMotion.Never)} style={[s.keep, { paddingBottom: insets.bottom + space.s }]}>
             {failed ? (
-              <Button title="Keep it" onPress={keepIt} />
+              <Button title="Keep going" onPress={keepIt} />
             ) : (
               <>
                 <PostButton p={p} ended={ended} lineStyle={s.centred} style={p.done && s.middle} />
@@ -100,6 +114,7 @@ const s = StyleSheet.create({
   // Opaque, so it also covers the player's own "can't play" glyph.
   failed: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.side, backgroundColor: videoChrome.bg },
   centred: { textAlign: 'center' },
+  loading: { alignItems: 'center', justifyContent: 'center' },
   keep: { position: 'absolute', left: space.side, right: space.side, bottom: 0, gap: space.xs },
   middle: { justifyContent: 'center' },
   stampAt: { position: 'absolute', right: space.xxl, top: '30%' },

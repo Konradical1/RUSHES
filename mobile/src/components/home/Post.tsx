@@ -1,9 +1,11 @@
+import { router } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { AccessibilityInfo, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { Easing, FadeIn, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 
 import { Caps } from '@/components/film';
-import { Button, Text } from '@/components/ui';
+import { Button, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
 import { stamp } from '@/lib/feedback';
@@ -12,7 +14,8 @@ import { FIXED_MAX_SCALE, motion, radius, space, videoChrome } from '@/theme';
 // The post moment, the same on Home, on a reel opened full screen and on the first reel in onboarding. Post squeezes
 // into the orange dot, the dot flies up in a small arc to where the stamp goes, and the stamp lands there (from a
 // little large, one small overshoot) with a burst of orange dots, the stamp sound and a success haptic; then the line
-// "posted. your friends can see it." takes the button's place. About a second, and nothing in it holds a tap up.
+// "posted. your friends can see it." (ALONE_LINE with no friends yet) takes the button's place. About a second, and
+// nothing in it holds a tap up.
 // With Reduce Motion there is no flight and no burst: the stamp fades in.
 
 const BUTTON = 56;
@@ -26,6 +29,7 @@ const LAND = motion.object;
 const FLY_EASE = Easing.bezier(0.45, 0, 0.2, 1);
 const SPARKS = 8;
 export const POSTED_LINE = 'posted. your friends can see it.';
+const ALONE_LINE = 'posted. only you can see it until you add friends.';
 
 type Rect = { x: number; y: number; width: number; height: number } | undefined;
 const centre = (r: NonNullable<Rect>) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
@@ -37,9 +41,10 @@ export type Post = ReturnType<typeof usePost>;
  * `offer`: there is something to show (not posted yet, or posted here, this visit); a reel posted long ago is false.
  */
 export function usePost(reel: Reel) {
-  const { postReel } = useStore();
+  const { postReel, friends, loaded } = useStore();
   const reduced = useReducedMotion();
   const posted = reel.postedAt !== null;
+  const alone = loaded && !friends.length; // posted, nobody sees it yet
   const [flying, setFlying] = useState(false);
   const [fresh, setFresh] = useState(false); // posted from here, this visit
   const from = useRef<ComponentRef<typeof View>>(null);
@@ -67,7 +72,7 @@ export function usePost(reel: Reel) {
     trip.current = undefined;
     setFlying(false);
     stamp();
-    AccessibilityInfo.announceForAccessibility('Posted. Your friends can see it.');
+    AccessibilityInfo.announceForAccessibility(alone ? 'Posted. Only you can see it until you add friends.' : 'Posted. Your friends can see it.');
     land.set(0);
     if (reduced) return land.set(withTiming(1, { duration: motion.swapMs }));
     land.set(withSpring(1, LAND));
@@ -92,20 +97,20 @@ export function usePost(reel: Reel) {
     trip.current = setTimeout(arrive, FLY_MS);
   };
 
-  return { posted, done: posted && !flying, fresh, offer: !posted || fresh, flying, post, from, to, fly, dx, dy, land, burst, reduced };
+  return { posted, alone, done: posted && !flying, fresh, offer: !posted || fresh, flying, post, from, to, fly, dx, dy, land, burst, reduced };
 }
 
 type ButtonProps = {
   p: Post;
   ended?: boolean; // the reel has played through once: the button's ring pulses a few times
-  line?: string; // instead of POSTED_LINE
+  line?: string; // instead of POSTED_LINE (ALONE_LINE)
   lineStyle?: StyleProp<TextStyle>;
   style?: StyleProp<ViewStyle>;
   children?: ReactNode; // after the line, once posted
 };
 
 /** The orange Post button, or once posted the line that says so. The button is what squeezes into the flying dot. */
-export function PostButton({ p, ended, line = POSTED_LINE, lineStyle, style, children }: ButtonProps) {
+export function PostButton({ p, ended, line = p.alone ? ALONE_LINE : POSTED_LINE, lineStyle, style, children }: ButtonProps) {
   const { fly, dx, dy, reduced } = p;
   const pill = useAnimatedStyle(() => {
     const k = Math.min(1, fly.get() * 5);
@@ -139,6 +144,15 @@ export function PostButton({ p, ended, line = POSTED_LINE, lineStyle, style, chi
       </Animated.View>
       <Animated.View pointerEvents="none" style={[s.dot, dot]} />
     </View>
+  );
+}
+
+/** After "only you can see it": the way to Friends, as PostButton's children. */
+export function AddFriends() {
+  return (
+    <Press onPress={() => router.navigate('/friends')} accessibilityLabel="Add friends" accessibilityHint="Opens Friends" style={s.hit}>
+      <SymbolView name="chevron.right" size={13} weight="semibold" tintColor={videoChrome.text} />
+    </Press>
   );
 }
 
@@ -198,6 +212,7 @@ function Spark({ i, burst }: { i: number; burst: SharedValue<number> }) {
 
 const s = StyleSheet.create({
   posted: { minHeight: BUTTON, flexDirection: 'row', alignItems: 'center', gap: space.s },
+  hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   line: { flexShrink: 1, color: `${videoChrome.text}CC` },
   ring: { ...StyleSheet.absoluteFill, borderRadius: radius.pill, borderWidth: 2, borderColor: videoChrome.accent },
   dot: {

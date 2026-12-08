@@ -11,7 +11,8 @@ export type Genre = {
   poster?: number /* require() */;
 };
 export type User = { id: string; username: string; color: string; streak: number; clipsToday: number };
-export type Comment = { id: string; userId: string; text: string; at: number };
+/** `key`: a list key that outlives the draft id (set on one you just sent, kept when the server's id replaces it). */
+export type Comment = { id: string; key?: string; userId: string; text: string; at: number };
 export type Reel = {
   id: string;
   userId: string;
@@ -47,6 +48,7 @@ export type Me = {
   devHome?: 'countdown' | 'hour' | 'ready'; // phone; dev tools: Home's clock moved there, today's reel hidden
   devDay?: string; // phone; dev tools: a past day (YYYY-MM-DD, six days back at most) whose roll Home shows and whose reel is made
   replay?: boolean; // phone; dev tools: walking onboarding again while signed in, so it does not skip to Home
+  firstSeen?: boolean; // phone; onboarding page 8: the first reel was watched or skipped, so a relaunch shows the friends page
   under13Lock: boolean; // phone; an under-13 answer locks the app across relaunches
   username: string; // server; '' until createProfile
   birthday: string | null; // ISO date; the phone's answer until the profile exists, then the server's. Never stored for under 13
@@ -72,6 +74,7 @@ export type Job = {
   // Jobs ahead of it in the worker's line while queued (0: next); null otherwise. Absent on a job not polled yet.
   position?: number | null;
   error: string | null; // a plain reason when it failed
+  noRetry?: boolean; // failed for a reason trying again today can't change (a daily limit): no Try again
   reelId: string | null; // when done
   expectMs?: number; // dev tools only: how long a scripted make (devMake) says the server's part takes
 };

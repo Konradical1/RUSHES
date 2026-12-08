@@ -324,7 +324,7 @@ export function Backdrop({ genres, pos, y }: { genres: Genre[]; pos: SharedValue
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
       {y !== null && (
         <Animated.View style={[s.abs, { left: space.side + space.s - size / 2, top: y - size / 2 }, glow]}>
-          <Glow size={size} />
+          <Glow size={size} keep />
         </Animated.View>
       )}
       {genres.map((g, i) => <Layer key={g.id} g={g} line={i + 1} pos={pos} />)}

@@ -79,6 +79,12 @@ public class RushesPhotosModule: Module {
       return "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
     }
 
+    // A TestFlight build: its App Store receipt is a sandbox one. The App Store gets the same binary, so no build
+    // setting can tell the two apart; this does. Beta-tester tools (the "how was it?" card, notes) show only then.
+    Function("isTestFlight") { () -> Bool in
+      Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    }
+
     // iOS mutes haptics while the microphone records unless the audio session allows them: the camera's slide-to-lock
     // ticks mid-clip, so it calls this first. A session flag, kept across the camera's own category changes.
     Function("allowHapticsWhileRecording") {

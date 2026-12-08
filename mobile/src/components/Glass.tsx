@@ -2,7 +2,7 @@ import { BlurView } from 'expo-blur';
 import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Text } from '@/components/ui';
 import { tap } from '@/lib/feedback';
@@ -12,8 +12,8 @@ const glassAvailable = isGlassEffectAPIAvailable();
 
 type GlassProps = { interactive?: boolean; style?: StyleProp<ViewStyle>; children?: ReactNode };
 
-/** Liquid glass for controls over video, or a dark blur where glass is missing or Reduce Transparency is on. Never fade it with opacity. */
-export function Glass({ interactive = false, style, children }: GlassProps) {
+/** True when Glass draws real liquid glass; false when it is the blur (no glass API, or Reduce Transparency on). */
+function useGlass() {
   const [reduceTransparency, setReduceTransparency] = useState(false);
 
   useEffect(() => {
@@ -22,7 +22,12 @@ export function Glass({ interactive = false, style, children }: GlassProps) {
     return () => sub.remove();
   }, []);
 
-  return glassAvailable && !reduceTransparency ? (
+  return glassAvailable && !reduceTransparency;
+}
+
+/** Liquid glass for controls over video, or a dark blur where glass is missing or Reduce Transparency is on. Never fade it with opacity. */
+export function Glass({ interactive = false, style, children }: GlassProps) {
+  return useGlass() ? (
     // The ink tint keeps cream text and orange digits readable over a bright or orange frame, where untinted glass turns clear.
     <GlassView colorScheme="dark" tintColor={`${videoChrome.bg}A6`} isInteractive={interactive} style={style}>
       {children}
@@ -44,9 +49,11 @@ type GlassButtonProps = {
 
 /**
  * A 52 pt round glass icon button, or a glass pill when it has a title. A plain Pressable, not Press: interactive glass
- * answers the finger natively, and Press's scale (or its dimming with Reduce Motion) would fight it.
+ * answers the finger natively, and Press's scale (or its dimming with Reduce Motion) would fight it. The blur doesn't
+ * answer, so it darkens while pressed (a layer inside: fading a blur breaks it).
  */
 export function GlassButton({ label, icon, title, iconColor = videoChrome.text, onPress }: GlassButtonProps) {
+  const glass = useGlass();
   return (
     <Pressable
       onPressIn={tap}
@@ -54,14 +61,17 @@ export function GlassButton({ label, icon, title, iconColor = videoChrome.text, 
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <Glass interactive style={title ? s.pill : s.round}>
-        {icon && <SymbolView name={icon} size={title ? 17 : 22} weight="semibold" tintColor={iconColor} />}
-        {title && (
-          <Text maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.title}>
-            {title}
-          </Text>
-        )}
-      </Glass>
+      {({ pressed }) => (
+        <Glass interactive style={title ? s.pill : s.round}>
+          {icon && <SymbolView name={icon} size={title ? 17 : 22} weight="semibold" tintColor={iconColor} />}
+          {title && (
+            <Text maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.title}>
+              {title}
+            </Text>
+          )}
+          {pressed && !glass && <View pointerEvents="none" style={s.pressed} />}
+        </Glass>
+      )}
     </Pressable>
   );
 }
@@ -74,4 +84,5 @@ const s = StyleSheet.create({
     gap: space.s, paddingHorizontal: space.l, paddingVertical: space.s,
   },
   title: { fontWeight: '600' },
+  pressed: { ...StyleSheet.absoluteFill, backgroundColor: `${videoChrome.bg}66` },
 });

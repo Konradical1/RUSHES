@@ -133,9 +133,17 @@ export function expect(history: readonly number[], job?: Job | null): number {
 
 const WORDS: Record<Scene, string> = {
   sending: 'getting your clips ready.', listening: 'listening to what was said.', looking: 'looking at your day.',
-  writing: 'writing the script.', recording: 'recording the voice.', cutting: 'cutting it together.', almost: 'almost there.',
-  ready: 'your reel is ready.', failed: 'this reel could not be made. try again.',
+  writing: 'writing the script.', recording: 'recording the voice.', cutting: 'putting it together.', almost: 'almost there.',
+  ready: 'your reel is ready.', failed: "this reel couldn't be made.", // Try again is right under it
 };
+
+/** Queued this long, a reel is no longer said to be on its way soon. */
+export const SLOW_QUEUE_MS = 180_000;
+
+/** Waiting longer than it should: queued for SLOW_QUEUE_MS since `queuedAt`, or running past the longest estimate since `runAt`. */
+export const slow = (job: Job, queuedAt: number | null, runAt: number | null, now: number) =>
+  (job.status === 'queued' && queuedAt !== null && now - queuedAt >= SLOW_QUEUE_MS) ||
+  (job.status === 'running' && runAt !== null && now - runAt >= EXPECT_MAX);
 
 /**
  * The line for a scene, in the app's voice. Sending counts the real uploads once the job has its items (until then the
@@ -152,11 +160,13 @@ export function words(scene: Scene, job: Job | null): string {
 
 /**
  * The small line under it. iOS stops a clip's export when the app is left (it carries on when you are back), but the
- * uploads go on without the app, and so does the server. While the reel waits its turn, how many are ahead of it.
+ * uploads go on without the app, and so does the server. While the reel waits its turn, how many are ahead of it;
+ * once it has waited too long (`late`, from slow()), only that it is taking longer.
  */
-export function note(scene: Scene, job: Job | null): string {
+export function note(scene: Scene, job: Job | null, late = false): string {
   if (scene === 'ready' || scene === 'failed' || !job) return '';
   if (job.status === 'uploading') return job.total ? 'you can leave. your clips keep sending.' : 'long videos take a while. keep RUSHES open.';
+  if (late) return "taking longer than usual. we'll tell you when it's ready.";
   const ahead = job.position ?? 0; // poll() fills it only while queued
   return ahead > 0 ? `${ahead} ${ahead === 1 ? 'reel' : 'reels'} ahead of yours. you can leave the app.` : "won't take long. you can leave the app.";
 }

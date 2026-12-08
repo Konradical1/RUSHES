@@ -2,7 +2,8 @@
 // "film what you're doing right now" at a daytime moment worked out from the date. Clearing everything first and
 // scheduling again makes it safe to call any number of times.
 // Pushes from the server (supabase/functions/push): a friend's nudge, and a reel made or failed while the app was away.
-// This phone's APNs token is saved for the signed-in account on every open, and dropped on sign out.
+// This phone's APNs token is saved for the signed-in account on every open, and dropped on sign out. Signing out or
+// deleting the account also clears the week of local ones.
 import * as Notifications from 'expo-notifications';
 
 import { supabase } from './supabase';
@@ -31,8 +32,12 @@ async function registerPush() {
   if (!error) token = data;
 }
 
-/** Before signing out: this phone stops getting the account's pushes. */
+/** Signing out or deleting the account: the week of local reminders goes. */
+export const cancelWeek = () => Notifications.cancelAllScheduledNotificationsAsync().catch(() => {});
+
+/** Before signing out: this phone stops getting the account's pushes and reminders. */
 export async function dropPush() {
+  await cancelWeek();
   if (token) await Promise.resolve(supabase.rpc('drop_push_token', { token })).catch(() => {});
   token = null;
 }
@@ -55,7 +60,7 @@ export async function scheduleWeek(now = new Date()): Promise<void> {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
     const plan: [Date, string, string][] = [
       [nudgeTime(day), "film what you're doing right now.", "it goes in tonight's reel."],
-      [new Date(day.getFullYear(), day.getMonth(), day.getDate(), REEL_HOUR), 'your day is ready.', "open RUSHES and make tonight's reel."],
+      [new Date(day.getFullYear(), day.getMonth(), day.getDate(), REEL_HOUR), 'your day is ready.', 'open RUSHES to see it.'], // true for a reel made early too
     ];
     for (const [date, title, body] of plan) {
       if (date > now) {

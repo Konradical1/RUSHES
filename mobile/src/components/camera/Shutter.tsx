@@ -8,7 +8,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { motion, videoChrome } from '@/theme';
+import { motion, radius, videoChrome } from '@/theme';
 
 export const MAX_CLIP_S = 15; // held
 export const MAX_LOCKED_S = 60; // locked, as Snapchat allows
@@ -22,6 +22,7 @@ const SNAP = { ...motion.snap };
 const OBJECT = { ...motion.object };
 const SWAP_MS = motion.swapMs;
 const SCREEN_MS = motion.screenMs;
+const PRESS_MS = motion.press.ms;
 
 type ShutterProps = {
   recording: boolean;
@@ -49,24 +50,27 @@ export function Shutter({ recording, locked, canRecord, disabled, reach, onPhoto
   const pressed = useSharedValue(0);
   const x = useSharedValue(0); // the shutter's slide toward the lock, <= 0
   const lockedNow = useSharedValue(false); // set on the UI thread the frame the lock is reached
+  const rolling = useSharedValue(false); // `recording`, for the slide: with no clip rolling there is nothing to lock
   const lockShown = useSharedValue(0); // the lock's circle: 0 hidden, 1 shown
   const lockPop = useSharedValue(1);
   const grown = useSharedValue(0); // 1 while recording: the ring is a little bigger
   const holdOnStop = useSharedValue(false); // this hold began on the stop square
 
   useEffect(() => {
+    rolling.set(recording);
     grown.set(withTiming(recording ? 1 : 0, { duration: reduced ? 0 : SWAP_MS }));
     // The arc is the only clock on screen, so it runs with Reduce Motion too.
     if (recording) fill.set(withTiming(1, { duration: MAX_CLIP_S * 1000, easing: Easing.linear, reduceMotion: ReduceMotion.Never }));
     else {
       cancelAnimation(fill);
       fill.set(0);
-      lockedNow.set(false);
     }
   }, [recording]);
 
   // The lock comes up beside the shutter once a hold is recording, and goes once it has done its job.
   useEffect(() => {
+    // Locked only while a locked clip rolls: a clip that ended (at 15 s, or a call) can never leave a dead stop square.
+    lockedNow.set(recording && locked);
     if (recording && !locked) lockShown.set(withSpring(1, OBJECT));
     else if (recording && locked) {
       lockPop.set(withSequence(withSpring(1.25, SNAP), withSpring(1, SNAP)));
@@ -86,7 +90,7 @@ export function Shutter({ recording, locked, canRecord, disabled, reach, onPhoto
     enabled: !disabled,
     maxDuration: HOLD_MS,
     onBegin: () => {
-      pressed.set(withTiming(1, { duration: 90 }));
+      pressed.set(withTiming(1, { duration: PRESS_MS }));
     },
     onActivate: () => {
       if (lockedNow.get()) scheduleOnRN(onStop);
@@ -103,13 +107,13 @@ export function Shutter({ recording, locked, canRecord, disabled, reach, onPhoto
     activateAfterLongPress: HOLD_MS,
     onBegin: () => {
       holdOnStop.set(lockedNow.get());
-      pressed.set(withTiming(1, { duration: 90 }));
+      pressed.set(withTiming(1, { duration: PRESS_MS }));
     },
     onActivate: () => {
       if (!lockedNow.get()) scheduleOnRN(onHoldStart);
     },
     onUpdate: (e) => {
-      if (lockedNow.get()) return;
+      if (lockedNow.get() || !rolling.get()) return;
       // 1:1 toward the lock, a little rubber band the other way.
       const dx = e.translationX < 0 ? Math.max(e.translationX, -reach) : e.translationX * 0.15;
       x.set(dx);
@@ -169,22 +173,20 @@ export function Shutter({ recording, locked, canRecord, disabled, reach, onPhoto
         <Animated.View
           accessible
           accessibilityRole="button"
-          accessibilityLabel={locked ? 'Stop recording' : recording ? 'Recording' : 'Shutter'}
-          accessibilityHint={
-            locked ? undefined : canRecord ? `Tap for a photo. Hold to record up to ${MAX_CLIP_S} seconds, slide left to lock.` : 'Tap for a photo.'
-          }
+          accessibilityLabel={locked ? 'Stop recording' : recording ? 'Recording' : 'Take photo'}
+          accessibilityHint={!recording && canRecord ? 'Swipe up or down to film a clip.' : undefined}
           accessibilityState={{ disabled }}
           accessibilityActions={canRecord ? [{ name: 'record', label: recording ? 'Stop recording' : 'Record a clip' }] : undefined}
           // VoiceOver cannot hold and slide: its record action starts a locked clip, and the same action stops it.
           onAccessibilityAction={() => {
+            if (disabled) return;
             if (recording) onStop();
             else {
-              lockedNow.set(true);
               onHoldStart();
-              onLock();
+              onLock(); // locks only if the clip started (no microphone yet: the hold asked for it instead)
             }
           }}
-          onAccessibilityTap={() => (locked ? onStop() : onPhoto())}
+          onAccessibilityTap={() => !disabled && (locked ? onStop() : onPhoto())}
           hitSlop={8}
           style={[s.ring, slide]}
         >
@@ -204,7 +206,7 @@ export function Shutter({ recording, locked, canRecord, disabled, reach, onPhoto
           <Animated.View
             style={[s.button, morph, {
               backgroundColor: recording ? videoChrome.red : videoChrome.text,
-              borderRadius: locked ? 10 : INNER / 2,
+              borderRadius: locked ? radius.card : INNER / 2,
               transform: [{ scale: locked ? 0.42 : recording ? 0.5 : 1 }],
             }]}
           />
@@ -223,9 +225,10 @@ const s = StyleSheet.create({
     borderColor: 'transparent', borderTopColor: videoChrome.red, borderRightColor: videoChrome.red,
   },
   button: { width: INNER, height: INNER },
+  // The ink at 55%, not Glass: the lock fades in and out, and glass must never be faded with opacity.
   lock: {
     position: 'absolute', top: (SIZE - LOCK) / 2, width: LOCK, height: LOCK, borderRadius: LOCK / 2,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,17,15,0.55)',
+    alignItems: 'center', justifyContent: 'center', backgroundColor: `${videoChrome.bg}8C`,
     borderWidth: StyleSheet.hairlineWidth, borderColor: videoChrome.line,
   },
 });

@@ -18,8 +18,9 @@
 //   POST /media/photo-upload {bytes}  -> {url, headers}: one PUT of the caller's profile picture (a JPEG, at most 1 MB)
 //                                        to photos/{uid}.jpg. Send exactly `headers`, then call set_photo(true).
 //   POST /media/photo-remove          -> {removed: true}: deletes that object and clears profiles.photo_at.
-//   POST /media/photo-urls {user_ids} -> {[user_id]: {url, at}}: GETs for the pictures of the profiles the caller can
-//                                        read (not blocked) that have one; `at` is photo_at, to cache by.
+//   POST /media/photo-urls {user_ids} -> {[user_id]: {url, at}}: GETs for the pictures of the caller, their friends and
+//                                        anyone with a friend request either way, not blocked, that have one; `at` is
+//                                        photo_at, to cache by. Anyone else is left out.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 
 import { presign, remove } from '../_shared/s3.ts';
@@ -138,7 +139,12 @@ Deno.serve(async (req) => {
     }
 
     if (route === 'photo-urls') {
-      const ids = Array.isArray(body.user_ids) ? body.user_ids.filter(isId).slice(0, 200) : [];
+      // Only people you are connected to: yourself, friends, and a friend request either way. Nobody checks the
+      // pictures, so a stranger's (in search, a commenter on a friend's reel) is never handed out; the app shows letters.
+      const { data: pairs, error: notRead } = await db.from('friendships').select('user_a, user_b'); // RLS: rows with you in them
+      if (notRead) throw notRead;
+      const near = new Set<string>([user.id, ...pairs.flatMap((f) => [f.user_a, f.user_b])]);
+      const ids = Array.isArray(body.user_ids) ? body.user_ids.filter(isId).filter((id: string) => near.has(id)).slice(0, 200) : [];
       if (!ids.length) return json({});
       const { data: rows, error } = await db.from('profiles').select('id, photo_at').in('id', ids).not('photo_at', 'is', null);
       if (error) throw error;

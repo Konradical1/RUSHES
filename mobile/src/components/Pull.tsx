@@ -65,7 +65,7 @@ export function usePull(refresh: () => Promise<unknown>) {
   });
 
   const run = useCallback(async () => {
-    tap();
+    // No tap here: the knock at the mark already said it.
     AccessibilityInfo.announceForAccessibility('Refreshing');
     await Promise.all([latest.current().catch(() => {}), new Promise((done) => setTimeout(done, LEAST_MS))]);
     // They land as the logo, then the page closes and the wink is undrawn on the way.

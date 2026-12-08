@@ -21,16 +21,17 @@
  *   hasProfile               signed in: whether you have a profile yet; null while that is being read
  *   loaded                   true once friends, reels and styles have arrived for this sign in (false: still loading)
  *   usernameAvailable(name)  the live check, lowercased first; null when it could not ask
- *   createProfile(username)  creates your profile (lowercased) with me.birthday and this phone's time zone; false when refused
+ *   createProfile(username)  creates your profile (lowercased) with me.birthday and this phone's time zone; false when refused (true when it exists already)
  *   user(id)                 anyone the app has seen, by id; user(me.id) is you, with clipsToday from your roll
  *   friends                  your friends, minus blocked users
  *   requests                 people asking to be your friend
  *   sent                     ids of people you asked, still waiting
  *   acceptRequest(id)        becomes friends
  *   ignoreRequest(id)        turns it down
- *   suggestions              people you may know: { id, username, color, mutuals } (0 mutuals = new here)
+ *   suggestions              people you may know, friends of friends only: { id, username, color, mutuals } (mutuals >= 1);
+ *                            someone you ask stays in it (sent says so) until the next load
  *   searchUsers(q)           usernames with q anywhere or a near miss (20 at most), likeliest-known first, each with how
- *                            they relate to you and mutual friends
+ *                            they relate to you and mutual friends; null when the search failed
  *   sendRequest(id)          asks them; if they had already asked you, you are friends at once
  *   nudge(id)                a push to a friend to film; limited (supabase/functions/push, the nudge RPC)
  *   removeFriend(id)         unfriends
@@ -56,8 +57,14 @@
  *   makeReel(kind, genre?, keep?)   keep: share the clips (set_keep); 'first' uses roll.first as reviewed, else the best 12 of the last 7 days (make.ts lookAt, rules.ts pickBest), 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
  *   devMake(run)             dev tools: a pretend make on timers, no network ('normal', 'instant', 'slow', 'fail'); false while a real one runs
  *   postReel(id)             shows your reel to your friends
+ *   unpostReel(id)           only you see it again; put back (and says why) if the server refuses
+ *   reloadReel(id)           forgets the reel's video link and loads everything again (a link that ran out, a failed load)
  *   toggleLike(reelId)       likes or unlikes
- *   addComment(reelId, text) collapses whitespace, trims, caps at COMMENT_MAX; false (and posts nothing) when empty
+ *   addComment(reelId, text) collapses spaces (line breaks stay, two in a row at most), trims, caps at COMMENT_MAX; false
+ *                            (and posts nothing) when empty
+ *   deleteComment(reelId, id)  your own comment, or any on your own reel; put back (and says why) if the server refuses
+ *   loadUser(id)             someone the app has not loaded (a stranger from search, a link): their card joins user(id);
+ *                            false when there is nobody you may see
  *   refresh()                reloads everything (pull to refresh); also runs when the app comes back to the front
  *
  * useReels(): your reels and your friends' posted ones from the last 14 days, newest day first, minus blocked users'
@@ -77,7 +84,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { AppState } from 'react-native';
 
 import { bestOf, forget, judge, lookAt, make, poll, sendDay } from '@/lib/make';
-import { dropPush, scheduleWeek } from '@/lib/notify';
+import { cancelWeek, dropPush, scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
 import { DAY_ITEMS, dayStart, isoDate, MAX_ITEMS, pickReel, PREPARE_DAY, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
@@ -95,8 +102,10 @@ const REEL_DAYS = 14;
 const URL_MAX_AGE = 50 * 60_000; // presigned links last an hour; ask again ten minutes early
 const AGE_PAGE = 1; // onboarding page 2, "how old are you": where a signed-out phone starts again
 
-type Relation = 'none' | 'friend' | 'requested' | 'incoming';
+export type Relation = 'none' | 'friend' | 'requested' | 'incoming';
 type Person = Pick<User, 'id' | 'username' | 'color'>;
+/** Dev tools (Profile > dev, the background upload page): dev builds, and a release built with EXPO_PUBLIC_DEV_TOOLS=1. */
+export const DEV_TOOLS = __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1';
 
 export type Store = {
   ready: boolean;
@@ -123,7 +132,7 @@ export type Store = {
   acceptRequest: (userId: string) => void;
   ignoreRequest: (userId: string) => void;
   suggestions: (Person & { mutuals: number })[];
-  searchUsers: (q: string) => Promise<(Person & { relation: Relation; mutuals: number })[]>;
+  searchUsers: (q: string) => Promise<(Person & { relation: Relation; mutuals: number })[] | null>;
   sendRequest: (userId: string) => void;
   /** A push to a friend to film (at most once every few hours each, and a few a day). The number of their phones it reached, or null when refused. */
   nudge: (userId: string) => Promise<number | null>;
@@ -146,6 +155,8 @@ export type Store = {
     removeFromRoll: (id: string) => void;
     first: RollItem[] | null;
     leaveOutOfFirst: (id: string) => void;
+    /** Undo for leaveOutOfFirst: the picks as they were before (none of them left out any more). */
+    restoreFirst: (items: RollItem[]) => void;
     addToFirst: () => Promise<number>;
   };
   clips: RollItem[];
@@ -158,8 +169,12 @@ export type Store = {
   remakesWeek: boolean;
   devMake: (run: DevRun) => boolean;
   postReel: (reelId: string) => Promise<boolean>;
+  unpostReel: (reelId: string) => Promise<boolean>;
+  reloadReel: (reelId: string) => Promise<void>;
   toggleLike: (reelId: string) => void;
   addComment: (reelId: string, text: string) => boolean;
+  deleteComment: (reelId: string, commentId: string) => void;
+  loadUser: (userId: string) => Promise<boolean>;
   refresh: () => Promise<void>;
 };
 
@@ -194,7 +209,7 @@ export function reelTime(now: number): number {
 }
 
 // What this phone keeps: the onboarding state, a copy of your profile (so it shows offline), what you reported, and
-// the names of people you blocked (the server hides their profiles from you, so it cannot tell you any more).
+// the names of people you blocked (from blocked_users() on every load, and the moment you block someone).
 type Local = Omit<Me, 'id'> & { reported: string[]; blockedCards: Record<string, Omit<Person, 'id'>> };
 const fresh: Local = {
   onboarded: false, onboardingPage: 0, under13Lock: false, username: '', birthday: null, style: 'surprise', likedStyles: [],
@@ -205,8 +220,10 @@ const fresh: Local = {
 const COLUMNS = { style: 'style', likedStyles: 'liked_styles', termsAt: 'terms_at', aiConsentAt: 'ai_consent_at', prepareAt: 'prepare_at' } as const;
 const OWN: string = `birthday, style, liked_styles, terms_at, ai_consent_at${PREPARE_DAY ? ', prepare_at' : ''}`;
 
+const OFFLINE = "No connection. Try again when you're online.";
+const OUR_SIDE = 'Something went wrong on our side. Try again in a minute.';
 const PLAIN: Record<string, string> = {
-  daily_cap: "We've hit today's limit. Your reel will be ready tomorrow.",
+  daily_cap: 'RUSHES is too busy today. Try again tomorrow.', // nothing is queued for tomorrow: say so
   user_limit: "That's all the reels for today. More tomorrow.",
   too_many_items: 'Too many clips for one reel.',
   no_consent: 'Say yes to sending your photos first.',
@@ -221,12 +238,32 @@ const PLAIN: Record<string, string> = {
   too_soon: 'You nudged them a little while ago. Give it a few hours.',
   too_many: "That's all the nudges for today.",
   not_friends: 'You can only nudge friends.',
-  'Network request failed': "No connection. Try again when you're online.",
+  not_found: "We couldn't find that. It may be gone.",
+  not_signed_in: "You're signed out. Sign in again.",
+  too_big: 'Those clips are too big together. Try fewer.',
+  job_too_big: 'Those clips are too big together. Try fewer.',
+  server_error: OUR_SIDE,
+  'non-2xx': OUR_SIDE, // an Edge Function that failed without saying why
+  'Relay Error': OUR_SIDE,
+  'timed out': 'That took too long. Try again.',
+  'Unable to grant permissions': 'Turn on Photos access in Settings, then try again.',
+  'Network request failed': OFFLINE,
+  'Failed to send a request': OFFLINE, // an Edge Function call that never got out
+  'appears to be offline': OFFLINE,
 };
-/** A failure in plain words: the server's codes mapped, anything else as it came. */
+/**
+ * A failure in plain words: a server code (matched as a whole word, so too_many is not too_many_items) or a known
+ * message mapped; a sentence already in plain words (the app's own, the worker's) as it is; anything else one line.
+ * ponytail: "plain words" is a shape test (letters, spaces, , . ' - and a full stop), not a list, so an unknown error
+ * shaped like a sentence shows as it is. Throw a code and map it here if one ever does.
+ */
 function plain(e: unknown): string {
   const text = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String(e.message) : String(e);
-  return Object.entries(PLAIN).find(([code]) => text.includes(code))?.[1] ?? (text || 'Something went wrong.');
+  const known = Object.entries(PLAIN).find(([key]) =>
+    /^[a-z0-9_]+$/.test(key) ? new RegExp(`(^|[^a-z_])${key}([^a-z_]|$)`).test(text) : text.includes(key),
+  );
+  if (known) return known[1];
+  return text.includes(' ') && /^[A-Za-z0-9 ,.'’-]+\.$/.test(text) ? text : 'Something went wrong. Try again.';
 }
 
 // Presigned links by reel id, kept until they are 50 minutes old, so a reel's video URL (and its player) stays the same.
@@ -290,6 +327,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const fail = (e: unknown) => {
     if (__DEV__) console.warn(e);
     setError(plain(e));
+  };
+  /** A sign-in that failed: no connection says so, and whatever Apple, Google or the server said is one line. */
+  const signInFailed = (e: unknown) => {
+    if (__DEV__) console.warn(e);
+    setError(plain(e) === OFFLINE ? OFFLINE : "Couldn't sign in. Try again.");
   };
   /** Sends a write. On failure puts the screen back (`undo`) and says why. */
   const send = async (write: PromiseLike<{ error: unknown }>, undo?: () => void) => {
@@ -369,7 +411,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       supabase.from('friendships').select('user_a, user_b, status, requested_by'),
       supabase.rpc('incoming_requests'),
       supabase.rpc('suggest_friends', { max: 20 }),
-      supabase.from('blocks').select('blocked').eq('blocker', id),
+      supabase.rpc('blocked_users'), // with names, which the profiles policy hides from you
       // RLS decides what is readable: your own reels, and friends' posted, unhidden, unblocked ones.
       supabase.from('reel_cards').select('*').gte('day', since).is('hidden_at', null)
         .order('day', { ascending: false }).order('created_at', { ascending: false }),
@@ -412,7 +454,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSentIds(sent);
     setRequestIds((inc ?? []).map((u: User) => u.id));
     setSuggestions(sug ?? []);
-    setBlockedIds((blk ?? []).map((b: { blocked: string }) => b.blocked));
+    setBlockedIds((blk ?? []).map((b: Person) => b.id));
+    setLocal((l) => ({ ...l, blockedCards: Object.fromEntries((blk ?? []).map((b: Person) => [b.id, { username: b.username, color: b.color }])) }));
     setReels(reelRows.map((r) => toReel(r, byReel.get(r.id) ?? [])));
     setLoaded(true);
     if (running) follow(running);
@@ -444,7 +487,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (end.reelId) links.delete(end.reelId);
       await refresh();
     } else if (end.status === 'failed') {
-      fail(end.error ?? 'The reel could not be made. Try again.');
+      const why = end.error ?? 'The reel could not be made. Try again.';
+      setJob((j) => (j && j.id === end.id ? { ...j, error: plain(why) } : j)); // the making screen says it in plain words too
+      fail(why);
     }
   }
 
@@ -594,7 +639,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // today's until the reels are read, so a day already made never flashes back in.
   // Dev tools (Profile > dev > Reel day): one past day's roll alone, and its reel is of that day.
   const todayIso = isoDate(new Date());
-  const devDay = local.devDay && local.devDay < todayIso && local.devDay >= shiftDay(todayIso, -6) ? local.devDay : undefined;
+  const devDay = DEV_TOOLS && local.devDay && local.devDay < todayIso && local.devDay >= shiftDay(todayIso, -6) ? local.devDay : undefined;
   const reelDay = devDay ?? todayIso;
   // Today's reel is the weekly (first) one, with no daily to remake instead: a remake is made from the week again.
   const remakesWeek =
@@ -681,7 +726,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (cred.authorizationCode) keepAppleToken(cred.authorizationCode);
         return true;
       } catch (e) {
-        if ((e as { code?: string }).code !== 'ERR_REQUEST_CANCELED') fail(e);
+        if ((e as { code?: string }).code !== 'ERR_REQUEST_CANCELED') signInFailed(e);
         return false;
       }
     },
@@ -698,7 +743,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         accepted();
         return true;
       } catch (e) {
-        fail(e);
+        signInFailed(e);
         return false;
       }
     },
@@ -723,6 +768,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         fail(e);
         return false;
       }
+      await cancelWeek(); // no reminders for an account that is gone
       await supabase.auth.signOut({ scope: 'local' }); // the user is gone on the server; this only clears the phone
       setLocal((l) => ({ ...fresh, under13Lock: l.under13Lock }));
       return true;
@@ -736,7 +782,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const file = new File(saved.uri);
           const { url, headers } = await call<{ url: string; headers: Record<string, string> }>('media/photo-upload', { bytes: file.size });
           const res = await file.upload(url, { httpMethod: 'PUT', headers, sessionType: 'foreground' });
-          if (res.status < 200 || res.status >= 300) throw new Error(`Your picture didn't upload (${res.status}). Try again.`);
+          if (res.status < 200 || res.status >= 300) throw new Error("Your picture didn't upload. Try again.");
           const { data: at, error: refused } = await supabase.rpc('set_photo', { has: true });
           if (refused) throw refused;
           setPhotos((p) => ({ ...p, [uid]: { url: saved.uri, at } })); // the file on the phone until the next link
@@ -776,7 +822,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         birthday: local.birthday,
         tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
-      if (refused) {
+      // profile_exists: made already (a read that failed offline sent this page); it loads below and onboarding goes on.
+      if (refused && !refused.message.includes('profile_exists')) {
         fail(refused);
         return false;
       }
@@ -797,12 +844,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setRequestIds((ids) => ids.filter((x) => x !== id));
       send(supabase.rpc('respond_friend', { other: id, accept: false }), () => setRequestIds((ids) => [...ids, id]));
     },
-    suggestions: suggestions.filter((s) => !blockedIds.includes(s.id)),
+    // Friends of friends only, also on a server still running the old suggest_friends (newest strangers, 0 mutuals).
+    suggestions: suggestions.filter((s) => s.mutuals > 0 && !blockedIds.includes(s.id)),
     searchUsers: async (q) => {
       const text = q.trim().toLowerCase();
       if (!text) return [];
       const { data, error: refused } = await supabase.rpc('search_users', { q: text });
-      if (refused) fail(refused);
+      if (refused) {
+        fail(refused);
+        return null; // not "nobody is called that"
+      }
       seen(data ?? []);
       loadPhotos((data ?? []).map((u: Person) => u.id));
       return data ?? [];
@@ -817,13 +868,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     sendRequest: (id) => {
       if (requestIds.includes(id)) return acceptRequest(id); // they asked first
-      const before = suggestions;
-      setSuggestions((list) => list.filter((s) => s.id !== id));
+      // They stay in suggestions, marked by `sent`, so the row says Requested instead of vanishing.
       setSentIds((ids) => [...ids, id]);
-      send(supabase.rpc('request_friend', { target: id }), () => {
-        setSuggestions(before);
-        setSentIds((ids) => ids.filter((x) => x !== id));
-      });
+      send(supabase.rpc('request_friend', { target: id }), () => setSentIds((ids) => ids.filter((x) => x !== id)));
     },
     removeFriend: (id) => {
       setFriendIds((ids) => ids.filter((x) => x !== id));
@@ -837,8 +884,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!uid || blockedIds.includes(id)) return;
       const u = people[id] ?? strangers.current[id];
       if (u) setLocal((l) => ({ ...l, blockedCards: { ...l.blockedCards, [id]: { username: u.username, color: u.color } } }));
+      // The server ends a friendship or request with them too (unfriend_on_block), so unblocking does not bring it back.
+      const drop = (ids: string[]) => ids.filter((x) => x !== id);
+      const back = (was: string[]) => (ids: string[]) => (was.includes(id) && !ids.includes(id) ? [...ids, id] : ids);
+      const [f, r, s] = [friendIds, requestIds, sentIds];
       setBlockedIds((ids) => [...ids, id]);
-      send(supabase.from('blocks').insert({ blocker: uid, blocked: id }), () => setBlockedIds((ids) => ids.filter((x) => x !== id)));
+      setFriendIds(drop);
+      setRequestIds(drop);
+      setSentIds(drop);
+      send(supabase.from('blocks').insert({ blocker: uid, blocked: id }), () => {
+        setBlockedIds(drop);
+        setFriendIds(back(f));
+        setRequestIds(back(r));
+        setSentIds(back(s));
+      });
     },
     unblock: (id) => {
       if (!uid) return;
@@ -878,6 +937,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const rest = week.filter((i) => !leftOut.current.has(i.id) && !kept.some((k) => k.id === i.id));
           return [...kept, ...bestOf(rest, 1)].sort((a, b) => a.at - b.at);
         });
+      },
+      restoreFirst: (items) => {
+        items.forEach((i) => leftOut.current.delete(i.id));
+        setFirst(items);
       },
       addToFirst: async () => {
         try {
@@ -949,6 +1012,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updateReel(id, (r) => ({ ...r, postedAt: at }));
       return send(supabase.from('reels').update({ posted_at: new Date(at).toISOString() }).eq('id', id), () => updateReel(id, (r) => ({ ...r, postedAt: null })));
     },
+    unpostReel: (id) => {
+      const was = reels.find((r) => r.id === id)?.postedAt ?? null;
+      updateReel(id, (r) => ({ ...r, postedAt: null }));
+      return send(supabase.from('reels').update({ posted_at: null }).eq('id', id), () => updateReel(id, (r) => ({ ...r, postedAt: was })));
+    },
+    reloadReel: (id) => {
+      links.delete(id);
+      setError(null); // this is the retry: the reel says how it went
+      return refresh();
+    },
     toggleLike: (reelId) => {
       const r = reels.find((x) => x.id === reelId);
       if (!r || !uid) return;
@@ -961,9 +1034,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       );
     },
     addComment: (reelId, text) => {
-      const clean = Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, COMMENT_MAX).join('').trim(); // Array.from keeps emoji whole
+      // Spaces collapse; line breaks stay, with one empty line at most between two.
+      const tidy = text.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n');
+      const clean = Array.from(tidy.trim()).slice(0, COMMENT_MAX).join('').trim(); // Array.from keeps emoji whole
       if (!clean || !uid) return false;
-      const draft: Comment = { id: `draft-${Date.now()}`, userId: uid, text: clean, at: Date.now() };
+      // The key stays when the server's id comes back, so the row is not drawn (and animated in) a second time.
+      const at = Date.now();
+      const draft: Comment = { id: `draft-${at}`, key: `draft-${at}`, userId: uid, text: clean, at };
       updateReel(reelId, (r) => ({ ...r, comments: [...r.comments, draft] }));
       const write = supabase.from('comments').insert({ reel_id: reelId, user_id: uid, text: clean }).select('id').single();
       send(
@@ -974,6 +1051,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         () => updateReel(reelId, (r) => ({ ...r, comments: r.comments.filter((c) => c.id !== draft.id) })),
       );
       return true;
+    },
+    deleteComment: (reelId, id) => {
+      const gone = reels.find((r) => r.id === reelId)?.comments.find((c) => c.id === id);
+      if (!uid || !gone || id.startsWith('draft-')) return; // a draft has no row to delete yet
+      updateReel(reelId, (r) => ({ ...r, comments: r.comments.filter((c) => c.id !== id) }));
+      // A delete the policies turn down is no error, only no rows: that is a refusal too.
+      const write = supabase.from('comments').delete().eq('id', id).select('id');
+      send(
+        Promise.resolve(write).then((res) => (res.error || res.data?.length ? res : { error: new Error("You can't delete that comment.") })),
+        () => updateReel(reelId, (r) => (r.comments.some((c) => c.id === id) ? r : { ...r, comments: [...r.comments, gone].sort((a, b) => a.at - b.at) })),
+      );
+    },
+    loadUser: async (id) => {
+      const { data, error: refused } = await supabase.from('profile_cards').select('*').eq('id', id).maybeSingle();
+      if (refused) {
+        fail(refused);
+        return false;
+      }
+      if (data) {
+        addPeople([toUser(data)]);
+        loadPhotos([id]);
+      }
+      return !!data;
     },
     refresh,
   };

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Job } from '../data/types.ts';
 import {
   advance, ALMOST_MS, CATCH_UP, DWELL, EXPECT_MAX, EXPECT_MIN, EXPECT_MS, expect, FINISH_MS, FLASH_MIN, HANDOFF_MS, leftOut, note, SERVER,
-  start, stepOf, STEPS, target, words, type Pace, type Scene,
+  slow, SLOW_QUEUE_MS, start, stepOf, STEPS, target, words, type Pace, type Scene,
 } from './pace.ts';
 
 const TICK = 250;
@@ -201,7 +201,19 @@ test('failed and canceled go straight to failed, from anywhere, and stay there',
     assert.equal(stepOf('failed'), 7);
   }
   assert.equal(words('failed', { ...fresh, status: 'failed', error: 'Too many clips for one reel.' }), 'Too many clips for one reel.');
-  assert.equal(words('failed', { ...fresh, status: 'canceled' }), 'this reel could not be made. try again.');
+  assert.equal(words('failed', { ...fresh, status: 'canceled' }), "this reel couldn't be made.");
+});
+
+test("a reel waiting longer than it should stops being called quick: 3 min queued, or running past the longest estimate", () => {
+  const queued = { ...fresh, status: 'queued' as const, position: 0 };
+  assert.equal(slow(queued, 0, null, SLOW_QUEUE_MS - 1), false);
+  assert.equal(slow(queued, 0, null, SLOW_QUEUE_MS), true);
+  assert.equal(slow(queued, null, null, 1e9), false); // not seen queued yet
+  assert.equal(slow({ ...fresh, status: 'running' }, null, 0, EXPECT_MAX - 1), false);
+  assert.equal(slow({ ...fresh, status: 'running' }, null, 0, EXPECT_MAX), true);
+  assert.equal(slow({ ...fresh, status: 'uploading' }, 0, 0, 1e9), false); // the phone's part says its own
+  assert.equal(note('listening', queued, true), "taking longer than usual. we'll tell you when it's ready.");
+  assert.equal(note('sending', { ...fresh, total: 0 }, true), 'long videos take a while. keep RUSHES open.');
 });
 
 test('the scene never goes backward when the truth seems to', () => {
@@ -216,7 +228,7 @@ test('words and notes', () => {
   assert.equal(words('sending', { ...fresh, total: 0 }), 'getting your clips ready.');
   assert.equal(words('sending', { ...fresh, total: 0, ready: { done: 3, of: 20 } }), '3 of 20 clips ready.'); // so a long export never looks stuck
   assert.equal(note('sending', { ...fresh, total: 0 }), 'long videos take a while. keep RUSHES open.');
-  assert.equal(words('cutting', fresh), 'cutting it together.');
+  assert.equal(words('cutting', fresh), 'putting it together.');
   assert.equal(words('ready', fresh), 'your reel is ready.');
   assert.equal(note('sending', fresh), 'you can leave. your clips keep sending.');
   assert.equal(note('sending', { ...fresh, status: 'queued' }), 'won\'t take long. you can leave the app.');

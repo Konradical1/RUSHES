@@ -1,5 +1,5 @@
-// The live pictures of onboarding: Opening (page 1, the whole screen), Rating (page 2), Credit (page 4) and Buzz
-// (page 7). (Roll.tsx has the camera-roll pictures of pages 5 and 7, Channels page 6, FirstReel page 8.)
+// The live pictures of onboarding: Opening (page 1, the whole screen), Rating (the under-13 lock), Credit (pages 3
+// and 4) and Buzz (pages 7 and 8). (Roll.tsx has the camera-roll pictures of pages 5 and 7, Channels page 6, FirstReel page 8.)
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -101,14 +101,14 @@ export function Opening({ onStart }: { onStart: () => void }) {
           contentFit="cover"
           nativeControls={false}
           allowsVideoFrameAnalysis={false}
-          accessibilityLabel="A day as a 20 second reel."
+          accessibilityLabel="A day as a short reel."
         />
         <Shade />
         <View style={[s.room, { paddingTop: insets.top, paddingBottom: insets.bottom + space.s }]}>
           <View style={s.foot}>
             <Wordmark width={MARK} launch />
             <Animated.View style={late}>
-              <Text maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>every night, your day as a 20 second reel.</Text>
+              <Text maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>every night, your day as a short reel.</Text>
             </Animated.View>
           </View>
           <Animated.View pointerEvents={open ? 'auto' : 'none'} style={late}>
@@ -134,7 +134,7 @@ export function Opening({ onStart }: { onStart: () => void }) {
   );
 }
 
-// ---------- page 2: the 13+ card ----------
+// ---------- the under-13 lock: the 13+ card ----------
 
 /**
  * A plain 13+ card for the age question, centred in the room it is given and printed as large as that room allows
@@ -259,7 +259,7 @@ const s = StyleSheet.create({
   foot: { flex: 1, alignItems: 'flex-start', justifyContent: 'flex-end', paddingBottom: space.xl },
   line: { marginTop: space.m },
   speaker: { position: 'absolute', width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  speakerDisc: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,17,15,0.6)' },
+  speakerDisc: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: `${videoChrome.bg}99` },
 
   ratingRoom: { flex: 1, justifyContent: 'center', paddingHorizontal: space.side },
   rating: { borderWidth: 2, borderRadius: radius.poster },
@@ -270,15 +270,15 @@ const s = StyleSheet.create({
 
   phone: { position: 'absolute' },
   // So the clock reads on any wallpaper.
-  dim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(20,17,15,0.35)' },
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: `${videoChrome.bg}59` },
   clock: { textAlign: 'center', color: videoChrome.text },
   banner: {
     alignSelf: 'stretch', marginHorizontal: space.side, flexDirection: 'row', alignItems: 'center', gap: space.m,
     padding: space.m, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth,
     shadowColor: '#000', shadowRadius: 16, shadowOffset: { width: 0, height: 8 },
   },
-  icon: { width: 38, height: 38, borderRadius: 9, backgroundColor: light.bg, alignItems: 'center', justifyContent: 'center' },
-  bannerText: { flex: 1, gap: 2 },
+  icon: { width: 38, height: 38, borderRadius: radius.poster, backgroundColor: light.bg, alignItems: 'center', justifyContent: 'center' },
+  bannerText: { flex: 1, gap: space.xs },
   bannerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   strong: { fontWeight: '600' },
 

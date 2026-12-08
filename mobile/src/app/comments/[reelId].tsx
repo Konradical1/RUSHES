@@ -1,19 +1,19 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Poster } from '@/components/film';
 import { reportOrBlock } from '@/components/home/moderation';
 import { dayLabel, Problem, REEL_GONE } from '@/components/home/ReelPage';
-import { BigWords, Press, Text } from '@/components/ui';
+import { Avatar, BigWords, Press, Text } from '@/components/ui';
 import { COMMENT_MAX, useReels, useStore } from '@/data/store';
 import type { Comment } from '@/data/types';
 import { tap } from '@/lib/feedback';
 // The heading and the field stay put while the thread scrolls, so they stop growing and leave room for it.
-import { FIXED_MAX_SCALE, motion, radius, space, type, useTheme } from '@/theme';
+import { defaultChannel, FIXED_MAX_SCALE, motion, radius, space, type, useTheme } from '@/theme';
 
 /** "4m" for the row, "4 minutes ago" for VoiceOver. */
 function ago(at: number): [string, string] {
@@ -23,33 +23,53 @@ function ago(at: number): [string, string] {
   return [`${n}${unit[0]}`, `${n} ${unit}${n === 1 ? '' : 's'} ago`];
 }
 
+const flat = (t: string) => t.replace(/\s+/g, ' ').trim();
+/** Fewer characters left than this, and the field says how many. */
+const WARN_AT = 40;
+
 /**
  * The comments on one reel, in a native form sheet, each set big with who said it underneath. A new one shows at once
- * and goes again if the server turns it down. Long-press someone else's for Report and Block.
+ * and goes again if the server turns it down. Every row has a "..." (and a long-press): Delete on your own comment and
+ * on any comment on your own reel, Report and Block on someone else's. The name opens their page.
  */
 export default function Comments() {
   const { reelId } = useLocalSearchParams<{ reelId: string }>();
-  const { me, error, clearError, loaded, user, genre, addComment, block, report } = useStore();
+  const router = useRouter();
+  const { me, error, clearError, loaded, user, genre, addComment, deleteComment, block, report, refresh } = useStore();
   const reels = useReels();
   const { colors, isDark } = useTheme();
   const { top, bottom } = useSafeAreaInsets();
   const [text, setText] = useState('');
   const list = useRef<FlatList<Comment>>(null);
   const sent = useRef(false); // the list has a new comment of yours to scroll to once it has been laid out
+  const typing = useRef(false); // the field has the keyboard: the newest comments stay in view as the list shrinks
   const lastSent = useRef(''); // what was sent last, until the server keeps or refuses it
   const reel = reels.find((r) => r.id === reelId);
+
+  // Comments come with everything else at launch and on return to the app; opening the thread asks again, so what
+  // friends said since is here. A cold link is loading already.
+  useEffect(() => {
+    if (loaded) refresh();
+  }, [reelId]);
 
   // A comment the server turned down (the store has already taken it off the list) comes back into the field, so it
   // can be fixed instead of typed again.
   useEffect(() => {
     if (!error || !lastSent.current) return;
-    const kept = reel?.comments.some((c) => c.userId === me.id && c.text === lastSent.current.replace(/\s+/g, ' ').trim());
+    const kept = reel?.comments.some((c) => c.userId === me.id && flat(c.text) === flat(lastSent.current));
     if (!kept) setText((t) => t || lastSent.current);
     lastSent.current = '';
   }, [error]);
 
   if (!reel) {
-    if (!loaded && !error) return null; // a cold link: the reels are still on their way
+    if (!loaded && !error) {
+      // A cold link: the reels are still on their way.
+      return (
+        <View style={[s.sheet, s.center, { backgroundColor: colors.bg }]}>
+          <ActivityIndicator color={colors.textMuted} accessibilityLabel="Loading comments" />
+        </View>
+      );
+    }
     return (
       <View style={[s.sheet, s.gone, { backgroundColor: colors.bg }]}>
         <BigWords words={['not', 'here.']} variant="displayMedium" />
@@ -63,6 +83,7 @@ export default function Comments() {
   const count = reel.comments.length;
   const dot = genre(reel.style).color;
   const canSend = text.trim().length > 0;
+  const left = COMMENT_MAX - text.length;
   const send = () => {
     clearError(); // so a refusal of this one is a new error, even with the same words as the last
     if (!addComment(reel.id, text)) return;
@@ -70,6 +91,7 @@ export default function Comments() {
     sent.current = true;
     setText('');
   };
+  const toEnd = () => list.current?.scrollToEnd({ animated: true });
 
   return (
     // The keyboard lifts the sheet to full height, so its top sits at the status bar; the offset says so and
@@ -91,54 +113,84 @@ export default function Comments() {
         <FlatList
           ref={list}
           data={reel.comments}
-          keyExtractor={(c) => c.id}
+          keyExtractor={(c) => c.key ?? c.id}
           style={s.grow}
           contentContainerStyle={s.list}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          onLayout={() => typing.current && toEnd()}
           onContentSizeChange={() => {
             if (!sent.current) return;
             sent.current = false;
-            list.current?.scrollToEnd({ animated: true });
+            toEnd();
           }}
           ListEmptyComponent={
             <View style={s.empty}>
-              <BigWords words={['no', 'comments', 'yet.']} variant="displayMedium" dot={dot} />
+              <Text variant="title">no comments yet.</Text>
               <Text color="textMuted">{mineReel ? 'when your friends say something, it shows up here.' : 'say something about their day.'}</Text>
             </View>
           }
           renderItem={({ item }) => {
-            const name = user(item.userId)?.username ?? 'someone';
-            const [short, long] = ago(item.at);
             const mine = item.userId === me.id;
-            const moderate = () => {
-              tap();
-              reportOrBlock(
-                'comment',
-                name,
-                () => block(item.userId),
-                // No reelId: the store hides every id it is given, and the reel should stay.
-                (reason) => report({ userId: item.userId, commentId: item.id, reason }),
-              );
+            const who = user(item.userId);
+            const name = who?.username ?? 'someone';
+            const [short, long] = ago(item.at);
+            const canDelete = mine || mineReel;
+            const remove = () => deleteComment(reel.id, item.id);
+            const open = () => {
+              router.back(); // a page pushed from here would open under the sheet
+              if (mine) router.navigate('/profile');
+              else router.push({ pathname: '/user/[id]', params: { id: item.userId, ...(who && { username: who.username }) } });
             };
+            const menu = () =>
+              mine
+                ? ActionSheetIOS.showActionSheetWithOptions(
+                    { options: ['Delete comment', 'Cancel'], destructiveButtonIndex: 0, cancelButtonIndex: 1 },
+                    (i) => i === 0 && remove(),
+                  )
+                : reportOrBlock(
+                    'comment',
+                    name,
+                    () => block(item.userId),
+                    // No reelId: the store hides every id it is given, and the reel should stay.
+                    (reason) => report({ userId: item.userId, commentId: item.id, reason }),
+                    mineReel ? remove : undefined,
+                  );
+            const actions = [
+              ...(canDelete ? [{ name: 'delete', label: 'Delete comment' }] : []),
+              ...(mine ? [] : [{ name: 'moderate', label: 'Report or block' }]),
+              { name: 'open', label: mine ? 'Open your profile' : `Open ${name}'s page` },
+            ];
             return (
               // Only a comment you have just sent makes an entrance; the rest were already there.
               <Animated.View entering={mine && short === 'now' ? LANDS : undefined}>
                 <Pressable
-                  onLongPress={mine ? undefined : moderate}
+                  onLongPress={() => {
+                    tap();
+                    menu();
+                  }}
                   accessible
                   accessibilityLabel={`${mine ? 'you' : name}, ${long}: ${item.text}`}
-                  accessibilityActions={mine ? undefined : [{ name: 'moderate', label: 'Report or block' }]}
-                  onAccessibilityAction={moderate}
-                  style={({ pressed }) => [s.row, pressed && !mine && { backgroundColor: colors.surface }]}
+                  accessibilityActions={actions}
+                  onAccessibilityAction={({ nativeEvent: { actionName } }) =>
+                    actionName === 'delete' ? remove() : actionName === 'open' ? open() : menu()
+                  }
+                  style={({ pressed }) => [s.row, pressed && { backgroundColor: colors.surface }]}
                 >
                   <Text variant="title" style={s.said}>{item.text}</Text>
                   <View style={s.by}>
-                    <Text variant="subhead" style={s.name} numberOfLines={1}>
-                      {mine ? 'you' : name}
-                    </Text>
+                    <Press onPress={open} accessibilityLabel={mine ? 'Your profile' : `${name}'s page`} style={s.who}>
+                      <Avatar user={{ id: item.userId, username: name, color: who?.color ?? defaultChannel }} size={24} />
+                      <Text variant="subhead" style={s.name} numberOfLines={1}>
+                        {mine ? 'you' : name}
+                      </Text>
+                    </Press>
                     <Text variant="caption" color="textMuted">
                       {short}
                     </Text>
+                    <Press onPress={menu} accessibilityLabel="More" style={s.more}>
+                      <SymbolView name="ellipsis" size={18} weight="semibold" tintColor={colors.textMuted} />
+                    </Press>
                   </View>
                 </Pressable>
               </Animated.View>
@@ -147,10 +199,20 @@ export default function Comments() {
         />
       </View>
       <Problem style={s.problem} />
+      {left < WARN_AT && (
+        <Text variant="caption" color="textMuted" style={s.left}>
+          {left} left
+        </Text>
+      )}
       <View style={[s.composer, { borderTopColor: colors.line, paddingBottom: bottom + space.s }]}>
         <TextInput
           value={text}
           onChangeText={setText}
+          onFocus={() => {
+            typing.current = true;
+            toEnd();
+          }}
+          onBlur={() => (typing.current = false)}
           placeholder="Add a comment"
           placeholderTextColor={colors.textMuted}
           maxLength={COMMENT_MAX}
@@ -159,6 +221,7 @@ export default function Comments() {
           keyboardAppearance={isDark ? 'dark' : 'light'}
           selectionColor={colors.accent} // the caret is the dot, as in onboarding's name field
           accessibilityLabel="Add a comment"
+          accessibilityHint={left < WARN_AT ? `${left} characters left` : undefined}
           style={[s.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.line }]}
         />
         <Press onPress={send} disabled={!canSend} accessibilityLabel="Send comment" style={[s.send, { backgroundColor: colors.accent }]}>
@@ -171,8 +234,12 @@ export default function Comments() {
 
 const LANDS = FadeInDown.springify().stiffness(motion.object.stiffness).damping(motion.object.damping).mass(motion.object.mass);
 
+// The name and the "..." are 44 pt tall to touch; the negative margins keep the line under the comment as short as its text.
+const TOUCH = { minHeight: 44, marginVertical: -space.m };
+
 const s = StyleSheet.create({
   sheet: { flex: 1 },
+  center: { alignItems: 'center', justifyContent: 'center' },
   gone: { paddingHorizontal: space.side, paddingTop: space.xl, gap: space.s },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.l, paddingHorizontal: space.side, paddingTop: space.xxl, paddingBottom: space.m },
   film: { width: 54 },
@@ -182,8 +249,11 @@ const s = StyleSheet.create({
   row: { gap: space.s, paddingHorizontal: space.side, paddingVertical: space.m },
   said: { fontWeight: '700' },
   by: { flexDirection: 'row', alignItems: 'center', gap: space.s },
+  who: { ...TOUCH, flexDirection: 'row', alignItems: 'center', gap: space.s, flexShrink: 1 },
   name: { fontWeight: '600', flexShrink: 1 },
+  more: { ...TOUCH, width: 44, marginLeft: 'auto', marginRight: -space.m, alignItems: 'center', justifyContent: 'center' },
   problem: { marginHorizontal: space.side, marginBottom: space.s },
+  left: { alignSelf: 'flex-end', paddingHorizontal: space.side, paddingBottom: space.xs },
   composer: {
     flexDirection: 'row', alignItems: 'flex-end', gap: space.s,
     paddingLeft: space.side, paddingRight: space.m, paddingTop: space.s, borderTopWidth: StyleSheet.hairlineWidth,

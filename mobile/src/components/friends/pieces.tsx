@@ -1,17 +1,115 @@
-// Pieces shared by the Friends tab, a friend's page, Profile, Privacy and Terms.
-import { Stack, useRouter } from 'expo-router';
+// Pieces shared by the Friends tab, onboarding's friends page, a friend's page, Profile, Privacy and Terms.
+import { Stack, useIsFocused, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { Caps, Glow, Poster, Shade, Streak, StyleTag } from '@/components/film';
+import { Caps, Poster, Shade, Streak, StyleTag } from '@/components/film';
 import { BigWords, Press, Text } from '@/components/ui';
-import { useStore } from '@/data/store';
-import type { Reel } from '@/data/types';
+import { useStore, type Relation, type Store } from '@/data/store';
+import type { Reel, User } from '@/data/types';
+import { success } from '@/lib/feedback';
 import { isoDate } from '@/lib/rules';
-import { radius, space, useTheme } from '@/theme';
+import { radius, space, type, useTheme } from '@/theme';
 
 /** True at the accessibility text sizes, where rows stack their controls under the label instead of squeezing it. */
 export const useStackedRows = () => useWindowDimensions().fontScale >= 1.5;
+
+/** Where an invite sends people: the App Store page, or another link (a public TestFlight one) set at build time. */
+export const INVITE_URL = process.env.EXPO_PUBLIC_INVITE_URL || 'https://apps.apple.com/app/id6842667731';
+export const invite = (username: string) =>
+  `get on rushes. every night it turns your day's photos and videos into a short reel, and your friends see it. add me: ${username}\n${INVITE_URL}`;
+
+type Found = NonNullable<Awaited<ReturnType<Store['searchUsers']>>>[number];
+const SEARCH_WAIT = 200; // ms after the last key before the server is asked
+
+/**
+ * People whose username has `q` in it, asked once typing pauses. The last answer and the words it was for: it stays up
+ * while the next words are asked, so a list never blanks. `list` is null when the search failed.
+ */
+export function useSearch(q: string) {
+  const { searchUsers } = useStore();
+  const [found, setFound] = useState<{ q: string; list: Found[] | null } | null>(null);
+  useEffect(() => {
+    if (!q) return;
+    let stale = false;
+    const wait = setTimeout(() => searchUsers(q).then((list) => !stale && setFound({ q, list })), SEARCH_WAIT);
+    return () => {
+      stale = true;
+      clearTimeout(wait);
+    };
+    // searchUsers is a new function on every store change; only the words should ask again.
+  }, [q]);
+  return found;
+}
+
+/** The search box: a pill with a magnifying glass. The caret is the orange dot. */
+export function SearchField({ value, onChangeText, style }: { value: string; onChangeText: (t: string) => void; style?: StyleProp<ViewStyle> }) {
+  const { colors } = useTheme();
+  return (
+    <View style={[s.search, { backgroundColor: colors.surface, borderColor: colors.line }, style]}>
+      <SymbolView name="magnifyingglass" size={16} weight="medium" tintColor={colors.textMuted} />
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder="Search by username"
+        placeholderTextColor={colors.textMuted}
+        autoCapitalize="none"
+        autoCorrect={false}
+        clearButtonMode="while-editing"
+        returnKeyType="search"
+        selectionColor={colors.accent}
+        maxLength={20} // as long as a username can be
+        accessibilityLabel="Search people by username"
+        style={[s.searchInput, { color: colors.text }]}
+      />
+    </View>
+  );
+}
+
+/** How someone stands with you now: the store's lists first (they change the moment you tap), else what the server said. */
+export function useRelation() {
+  const { friends, sent, requests } = useStore();
+  return (id: string, said: Relation = 'none'): Relation =>
+    friends.some((f) => f.id === id) ? 'friend'
+    : sent.includes(id) ? 'requested'
+    : requests.some((r) => r.id === id) ? 'incoming'
+    : said;
+}
+
+/** What you can do about someone: Add or Accept; once there is nothing to do, where it stands, as words, not a dead button. */
+export function RelationAction({ person, said }: { person: Pick<User, 'id' | 'username'>; said?: Relation }) {
+  const { sendRequest, acceptRequest } = useStore();
+  const relation = useRelation()(person.id, said);
+  if (relation === 'none') {
+    return <Chip title="Add" accessibilityLabel={`Add ${person.username} as a friend`} onPress={() => sendRequest(person.id)} />;
+  }
+  if (relation === 'incoming') {
+    return (
+      <Chip
+        title="Accept"
+        haptic={false}
+        accessibilityLabel={`Accept ${person.username}'s friend request`}
+        onPress={() => {
+          success();
+          acceptRequest(person.id);
+        }}
+      />
+    );
+  }
+  return relation === 'friend'
+    ? <Status label={`${person.username} is your friend`}>Friends</Status>
+    : <Status label={`Friend request sent to ${person.username}`}>Requested</Status>;
+}
+
+/** A row's finished state (Requested, Friends, Nudged): quiet words where its button was, readable, not faded. */
+export function Status({ children, label }: { children: string; label: string }) {
+  return (
+    <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={1.4} accessibilityLabel={label} style={s.status}>
+      {children}
+    </Text>
+  );
+}
 
 // A heading grows as iOS's own 22 pt Title 2 does (58 pt at the largest size), so it stays bigger than the body text
 // under it (53 pt there). The display cap is for big words on screens that cannot scroll; these screens scroll.
@@ -29,7 +127,10 @@ export function Heading({ children, count }: { children: string; count?: number 
 
 type ChipProps = { title: string; onPress: () => void; disabled?: boolean; haptic?: boolean; accessibilityLabel: string };
 
-/** Small quiet pill for row actions (Add, Accept, Nudge, Unblock). 36 pt plus hitSlop makes a 44 pt target. */
+/**
+ * Small pill for row actions (Add, Accept, Nudge, Unblock), the same everywhere: an orange outline and orange words, so
+ * it reads as something to tap (4.8:1 on cream). 36 pt plus hitSlop makes a 44 pt target. A finished state is <Status>.
+ */
 export function Chip({ title, onPress, disabled, haptic, accessibilityLabel }: ChipProps) {
   const { colors } = useTheme();
   return (
@@ -39,9 +140,9 @@ export function Chip({ title, onPress, disabled, haptic, accessibilityLabel }: C
       haptic={haptic}
       hitSlop={4}
       accessibilityLabel={accessibilityLabel}
-      style={[s.chip, { backgroundColor: colors.line }]}
+      style={[s.chip, { borderColor: colors.accentText }]}
     >
-      <Text variant="subhead" maxFontSizeMultiplier={1.4} style={s.semibold}>{title}</Text>
+      <Text variant="subhead" color="accentText" maxFontSizeMultiplier={1.4} style={s.semibold}>{title}</Text>
     </Press>
   );
 }
@@ -57,22 +158,34 @@ export function NameAndStreak({ name, streak }: { name: string; streak: number }
   );
 }
 
-/** The store's last failure in plain words, with Try again (reloads everything) and a way to put it away. Nothing when all is well. */
+/**
+ * The store's last failure in plain words and a way to put it away; Try again (reloads everything) only when the words
+ * say a retry can help. VoiceOver hears it on the screen in front. Nothing when all is well.
+ */
 export function ErrorLine({ style }: { style?: StyleProp<ViewStyle> }) {
   const { error, clearError, refresh } = useStore();
   const { colors } = useTheme();
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (error && focused) AccessibilityInfo.announceForAccessibility(error);
+  }, [error]);
   if (!error) return null;
+  // ponytail: read from the words (the store's offline and server lines say "Try again"; "Try another", a limit, don't).
+  // A flag from the store's load paths if a message ever needs Try again without saying it.
+  const retry = /try again/i.test(error);
   return (
     <View style={[s.error, { backgroundColor: colors.surface }, style]}>
       <Text accessibilityRole="alert" style={s.errorText}>{error}</Text>
-      <Chip
-        title="Try again"
-        accessibilityLabel="Try again"
-        onPress={() => {
-          clearError();
-          refresh();
-        }}
-      />
+      {retry && (
+        <Chip
+          title="Try again"
+          accessibilityLabel="Try again"
+          onPress={() => {
+            clearError();
+            refresh();
+          }}
+        />
+      )}
       <Press onPress={clearError} accessibilityLabel="Dismiss" style={s.dismiss}>
         <SymbolView name="xmark" size={14} weight="semibold" tintColor={colors.textMuted} />
       </Press>
@@ -111,8 +224,9 @@ if (__DEV__) {
 }
 
 /**
- * Reels as a wall of posters, newest first: the newest on its own at the top with the glow behind it, the next ones
- * two to a row, older ones three, and the last row is always full. A poster opens its reel.
+ * Reels as a wall of posters, newest first: the newest on its own at the top, the next ones two to a row, older ones
+ * three, and the last row is always full. A poster opens its reel. No glow: it belongs to the welcome, style and making
+ * pages, not lists.
  */
 export function ReelsWall({ reels }: { reels: Reel[] }) {
   const { width } = useWindowDimensions();
@@ -124,8 +238,6 @@ export function ReelsWall({ reels }: { reels: Reel[] }) {
         const w = top ? Math.round(inner * 0.62) : (inner - GAP * (row.length - 1)) / row.length;
         return (
           <View key={i} style={s.wallRow}>
-            {/* Centred behind the top poster, which is about 1.1 x the column tall. */}
-            {top && <Glow size={inner * 1.5} style={{ position: 'absolute', left: -inner * 0.25, top: -inner * 0.2 }} />}
             {row.map((r) => (
               <ReelPoster key={r.id} reel={r} width={w} top={top} />
             ))}
@@ -163,7 +275,8 @@ function ReelPoster({ reel, width, top }: { reel: Reel; width: number; top: bool
 
 /**
  * A text from docs/legal as the app shows it, under a header with Back (onboarding opens it too). Blocks are split by
- * blank lines: "# " is the big words, "## " a heading, "> " the draft note, lines starting "- " a list; the rest are paragraphs.
+ * blank lines: "# " is the big words, "## " a heading, "> " the draft note, lines starting "- " a list (each line its
+ * own bullet, wrapping under its words, not under the dot); the rest are paragraphs. An email address opens Mail.
  */
 export function Legal({ title, text }: { title: string; text: string }) {
   const { colors } = useTheme();
@@ -180,11 +293,35 @@ export function Legal({ title, text }: { title: string; text: string }) {
             <Heading key={i}>{block.slice(3)}</Heading>
           ) : block.startsWith('> ') ? (
             <Text key={i} color="accentText" style={[s.p, s.semibold]}>{block.slice(2)}</Text>
+          ) : block.startsWith('- ') ? (
+            <View key={i} style={s.p}>
+              {block.split('\n').map((line, j) => (
+                <View key={j} style={s.bullet}>
+                  <Text accessibilityElementsHidden>•</Text>
+                  <Text style={s.grow}>{withMail(line.replace(/^- /, ''))}</Text>
+                </View>
+              ))}
+            </View>
           ) : (
-            <Text key={i} style={s.p}>{block.replace(/^- /gm, '•  ')}</Text>
+            <Text key={i} style={s.p}>{withMail(block)}</Text>
           ),
         )}
     </ScrollView>
+  );
+}
+
+const EMAIL = /([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/; // ends on a letter, so a sentence's full stop stays out
+
+/** A paragraph's words with each email address as a link that opens Mail. */
+function withMail(text: string) {
+  return text.split(EMAIL).map((part, i) =>
+    i % 2 ? (
+      <Text key={i} color="accentText" accessibilityRole="link" accessibilityHint="Opens Mail" onPress={() => Linking.openURL(`mailto:${part}`)} style={s.mail}>
+        {part}
+      </Text>
+    ) : (
+      part
+    ),
   );
 }
 
@@ -192,7 +329,15 @@ const s = StyleSheet.create({
   heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space.s, marginTop: space.xl, marginBottom: space.m },
   headingText: { fontSize: 22 },
   semibold: { fontWeight: '600' },
-  chip: { minHeight: 36, minWidth: 44, borderRadius: radius.pill, paddingHorizontal: space.l, alignItems: 'center', justifyContent: 'center' },
+  chip: {
+    minHeight: 36, minWidth: 44, borderRadius: radius.pill, borderWidth: 1.5, paddingHorizontal: space.l, alignItems: 'center', justifyContent: 'center',
+  },
+  status: { paddingHorizontal: space.l, paddingVertical: space.s },
+  search: {
+    flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, marginTop: space.m, marginBottom: space.xs,
+    paddingHorizontal: space.l, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth,
+  },
+  searchInput: { flex: 1, fontSize: type.body.fontSize, paddingVertical: space.s },
   name: { alignItems: 'flex-start', gap: space.s, paddingTop: space.l },
   error: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s, borderRadius: radius.card, paddingLeft: space.l, paddingVertical: space.s },
   errorText: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
@@ -204,4 +349,7 @@ const s = StyleSheet.create({
   legal: { paddingHorizontal: space.side, paddingTop: space.l, paddingBottom: space.xxl },
   legalTitle: { marginBottom: space.s },
   p: { marginTop: space.m },
+  bullet: { flexDirection: 'row', gap: space.s },
+  grow: { flex: 1 },
+  mail: { textDecorationLine: 'underline' },
 });

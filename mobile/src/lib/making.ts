@@ -7,7 +7,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { useStore } from '@/data/store';
 import type { Job } from '@/data/types';
-import { advance, expect, leftOut, note, start, stepOf, STEPS, words, type Pace, type Scene } from './pace';
+import { advance, expect, leftOut, note, slow, start, stepOf, STEPS, words, type Pace, type Scene } from './pace';
 import { REAL_STAGE } from './rules';
 
 const KEY = 'rushes.makeMs';
@@ -19,6 +19,7 @@ type Shared = {
   pace: Pace;
   left: boolean;
   ranAt: number | null; // when this app saw it start running
+  queuedAt: number | null; // when this app first saw it waiting its turn (null when it is not)
   seen: number; // the last sync: a long gap means nothing was up to watch the job change
 };
 let shared: Shared | null = null; // replaced (and listeners told) only when what is shown changes
@@ -60,7 +61,7 @@ function sync(job: Job | null, now = Date.now()) {
       emit();
     }
   } else if (!shared || isNew(shared, job)) {
-    shared = { job, pace: start(job, now, expect(history, job), REAL_STAGE).pace, left: false, ranAt: null, seen: now };
+    shared = { job, pace: start(job, now, expect(history, job), REAL_STAGE).pace, left: false, ranAt: null, queuedAt: job.status === 'queued' ? now : null, seen: now };
     emit();
   } else {
     const was = shared.job.status;
@@ -72,6 +73,7 @@ function sync(job: Job | null, now = Date.now()) {
     const pace = advance(shared.pace, job, now, expect(history, job), REAL_STAGE);
     shared.job = job; // the screens read the job from the store; this is only for the next tick
     shared.ranAt = ranAt;
+    shared.queuedAt = job.status === 'queued' ? (shared.queuedAt ?? now) : null;
     shared.seen = now;
     if (pace !== shared.pace) {
       shared = { ...shared, pace };
@@ -140,13 +142,15 @@ export function useMaking(): Making {
   // Until the effect has caught up with a make that just started, show where that make begins, not the last one's end.
   const view = !job ? null : snap && !isNew(snap, job) ? snap : { pace: start(job, Date.now(), expect(history, job), REAL_STAGE).pace, left: false };
   const scene = view?.pace.scene ?? 'sending';
+  // The poll changes the job every 2 s, so this is worked out again often enough to turn on time.
+  const late = !!job && !!snap && view === snap && slow(job, snap.queuedAt, snap.pace.runAt, Date.now());
   return {
     active: !!view && !view.left,
     scene,
     step: stepOf(scene),
     of: STEPS.length,
     words: words(scene, job),
-    note: note(scene, job),
+    note: note(scene, job, late),
     leftOut: leftOut(job),
     fresh,
     ready: scene === 'ready',

@@ -6,26 +6,39 @@ import * as Sharing from 'expo-sharing';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import type { VideoPlayer } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, DeviceEventEmitter, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, DeviceEventEmitter, Linking, StyleSheet, View, type StyleProp, type ViewStyle,
+} from 'react-native';
 import { GestureDetector, useTapGesture } from 'react-native-gesture-handler';
-import Animated, { interpolate, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, interpolate, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { Shade, StyleTag } from '@/components/film';
+import { GlassButton } from '@/components/Glass';
 import { reportOrBlock } from '@/components/home/moderation';
-import { PostButton, PostStamp, usePost } from '@/components/home/Post';
+import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
 import { ReelVideo } from '@/components/ReelVideo';
 import { Avatar, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
-import { tap } from '@/lib/feedback';
+import { select, success, tap } from '@/lib/feedback';
+import { REEL_FILE, saveReel } from '@/lib/roll';
 // Pages are exactly one window tall and never scroll, so their text stops growing at FIXED_MAX_SCALE.
 import { FIXED_MAX_SCALE, OnVideo, radius, space, videoChrome } from '@/theme';
+import { isTestFlight } from '../../../modules/photos';
 
 export type Insets = { top: number; bottom: number };
 
 /** The line under "not here." wherever a reel is missing. */
 export const REEL_GONE = "this reel isn't here. it was taken down, or you reported it or blocked who made it.";
+/** Said on a reel whose video didn't load, as a pill to tap. */
+export const NOT_LOADED = "this reel didn't load. tap to try again.";
+
+/**
+ * Beta-tester tools (the "how was it?" card, notes pinned to moments, the beta feedback line) show only in dev builds
+ * and TestFlight builds. The App Store gets the same binary as TestFlight, so this is asked of the phone, not the build.
+ */
+export const TESTER = __DEV__ || isTestFlight();
 
 /** "today", "yesterday", or "Nov 28": the day a reel is of (YYYY-MM-DD). */
 export function dayLabel(day: string) {
@@ -51,21 +64,125 @@ async function firstAsk(reelId: string) {
   }
 }
 
-let sharing = false; // one share sheet at a time, however fast the button is pressed again
-/** Downloads the reel (the share sheet needs a file on the phone), then opens the share sheet, which has Save Video. */
-export async function shareReel(reel: Reel) {
-  if (sharing) return;
-  if (!reel.videoUrl) return Alert.alert('This reel is still loading', 'Try again in a moment.');
-  sharing = true;
-  try {
-    // Overwritten each time: a remake keeps the reel's id and changes the video.
-    const file = await File.downloadFileAsync(reel.videoUrl, new File(Paths.cache, `rushes-${reel.day}-${reel.id.slice(0, 8)}.mp4`), { idempotent: true });
-    await Sharing.shareAsync(file.uri, { mimeType: 'video/mp4', UTI: 'public.mpeg-4' });
-  } catch {
-    Alert.alert("Couldn't save or share this reel", 'Check your connection and try again.');
-  } finally {
-    sharing = false;
-  }
+const SAVED_MS = 2500; // how long "saved to Photos." stays
+
+/**
+ * Your own reel's actions, the same on Home and on the reel screen: `share` (the share sheet), and `open`, the one "…"
+ * sheet: Post or Unpost, Save to Photos and, for testers, Add a note. New entries (Delete, Edit caption) go in here.
+ * `busy`: which of the two is downloading the reel; `saved`: show "saved to Photos." (<Pill>).
+ */
+export function useOwnReel(reel: Reel, post: () => void, note?: () => void) {
+  const { roll, unpostReel } = useStore();
+  const [busy, setBusy] = useState<'share' | 'save' | null>(null);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(false), SAVED_MS);
+    return () => clearTimeout(t);
+  }, [saved]);
+
+  // The share sheet and Photos both need the video as a file on the phone: it is downloaded, then handed on. One at a time.
+  const withFile = async (what: 'share' | 'save', then: (file: File) => Promise<unknown>) => {
+    if (busy) return false;
+    if (!reel.videoUrl) {
+      Alert.alert('This reel is still loading', 'Try again in a moment.');
+      return false;
+    }
+    setBusy(what);
+    try {
+      // Named for its day, which the share sheet shows. Overwritten each time: a remake keeps the reel and changes the video.
+      const file = await File.downloadFileAsync(reel.videoUrl, new File(Paths.cache, `${REEL_FILE}${reel.day}.mp4`), { idempotent: true });
+      await then(file);
+      return true;
+    } catch {
+      Alert.alert(what === 'share' ? "Couldn't share this reel" : "Couldn't save this reel", 'Check your connection and try again.');
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const share = () =>
+    withFile('share', async (file) => {
+      await Sharing.shareAsync(file.uri, { mimeType: 'video/mp4', UTI: 'public.mpeg-4' });
+      if (file.exists) file.delete(); // the sheet is done with it
+    });
+
+  // Saved reels stay out of the roll (lib/roll saveReel), so tomorrow's reel isn't made of this one.
+  const save = async () => {
+    const access = roll.access === 'undetermined' ? await roll.askAccess() : roll.access;
+    if (access === 'none') {
+      return Alert.alert("RUSHES can't save to Photos", 'Turn on Photos access in Settings, then try again.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Open Settings', onPress: () => Linking.openSettings(), isPreferred: true },
+      ]);
+    }
+    if (!(await withFile('save', (file) => saveReel(file.uri)))) return;
+    success();
+    setSaved(true);
+    AccessibilityInfo.announceForAccessibility('Saved to Photos.');
+  };
+
+  const unpost = () => {
+    select();
+    unpostReel(reel.id); // shows at once; the store puts it back and says why if the server refuses
+    AccessibilityInfo.announceForAccessibility('Unposted. Only you can see it.');
+  };
+
+  const open = () => {
+    const items: [string, () => unknown][] = [
+      reel.postedAt === null ? ['Post', post] : ['Unpost', unpost],
+      ['Save to Photos', save],
+      ...(TESTER && note ? [['Add a note', note] as [string, () => unknown]] : []),
+    ];
+    ActionSheetIOS.showActionSheetWithOptions(
+      { options: [...items.map(([title]) => title), 'Cancel'], cancelButtonIndex: items.length },
+      (i) => items[i]?.[1](),
+    );
+  };
+
+  return { busy, saved, share, open };
+}
+
+/**
+ * Your own reel's notes (testers): `video` is the player to hand to its ReelVideo; `note` pins a note to the second the
+ * reel is at and waits there while it is written; a note tapped in the sheet plays the reel from its second.
+ */
+export function useNote(reel: Reel, mine: boolean) {
+  const video = useRef<VideoPlayer>(null);
+  useEffect(() => {
+    if (!mine) return;
+    const sub = DeviceEventEmitter.addListener(SEEK, (e: { reelId: string; at: number }) => {
+      if (e.reelId === reel.id && video.current) video.current.currentTime = e.at;
+    });
+    return () => sub.remove();
+  }, [mine, reel.id]);
+  const note = () => {
+    const p = video.current;
+    const at = p ? Math.round(p.currentTime * 10) / 10 : 0;
+    p?.pause();
+    router.push(`/notes/${reel.id}?at=${at}`);
+  };
+  return { video, note };
+}
+
+/**
+ * A reel whose video didn't load (its link ran out, no connection, a load that failed): it asks for a new link once by
+ * itself, then `failed` says to show <Pill text={NOT_LOADED} onPress={retry} />. Hand `onError` to its ReelVideo.
+ */
+export function useLoad(reel: Reel) {
+  const { loaded, error, reloadReel } = useStore();
+  const [bad, setBad] = useState<string | null>(null); // the link that failed
+  const asked = useRef(false);
+  const onError = () => {
+    setBad(reel.videoUrl);
+    if (asked.current) return;
+    asked.current = true;
+    reloadReel(reel.id);
+  };
+  // No link yet and the store says something failed: the links didn't come.
+  const failed = reel.videoUrl ? bad === reel.videoUrl : loaded && !!error;
+  return { onError, failed, retry: () => reloadReel(reel.id) };
 }
 
 /** The store's last failure in plain words, on a dark pill that reads over anything. A tap puts it away. */
@@ -83,6 +200,26 @@ export function Problem({ style }: { style?: StyleProp<ViewStyle> }) {
   );
 }
 
+/** One line on a dark pill in the middle of a reel: "saved to Photos.", or with `onPress` one to tap. Over the page's tap layer. */
+export function Pill({ text, onPress }: { text: string; onPress?: () => void }) {
+  const words = <Text variant="subhead" style={s.problemText} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{text}</Text>;
+  return onPress ? (
+    <Press onPress={onPress} accessibilityLabel={text} style={s.pill}>{words}</Press>
+  ) : (
+    <Animated.View entering={FadeIn} exiting={FadeOut} pointerEvents="none" style={s.pill}>{words}</Animated.View>
+  );
+}
+
+/** The music licence asks for the credit wherever the reel plays. Two lines at most: a long one wraps clear of the rail. */
+export function MusicCredit({ credit }: { credit: string }) {
+  return (
+    <View accessible accessibilityLabel={`Music: ${credit}`} style={s.credit}>
+      <SymbolView name="music.note" size={12} tintColor={META} style={s.note} />
+      <Text variant="caption" style={[s.meta, s.shrink]} numberOfLines={2} maxFontSizeMultiplier={1.3}>{credit}</Text>
+    </View>
+  );
+}
+
 type Props = {
   reel: Reel;
   height: number;
@@ -91,6 +228,7 @@ type Props = {
   active: boolean; // the visible page
   muted: boolean;
   onToggleMute: () => void;
+  onGone?: () => void; // after you report the reel or block who made it (the reel screen goes back)
 };
 
 const DOUBLE_MS = 300;
@@ -99,7 +237,7 @@ const BURST_MS = 450;
 const BURST = 96;
 
 /** One posted reel, full bleed: tap for sound, double-tap to like, the first comment, actions on the right. */
-export function ReelPage({ reel, height, insets, near, active, muted, onToggleMute }: Props) {
+export function ReelPage({ reel, height, insets, near, active, muted, onToggleMute, onGone }: Props) {
   const { me, user, genre, toggleLike, block, report } = useStore();
   const reduced = useReducedMotion();
   const author = user(reel.userId);
@@ -107,10 +245,12 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
   const mine = reel.userId === me.id;
   const first = reel.comments.at(0);
   const commenter = first ? (user(first.userId)?.username ?? 'someone') : '';
-  const video = useRef<VideoPlayer>(null);
   // Your own reel not posted yet (any kind): Post, the most obvious thing on it. Stays (posted) for the rest of the visit.
   const p = usePost(reel);
   const posting = mine && p.offer;
+  const { video, note } = useNote(reel, mine);
+  const own = useOwnReel(reel, p.post, note);
+  const load = useLoad(reel);
   const [ended, setEnded] = useState(false);
   const lastTap = useSharedValue(0);
   const heart = useSharedValue(1); // how far the burst has run; 1 is over
@@ -148,35 +288,38 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
   }));
 
   const openComments = () => router.push(`/comments/${reel.id}`);
-  // Your own reel, watched to the end for the first time: "how was it?" comes up once.
+  // Your own reel, watched to the end: "how was it?" comes up once, for testers, and never over Post: once the reel is
+  // posted, the next full watch asks.
   const watched = () => {
     setEnded(true);
-    firstAsk(reel.id).then((first) => first && router.push(`/notes/${reel.id}?ask=1`));
+    if (TESTER && p.posted) firstAsk(reel.id).then((first) => first && router.push(`/notes/${reel.id}?ask=1`));
   };
-  // A note is pinned to the second the flag was tapped; the reel waits there while it is written.
-  const note = () => {
-    const p = video.current;
-    const at = p ? Math.round(p.currentTime * 10) / 10 : 0;
-    p?.pause();
-    router.push(`/notes/${reel.id}?at=${at}`);
-  };
-  useEffect(() => {
-    if (!mine) return;
-    const sub = DeviceEventEmitter.addListener(SEEK, (e: { reelId: string; at: number }) => {
-      if (e.reelId === reel.id && video.current) video.current.currentTime = e.at;
-    });
-    return () => sub.remove();
-  }, [mine, reel.id]);
   const more = () =>
-    reportOrBlock('reel', name, () => block(reel.userId), (reason) => report({ userId: reel.userId, reelId: reel.id, reason }));
+    reportOrBlock(
+      'reel',
+      name,
+      () => {
+        block(reel.userId);
+        onGone?.();
+      },
+      (reason) => {
+        report({ userId: reel.userId, reelId: reel.id, reason });
+        onGone?.();
+      },
+    );
 
   return (
     <OnVideo>
       <View style={[s.page, { height }]}>
         {/* The poster is always under the player, so a page is never blank while the video loads. */}
         {!!reel.posterUrl && <Image source={reel.posterUrl} style={StyleSheet.absoluteFill} contentFit="cover" />}
-        {near && !!reel.videoUrl && <ReelVideo ref={video} source={reel.videoUrl} poster={reel.posterUrl} active={active} muted={muted} onEnd={mine ? watched : undefined} />}
-        {!reel.videoUrl && <Text variant="subhead" style={s.loading}>loading this reel.</Text>}
+        {near && !!reel.videoUrl && (
+          <ReelVideo
+            ref={video} source={reel.videoUrl} poster={reel.posterUrl} active={active} muted={muted} failed={null}
+            onError={load.onError} onEnd={mine ? watched : undefined}
+          />
+        )}
+        {!reel.videoUrl && !load.failed && <Text variant="subhead" style={s.loading}>loading this reel.</Text>}
         {/* The status bar, the pill and a back button read on bright footage. */}
         <Shade from="top" height={insets.top + 96} />
         <Shade height="45%" />
@@ -190,14 +333,17 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
             onAccessibilityTap={onToggleMute}
           />
         </GestureDetector>
+        {load.failed && <Pill text={NOT_LOADED} onPress={load.retry} />}
+        {own.saved && <Pill text="saved to Photos." />}
         <Animated.View pointerEvents="none" style={[s.burst, burst]}>
           <SymbolView name="heart.fill" size={BURST} tintColor={videoChrome.red} />
         </Animated.View>
         {posting && <PostStamp p={p} style={s.stampAt} />}
-        {/* Sound sits up top, level with the pill: the reels' burned-in captions fill the middle band of the frame
-            (about 42-54% of its height), so the column below stays short enough to start under it. */}
+        {/* Sound sits up top, level with the pill (and the back button, on glass like it): the reels' burned-in
+            captions fill the middle band of the frame (about 42-54% of its height), so the column below stays short
+            enough to start under it. */}
         <View style={[s.sound, { top: insets.top + space.xs }]}>
-          <Action icon={muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'} label={muted ? 'Turn sound on' : 'Turn sound off'} onPress={onToggleMute} />
+          <GlassButton icon={muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'} label={muted ? 'Turn sound on' : 'Turn sound off'} onPress={onToggleMute} />
         </View>
         <View pointerEvents="box-none" style={[s.chrome, { paddingBottom: insets.bottom + space.l }]}>
           <View pointerEvents="box-none" style={s.grow}>
@@ -226,26 +372,32 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
                 </View>
               </View>
             </Press>
-            {/* The music licence asks for the credit wherever the reel plays. */}
-            {!!reel.musicCredit && (
-              <Text variant="caption" style={s.meta} numberOfLines={1} maxFontSizeMultiplier={1.3} accessibilityLabel={`Music: ${reel.musicCredit}`}>
-                ♪ {reel.musicCredit}
-              </Text>
+            {!!reel.musicCredit && <MusicCredit credit={reel.musicCredit} />}
+            {posting && (
+              <PostButton p={p} ended={ended} style={s.post}>
+                {p.alone && <AddFriends />}
+              </PostButton>
             )}
-            {posting && <PostButton p={p} ended={ended} style={s.post} />}
           </View>
           <View style={s.actions}>
             <Action
               icon={reel.likedByMe ? 'heart.fill' : 'heart'}
               tint={reel.likedByMe ? videoChrome.red : undefined}
               count={reel.likes}
-              label={`Like, ${reel.likes} likes`}
+              label={`Like, ${reel.likes} ${reel.likes === 1 ? 'like' : 'likes'}`}
               selected={reel.likedByMe}
               onPress={() => toggleLike(reel.id)}
             />
             <Action icon="bubble.right.fill" count={reel.comments.length} label={`Comments, ${reel.comments.length}`} onPress={openComments} />
-            <Action icon="arrowshape.turn.up.right.fill" label="Save or share" onPress={() => shareReel(reel)} />
-            {mine ? <Action icon="flag" label="Notes, add one at this moment" onPress={note} /> : <Action icon="ellipsis" label="Report or block" onPress={more} />}
+            {/* Saving and sharing the video file are for your own reels only: a friend's stays theirs. */}
+            {mine ? (
+              <>
+                <Action icon="square.and.arrow.up" label="Share" busy={own.busy === 'share'} onPress={own.share} />
+                <Action icon="ellipsis" label="More for your reel" busy={own.busy === 'save'} onPress={own.open} />
+              </>
+            ) : (
+              <Action icon="ellipsis" label="Report or block" onPress={more} />
+            )}
           </View>
         </View>
       </View>
@@ -253,13 +405,25 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
   );
 }
 
-type ActionProps = { icon: SFSymbol; label: string; onPress: () => void; count?: number; tint?: string; selected?: boolean };
+type ActionProps = { icon: SFSymbol; label: string; onPress: () => void; count?: number; tint?: string; selected?: boolean; busy?: boolean };
 
-/** One step of the rail. It shrinks under the finger at once (Press), and a changed icon is swapped by the symbol itself. */
-export function Action({ icon, label, onPress, count, tint = videoChrome.text, selected }: ActionProps) {
+/**
+ * One step of the rail. It shrinks under the finger at once (Press), and a changed icon is swapped by the symbol itself.
+ * `busy`: a spinner in the icon's place while what it started is still running (a download).
+ */
+export function Action({ icon, label, onPress, count, tint = videoChrome.text, selected, busy }: ActionProps) {
   return (
-    <Press onPress={onPress} accessibilityLabel={label} accessibilityState={selected === undefined ? undefined : { selected }} style={s.action}>
-      <Image source={`sf:${icon}`} tintColor={tint} transition={SWAP} style={s.icon} />
+    <Press
+      onPress={onPress}
+      accessibilityLabel={label}
+      accessibilityState={selected === undefined && !busy ? undefined : { selected, busy }}
+      style={s.action}
+    >
+      {busy ? (
+        <ActivityIndicator color={videoChrome.text} style={s.spin} />
+      ) : (
+        <Image source={`sf:${icon}`} tintColor={tint} transition={SWAP} style={s.icon} />
+      )}
       {count !== undefined && (
         // Capped lower than the other lines: at 1.5x a count fills its 64 pt step and reads as the next icon's.
         // The number is in the button's label too.
@@ -272,28 +436,34 @@ export function Action({ icon, label, onPress, count, tint = videoChrome.text, s
 }
 
 const SWAP = { effect: 'sf:replace', duration: 140 } as const;
+// On video a second line is cream at 80%, never the muted grey, which goes grey on grey over footage.
+const META = `${videoChrome.text}CC`;
 
 const s = StyleSheet.create({
   page: { backgroundColor: videoChrome.bg, overflow: 'hidden' },
   chrome: { ...StyleSheet.absoluteFill, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: space.side, paddingRight: space.s, gap: space.m },
   grow: { flex: 1 },
-  loading: { position: 'absolute', top: '48%', left: 0, right: 0, textAlign: 'center', color: `${videoChrome.text}CC` },
+  shrink: { flexShrink: 1 },
+  loading: { position: 'absolute', top: '48%', left: 0, right: 0, textAlign: 'center', color: META },
   quote: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
   quoteText: { fontWeight: '600' },
-  commenter: { fontWeight: '400', color: `${videoChrome.text}CC` },
+  commenter: { fontWeight: '400', color: META },
   byline: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: space.m, minHeight: 44, paddingBottom: space.xs },
   who: { flexShrink: 1, gap: 2 },
   name: { fontWeight: '600' },
   tagRow: { flexDirection: 'row', alignItems: 'center', gap: space.s },
-  // On video the second line is cream at 80%, never the muted grey, which goes grey on grey over footage.
-  meta: { color: `${videoChrome.text}CC` },
+  meta: { color: META },
+  credit: { flexDirection: 'row', alignItems: 'flex-start', gap: space.xs },
+  note: { marginTop: 3 }, // level with the caption's first line
   // The empty foot of the last step hangs into the bottom margin, so the last icon lines up with the avatar.
   actions: { alignItems: 'center', marginBottom: -space.l },
+  // Its middle over the rail's.
   sound: { position: 'absolute', right: space.s },
   // No shadow: the bottom shade already sits behind this column, and a shadow on a clear view is slow to draw.
   // Every action is one 64 pt step with its icon at the same height, count or not, so the icons sit evenly spaced.
   action: { width: 52, height: 64, alignItems: 'center', paddingTop: space.s },
   icon: { width: 30, height: 30, fontSize: 28 },
+  spin: { width: 30, height: 30 },
   count: { fontWeight: '600', marginTop: 2 },
   burst: { position: 'absolute', left: 0, top: 0, width: BURST, height: BURST },
   post: { marginTop: space.s },
@@ -304,4 +474,8 @@ const s = StyleSheet.create({
     borderRadius: radius.card, backgroundColor: `${videoChrome.bg}E6`,
   },
   problemText: { flexShrink: 1, color: videoChrome.text },
+  pill: {
+    position: 'absolute', top: '46%', alignSelf: 'center', minHeight: 44, justifyContent: 'center', marginHorizontal: space.side,
+    paddingHorizontal: space.l, paddingVertical: space.s, borderRadius: radius.pill, backgroundColor: `${videoChrome.bg}E6`,
+  },
 });

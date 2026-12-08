@@ -11,9 +11,10 @@ import { Caps, Grain } from '@/components/film';
 import { CutIt } from '@/components/game/CutIt';
 import { KeepRolling } from '@/components/game/KeepRolling';
 import { BigWords, Button, Press, Text } from '@/components/ui';
-import { success } from '@/lib/feedback';
+import { useStore } from '@/data/store';
+import { fail, success } from '@/lib/feedback';
 import { useMaking, watchReel, type Making } from '@/lib/making';
-import { FIXED_MAX_SCALE, motion, OnVideo, space, useTheme } from '@/theme';
+import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
 type Game = 'cut' | 'roll';
 const ROW = 44; // the step row, and the score row the games draw along the bottom
@@ -42,6 +43,7 @@ function Play({ game }: { game: Game }) {
   const focused = useIsFocused();
   const awake = useAwake();
   const m = useMaking();
+  const { job, error, clearError } = useStore();
   const ended = m.active && (m.ready || m.failed);
   // The panel rises when the make ends while the game is open. One that had already ended (a game opened from the
   // dev row after a make nobody left) only shows in the step row, whose tap brings the panel.
@@ -53,9 +55,14 @@ function Play({ game }: { game: Game }) {
     was.current = ended;
     if (!turned) return;
     setPanel(true);
-    if (m.ready) success(); // not for a failed make
+    if (m.ready) success();
+    else fail();
     AccessibilityInfo.announceForAccessibility(m.words);
   }, [ended]);
+  // The failure is said on the panel, so the store's one banner does not say it again on Home or the camera.
+  useEffect(() => {
+    if (panel && m.failed && error && error === job?.error) clearError();
+  }, [panel, m.failed, error]);
 
   const rowTop = insets.top + space.xs;
   const below = Math.max(insets.bottom, space.xl);
@@ -66,6 +73,15 @@ function Play({ game }: { game: Game }) {
   const watch = () => {
     m.leave();
     watchReel(m.reelId);
+  };
+  // Over Home and the making screen: both go, and Try again opens the style pick from Home, as the making screen's does.
+  const home = () => {
+    m.leave();
+    router.dismissTo('/');
+  };
+  const again = () => {
+    home();
+    router.push({ pathname: '/style', params: { kind: job?.kind === 'remake' ? 'remake' : 'daily' } });
   };
 
   return (
@@ -83,12 +99,21 @@ function Play({ game }: { game: Game }) {
       </Animated.View>
       <View pointerEvents="box-none" style={[s.row, { top: rowTop }]}>
         <Press onPress={() => router.back()} accessibilityLabel="Leave the game" style={[s.close, { backgroundColor: `${colors.text}14` }]}>
-          <SymbolView name="xmark" size={17} weight="semibold" tintColor={colors.text} />
+          <SymbolView name="xmark" size={18} weight="semibold" tintColor={colors.text} />
         </Press>
         {m.active && <Step m={m} ended={ended} onShow={ended && !panel ? () => setPanel(true) : undefined} />}
       </View>
       {panel && (
-        <Panel failed={m.failed} words={m.words} below={below} onWatch={watch} onKeep={() => setPanel(false)} />
+        <Panel
+          failed={m.failed}
+          retry={!job?.noRetry}
+          words={m.words}
+          below={below}
+          onWatch={watch}
+          onKeep={() => setPanel(false)}
+          onAgain={again}
+          onHome={home}
+        />
       )}
       <Grain />
     </View>
@@ -155,6 +180,12 @@ function Step({ m, ended, onShow }: { m: Making; ended: boolean; onShow?: () => 
       {!ended && (
         <Caps size={15} color="textMuted" accessibilityLabel={`step ${m.step} of ${m.of}`}>{`${m.step} of ${m.of}`}</Caps>
       )}
+      {/* After Keep playing: the row is the way back to Watch it, and says so. */}
+      {ended && onShow && m.ready && (
+        <View style={[s.watch, { borderColor: colors.line }]}>
+          <Caps size={15}>watch</Caps>
+        </View>
+      )}
     </>
   );
   if (onShow) {
@@ -179,10 +210,13 @@ function sink(v: ExitAnimationsValues) {
   return { initialValues: { transform: [{ translateY: 0 }] }, animations: { transform: [{ translateY: withTiming(v.currentHeight * 1.05, RISE) }] } };
 }
 
-type PanelProps = { failed: boolean; words: string; below: number; onWatch: () => void; onKeep: () => void };
+type PanelProps = {
+  failed: boolean; retry: boolean; words: string; below: number;
+  onWatch: () => void; onKeep: () => void; onAgain: () => void; onHome: () => void;
+};
 
-/** Your reel is ready (Watch it, Keep playing), or the reason it could not be made (Back). */
-function Panel({ failed, words, below, onWatch, onKeep }: PanelProps) {
+/** Your reel is ready (Watch it, Keep playing), or the reason it could not be made (Try again, unless it can't help today; Back to Home). */
+function Panel({ failed, retry, words, below, onWatch, onKeep, onAgain, onHome }: PanelProps) {
   const { colors } = useTheme();
   // It takes taps once it has risen, so a tap meant for the game never lands on Watch it.
   const [armed, setArmed] = useState(false);
@@ -201,7 +235,14 @@ function Panel({ failed, words, below, onWatch, onKeep }: PanelProps) {
       {failed ? (
         <>
           <Text variant="title" style={s.reason} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{words}</Text>
-          <Button title="Back" onPress={() => router.back()} />
+          {retry ? (
+            <>
+              <Button title="Try again" onPress={onAgain} accessibilityHint="Pick a style and make it again" />
+              <Button variant="quiet" title="Back to Home" onPress={onHome} />
+            </>
+          ) : (
+            <Button title="Back to Home" onPress={onHome} />
+          )}
         </>
       ) : (
         <>
@@ -220,14 +261,16 @@ function Panel({ failed, words, below, onWatch, onKeep }: PanelProps) {
 const s = StyleSheet.create({
   screen: { flex: 1 },
   row: { position: 'absolute', left: space.side, right: space.side, height: ROW, flexDirection: 'row', alignItems: 'center', gap: space.m },
-  close: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  step: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  close: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  step: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.s },
   breath: { width: 9, height: 9, borderRadius: 4.5 },
   words: { flex: 1, minWidth: 0 },
+  watch: { paddingHorizontal: space.m, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1 },
   panel: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 30, paddingHorizontal: space.side, gap: 6,
+    position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: space.xxl, paddingHorizontal: space.side, gap: space.xs,
+    // ponytail: 28 is the one sheet corner in the app; a theme token if a second sheet ever needs it
     borderTopLeftRadius: 28, borderTopRightRadius: 28, borderTopWidth: StyleSheet.hairlineWidth,
-    shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 24, shadowOffset: { width: 0, height: -24 },
+    shadowColor: videoChrome.bg, shadowOpacity: 0.4, shadowRadius: 24, shadowOffset: { width: 0, height: -24 },
   },
   title: { marginBottom: space.xl },
   reason: { marginBottom: space.xl },

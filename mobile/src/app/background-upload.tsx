@@ -4,12 +4,12 @@
 // /media/inbox-slots); the ledger shows when each item was taken, when the extension handed it to PhotoKit, and when R2
 // got it (R2's own clock). Nothing here is bound to the inbox or used by a make: the worker deletes those uploads
 // once their slot runs out, 7 days after it was made.
-import { Stack } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, AppState, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { Button, Text } from '@/components/ui';
-import { useStore } from '@/data/store';
+import { DEV_TOOLS, useStore } from '@/data/store';
 import { call } from '@/lib/supabase';
 import { space, useTheme } from '@/theme';
 import Photos from '../../modules/photos';
@@ -29,7 +29,12 @@ const at = (s?: number) =>
   s ? new Date(s * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '–';
 const after = (from: number, to?: number) => (to ? ` (+${Math.round((to - from) / 60)} min)` : '');
 
+// A link (rushes://background-upload) reaches it in any build: outside dev tools it goes Home.
 export default function BackgroundUpload() {
+  return DEV_TOOLS ? <Spike /> : <Redirect href="/" />;
+}
+
+function Spike() {
   const { colors } = useTheme();
   const { me, setMe } = useStore();
   const [status, setStatus] = useState(() => Photos.syncStatus?.() ?? null);

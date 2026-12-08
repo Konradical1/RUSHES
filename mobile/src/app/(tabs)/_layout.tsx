@@ -3,25 +3,37 @@ import { NativeTabs } from 'expo-router/native-tabs';
 import { useEffect } from 'react';
 import { DynamicColorIOS, Platform } from 'react-native';
 
+import { useStore } from '@/data/store';
 import { dark, light, statusBar } from '@/theme';
 
 // The real system tab bar (Liquid Glass on iOS 26+). The selected tint is ink or cream, picked by the
 // glass itself (it turns dark over video), so orange stays for the dot, the main button and the countdown.
 // Screens handle their own safe areas, so automatic scroll-view insets are off on every tab.
 const tint = Platform.OS === 'ios' ? DynamicColorIOS({ light: light.text, dark: dark.text }) : light.text;
+const muted = Platform.OS === 'ios' ? DynamicColorIOS({ light: light.textMuted, dark: dark.textMuted }) : light.textMuted;
 
 export default function TabsLayout() {
   // The status bar is an option of the root stack's (tabs) screen. Home sets it itself (light only over
   // video); the camera is always dark, so light text; Friends follows the system.
   const navigation = useNavigation();
   const path = usePathname();
+  const { requests } = useStore();
+  // The camera is dark whatever the system scheme, so over it the bar takes the dark set's colours (by day it would be
+  // ink on dark glass). Set both ways, never left unset, so leaving the camera puts them back.
+  const onCamera = path === '/camera';
+  const selected = onCamera ? dark.text : tint;
+  const idle = onCamera ? dark.textMuted : muted;
   useEffect(() => {
     if (path === '/camera') navigation.setOptions(statusBar('light'));
     else if (path.startsWith('/friends')) navigation.setOptions(statusBar('auto'));
   }, [navigation, path]);
 
   return (
-    <NativeTabs tintColor={tint}>
+    <NativeTabs
+      tintColor={selected}
+      iconColor={{ default: idle, selected }}
+      labelStyle={{ default: { color: idle }, selected: { color: selected } }}
+    >
       <NativeTabs.Trigger name="index" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="house.fill" md="home" />
@@ -33,6 +45,8 @@ export default function TabsLayout() {
       <NativeTabs.Trigger name="friends" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Label>Friends</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="person.2.fill" md="group" />
+        {/* Friend requests waiting for an answer. */}
+        <NativeTabs.Trigger.Badge hidden={!requests.length}>{String(requests.length)}</NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
     </NativeTabs>
   );

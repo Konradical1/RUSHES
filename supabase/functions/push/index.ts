@@ -3,6 +3,9 @@
 //                              too_soon, too_many). Answers {sent} with how many phones it reached.
 //   POST /push/job {job}       the service role only (the Dell worker, once a job has ended): "your reel is ready" with the
 //                              reel's id, which the app opens on a tap; or, failed for good, that it could not be made.
+//   POST /push/report {record} the service role only (a Database Webhook on public.reports INSERT, set up in the
+//                              dashboard): "new report." with what was reported and why, to the moderator, the user id
+//                              in the MODERATOR_ID secret. Without that secret it sends nothing.
 // Without the APNS_KEY_ID and APNS_P8 secrets (an APNs auth key from the Apple developer site) it sends nothing.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { importPKCS8, SignJWT } from 'npm:jose@6.2.17';
@@ -69,6 +72,14 @@ Deno.serve(async (req) => {
         return json({ sent: await send(admin, job.user_id, "your reel couldn't be made.", 'open RUSHES to try again.', { type: 'failed' }) });
       }
       return json({ sent: 0 }); // queued again for its second try: nothing to say yet
+    }
+
+    if (route === 'report') {
+      if (token !== SERVICE_KEY) return json({ error: 'not_allowed' }, 403);
+      const r = body.record ?? {};
+      if (!env('MODERATOR_ID')) return json({ sent: 0 });
+      const what = r.comment_id ? 'a comment' : r.reel_id ? 'a reel' : 'an account';
+      return json({ sent: await send(admin, env('MODERATOR_ID'), 'new report.', `${what}: ${r.reason ?? 'no reason given'}`, { type: 'report' }) });
     }
 
     if (route === 'nudge') {

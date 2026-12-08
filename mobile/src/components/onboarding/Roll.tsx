@@ -1,9 +1,10 @@
 // The camera-roll pictures of onboarding: Roll (page 7, and page 5 with photos off), Wall (page 5), Picks (page 7: the
 // first reel's picks to review) and Making (page 7 while the first reel is made). Photos are read here, shown here and
 // kept nowhere.
+import { LinearGradient } from 'expo-linear-gradient';
 import { AssetField, Query } from 'expo-media-library';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import Animated, {
   Easing, FadeIn, FadeOut, LinearTransition, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
@@ -11,8 +12,9 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { Caps, Poster, Shade } from '@/components/film';
+import { Press } from '@/components/ui';
 import type { RollItem } from '@/data/types';
-import { shutter, tap } from '@/lib/feedback';
+import { shutter } from '@/lib/feedback';
 import { motion, radius, space, useTheme, videoChrome } from '@/theme';
 import { CLIPS, landing } from './Pictures';
 
@@ -22,6 +24,14 @@ const REDACTED = [0.82, 0.6, 0.7]; // the bars across the poster while photos ar
 const OBJECT = motion.object;
 
 type Box = { w: number; h: number };
+
+// The shutter goes off once per launch: pages are re-keyed as their state changes, and each would fire it again.
+let shot = false;
+const shutterOnce = () => {
+  if (shot) return;
+  shot = true;
+  shutter();
+};
 
 /**
  * Up to `limit` of the last seven days' photos and videos, newest first, as ids expo-image shows (`ph://...`). null
@@ -54,7 +64,7 @@ export function Roll({ w, h, photos }: Box & { photos: 'allowed' | 'denied' }) {
   const week = useWeek(photos === 'allowed', 8);
   const ids = week && [...week].reverse(); // oldest at the back, newest lands last, on top
   useEffect(() => {
-    if (week?.length) shutter();
+    if (week?.length) shutterOnce();
   }, [week]);
 
   const posterW = Math.min(w * 0.54, ((h - space.xl * 2) * 9) / 16);
@@ -133,7 +143,7 @@ export function Wall({ w, h, allowed }: Box & { allowed: boolean }) {
   const fade = useSharedValue(1);
 
   useEffect(() => {
-    if (n) shutter();
+    if (n) shutterOnce();
     if (reduced) fade.set(n ? 0 : 1);
     else if (n) {
       grow.set(withTiming(7, BURST));
@@ -187,44 +197,42 @@ export function Picks({ items, onLeaveOut, onAdd, canAdd }: { items: RollItem[];
   const { width } = useWindowDimensions();
   const tw = Math.floor((width - space.side * 2 - PICKS_GAP * (PICKS_COLS - 1)) / PICKS_COLS);
   const tile = { width: tw, aspectRatio: 3 / 4 }; // Poster's own 9:16 would win over a height
+  const clear = `${colors.bg}00`;
   return (
-    <ScrollView contentContainerStyle={s.picks} showsVerticalScrollIndicator={false}>
-      {items.map((item) => (
-        <Animated.View key={item.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
-          <Pressable
-            onPress={() => {
-              tap();
-              onLeaveOut(item.id);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`${item.kind === 'video' ? 'Video' : 'Photo'} from ${new Date(item.at).toLocaleDateString(undefined, { weekday: 'long' })}`}
-            accessibilityHint="Leaves it out of your reel"
-          >
-            <Poster source={item.id} style={tile} />
-            <View style={[s.out, { backgroundColor: 'rgba(20,17,15,0.7)' }]}>
-              <SymbolView name="xmark" size={12} weight="bold" tintColor="#F6EFE4" />
-            </View>
-            {item.kind === 'video' && (
-              <View style={s.video}>
-                <SymbolView name="play.fill" size={11} tintColor="#F6EFE4" />
+    <View style={s.fill}>
+      <ScrollView contentContainerStyle={s.picks} showsVerticalScrollIndicator={false}>
+        {items.map((item) => (
+          <Animated.View key={item.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
+            <Press
+              onPress={() => onLeaveOut(item.id)}
+              accessibilityLabel={`${item.kind === 'video' ? 'Video' : 'Photo'} from ${new Date(item.at).toLocaleDateString(undefined, { weekday: 'long' })}`}
+              accessibilityHint="Leaves it out of your reel"
+            >
+              {/* No shadow: three across, the shadows run together and the scroll edge cuts them. */}
+              <Poster source={item.id} style={[tile, s.flat]} />
+              <View style={s.out}>
+                <SymbolView name="xmark" size={12} weight="bold" tintColor={videoChrome.text} />
               </View>
-            )}
-          </Pressable>
-        </Animated.View>
-      ))}
-      {canAdd && (
-        <Animated.View layout={LinearTransition}>
-          <Pressable
-            onPress={onAdd}
-            accessibilityRole="button"
-            accessibilityLabel="Add photos or videos"
-            style={[tile, s.plus, { borderColor: colors.accent }]}
-          >
-            <SymbolView name="plus" size={26} weight="semibold" tintColor={colors.accent} />
-          </Pressable>
-        </Animated.View>
-      )}
-    </ScrollView>
+              {item.kind === 'video' && (
+                <View style={s.video}>
+                  <SymbolView name="play.fill" size={11} tintColor={videoChrome.text} />
+                </View>
+              )}
+            </Press>
+          </Animated.View>
+        ))}
+        {canAdd && (
+          <Animated.View layout={LinearTransition}>
+            <Press onPress={onAdd} accessibilityLabel="Add photos or videos" style={[tile, s.plus, { borderColor: colors.accent }]}>
+              <SymbolView name="plus" size={26} weight="semibold" tintColor={colors.accent} />
+            </Press>
+          </Animated.View>
+        )}
+      </ScrollView>
+      {/* The grid fades into the page at its edges instead of being cut. */}
+      <LinearGradient colors={[colors.bg, clear]} pointerEvents="none" style={[s.edgeFade, { top: 0 }]} />
+      <LinearGradient colors={[clear, colors.bg]} pointerEvents="none" style={[s.edgeFade, { bottom: 0 }]} />
+    </View>
   );
 }
 
@@ -306,8 +314,13 @@ const s = StyleSheet.create({
   fill: { flex: 1 },
   slot: { position: 'absolute' },
   picks: { flexDirection: 'row', flexWrap: 'wrap', gap: PICKS_GAP, paddingHorizontal: space.side, paddingTop: space.m, paddingBottom: space.xl },
-  out: { position: 'absolute', top: 8, right: 8, width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  video: { position: 'absolute', left: 9, bottom: 8 },
+  flat: { shadowOpacity: 0 },
+  out: {
+    position: 'absolute', top: space.s, right: space.s, width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: `${videoChrome.bg}B3`,
+  },
+  video: { position: 'absolute', left: space.s, bottom: space.s },
+  edgeFade: { position: 'absolute', left: 0, right: 0, height: space.m },
   plus: { borderWidth: 2, borderStyle: 'dashed', borderRadius: radius.poster, alignItems: 'center', justifyContent: 'center' },
   seed: { position: 'absolute', shadowOpacity: 0.5, shadowRadius: 22, shadowOffset: { width: 0, height: 0 } },
   top: { position: 'absolute', left: 0, right: 0, top: space.l, alignItems: 'center' },

@@ -16,14 +16,17 @@ export const dark: Colors = {
 };
 export const light: Colors = {
   bg: '#F6EFE4', surface: '#FFFBF4', text: '#14110F', textMuted: '#6B635A', line: 'rgba(20,17,15,0.12)',
-  // Deep amber, not the dark set's bulb yellow: #FFD23F on cream is about 1.3:1 and the streak disappears.
-  accent: '#FF6A13', onAccent: '#14110F', accentText: '#B8430A', bulb: '#B87A00', red: '#FF3B30',
+  // Deep amber and a darker red, not the dark set's: both pass 4.5:1 on bg (4.8, 4.9) and on surface (5.4, 5.5).
+  accent: '#FF6A13', onAccent: '#14110F', accentText: '#B8430A', bulb: '#8F5F00', red: '#C62828',
 };
 /** Anything drawn over a playing reel, a poster or the viewfinder uses this set, in light mode too. */
 export const videoChrome = dark;
 
 /** The curtain. Only inside glows and gradients behind posters, never a flat fill or text. */
 export const velvet = '#5A0F1C';
+
+/** Hairline edges, the same in both modes: cream round a poster (or a card on the dark), ink round a style's tag. */
+export const edge = { cream: 'rgba(246,239,228,0.32)', ink: 'rgba(20,17,15,0.3)' } as const;
 
 /** One hue per style: its tag, the picker's room tint, the full stop of its name. Used when the genres table has none. */
 export const channel: Record<string, string> = {

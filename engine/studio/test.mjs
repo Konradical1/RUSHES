@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { mkdtemp, mkdir, writeFile, rm, readFile, readdir, stat } from 'node:fs/promises';
 import { matchOutputs, diffKnobs, estimate, sameShape, findRuns } from './server.mjs';
-import { clients, load, summary, keepRoll, rollFor, testersSection } from './testers.mjs';
+import { clients, load, summary, keepRoll, rollFor, testersSection, purgeKept } from './testers.mjs';
 
 // A run's files only: not the run whose id starts the same, not another genre, and the report is never the plan or the timeline.
 const files = ['studio-r1-abc-roast-chain.plan.json', 'studio-r1-abc-roast-chain.json', 'studio-r1-abc-roast-chain.mp4', 'studio-r1-abc-roast-chain.timeline.json',
@@ -132,6 +132,22 @@ const fakeDb = (missing = []) => async (url, init) => {
   assert.deepEqual(await s3.list('keep/u/j/'), ['keep/u/j/01.mov', 'keep/u/j/a&b.jpg']);
   await assert.rejects(s3.get('reels/x.mp4', path.join(os.tmpdir(), 'never.mp4')), { message: 'storage get: 403' });
   assert.equal(summary(null).line, 'no skip log');
+}
+
+{
+  // Stopped sharing: keep false, kept_at null, or the job gone. Only those folders and their items.json go; nothing goes when the jobs
+  // cannot be read; a folder that is not a job's is never touched.
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-purge-')), ids = [U(1), U(2), U(3), U(4)];
+  for (const id of ids) { await mkdir(path.join(dir, id)); await writeFile(path.join(dir, id, '01.jpg'), 'x'); await writeFile(path.join(dir, `${id}.items.json`), '[]'); }
+  await mkdir(path.join(dir, 'not-a-job'));
+  const rows = [{ id: U(1), keep: true, kept_at: '2026-12-07T00:00:00Z' }, { id: U(2), keep: false, kept_at: '2026-12-07T00:00:00Z' }, { id: U(3), keep: true, kept_at: null }];
+  const db = async (table, query) => { assert.equal(table, 'jobs'); assert.ok(ids.every(id => query.includes(id))); return rows; };
+  assert.deepEqual(await purgeKept({ db: async () => { throw new Error('jobs: 503'); }, dir }), []);
+  assert.equal((await readdir(dir)).length, 9);
+  assert.deepEqual((await purgeKept({ db, dir })).sort(), [U(2), U(3), U(4)]);
+  assert.deepEqual((await readdir(dir)).sort(), [U(1), `${U(1)}.items.json`, 'not-a-job']);
+  assert.deepEqual(await purgeKept({ db: assert.fail, dir: path.join(dir, 'missing') }), []);
+  await rm(dir, { recursive: true });
 }
 
 console.log('studio ok');

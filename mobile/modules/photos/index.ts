@@ -11,6 +11,16 @@ export type Described = { ext: string; seconds: number; w: number; h: number; by
  */
 export type Fetched = { uri: string; ext: string; bytes: number; w: number; h: number; seconds: number; ms: number; preset: string | null; cloud?: boolean; fallback?: string | null };
 
+/**
+ * What the phone's judge makes of one item, from a thumbnail on the phone (none for an item only in iCloud, which then
+ * has no aesthetic, utility or faces). `aesthetic`: -1 (least) to 1 (most), Vision's score on iOS 18 and later, a rough
+ * sharpness and exposure stand-in before. `utility`: a receipt, a document (iOS 18 and later). `faces`: big enough to see.
+ */
+export type Score = {
+  id: string; aesthetic: number | null; utility: boolean | null; faces: number | null; favorite: boolean; burst: boolean;
+  screen: boolean; live: boolean; slomo: boolean; seconds: number;
+};
+
 type Photos = {
   /** "1.0.0 (12)": this build's version and build number. */
   app: string;
@@ -26,6 +36,8 @@ type Photos = {
   exportVideo(id: string, presets: string[], maxBytes: number, network: boolean, stallMs: number): Promise<Fetched>;
   /** The photo in its own format, edits rendered in. Same `network`, `stallMs` and codes as exportVideo. */
   fetchPhoto(id: string, network: boolean, stallMs: number): Promise<Fetched>;
+  /** Judges each item (roll ids) for the first reel's pick; the ones no longer in Photos are left out. Absent from an older build. */
+  score?: (ids: string[]) => Promise<Score[]>;
   /** The background upload spike (Profile > dev > Background upload). Null in a build without its extension. */
   syncStatus(): SyncStatus | null;
   /** Turns the extension on or off. Null when done, else why not: none, ios (before 27), access (not Full Access), photos:<n>. */

@@ -9,7 +9,9 @@
 import AVFoundation
 import ExpoModulesCore
 import Photos
+import UIKit
 import UniformTypeIdentifiers
+import Vision
 
 struct Described: Record {
   @Field var ext: String = ""
@@ -30,6 +32,21 @@ struct Fetched: Record {
   @Field var preset: String? = nil
   @Field var cloud: Bool = false // Photos downloaded it from iCloud first (its download progress was reported)
   @Field var fallback: String? = nil // why the module's own encode gave way to a preset (`encode`'s code)
+}
+
+/// What the phone's judge makes of one item (`score`), for the first reel's pick (src/lib/rules.ts pickBest). Read from
+/// a small thumbnail already on the phone: an item with none (only in iCloud) has no aesthetic, utility or faces.
+struct Score: Record {
+  @Field var id: String = ""
+  @Field var aesthetic: Double? = nil // -1 (least) to 1 (most): Vision's overallScore, before iOS 18 `estimate`'s stand-in
+  @Field var utility: Bool? = nil // Vision: a receipt, a document, a whiteboard... (iOS 18 and later)
+  @Field var faces: Int? = nil // faces at least 8% of the picture's height
+  @Field var favorite: Bool = false
+  @Field var burst: Bool = false
+  @Field var screen: Bool = false // a screenshot or a screen recording
+  @Field var live: Bool = false
+  @Field var slomo: Bool = false
+  @Field var seconds: Double = 0
 }
 
 /// The background upload spike's shared state: whether PhotoKit calls the extension, the app's two switches, and each
@@ -173,6 +190,12 @@ public class RushesPhotosModule: Module {
       syncDefaults()?.set(Data(json.utf8), forKey: "sync.slots")
     }
 
+    // Each item judged from a small thumbnail on the phone, never the network: a few at a time off the main thread. The
+    // ones no longer in Photos are left out. Cancelled, what has not started yet is skipped.
+    AsyncFunction("score") { (ids: [String]) async -> [Score] in
+      await score(ids)
+    }
+
     // The photo as Photos shows it (edits rendered in), in its own format (HEIC, JPEG, PNG...).
     AsyncFunction("fetchPhoto") { (id: String, network: Bool, stallMs: Double) async throws -> Fetched in
       let started = Date()
@@ -208,6 +231,123 @@ public class RushesPhotosModule: Module {
       return result
     }
   }
+}
+
+// ---------- the first reel's judge ----------
+
+/// Shared by every `score` call, so a few hundred items never run more than this many at once.
+private let judging: OperationQueue = {
+  let q = OperationQueue()
+  q.name = "rushes.score"
+  q.maxConcurrentOperationCount = 3
+  q.qualityOfService = .utility
+  return q
+}()
+
+private func score(_ ids: [String]) async -> [Score] {
+  let local = ids.map { $0.hasPrefix("ph://") ? String($0.dropFirst("ph://".count)) : $0 }
+  var assets: [String: PHAsset] = [:]
+  PHAsset.fetchAssets(withLocalIdentifiers: local, options: nil).enumerateObjects { a, _, _ in assets[a.localIdentifier] = a }
+  let work = zip(ids, local).compactMap { id, l in assets[l].map { (id, $0) } }
+  let out = Scores(work.count)
+  let ops = work.enumerated().map { n, item in
+    BlockOperation { autoreleasepool { out.set(n, judge(item.0, item.1)) } }
+  }
+  await withTaskCancellationHandler {
+    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+      // Runs once every item is judged or, cancelled, dropped (a cancelled operation counts as finished).
+      let end = BlockOperation { done.resume() }
+      ops.forEach(end.addDependency)
+      judging.addOperations(ops + [end], waitUntilFinished: false)
+    }
+  } onCancel: {
+    ops.forEach { $0.cancel() }
+  }
+  return out.all
+}
+
+private final class Scores: @unchecked Sendable {
+  private let lock = NSLock()
+  private var list: [Score?]
+
+  init(_ n: Int) {
+    list = Array(repeating: nil, count: n)
+  }
+
+  func set(_ n: Int, _ s: Score) {
+    lock.withLock { list[n] = s }
+  }
+
+  var all: [Score] { lock.withLock { list.compactMap { $0 } } }
+}
+
+private func judge(_ id: String, _ asset: PHAsset) -> Score {
+  let s = Score()
+  s.id = id
+  s.favorite = asset.isFavorite
+  s.burst = asset.burstIdentifier != nil
+  s.screen = asset.mediaSubtypes.contains(.photoScreenshot) || asset.mediaSubtypes.contains(.videoScreenRecording)
+  s.live = asset.mediaSubtypes.contains(.photoLive)
+  s.slomo = asset.mediaSubtypes.contains(.videoHighFrameRate)
+  s.seconds = asset.duration
+  guard let image = thumbnail(asset) else { return s }
+  let faces = VNDetectFaceRectanglesRequest()
+  var requests: [VNRequest] = [faces]
+  if #available(iOS 18, *) { requests.append(VNCalculateImageAestheticsScoresRequest()) }
+  // A request that fails leaves its results empty; the others still have theirs.
+  try? VNImageRequestHandler(cgImage: image, options: [:]).perform(requests)
+  s.faces = faces.results?.filter { $0.boundingBox.height >= 0.08 }.count
+  if #available(iOS 18, *), let o = (requests.last as? VNCalculateImageAestheticsScoresRequest)?.results?.first {
+    s.aesthetic = Double(o.overallScore)
+    s.utility = o.isUtility
+  } else {
+    s.aesthetic = estimate(image)
+  }
+  return s
+}
+
+/// The thumbnail Photos already keeps on the phone (a clip's is its poster frame), about 320 px; nil when there is none.
+private func thumbnail(_ asset: PHAsset) -> CGImage? {
+  let options = PHImageRequestOptions()
+  options.isSynchronous = true // called on `judging`, never the main thread
+  options.deliveryMode = .fastFormat
+  options.resizeMode = .fast
+  options.isNetworkAccessAllowed = false
+  options.version = .current
+  var got: CGImage?
+  PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 320, height: 320), contentMode: .aspectFit, options: options) { image, _ in
+    got = image?.cgImage
+  }
+  return got
+}
+
+/// Before iOS 18 Vision has no aesthetics score: a stand-in from a 64x64 grey copy, sharp and well exposed near 1,
+/// blurred, black or blown out near -1. ponytail: two numbers, untuned against Vision's score; calibrate on old phones
+/// if they turn out to matter.
+private func estimate(_ image: CGImage) -> Double? {
+  let n = 64
+  var px = [UInt8](repeating: 0, count: n * n)
+  let drawn = px.withUnsafeMutableBytes { buf -> Bool in
+    guard let ctx = CGContext(data: buf.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+    ctx.interpolationQuality = .medium
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
+    return true
+  }
+  guard drawn else { return nil }
+  var sum = 0
+  var edges = 0
+  for y in 0..<n {
+    for x in 0..<n {
+      let p = Int(px[y * n + x])
+      sum += p
+      if x + 1 < n { edges += abs(p - Int(px[y * n + x + 1])) }
+      if y + 1 < n { edges += abs(p - Int(px[(y + 1) * n + x])) }
+    }
+  }
+  let mean = Double(sum) / Double(n * n * 255)
+  let sharp = min(1, Double(edges) / Double(2 * n * (n - 1) * 255) / 0.06)
+  let exposed = max(0, 1 - abs(mean - 0.45) / 0.45)
+  return (sharp * 0.7 + exposed * 0.3) * 2 - 1
 }
 
 /// What make.ts gets for a clip written to `url`.

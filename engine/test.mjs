@@ -185,8 +185,10 @@ const tease = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [
 ] }, [...usable, clip], { silent: true, target: 20, tail: 0, captions: 'some', payoffSilent: true, sfxNames: ['boom'] });
 assert.deepEqual(tease.beats.map(b => [b.text, b.hold, b.shots[0].start]), [['hook', 2, 7], ['', 0.5, 0], ['set up', 2, 0], ['', 4, 12]]);
 assert.deepEqual(tease.beats[0].sfx, ['boom'], 'only effects the style owns survive');
-// timeline: the music ducks under the hook, stops for the payoff, a riser ends on the cut into it, and an uncaptioned photo may be shorter than 1.2 s
-const staged = timeline(tease, [...items, { ...clip, hasAudio: true }], [], styles.recap.look, { bpm: 120 }, { sfx: { boom: { file: 'boom.mp3' } } });
+// timeline: the music ducks under the hook, stops for the payoff, a riser (off in every style for now; the code stays) ends on the cut into
+// it, and an uncaptioned photo may be shorter than 1.2 s
+assert.deepEqual(Object.values(styles).filter(st => st.look?.riser).map(st => st.name), [], 'no style plays the riser');
+const staged = timeline(tease, [...items, { ...clip, hasAudio: true }], [], { ...styles.recap.look, riser: true }, { bpm: 120 }, { sfx: { boom: { file: 'boom.mp3' } } });
 assert.equal(staged.shots[1].dur, 0.5);
 assert.deepEqual(staged.music.map(m => m.gain), [0.3, 0]);
 assert.equal(staged.riser.t1, staged.shots[3].t0);
@@ -265,26 +267,27 @@ assert.deepEqual([mirrorVerdict(11, 38), mirrorVerdict(23, 6), mirrorVerdict(5, 
   assert.deepEqual(duplicates(roll).map(d => `${d.item.name}=${d.of.name}`), ['a2=a1', 'a3=a1', 'copy=b1', 'v2=v1']);
   assert.deepEqual(duplicates([...roll].reverse()).map(d => d.item.name), ['a2', 'a3', 'copy', 'v2'], 'the order the files were read in does not matter');
 }
-// shortlist: a big roll is ranked once and its best ten are studied; items with notes already are kept and never ranked; a small roll,
-// a roll whose notes are already there (a remake) and a ranking that fails cost no call.
+// shortlist: a big roll is ranked once, by merit over all of it, and its best are studied; items with notes already are kept too; the
+// ranks are kept per item, so a second make (a remake) ranks nothing; a small roll and a ranking that fails cost no call.
 {
   const cacheDir = await mkdtemp(path.join(os.tmpdir(), 'rushes-notes-'));
-  const roll = Array.from({ length: 14 }, (_, k) => ({ id: `c${k}`, hash: `h${k}`, epoch: k }));
+  const roll = Array.from({ length: 14 }, (_, k) => ({ id: `c${k}`, hash: `h${k}`, epoch: k })), opt = { cacheDir, keep: 10, over: 12 };
   let asked = null;
   const rank = async its => { asked = its.map(i => i.id); return new Map(its.map(i => [i.id, Number(i.id.slice(1))])); }; // a later item scores higher
-  assert.equal((await shortlist(roll.slice(0, 12), { cacheDir, rank })).keep.length, 12);
+  assert.equal((await shortlist(roll.slice(0, 12), { ...opt, rank })).keep.length, 12);
   assert.equal(asked, null, 'twelve items are not worth a ranking');
   for (const k of [0, 1]) await writeFile(noteFile(cacheDir, roll[k]), '{}');
   roll[1].key = 'clip-by-date'; // a clip in the worker's notes folder is filed under its key, so these notes are not its notes
-  let got = await shortlist(roll, { cacheDir, rank });
-  assert.deepEqual(asked, roll.slice(1).map(i => i.id), 'only items without notes are ranked');
-  assert.deepEqual(got.keep.map(i => i.id), ['c0', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11', 'c12', 'c13'], 'the one with notes and the nine best, in roll order');
-  assert.deepEqual(got.rest.map(i => i.id), ['c4', 'c3', 'c2', 'c1'], 'the others, best first');
+  let got = await shortlist(roll, { ...opt, rank });
+  assert.deepEqual(asked, roll.map(i => i.id), 'the whole roll is ranked, notes or not');
+  assert.deepEqual(got.keep.map(i => i.id), ['c0', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11', 'c12', 'c13'], 'the ten best, and the one with notes, in roll order');
+  assert.deepEqual(got.rest.map(i => i.id), ['c3', 'c2', 'c1'], 'the others, best first');
   asked = null;
-  for (const it of roll.slice(2, 11)) await writeFile(noteFile(cacheDir, it), '{}');
-  got = await shortlist(roll, { cacheDir, rank });
-  assert.deepEqual([asked, got.keep.length, got.rest.length], [null, 10, 4], 'a remake studies what its reel studied and ranks nothing');
-  assert.equal((await shortlist(roll, { cacheDir, fresh: true, rank: async () => { throw new Error('busy'); } })).keep.length, 14, 'no ranking: nothing is left out');
+  for (const it of roll.slice(0, 10)) await writeFile(noteFile(cacheDir, it), '{}');
+  got = await shortlist(roll, { ...opt, rank });
+  assert.equal(asked, null, 'the ranks are kept: a remake ranks nothing');
+  assert.ok(['c10', 'c11', 'c12', 'c13'].every(id => got.keep.some(i => i.id === id)), 'a cache that holds ten weaker items no longer shuts out the best');
+  assert.equal((await shortlist(roll, { ...opt, fresh: true, rank: async () => { throw new Error('busy'); } })).keep.length, 14, 'no ranking: nothing is left out');
   await rm(cacheDir, { recursive: true, force: true });
 }
 // notes: a face filter stays a fact, what it does to the face goes; a main subject lost to the filter falls back to the summary
@@ -330,7 +333,8 @@ assert.match(lint({ ...cap1('they sit'), title: 'He gets you' }, usable, { silen
 // a card beat has no footage, and the payoff keeps its effects when the reel's allowance runs out
 const fx = { ...styles.timecards, effects: ['punch', 'freeze', 'slowmo'] };
 assert.ok(planSchema(fx).parse({ premise: '', spine: [], sub: '', title: '', end_card: '', beats: [{ role: 'setup', link: '', who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [{ kind: 'punch', at: -1 }], card: { kind: 'time', text: 'later' } }] }));
-assert.equal(planSchema(styles.recap).parse({ premise: '', spine: [], sub: '', title: '', end_card: '', beats: [{ role: 'hook', link: '', who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [] }] }).beats[0].effects, undefined, 'styles without effects keep the old plan');
+assert.equal(planSchema(styles.recap).parse({ premise: '', spine: [], sub: '', title: '', end_card: '', beats: [{ role: 'hook', link: '', who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [], quote: false }] }).beats[0].effects, undefined, 'styles without effects keep the old plan');
+assert.deepEqual(['recap', 'oneline', 'familyguy'].map(id => 'quote' in planSchema(styles[id]).shape.beats.element.shape), [true, true, false], 'only the music-led styles may quote a clip');
 const lim = brief(usable, fx).limits;
 assert.match(brief(usable, fx).text, /SHOT EFFECTS[\s\S]*CARDS/);
 const fxPlan = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [
@@ -1001,7 +1005,7 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
 // speed, the describe warm-up (a stand-in for the API, no network): one request that is a note's own but for its content and max_tokens 1,
 // then every new item at once. When the warm-up fails, or with RUSHES_DESCRIBE_WARM=0, the first item goes alone as before.
 {
-  const { describe, MODELS, describeCalls, warmDescribe, notesWanted } = await import('./lib/ai.mjs');
+  const { describe, MODELS, describeCalls, warmDescribe, notesWanted, SHORTLIST } = await import('./lib/ai.mjs');
   const note = JSON.stringify({ kind: 'photo', mirrored: 'no', visible_text: '', unreadable_text: '', said_in_chat: [], redact: [], heard_names: [], people: '', people_count: 0, filming: 'cannot_tell', filming_evidence: '', setting_evidence: '', setting: '', setting_sure: false, moments: [], faces: [], filter: false, censor: [], clip_music: 'none', clip_music_why: '', main_subject: 'a cup', summary: 'a cup', details: [], incidental: [], cannot_tell: [], comedy: '', funny: { face: 0, action: 0, staged: 0, text: 0, sound: 0 }, funny_why: '', best_start: 0, sensitive: false, sensitive_why: '' });
   const realFetch = globalThis.fetch, hadKey = 'ANTHROPIC_API_KEY' in process.env, oldKey = process.env.ANTHROPIC_API_KEY;
   process.env.ANTHROPIC_API_KEY = 'test';
@@ -1036,12 +1040,18 @@ assert.match(readFileSync(path.join(engine, 'deploy', 'bench-render.mjs'), 'utf8
   await Promise.all(roll(3).map(one => describe([one], { cacheDir: dir, fresh: true, model: MODELS.haiku })));
   assert.deepEqual([seen.map(b => b.max_tokens), most], [[1, 4000, 4000, 4000], 2], 'not three notes at once, each storing the rules');
   // the warm-up starts during ingest only when a note will be asked for: never for a remake whose shortlist is already described
-  assert.deepEqual([notesWanted(0, 5, false), notesWanted(3, 10, true), notesWanted(3, 10, false), notesWanted(3, 9, true), notesWanted(20, 0, true)], [false, false, true, true, true]);
+  assert.deepEqual([notesWanted(0, 5, false), notesWanted(3, SHORTLIST, true), notesWanted(3, SHORTLIST, false), notesWanted(3, SHORTLIST - 1, true), notesWanted(20, 0, true)], [false, false, true, true, true]);
   // the pipeline asks for one item at a time, as each ingest ends: the same note requests as for the whole roll at once
   const whole = (await run(MODELS.sonnet, '1')).map(b => JSON.stringify(b)).sort();
   seen = [];
   for (const one of roll(3)) await describe([one], { cacheDir: dir, fresh: true });
   assert.deepEqual(seen.map(b => JSON.stringify(b)).sort(), whole, 'one item at a time: the same requests, and no second warm-up');
+  // a cached flag of an injury made under the old rule is described again, once; one made under the new rule, or for another reason, stands
+  const { noteFile } = await import('./lib/ai.mjs'), three = roll(3), flags = [{ sensitive_why: 'red marks on a back, possible injury' }, { sensitive_why: 'possible injury', rule: 2 }, { sensitive_why: 'medical details' }];
+  for (const [k, f] of flags.entries()) await writeFile(noteFile(dir, three[k]), JSON.stringify({ sensitive: true, ...f }));
+  seen = [];
+  await describe(three, { cacheDir: dir });
+  assert.deepEqual([seen.filter(b => b.max_tokens > 1).length, three.map(i => !!i.desc.sensitive)], [1, [false, true, true]], 'only the old injury flag is asked again');
   globalThis.fetch = realFetch;
   delete process.env.RUSHES_DESCRIBE_WARM;
   if (hadKey) process.env.ANTHROPIC_API_KEY = oldKey; else delete process.env.ANTHROPIC_API_KEY;
@@ -1707,9 +1717,48 @@ const ingestCache = (async () => {
     p8([b('hi', 'p1'), b(long, 'c01'), b(long, 'c01'), b(long, 'c01'), b('end', 'c02')]), p8([b('hi', 'p1'), b(long, 'c01'), b('Not it.', 'c01'), b('end', 'c02')])], [1, 0, 1, 0]);
   // a caption that only names its picture (a time passes), a time stamp said with "around", and two lines opening with "then"
   const { narrates } = await import('./lib/ai.mjs'), seen = [{ desc: { summary: 'Someone sings with their head tilted back and eyes shut.' } }];
-  assert.deepEqual([narrates('eyes shut, head tilted back', seen), narrates('monday, 11 am, eyes shut', seen), narrates('ten days, mostly fine', seen)], [true, false, false]);
+  assert.deepEqual([narrates('eyes shut, head tilted back', seen), narrates('monday, 11 am, eyes shut', seen), narrates('ten days, mostly fine', seen)], [true, true, false], 'a time stamp in front no longer lets a caption pass');
   const plan = says => ({ title: 'T', end_card: '', beats: says.map(say => ({ say, text: '', shots: [{ item: 'c02', start: 0 }] })) }), of = (says, re) => lint(plan(says), [after], {}).filter(x => re.test(x)).length;
   assert.deepEqual([of(['Monday, around eleven, two people sang.'], /list of three/), of(['Then they sang.', 'Then they hopped.'], /start with "then"/), of(['So they sang.', 'Then they hopped.'], /start with "then"/)], [0, 1, 0]);
+}
+
+{ // recap feedback (2026-12-07): captions that narrate, count or measure in km; the roll's best left out; related items apart; quote beats
+  const { narrates, related, repair: fix } = await import('./lib/ai.mjs'), { energy } = await import('./lib/score.mjs');
+  assert.equal(narrates('very big tree', [{ desc: { summary: 'Two people stand in front of a huge lit-up tree.' } }]), true, 'size words count as one');
+  const d = (main_subject, more = {}) => ({ kind: 'photo', main_subject, summary: main_subject, details: [], people_count: 1, funny_score: 3, interest: 2, moments: [], faces: [], heard: [], cannot_tell: [], ...more });
+  const it = (id, taken, main, more = {}, desc = {}) => ({ id, kind: 'photo', taken, epoch: Date.parse(taken ?? '2026-12-01T00:00'), place: null, ...more, desc: d(main, desc) });
+  const clip = (id, taken, main, desc = {}, more = {}) => it(id, taken, main, { kind: 'video', dur: 8, hasAudio: true, ...more }, { kind: 'video', moments: [{ t0: 1, t1: 3, what: 'throws the ball up' }, { t0: 5, t1: 7, what: 'lands on the floor' }], ...desc });
+  const roll = [
+    it('c01', null, 'A toy foam dart blaster on a bed.'), it('c02', null, 'A logo for a foam dart blaster game.'),
+    clip('c03', '2026-12-01T11:30', 'A person dribbles a basketball and jumps at the hoop.', { funny_score: 6 }), clip('c04', '2026-12-01T11:32', 'A person dribbles a basketball, jumps and dunks at the hoop.', { funny_score: 7 }),
+    it('c05', '2026-12-01T11:33', 'A cake with lit candles on a table.', { place: 'place B' }), it('c06', '2026-12-01T11:33', 'A cake with lit candles in a kitchen.', { place: 'place C' }),
+    clip('c07', '2026-12-01T20:00', 'Friends cheer at a football game.', { funny_score: 10, heard: [{ t0: 1.5, t1: 4.5, text: 'Get up, get up' }] }),
+  ];
+  const rel = related(roll);
+  assert.deepEqual([rel.groups, rel.takes], [[['c01', 'c02'], ['c03', 'c04']], [['c03', 'c04']]], 'a poster and its toy, takes minutes apart; two places the same minute are never one group');
+  const b = brief(roll, styles.recap);
+  assert.deepEqual(b.limits.must, ['c04', 'c07'], 'the best, and of two takes the better one');
+  assert.match(b.text, /Must use, the roll's best[^\n]*c04, c07[\s\S]*Groups[^\n]*c01 c02; c03 c04[\s\S]*Takes of one action: c03 and c04/);
+  assert.doesNotMatch(b.text, /\d+ clips and \d+ stills|saved images or screenshots|between midnight and 5 am/, 'no counts of the roll for the writer to repeat');
+  assert.deepEqual(['recap', 'familyguy'].map(id => /QUOTE BEATS/.test(brief(roll, styles[id]).text)), [true, false]);
+  assert.deepEqual(brief(roll, styles.familyguy).limits.must, [], 'a voiced style tells one story and is left to choose');
+  const beat = (item, text = '', start = 0, more = {}) => ({ role: 'setup', link: '', who: '', sfx: [], say: '', text, hold: 2, shots: [{ item, start }], ...more });
+  const plan = beats => ({ premise: 'p', spine: ['c07', 'c04'], sub: 'cut', title: '', end_card: '', beats });
+  const breaks = (beats, lim = b.limits) => lint(plan(beats), roll, lim).join('\n');
+  const told = breaks([beat('c07', 'both arms up'), beat('c01'), beat('c03', 'four clips', 1), beat('c02'), beat('c04', '190 km from the dark room', 1), beat('c07', '41 seconds on the drums', 1), beat('c07')]);
+  for (const re of [/"both arms up" describes a pose/, /"four clips" counts the roll's clips/, /"190 km" is a distance in km/, /\("41 seconds"\)/, /c01 c02 belong together, but beat 2 and beat 4 are apart/, /c03 and c04 are two takes of one action and both play the same moment/]) assert.match(told, re);
+  assert.doesNotMatch(told, /must use/, 'c04 and c07 are in it');
+  assert.match(breaks([beat('c07', 'they wanted the whole stand up'), beat('c03', '', 1), beat('c07')]), /c04 is among the roll's best \(must use\) and not in the reel/);
+  assert.doesNotMatch(breaks([beat('c07', 'they wanted the whole stand up'), beat('c03', '', 1), beat('c04', '', 5), beat('c07')]), /two takes|caption/, 'the try, then how it ends: no break');
+  assert.doesNotMatch(lint(plan([beat('c07', 'about 200 miles out'), beat('c07', '30 seconds later')]), roll, {}).join('\n'), /km|pose|counts/);
+  // quote: kept on a clip with words in its seconds (no caption, held to the end of the words), never on the hook or a clip with none, two a reel
+  const q = fix(plan([beat('c07', 'hook', 0, { quote: true }), beat('c03', 'x', 0, { quote: true }), beat('c07', 'one', 1, { quote: true }), beat('c07', 'two', 1, { quote: true }), beat('c07', 'three', 1, { quote: true }), beat('c04')]), roll, b.limits);
+  assert.deepEqual(q.beats.map(x => [!!x.quote, x.text]), [[false, 'hook'], [false, 'x'], [true, ''], [true, ''], [false, 'three'], [false, '']]);
+  assert.ok(q.beats[2].hold >= 3.5, 'held until the words end');
+  assert.equal(fix(plan([beat('c07'), beat('c07', '', 1, { quote: true })]), roll, brief(roll, styles.familyguy).limits).beats[1].quote, undefined, 'only where the style allows it');
+  // energy: a long clip talked over by a group, laughing, gains most; a short one little; a still nothing
+  const talky = (dur, n) => ({ kind: 'video', dur, desc: { people_count: 5, sounds: Array.from({ length: n }, (_, k) => ({ t0: k, t1: k + 1, label: 'laughter' })), heard: [{ t0: 0, t1: dur / 2, text: 'no way' }] } });
+  assert.deepEqual([energy(talky(112, 12)), +energy(talky(6, 1)).toFixed(2), energy({ kind: 'photo', desc: {} })], [2.5, 0.3, 0]);
 }
 
 await ingestCache;

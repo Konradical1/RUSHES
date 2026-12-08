@@ -13,7 +13,7 @@ import { blurRects, nameParts } from './ingest.mjs';
 import { nameIssues, castBrief, namedIn, bleepNames } from './cast.mjs';
 import { WRITER as DEFAULT_WRITER } from './styles.mjs';
 import { planPace, REEL } from './pace.mjs';
-import { sung } from './looks.mjs';
+import { sung, spoken } from './looks.mjs';
 import { asked, hasLayout, payoffOf, askPick, pickSchema, skeleton, askLines, linesSchema, assemble, filler, slips, JSON_P } from './skeleton.mjs';
 
 export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
@@ -223,7 +223,7 @@ FIELDS (fill them in this order)
 - funny: {face, action, staged, text, sound}, each 0 to 3, as explained under FUNNY.
 - funny_why: at most five words on what makes it funny ("drum fill, face screwed up"), or "nothing much".
 - best_start: for a video, the t0 of its best moment. 0 for a still.
-- sensitive: true if this must never appear in a reel friends could see: nudity or sexual content, IDs, bank or medical details, passwords or codes, phone numbers or home addresses, a message thread about something private (sex, money, health, a fight, gossip or insults about someone), injuries, anything humiliating or illegal. A harmless chat (plans, jokes, teasing, a song) is not sensitive because names are on it: they go in redact and are blurred. Shirtless people at a gym, a pool or at home are not sensitive by themselves. A middle finger is not sensitive by itself: it goes in censor. Any sexual gesture, or one made with the mouth or tongue, is sensitive.
+- sensitive: true if this must never appear in a reel friends could see: nudity or sexual content, IDs, bank or medical details, passwords or codes, phone numbers or home addresses, a message thread about something private (sex, money, health, a fight, gossip or insults about someone), a serious injury (an open wound, blood, someone being treated), anything humiliating or illegal. Skin, a bruise, a scratch or red marks are not an injury. A harmless chat (plans, jokes, teasing, a song) is not sensitive because names are on it: they go in redact and are blurred. Shirtless people at a gym, a pool or at home are not sensitive by themselves. A middle finger is not sensitive by itself: it goes in censor. Any sexual gesture, or one made with the mouth or tongue, is sensitive.
 - sensitive_why: the reason in a few words, or empty.`;
 
 // What the file itself says about how it was made, as one sentence for the describer.
@@ -306,10 +306,15 @@ export function enforce(desc) {
 // opinion that is asked that one question only. Flagged items are rare, and when it is unsure the flag stays.
 const SECOND_OPINION = `An assistant flagged one item from a person's camera roll as too sensitive to appear in a recap reel the owner shows to friends. Look at the item and decide whether the flag is right.
 
-Sensitive means: nudity or sexual content, IDs, bank or medical details, passwords or codes, phone numbers or home addresses, a message thread about something private (sex, money, health, a fight, gossip or insults about someone), injuries, anything humiliating or illegal.
-Ordinary life is not sensitive: friends at home or in a bedroom, someone without a shirt or in swimwear or sportswear, messy rooms, odd camera angles, people lying down or asleep, a harmless chat (plans, jokes, teasing, a song). Names in a chat are not a reason: the editor blurs every name before anything is shown.
+Sensitive means: nudity or sexual content, IDs, bank or medical details, passwords or codes, phone numbers or home addresses, a message thread about something private (sex, money, health, a fight, gossip or insults about someone), a serious injury (an open wound, blood, someone being treated), anything humiliating or illegal.
+Ordinary life is not sensitive: friends at home or in a bedroom, someone without a shirt or in swimwear or sportswear, skin, a bruise, a scratch or red marks, messy rooms, odd camera angles, people lying down or asleep, a harmless chat (plans, jokes, teasing, a song). Names in a chat are not a reason: the editor blurs every name before anything is shown.
 If you are genuinely unsure, keep the flag.`;
 const Flag = z.object({ sensitive: z.boolean(), why: z.string() });
+// FLAG_RULE 2 (2026-12-07): "injuries" became serious ones only; a shirtless mirror photo was left out for red marks on a back. The new words
+// reach new notes only (the notes cache is not touched), so a cached flag of an injury, the one reason the rule narrowed, made under rule 1
+// is described again: one note and at most one second opinion per such item, once (a flag that stands is stored with the rule it was made under).
+const FLAG_RULE = 2;
+const staleFlag = d => d.sensitive && (d.rule ?? 1) < FLAG_RULE && /injur|wound|bruis|scratch|\bmarks?\b|blood/i.test(d.sensitive_why ?? '');
 
 // The describer is Sonnet. RUSHES_DESCRIBE_MODEL=haiku (or the `model` option) switches it; such notes are cached apart (…-v6-haiku.json).
 const DESCRIBER = () => MODELS[process.env.RUSHES_DESCRIBE_MODEL] ?? MODELS.sonnet;
@@ -362,7 +367,7 @@ export async function describe(items, { cacheDir, fresh = false, model = DESCRIB
     };
     if (!call) {
       if (!fresh) {
-        try { done(JSON.parse(await readFile(file, 'utf8'))); cached++; return; } catch { /* not cached yet */ }
+        try { const d = JSON.parse(await readFile(file, 'utf8')); if (!staleFlag(d)) { done(d); cached++; return; } } catch { /* not cached yet */ }
       }
       return void todo.push(it);
     }
@@ -382,7 +387,7 @@ export async function describe(items, { cacheDir, fresh = false, model = DESCRIB
         const images = content.slice(1); // every frame the describer saw, with its time label: the first few frames of a long clip prove nothing
         const check = await ask('recheck', { model: MODELS.sonnet, system: SECOND_OPINION, content: [...images, { type: 'text', text: `The assistant's reason: ${d.sensitive_why}` }], schema: Flag, effort: 'low', max_tokens: 2000 })
           .then(r => r.data, () => ({ sensitive: true })); // no second opinion available: the flag stays
-        if (check.sensitive) d = { sensitive: true, sensitive_why: d.sensitive_why }; // notes on a sensitive item are not kept anywhere
+        if (check.sensitive) d = { sensitive: true, sensitive_why: d.sensitive_why, rule: FLAG_RULE }; // notes on a sensitive item are not kept anywhere
         else d = { ...d, sensitive: false, sensitive_why: '' };
       }
       await writeFile(file, JSON.stringify(full(d)));
@@ -443,6 +448,8 @@ export const planSchema = (style = {}) => z.object({
     ...(style.effects?.length ? { effects: z.array(z.object({ kind: z.enum(style.effects), at: z.number() })) } : {}),
     ...(Object.keys(style.cards ?? {}).length ? { card: z.object({ kind: z.enum(['', ...Object.keys(style.cards)]), text: z.string() }) } : {}),
     ...(style.label ? { label: z.string() } : {}),
+    // The music-led styles (no voice: the recap, one line) may let a clip's own words be the joke (QUOTE BEATS in the brief, repair()).
+    ...(style.voice === null ? { quote: z.boolean() } : {}),
   })),
   end_card: z.string(),
 });
@@ -478,15 +485,20 @@ const SPINE = { thin: 2, short: 3, full: 4 }; // the most items a reel tells its
 // 20-item roll 15 were described and never shown. So a roll of more than SHORTLIST_OVER items is ranked first, in ONE cheap call: the
 // ranker sees every item small (one picture of a photo, up to four frames of a clip, 384 px, with what the phone measured about the clip)
 // and scores it 0 to 10, and only the SHORTLIST best are described. The rest never reach the writer.
-// An item whose notes are already in the cache costs nothing and is always kept, and when the cache holds a full shortlist nothing is
-// ranked at all: that is a remake, which must tell its story from the same items as the reel it replaces.
+// Chosen by merit over the whole roll (2026-12-07): it used to keep whatever the cache held, and once that was a full shortlist it ranked
+// nothing, so a 7/10 clip never described sat out while a 2/10 photo played. Now every item has a rank, kept per item beside the notes
+// (<key>-rank.json), so the roll is ranked once and a remake ranks and describes nothing: its best SHORTLIST are the ones studied the first
+// time. An item with notes already costs nothing and is kept too, on top of the best.
 // Sonnet ranks, for about a cent a roll. Haiku does it for a fifteenth of that (RUSHES_PICK_MODEL=haiku) and picks little better than
 // chance: of the items a test roll's saved reels showed, Sonnet's ten held 89%, Haiku's ten 72%, and any ten of the fifteen 67%.
 // ponytail: the ranker sees 384 px and no notes, so it can pass over an item whose joke is in small print. Raise SHORTLIST if good
 // items turn out to be left behind.
-export const SHORTLIST = 10, SHORTLIST_OVER = 12;
-// Will a note be asked for? Not when none is missing, nor on a roll shortlist() ranks when SHORTLIST of its items have notes already: it
-// keeps just those (a remake). rushes.mjs starts the describe warm-up during ingest only when one will be.
+// 16 of a roll over 18 (were 10 of a roll over 12), since the recap now uses most of a roll (Konrad, 2026-12-07: "really prioritize getting
+// in most of the interesting videos"): a roll of 13 to 18 is described whole, at most 6 notes more than before (about 2 cents each).
+export const SHORTLIST = 16, SHORTLIST_OVER = 18;
+// Will a note be asked for? Not when none is missing, nor on a roll shortlist() ranks when SHORTLIST of its items have notes already: most
+// likely a remake, whose best were studied the first time (a wrong guess only starts the warm-up later). rushes.mjs starts the describe
+// warm-up during ingest only when one will be.
 export const notesWanted = (missing, have, ranked) => missing > 0 && !(ranked && have >= SHORTLIST);
 const Pick = z.object({ items: z.array(z.object({ id: z.string(), score: z.number() })) });
 const PICK = `You choose material for a short funny recap reel of one person's day, made from their phone's camera roll. You are shown every item of the roll once, small: one picture of a photo, or a few frames of a video in time order, with what the phone measured about a video (its length, sound labels, a speech transcript). The reel shows about six items and is played to the people who are in it. Another model then studies the items you rate highest in full, so you only decide which are worth studying.
@@ -501,15 +513,21 @@ Give every id exactly once.`;
 // { keep, rest }: the items to describe, in roll order, and the others, best first (to fall back on when a kept one turns out sensitive).
 export async function shortlist(items, { cacheDir, fresh = false, keep = SHORTLIST, over = SHORTLIST_OVER, model = MODELS[process.env.RUSHES_PICK_MODEL] ?? MODELS.sonnet, rank = rankRoll } = {}) {
   if (items.length <= over) return { keep: items, rest: [] };
-  const known = fresh ? [] : (await Promise.all(items.map(it => readFile(noteFile(cacheDir, it)).then(() => it, () => null)))).filter(Boolean);
-  if (known.length >= keep) return { keep: known, rest: items.filter(it => !known.includes(it)) };
-  let scores;
-  try { scores = await rank(items.filter(it => !known.includes(it)), model); } catch (e) {
-    console.log(`shortlist: the roll could not be ranked (${String(e.message).split('\n')[0]}), so every item is described`);
-    return { keep: items, rest: [] };
+  const rankFile = it => path.join(cacheDir, `${it.key ?? it.hash}-rank.json`), scores = new Map();
+  if (!fresh) await Promise.all(items.map(it => readFile(rankFile(it), 'utf8').then(t => scores.set(it, JSON.parse(t).score), () => {})));
+  const todo = items.filter(it => !scores.has(it));
+  if (todo.length) {
+    let got;
+    try { got = await rank(todo, model); } catch (e) {
+      console.log(`shortlist: the roll could not be ranked (${String(e.message).split('\n')[0]}), so every item is described`);
+      return { keep: items, rest: [] };
+    }
+    await mkdir(cacheDir, { recursive: true });
+    for (const it of todo) if (got.has(it.id)) { scores.set(it, got.get(it.id)); await writeFile(rankFile(it), JSON.stringify({ score: got.get(it.id) })).catch(() => {}); }
   }
-  const ranked = items.filter(it => !known.includes(it)).map(it => ({ it, v: scores.get(it.id) ?? 5 })).sort((a, b) => b.v - a.v || a.it.epoch - b.it.epoch).map(r => r.it);
-  const chosen = new Set([...known, ...ranked.slice(0, keep - known.length)]);
+  const known = fresh ? [] : (await Promise.all(items.map(it => readFile(noteFile(cacheDir, it)).then(() => it, () => null)))).filter(Boolean);
+  const ranked = [...items].sort((a, b) => (scores.get(b) ?? 5) - (scores.get(a) ?? 5) || a.epoch - b.epoch);
+  const chosen = new Set([...ranked.slice(0, keep), ...known]);
   return { keep: items.filter(it => chosen.has(it)), rest: ranked.filter(it => !chosen.has(it)) };
 }
 async function rankRoll(items, model) {
@@ -548,6 +566,31 @@ export function facts(usable) {
   };
 }
 
+// RELATED ITEMS (2026-12-07): a poster and the toy it is about, a run of screenshots of one photo shoot, two takes of one dunk were cut
+// apart or told twice over the same moment. Two items are related when they were taken minutes apart (or, both without a time, sit side by
+// side in the roll), not in two different places, and their notes share two words few other items of the roll use (a word in most of
+// them, "person", links nothing, and neither does "selfie" or "holds": one shared word linked a car and a kitchen).
+// Groups are joined through such pairs; two clips of one group 5 minutes apart at most whose subjects share half their words are takes of
+// one action. ponytail: word overlap, so a dunk and a "jump at the rim" a minute later are linked only if the notes share two words.
+const RELATED_MIN = 15, MEDIA = /^(?:selfie|photo|picture|video|clip|screenshot|camera|film|frame|pose|hold|show)$/;
+export function related(usable) {
+  const words = usable.map(it => new Set(stems([it.desc.main_subject, it.desc.visible_text].join(' ')).filter(w => w.length >= 4 && !SMALL.test(w) && !MEDIA.test(w))));
+  const df = new Map();
+  for (const ws of words) for (const w of ws) df.set(w, (df.get(w) ?? 0) + 1);
+  const rare = ws => [...ws].filter(w => df.get(w) <= Math.max(3, Math.ceil(usable.length / 4)));
+  const apart = (a, b) => (a.taken && b.taken ? Math.abs(Date.parse(a.taken) - Date.parse(b.taken)) / 6e4 : !a.taken && !b.taken && Math.abs(usable.indexOf(a) - usable.indexOf(b)) === 1 ? 0 : Infinity);
+  const root = usable.map((_, i) => i), find = i => (root[i] === i ? i : (root[i] = find(root[i])));
+  const takes = [];
+  usable.forEach((a, i) => usable.slice(i + 1, i + 3).forEach((b, k) => {
+    const j = i + 1 + k, shared = rare(words[i]).filter(w => words[j].has(w));
+    if (shared.length < 2 || apart(a, b) > RELATED_MIN || (a.place && b.place && a.place !== b.place)) return; // saved files often share the minute they came in
+    root[find(j)] = find(i);
+    if (a.kind === 'video' && b.kind === 'video' && apart(a, b) <= 5 && shared.length >= Math.min(words[i].size, words[j].size) / 2) takes.push([a.id, b.id]);
+  }));
+  const groups = [...usable.reduce((m, it, i) => m.set(find(i), [...(m.get(find(i)) ?? []), it.id]), new Map()).values()].filter(g => g.length > 1);
+  return { groups, takes };
+}
+
 // Everything the writer is told about this particular roll. Pure, so it can be tested and inspected.
 // `avoid`: variant ids this person had recently. `used`: titles, planted words and closing lines of their earlier reels.
 // `seed`: which of the fitting variants this reel gets (the caller moves it on each day, so two nights running differ).
@@ -578,8 +621,14 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
     : `${dates.length} different days, ${dateOf(dates[0] + 'T12:00')} to ${dateOf(dates.at(-1) + 'T12:00')}`;
 
   const variants = offered.map(s => `- ${s.id} ("${s.name}"). Shape: ${s.shape}`).join('\n');
+  const { groups, takes } = related(usable);
+  // MUST USE (the music-led styles, which show most of a roll): the roll's best, a funny score of 5 or more, as many as the beats have room
+  // for, best first. Never a document, a code or a ticket, and of two takes only the better one. A voiced style tells one story with a
+  // few items (SPINE) and is left to choose.
+  const lesser = new Set(takes.map(([a, b]) => { const [x, y] = [a, b].map(id => usable.find(i => i.id === id)); return (y.desc.funny_score ?? 0) > (x.desc.funny_score ?? 0) ? a : b; }));
+  const must = style.voice !== null ? [] : usable.filter(it => (it.desc.funny_score ?? 0) >= 5 && it.desc.kind !== 'document' && !lesser.has(it.id) && !/\b(?:qr|barcode|ticket|receipt)\b/i.test(`${it.desc.main_subject} ${it.desc.visible_text}`))
+    .sort((a, b) => b.desc.funny_score - a.desc.funny_score).slice(0, Math.max(1, maxBeats - 2)).map(it => it.id).sort();
 
-  const collected = it => it.desc.kind === 'meme' || it.desc.kind === 'screenshot';
   const timed = usable.filter(i => i.taken);
   const lines = usable.map(it => JSON.stringify({
     id: it.id, kind: it.desc.kind, origin: it.origin,
@@ -587,7 +636,7 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
     ...(it.place ? { place: it.place } : {}),
     ...(it.kind === 'video' ? { seconds: +it.dur.toFixed(1), moments: it.desc.moments ?? [] } : {}),
     // The funny score (1 to 10, ranked within this roll, lib/score.mjs) with the describer's few words on why; filter, censor and cast from notes v7.
-    funny: it.desc.funny_score ?? it.desc.interest, ...(it.desc.funny_why ? { funny_why: it.desc.funny_why } : {}),
+    funny: it.desc.funny_score ?? it.desc.interest, ...(it.desc.funny_why ? { funny_why: it.desc.funny_why } : {}), ...(must.includes(it.id) ? { must_use: true } : {}),
     ...(it.desc.filter ? { filter: true } : {}),
     ...(it.desc.censor?.length ? { censored: 'a rude hand gesture, shown pixelated with a bleep' } : {}),
     ...(namedIn(it, tags).length ? { named: namedIn(it, tags) } : {}),
@@ -622,6 +671,8 @@ ${cards.map(([k, when]) => `- ${k}: ${when}`).join('\n')}
 A card beat shows no footage: card is {kind, text} with at most eight words of text, and shots is []. Its say may be "" (hold is how long it stays) or a line spoken over it. Never the first beat, at most ${style.cardMax ?? 3} in a reel. Every other beat has card {kind: "", text: ""}.`,
     style.label && `LABEL (on-screen text drawn by the style, not a caption; at most six words, "" when the beat has none)
 ${style.label}`,
+    style.voice === null && `QUOTE BEATS
+A beat over a clip whose own words (its heard lines, never sung ones) are the joke may set quote true: its text is "", the words show on screen as subtitles and the music drops right down so they are heard. Start it just before the words and hold it until they end. Two at most, never the hook; every other beat has quote false.`,
   ].filter(Boolean).join('\n\n');
   // The rules first drafts kept breaking, said as counts the writer can check (RUSHES_BRIEF_RULES; 0 leaves them out). Each one is a rule the
   // brief, WRITER or the outline already gives and lint() already counts: in Family Guy every first draft had too few swears, and the middle out
@@ -645,13 +696,11 @@ ${variants}${fallback ? `\nThis is the plain variant: nothing in the roll sets u
 
 THIS REEL
 - The roll covers ${span}.
-- ${n} usable items: ${f.clips} clips and ${n - f.clips} stills.
 - ${minBeats} to ${maxBeats} ${cast.length ? 'lines' : 'beats'}. The software holds each one long enough to watch and read.
-- The spine: ${spineMax === 2 ? '1 or 2 items' : `2 to ${spineMax} items`}. ${style.voice ? 'Leave the rest out, or flash two or three of them by in one wordless montage beat.' : 'Captions go only on spine items; other clips may play between them without words.'}${words ? `\n- Narration budget: at most ${words} words across all beats together, so most lines are short. Count them.` : ''}${used.length ? `\n- This person's earlier reels already used these titles, planted words and closing lines. Do not use any of them again: ${used.map(u => `"${String(u).slice(0, 60)}"`).join(', ')}.` : ''}${counts}
+- The spine: ${spineMax === 2 ? '1 or 2 items' : `2 to ${spineMax} items`}. ${style.voice ? 'Leave the rest out, or flash two or three of them by in one wordless montage beat.' : 'Captions go only on spine items; other clips may play between them without words.'}${must.length ? `\n- Must use, the roll's best (each shows in at least one beat): ${must.join(', ')}.` : ''}${groups.length ? `\n- Groups, items about one thing: ${groups.map(g => g.join(' ')).join('; ')}. The items of a group that are used play back to back, as one run.` : ''}${takes.length ? `\n- Takes of one action: ${takes.map(t => t.join(' and ')).join('; ')}. Show the try in one and how it ends in the other, from different moments, or use only the better one.` : ''}${words ? `\n- Narration budget: at most ${words} words across all beats together, so most lines are short. Count them.` : ''}${used.length ? `\n- This person's earlier reels already used these titles, planted words and closing lines. Do not use any of them again: ${used.map(u => `"${String(u).slice(0, 60)}"`).join(', ')}.` : ''}${counts}
 
 FACTS (true, computed from the files; use them freely)
-- ${n} items. ${timed.length ? `Earliest: ${timed[0].id}, ${dateOf(timed[0].taken)}, ${whenOf(timed[0].taken)}. Latest: ${timed.at(-1).id}, ${dateOf(timed.at(-1).taken)}, ${whenOf(timed.at(-1).taken)}.` : ''}
-- ${timed.filter(i => Number(i.taken.slice(11, 13)) < 5).length} taken between midnight and 5 am. ${usable.filter(collected).length} are saved images or screenshots.${cast.length ? `\n\nSPEAKERS (the only values allowed in "who"): ${cast.join(', ')}` : ''}${style.sfx && sfx.length ? `\n\nSOUND EFFECTS (the only names allowed in "sfx")\n${sfx.map(x => `- ${x.name}: ${x.when}`).join('\n')}` : ''}${extra ? `\n\n${extra}` : ''}
+- ${timed.length ? `Earliest: ${timed[0].id}, ${dateOf(timed[0].taken)}, ${whenOf(timed[0].taken)}. Latest: ${timed.at(-1).id}, ${dateOf(timed.at(-1).taken)}, ${whenOf(timed.at(-1).taken)}.` : 'No item has a time.'}${cast.length ? `\n\nSPEAKERS (the only values allowed in "who"): ${cast.join(', ')}` : ''}${style.sfx && sfx.length ? `\n\nSOUND EFFECTS (the only names allowed in "sfx")\n${sfx.map(x => `- ${x.name}: ${x.when}`).join('\n')}` : ''}${extra ? `\n\n${extra}` : ''}
 
 ITEMS (time order)
 ${lines.join('\n')}`;
@@ -667,6 +716,7 @@ ${lines.join('\n')}`;
       effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: tagged ? '' : name, label: !!style.label, labelRead: style.look?.labelRead ?? '',
       examples: examplesOf([DEFAULT_WRITER, style.outline, style.label ?? '', ...style.subs.map(s => s.shape)].join('\n\n')),
       tags, me: tagged ? name : '', // a tagged owner is checked like any tagged name (lib/cast.mjs nameIssues), not by ownerSlip
+      must, groups, takes, quotes: style.voice === null ? 2 : 0,
     },
   };
 }
@@ -707,7 +757,7 @@ function copies(line, examples, noted) {
 
 // Make any plan safe to render: unknown or sensitive items out, numbers clamped, clip starts on a real moment,
 // lengths capped, and for caption styles enough time to read each caption.
-export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1, effects = [], effectsMax = 6, cards = [], cardMax = 3, label = false } = {}) {
+export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1, effects = [], effectsMax = 6, cards = [], cardMax = 3, label = false, quotes = 0 } = {}) {
   const ok = new Map(usable.map(i => [i.id, i]));
   const tidy = s => String(s ?? '').replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[⃣‍️*_#`]/gu, '').replace(/\s+/g, ' ').trim();
   // Nothing with a link or a handle goes on screen or into the narrator's mouth, and no line is ever longer than n words.
@@ -738,10 +788,23 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
     ...(effects.length ? { effects: (b.effects ?? []).filter(e => effects.includes(e.kind)).map(e => ({ kind: e.kind, at: Number(e.at) >= 0 ? Math.min(6, Number(e.at)) : -1 }))
       .filter((e, i, all) => !/freeze|slowmo/.test(e.kind) || all.findIndex(x => /freeze|slowmo/.test(x.kind)) === i).slice(0, 2) } : {}),
     ...(label ? { label: clean(b.label, 6) } : {}),
+    ...(quotes && b.quote === true ? { quote: true } : {}),
     // A card replaces the beat's footage.
     ...(cards.includes(b.card?.kind) && clean(b.card.text, 8) ? { card: { kind: b.card.kind, text: clean(b.card.text, 8) }, shots: [] } : {}),
   })).filter(b => b.shots.length || b.card);
   while (beats[0]?.card) beats.shift(); // the hook is footage, never a card
+  // A quote beat. CONTRACT with the renderer: beat.quote === true shows that shot's own heard words as subtitles and ducks the music deep.
+  // Kept only on a clip with words heard (not sung) in the seconds it plays, never on the hook, two a reel at most; it has no caption, and it
+  // holds until the first line of them ends (6 s at most).
+  let quoted = 0;
+  beats.forEach((b, i) => {
+    if (!b.quote) return;
+    const it = !b.card && ok.get(b.shots[0].item), start = b.shots[0]?.start ?? 0;
+    const words = i && quoted < quotes && it?.kind === 'video' ? spoken(it).find(h => h.t1 > start && h.t0 < start + Math.max(b.hold, 4)) : null;
+    if (!words) return void delete b.quote;
+    quoted++;
+    Object.assign(b, { text: '', hold: Math.min(6, Math.max(b.hold, words.t1 - start + 0.3)) });
+  });
   for (const b of beats.filter(x => x.card).slice(cardMax)) beats.splice(beats.indexOf(b), 1);
   if (!beats.length) throw new Error('the plan used no usable items');
   // Too many effects: the payoff keeps its own, the rest go in order until the reel's allowance is used up.
@@ -776,6 +839,7 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
       if (i === 0) { f = Math.max(f, 1.2); b.hold = Math.min(b.hold, Math.max(f, 2)); }
       if (b === last && clip && beats.length > 1) f = Math.max(f, Math.min(4, itemOf(b).dur));
       if (b.card) f = Math.max(f, 1);
+      if (b.quote) f = Math.max(f, b.hold); // its words must be heard to the end
       floor.set(b, f);
       b.hold = Math.max(b.hold, f);
     });
@@ -837,15 +901,25 @@ const SLOP = [
 ];
 // What anyone wears, in any line, label or card: never teased, whatever the style (moved here from Family Guy's own check).
 const CLOTHES = /\b(hoodies?|hood|hooded|garments?|fleece|sweaters?|jumpers?|jackets?|coats?|shirts?|t-shirts?|pants|trousers|jeans|shorts|outfits?|clothes|clothing|onesies?|dress|skirts?|hats?|caps?|beanies?|shoes|socks|sleeves?)\b/i;
-// A caption that only names what its picture shows ("eyes shut, head tilted back", "talks straight to the camera"): most of its words are
-// in that item's own notes. A caption with a time, a day or a number in it adds what the picture cannot show, so it passes.
+// A caption that only names what its picture shows ("eyes shut, head tilted back"): most of its words are in that item's own notes. A time
+// stamp in front no longer lets it pass ("monday, 11 am. head tipped back" did, 2026-12-07): stamps and numbers are taken out first, size
+// words count as one ("very big tree" against "a huge tree") and the describer's few words on why it is funny count as notes too.
 const SMALL = /^(?:a|an|the|and|or|but|of|to|in|on|at|by|up|for|with|from|their|them|they|it|its|one|two|someone|is|are|was|were|this|that|then|again|still|just|very|so|no|not|morning|night|afternoon|evening|today|tonight|day|week|am|pm)$/;
+const SIZE_WORD = /^(?:big|huge|giant|large|massive|enormous|tall|gigantic)$/;
+const sized = s => stems(s).map(w => (SIZE_WORD.test(w) ? 'big' : w));
 export function narrates(text, its) {
-  if (/\d/.test(text) || new RegExp(String.raw`\b${DAYS_RE}|\b(?:at|about|around) ${HOUR_WORD}\b`, 'i').test(text)) return false;
-  const words = stems(text).filter(w => !SMALL.test(w));
-  const notes = ` ${its.flatMap(i => [i.desc?.main_subject, i.desc?.summary, ...(i.desc?.details ?? []), ...(i.desc?.moments ?? []).map(m => m.what), ...(i.desc?.faces ?? []).map(f => f.what)]).filter(Boolean).map(x => stems(x).join(' ')).join(' ')} `;
+  const rest = String(text).replace(STAMPED, ' ').replace(new RegExp(String.raw`\b${DAYS_RE}`, 'gi'), ' ').replace(/\d[\d,.]*/g, ' ');
+  const words = sized(rest).filter(w => !SMALL.test(w));
+  const notes = ` ${its.flatMap(i => [i.desc?.main_subject, i.desc?.summary, i.desc?.funny_why, ...(i.desc?.details ?? []), ...(i.desc?.moments ?? []).map(m => m.what), ...(i.desc?.faces ?? []).map(f => f.what)]).filter(Boolean).map(x => sized(x).join(' ')).join(' ')} `;
   return words.length >= 2 && words.filter(w => notes.includes(` ${w} `)).length / words.length >= 0.6;
 }
+// What a caption must never be (2026-12-07): a pose ("both arms up", "head tipped back"), a count of the roll's clips or pictures ("four
+// clips"), a clip's own length ("41 seconds on the drums"). Anywhere: a distance in km, or one measured from another item's thing ("190 km
+// from the dark room"); a distance is miles from where the day started.
+const POSE = /\b(?:(?:both|one|their) )?(?:arms?|hands?|head|eyes|mouth|tongue|fists?|legs?|feet)\s+(?:\w+\s+)?(?:up|back|down|out|open|shut|closed|raised|crossed|wide|tilted|tipped)\b|\b(?:raised|crossed) (?:arms|hands|fists)\b/i;
+const COUNTED = /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a few|several|a couple of|a dozen)\s+(?:clips?|photos?|pictures?|pics?|videos?|items?|shots?|selfies?|screenshots?|takes?)\b/i;
+const CLIP_LENGTH = /\b(?:\d+|[a-z]+ty(?:[- ][a-z]+)?|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty)[- ]seconds?\b(?! (?:later|after|before|in))/i;
+const KM = /\b\d[\d,.]*\s*km\b|\bkilomet(?:er|re)s?\b/i, FROM_THING = /\bmiles? (?:away )?from (?!where\b|home\b|the start\b|start\b)[\w'’]+(?: [\w'’]+){0,2}/i;
 // A line that says a clock time or a day: two a reel at most, the rest are gaps ("eleven hours later") that tie the beats together.
 const CLOCK = new RegExp(String.raw`(?<![:\d])\b\d{1,2}\s*[ap]\.?m\b|\b(?:noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (?:o'clock|in the (?:morning|afternoon|evening)|at night))\b|\b${DAYS_RE}`, 'i');
 // How someone looks, in any line, label or card, quoted or not: hair and build words, a size or a filter's distortion next to a face,
@@ -926,7 +1000,7 @@ const BAIT = /\b(wait for it|watch (till|until|to) the end|nobody:)|^pov\b/i;
 const OTHERS = /\b(?:Lois|Quagmire|Brian|Meg|Chris|(?<!(?:Sloppy|[Cc]up of|G\.I\.|[Aa]verage) )Joe)\b/;
 
 // Returns a list of broken rules in plain words (empty = clean). story() asks for one rewrite when it is not empty.
-export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '', examples = [], tags = null, me = '', spineMax = 4, fallback = false } = {}) {
+export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '', examples = [], tags = null, me = '', spineMax = 4, fallback = false, must = [], groups = [], takes = [] } = {}) {
   const byId = new Map(usable.map(i => [i.id, i]));
   const itemsOf = b => (b ? b.shots.map(s => byId.get(s.item)).filter(Boolean) : []);
   const out = [];
@@ -981,6 +1055,10 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     out.push(...clock(where, line, its));
     // Every digit of a big number, quoted or not: the voice reads all of it (an 8-word line took 8.9 s and held a screenshot for 10 s).
     // A round one ("12,000", "1500") is said as easily as written.
+    const km = KM.exec(own) ?? FROM_THING.exec(own);
+    if (km) out.push(`${where}: "${km[0]}" is a distance in km or from another item's thing. Say it in miles from where the day started ("miles out"), or leave it out`);
+    const counted = COUNTED.exec(own);
+    if (counted) out.push(`${where}: "${counted[0]}" counts the roll's clips or pictures. Say what the moment is about instead`);
     const big = [...line.matchAll(/\b\d{1,3}(?:,\d{3})+\b|\b(?!(?:19|20)\d\d\b)\d{4,}\b/g)].find(m => m[0].replace(/,/g, '').replace(/0+$/, '').length > 2);
     if (big && where !== 'the premise') out.push(`${where}: says "${big[0]}". Round a big number the way people say it ("over a hundred thousand"), never every digit`);
   };
@@ -1002,7 +1080,9 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (b.text.includes('!')) out.push(`${where}: no exclamation marks on screen`);
     if (silent && captions === 'all' && !b.text && !card) out.push(`${where}: has no caption`);
     if (silent && captionWords(b.text) > captionMax) out.push(`${where}: the caption is ${captionWords(b.text)} words. ${captionMax} is the limit`);
-    if (silent && b.text && narrates(b.text, itemsOf(shown))) out.push(`${where}: the caption "${b.text}" only says what is on screen. Say what the picture cannot (the time, how long, what came before), or leave it off`);
+    if (silent && b.text && narrates(b.text, itemsOf(shown))) out.push(`${where}: the caption "${b.text}" only says what is on screen. Say what the moment is about (what someone is going for, what came before), or leave it off`);
+    const pose = silent && b.text && (POSE.exec(b.text) ?? CLIP_LENGTH.exec(b.text));
+    if (pose) out.push(`${where}: the caption "${b.text}" describes a pose or a clip's length ("${pose[0]}"). Say what the moment is about, or leave it off`);
     // Words on screen are read in silence: a card, a chat, and the wordless montage need no line.
     if (!silent && !b.say && !card && b.role !== 'montage' && !itemsOf(b).some(x => x.desc?.said_in_chat?.length)) out.push(`${where}: has no spoken line. Give it one, or make it the montage`);
     const own = wordsOf(b.say.replace(/"[^"]*"|“[^”]*”/g, '""')); // a quote is the roll's own words: only the writer's count
@@ -1092,6 +1172,24 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   const beatsOf = id => plan.beats.filter(b => itemsOf(b).some(x => x.id === id)).length, thrice = fallback && usable.find(i => beatsOf(i.id) > 2);
   if (thrice) out.push(`${thrice.id} shows in ${beatsOf(thrice.id)} beats. A plain reel shows a clip twice at most: the hook and the payoff`);
   if (!fallback && good >= 3 && shown < need) out.push(`only ${shown} of the plan's beats show a clip, and the roll has ${good} good ones. Show a clip that belongs to the story in at least ${need} beats: a reel of stills is a slideshow`);
+  // The roll's best must be in it (brief: must use), and related items stay together (brief: groups, takes).
+  const left = must.filter(id => byId.has(id) && !beatsOf(id));
+  if (left.length) out.push(`${left.join(', ')} ${left.length > 1 ? 'are' : 'is'} among the roll's best (must use) and not in the reel. Give each a short beat, or put it in a quick run`);
+  for (const g of groups) {
+    // the hook is a flash-forward: from the second beat on, the beats that show the group's items come one after another
+    const at = plan.beats.map((b, i) => (i && itemsOf(b).some(x => g.includes(x.id)) ? i : -1)).filter(i => i > 0);
+    const gap = at.length > 1 && at.slice(1).find((i, k) => i - at[k] > 1);
+    if (gap) out.push(`${g.join(' ')} belong together, but ${whereOf(at[0])} and ${whereOf(gap)} are apart. Play the group's items back to back, as one run`);
+  }
+  // Two takes of one action both cut to the same moment tell it twice: the moment each shot starts on, as the notes name it. Only when the
+  // notes give either take another moment to show.
+  const momentAt = (it, t) => (it?.desc?.moments ?? []).reduce((a, m) => (!a || Math.abs(m.t0 - t) < Math.abs(a.t0 - t) ? m : a), null);
+  const told = m => new Set(stems(m?.what ?? '').filter(w => !SMALL.test(w))), same = (x, y) => { const [p, q] = [told(x), told(y)]; return p.size && q.size && [...p].filter(w => q.has(w)).length >= Math.min(p.size, q.size) / 2; };
+  for (const [a, b] of takes) {
+    const [ma, mb] = [a, b].map(id => { const sh = plan.beats.flatMap(x => x.shots).find(x => x.item === id); return sh && momentAt(byId.get(id), sh.start); });
+    const other = [a, b].some(id => (byId.get(id)?.desc?.moments ?? []).some(m => !same(m, ma)));
+    if (ma && mb && same(ma, mb) && other) out.push(`${a} and ${b} are two takes of one action and both play the same moment ("${ma.what}"). Show the try in one and how it ends in the other, or use one`);
+  }
   out.push(...planPace(plan, usable, arguments[2])); // pacing: beats, labels and shots the reel has time for (lib/pace.mjs)
   return out;
 }
@@ -1133,7 +1231,7 @@ export function roastHook(say) {
 // without thinking rewrites just those words, and the shots, the order and every other line stay as the first draft had them. WORDING is
 // the breaks a new line fixes; anything else (time order, the spine, a slideshow, shots, beats, a card) is structure, which gets the whole
 // rewrite. A break in the premise or a card is left to the rewrite too: the patch returns only lines, the title and the end card.
-const WORDING = /" is (?:a simile|a lazy extreme|a list of what is not there|a "not this, it is that" contrast|a list of three|a dash in the middle of a line|a thing given a human job|a stock line)\.|" is \d+ sentences\.|: (?:names|says|quotes|uses the name|says the name|quotes the name) "|: (?:copies the style's example|mentions how someone looks|no exclamation marks|has no caption|the caption is \d+ words|has no spoken line|the line is \d+ words|the montage has words|the label "|calls someone)|" is stock bait|the way people say it|" only says what is on screen|^only \d+ of \d+ lines have a swear|^the narration is \d+ words|^\d+ lines say a day or an hour|^\d+ of \d+ beats have a caption|^two captions start with|^\d+ lines start with "then"|^the hook has no text|^nobody says whose roll it is|" comes up \d+ times/;
+const WORDING = /" is (?:a simile|a lazy extreme|a list of what is not there|a "not this, it is that" contrast|a list of three|a dash in the middle of a line|a thing given a human job|a stock line)\.|" is \d+ sentences\.|: (?:names|says|quotes|uses the name|says the name|quotes the name) "|: (?:copies the style's example|mentions how someone looks|no exclamation marks|has no caption|the caption is \d+ words|has no spoken line|the line is \d+ words|the montage has words|the label "|calls someone)|" is stock bait|the way people say it|" only says what is on screen|" describes a pose|" is a distance in km|" counts the roll's|^only \d+ of \d+ lines have a swear|^the narration is \d+ words|^\d+ lines say a day or an hour|^\d+ of \d+ beats have a caption|^two captions start with|^\d+ lines start with "then"|^the hook has no text|^nobody says whose roll it is|" comes up \d+ times/;
 export const patchable = list => list.length > 0 && list.every(x => WORDING.test(x) && !/^the premise|\(card\)/.test(x));
 const patchSchema = label => z.object({ beats: z.array(z.object({ n: z.number(), say: z.string(), text: z.string(), ...(label ? { label: z.string() } : {}) })), title: z.string(), end_card: z.string() });
 // The beats the breaks name (the hook is 1), so a call without thinking does not forget one of them; a count over the whole plan names none.

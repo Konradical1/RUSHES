@@ -6,6 +6,7 @@
 //                  phone measured. `interest` (1 to 5) is derived from it, so everything that sorted by interest still works.
 import { enforce } from './ai.mjs';
 import { namesIn, nameRe } from './cast.mjs';
+import { spoken } from './looks.mjs';
 
 // The same names as the rule check (lib/cast.mjs), in any case: a name said in a clip is a name however the transcript spells it. A line
 // that lost a name is marked `bleeped`, so the clip's own sound is muted there too (lib/censor.mjs muteNames).
@@ -51,7 +52,20 @@ export function rawFunny(it) {
     + Math.min(1.5, (labels.some(l => LAUGH.test(l)) ? 1 : 0) + (labels.some(l => SHOUT.test(l)) ? 0.5 : 0))
     + (it.marks?.loud?.length ? 0.5 : 0) // a sudden jump in loudness
     + (d.filter ? 1 : 0);
-  return +(rubric + signals).toFixed(2);
+  return +(rubric + signals + energy(it)).toFixed(2);
+}
+// ENERGY: the rubric is judged from ten still frames at most, so a long clip of friends all talking at once, laughing and shouting, scored 2
+// of 10 and got a 2 s sliver (2026-12-07). What the phone heard says it: talk over most of the clip (up to 1 at half of it talked over, words
+// sung to a song not counted) and three people or more (0.5), both counted in full from 30 s on, since ten frames show a short clip well and
+// a long one barely; and the laughs, shouts and cheers after the first one (0.15 each, up to 1: the first is in `signals` above). Up to 2.5,
+// about two rubric lines at 2, so a long, talky, excited group clip lands in the roll's top half without outranking a real fail or a face
+// that is the joke (on the test rolls a clip under 15 s gains 0 to 0.7, the 112 s one 2.5).
+export function energy(it) {
+  const d = it.desc;
+  if (it.kind !== 'video' || !it.dur) return 0;
+  const talk = spoken(it).reduce((n, h) => n + Math.max(0, Math.min(h.t1, it.dur) - Math.max(0, h.t0)), 0) / it.dur;
+  const loud = (d.sounds ?? []).filter(s => LAUGH.test(s.label) || SHOUT.test(s.label)).length;
+  return (Math.min(1, 2 * talk) + ((d.people_count ?? 0) >= 3 ? 0.5 : 0)) * Math.min(1, it.dur / 30) + Math.min(1, 0.15 * Math.max(0, loud - 1));
 }
 
 // Ranked within the roll so the top item is always clearly the top: it gets 10 and nothing else gets more than 8. The rest spread

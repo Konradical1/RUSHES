@@ -1,8 +1,6 @@
 <!-- The app shows this same text in mobile/src/app/terms.tsx: change both together (mobile/src/lib/legal.test.ts checks). -->
 # terms of use.
 
-> DRAFT, not in force yet. The owner must read and approve every line before launch, replace GOVERNING_LAW, and have it checked by someone who knows the law where RUSHES is offered. This is not legal advice.
-
 Last updated 8 December 2026.
 
 ## the deal
@@ -63,7 +61,7 @@ If you got RUSHES from the App Store, these terms are between you and us, not Ap
 
 ## law
 
-GOVERNING_LAW (placeholder: the owner writes which law governs these terms and where disputes are heard, before launch)
+The laws of the State of Ohio, USA, govern these terms. Disputes are heard in the state or federal courts in Ohio. If the law where you live gives you rights these terms can't take away, you keep them.
 
 ## music credits
 

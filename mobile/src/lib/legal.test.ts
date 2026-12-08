@@ -13,5 +13,6 @@ for (const name of ['terms', 'privacy']) {
     assert.ok(app, `no TEXT in app/${name}.tsx`);
     const doc = read(`../../../docs/legal/${name}.md`).replace(/^<!--[\s\S]*?-->/, '');
     assert.deepEqual(lines(app), lines(doc));
+    assert.doesNotMatch(app, /DRAFT|GOVERNING_LAW/);
   });
 }

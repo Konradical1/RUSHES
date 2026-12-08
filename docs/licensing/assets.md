@@ -16,7 +16,8 @@ Audit of 2026-12-07. Status: **ok** (cleared), **paid** (cleared once the plan i
 |---|---|---|---|
 | message sent / received | `engine/assets/sfx-local/message-*.wav` | Splice (replaced Apple's iMessage sounds, 2026-12-07) | ok |
 | fight, truecrime, timecards sounds | `engine/assets/sfx/<genre>/` | CC0 / CC BY / PD, rows in each `CREDITS.md` | ok |
-| bleep, riser, synth stings | made by ffmpeg in `lib/` | ours | ok |
+| riser-1, riser-2 | `engine/assets/sfx-local/` (gitignored) | YouTube uploads "SFX - Riser Metallic (Transition)" (Sound FX Center, youtube.com/watch?v=IZGT_cQLVLY) and "Riser - Sound Effect (Free)" (Sound Central, youtube.com/watch?v=Am4wYTiHHx8); no licence stated | **unknown**: Konrad's call 2026-12-08 ("those riser sfx are everywhere, you're good"). Splice risers are the cleared swap if the App Store review or a takedown asks |
+| bleep, synth stings | made by ffmpeg in `lib/` | ours | ok |
 | undertaker-bell, low-honor, hells-kitchen, flashbang, among-us, taco-bell, travis-scott, don-pollo | `engine/assets/sfx-local/` | lifted from WWE, Red Dead Redemption 2, a TV show, Counter-Strike, Among Us, Taco Bell's trademark, an artist's ad-lib and a real person's meme | **blocked**: replace with Splice sounds of the same feel |
 | god-damn, mentality, fah, get-out, 999-credit-score, brain-fart, metal-pipe, vine-boom | `engine/assets/sfx-local/` | meme sounds, origin unknown | **unknown**: treat as blocked until a source and licence are found; Splice has stand-ins for most |
 

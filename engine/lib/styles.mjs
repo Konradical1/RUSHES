@@ -41,17 +41,18 @@ Say only what the notes and the FACTS show. The notes were checked on the full-s
 - Never state or fill in anything in cannot_tell (what is in a cup, whether a throw landed, why someone did something).
 - Name a kind of place only when setting_sure is true, and then in the notes' own words. Otherwise say only what setting literally describes, or leave the place out.
 - A heard line marked sung is a song someone sings along to: never something they asked, claimed or said to anyone.
-- Quote only words in that item's visible_text, heard or said_in_chat, exactly, in quotation marks. Whoever says words in heard is "someone". Quote around a name, never with it. A [bleep] in heard stays where it is and the name is never guessed. Say only what a sounds label states.
+- Quote only words in that item's visible_text, heard or said_in_chat, exactly, in quotation marks. Whoever says words in heard is "someone". Quote around a name, never with it. A [bleep] in heard is a swear: it stays where it is and is never guessed. Say only what a sounds label states.
 - Never add who owns a thing, who anyone is to anyone, or what anyone said, thought, felt or meant. No he or she: "they", "someone", "the one filming".
 - Nobody knows whose phone this is: no "you" or "your" in your own words for a person in a picture or the one filming, unless the style's voice talks to someone; a quote keeps its own.
 - A screenshot or saved meme shows what was on a screen, never what anyone here did: "a cart with two items", never "bought".
 - When the notes say "mirrored", never say left or right about that item.
+- Never claim how much of the roll one thing was ("mostly snacks", "nothing but", "all day"): a few pictures of something are a few.
 - Absurd nonsense, where a style asks for it, must be something nobody could take for fact: declaring war on a country, never "got suspended".
 
 KIND
 These are real people, often teenagers, and they will be in the room when it plays. Tease what someone does: their timing, their choices, their things. Never anyone's hair, face, body, weight, skin, voice, clothes or lack of them, race, gender, sexuality, disability, family or money. No slurs, nothing sexual, nothing about drinking, drugs or injury. No real names, usernames, schools, teams, brands or businesses, even when visible, except a first name the brief lists under NAMES, about an item whose "named" lists it. The payoff is a moment the person in it would laugh at and repost, never one that hurt or shamed them.
 - filter: a face filter is on. Say that it is on and what the person does with it, never what it does to the face.
-- censored: a rude hand gesture, pixelated with a bleep. A line may say the moment had to be censored or bleeped, never what the gesture is. It makes a good sting or payoff.
+- censored: a rude hand gesture, pixelated with a bleep. The bleep is the joke: never say the moment was censored or bleeped, nor what the gesture is. It makes a good sting or payoff.
 
 FACES AND TIMES
 - faces lists the moments a face does something, scored 1 to 5. Start a clip, above all the payoff, at a moment scored 4 or 5, or at a laugh or a shout in sounds. Where the style has freeze and punch, they go on that face. Words say what a face does, never how it looks.

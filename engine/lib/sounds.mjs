@@ -61,6 +61,10 @@ export function soundCredit(file) {
 // (2026-12-07; they replaced Apple's, which no license covers), so only in the gitignored assets/sfx-local (README, "Message sounds"); missing
 // there, a chat is silent as before. Levels by ffmpeg: received -14 LUFS (peak -0.5 dBFS, trimmed to 0.9 s), sent a 0.13 s pop (peak -11 dBFS),
 // so 0.8 and 1.6 put them just over the bed (-16 LUFS at 0.95).
+// Risers (2026-12-08): the two Konrad picked, from YouTube sound channels, trimmed so each peaks on its last frame and brought to -16 LUFS.
+// Gitignored in assets/sfx-local; lib/render.mjs riserFor puts at most one into a big moment. risers(dir): the ones on this machine.
+export const RISERS = [{ file: 'riser-1.wav', dur: 1.77, vol: 0.7 }, { file: 'riser-2.wav', dur: 3.347, vol: 0.8 }];
+export const risers = dir => RISERS.filter(r => existsSync(path.join(dir, r.file))).map(r => ({ ...r, file: path.join(dir, r.file) }));
 export const PINGS = { received: { file: 'message-received.wav', vol: 0.8 }, sent: { file: 'message-sent.wav', vol: 1.6 } };
 const wordsOf = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
 // Was a chat line sent by the phone's owner? The screenshot's text boxes (item.text from tools/sense.swift: [{ s, b: [x, y, w, h] }], 0..1)

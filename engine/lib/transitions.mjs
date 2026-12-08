@@ -1,5 +1,5 @@
-// TRANSITIONS: an effect on the frames either side of a cut between two beats, for a genre whose lib/genres/<id>.json says
-// "transitions": { "share": 0.5 } (recap). Nothing moves: each side is drawn on its own shot's last or first frames, so every cut, caption,
+// TRANSITIONS: an effect on the frames either side of a cut between two beats, in every genre (knobOf: lib/genres/<id>.json may set
+// "transitions": { "share": 0.5 } or false). Nothing moves: each side is drawn on its own shot's last or first frames, so every cut, caption,
 // sound and the reel's length stay where the timeline put them (the cuts are on the music's beat), and a part of the reel (RUSHES_CHUNKS),
 // which starts on a cut, has all it needs. The looks are SharedCut's (~/Desktop/SharedCut/src/services/transitions.ts), the set the owner
 // picked there (2026-12-07): whips and zooms quick, RGB split, glow bleed and camera flash sparingly, a couple of different light leaks.
@@ -40,8 +40,10 @@ function rng(seed) {
 }
 const shuffle = (xs, r) => { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
-// The genre's knob ({ share }, or nothing: no transitions).
-export const knobOf = id => { try { return knobs(new URL(`./genres/${id}.mjs`, import.meta.url).href).transitions ?? null; } catch { return null; } };
+// The genre's knob: { share } from its JSON, else DEFAULT (every genre has transitions since 2026-12-08, Konrad: "use transitions for every
+// video type"); "transitions": false turns them off for one.
+export const DEFAULT = { share: 0.5 };
+export const knobOf = id => { let k; try { k = knobs(new URL(`./genres/${id}.mjs`, import.meta.url).href).transitions; } catch {} return k === false ? null : k ?? DEFAULT; };
 // The leaks on this machine: [{ id, file, dur, peak (seconds in), audio }].
 export function leaksIn(dir) {
   try {

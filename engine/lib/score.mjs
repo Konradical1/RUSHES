@@ -1,29 +1,23 @@
 // WHAT CODE ADDS TO THE NOTES, after describe (notes v7), for the whole roll at once:
-//   bleepHeard()   names said in a clip (heard_names, and any name written in the picture) become [bleep] in heard, so no name
-//                  reaches the writer, a caption or the narrator through a quote.
+//   bleepHeard()   swear words said in a clip become [bleep] in heard (bleeped on the clip's sound and in quotes); names stay.
 //   clipMusic()    whether a clip's own music stays (made in the scene) or goes (a song laid over a saved post).
 //   funnyScores()  one funny score per item, 1 to 10, ranked within the roll: the describer's rubric plus the free signals the
 //                  phone measured. `interest` (1 to 5) is derived from it, so everything that sorted by interest still works.
 import { enforce } from './ai.mjs';
-import { namesIn, nameRe } from './cast.mjs';
 import { spoken } from './looks.mjs';
 
-// The same names as the rule check (lib/cast.mjs), in any case: a name said in a clip is a name however the transcript spells it. A line
-// that lost a name is marked `bleeped`, so the clip's own sound is muted there too (lib/censor.mjs muteNames).
+// Swear words said in a clip become [bleep] in heard, and a line that lost one is marked `bleeped`, so the clip's own sound is muted on that
+// word with a bleep as long as it (lib/censor.mjs muteNames) and a quote shows it as the black bar. Names are never bleeped any more
+// (2026-12-08, Konrad: "It should bleep out the cuss words to make it seem funnier... Don't bleep out names. That's stupid"). The strong
+// ones only, so a bleep stays an occasion: "damn", "hell" and "crap" play as said; a transcript's own "f***" counts.
+const SWEAR = /\b(?:(?:mother)?fuck\w*|shit\w*|bullshit|bitch\w*|ass(?:hole)?s?|dick(?:head)?s?|pussy|cunts?|bastards?)\b|\b\w\*{2,}\w*/gi;
 export function bleepHeard(d) {
-  const names = namesIn([...(d.heard_names ?? []), ...(d.redact ?? [])]).sort((a, b) => b.length - a.length);
-  if (!names.length || !d.heard?.length) return d.heard;
+  if (!d.heard?.length) return d.heard;
   return d.heard.map(h => {
-    const text = names.reduce((o, n) => o.replace(nameRe(n), '[bleep]'), h.text);
+    const text = h.text.replace(SWEAR, '[bleep]');
     return text === h.text ? h : { ...h, text, bleeped: true };
   });
 }
-
-// Notes made from other words than the phone heard now (or with no names analysis at all) know no names in them: every capitalised word
-// but an everyday one ("Okay", "Don't", "I") counts as a name, so the line is bleeped and its sound muted rather than played unchecked.
-// ponytail: a place or a brand is taken for a name too; that only quiets a line, and only until the item is described again.
-const EVERYDAY = new Set("i i'm i'll i've i'd a an the and but or so oh ok okay yeah yes no nah hey hi hello yo wait stop look come go get got let let's what why how who where when this that these those there here it it's is are was we you your my me he she they them his her our their do don't did can can't just now well right alright please wow god dude bro guys man sorry thanks thank never bet dare must gotta cannot won't remember make try need have has".split(' '));
-export const guessNames = heard => [...new Set((heard ?? []).flatMap(h => h.text.match(/\p{Lu}[\p{L}'’]*/gu) ?? []).map(w => w.replace(/['’]s$/, '')).filter(w => !EVERYDAY.has(w.toLowerCase())))];
 
 // A song laid over a saved clip cannot be exported with the reel and fights the reel's own music: that clip is muted. Music made in
 // the scene (someone at an instrument or singing, a band, a speaker in the room) is often the point and always stays.
@@ -88,8 +82,7 @@ export function finishNotes(items) {
   const usable = items.filter(i => i.desc && !i.desc.sensitive);
   const muted = [];
   for (const it of usable) {
-    // the guess only bleeps and mutes the clip's own words: it is never kept as heard_names, so the narrator's lines are not checked against it
-    it.desc.heard = bleepHeard({ ...it.desc, heard_names: it.desc.heard_names ?? guessNames(it.desc.heard) }) ?? it.desc.heard;
+    it.desc.heard = bleepHeard(it.desc) ?? it.desc.heard;
     const m = clipMusic(it);
     it.desc.clip_music = m.music;
     if (m.music === 'soundtrack') muted.push({ item: it, why: m.why });

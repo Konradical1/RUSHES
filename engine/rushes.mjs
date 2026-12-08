@@ -31,7 +31,7 @@ import { plainCard } from './lib/dress.mjs';
 import { castRoll, writeCast, readTags, bleepNames } from './lib/cast.mjs';
 import { finishNotes } from './lib/score.mjs';
 import { findHands, censorPieces, bleeps, muteNames, speakWithBleeps } from './lib/censor.mjs';
-import { pickBed, stemBed, arrange, soundFile, soundCredit, chatPings } from './lib/sounds.mjs';
+import { pickBed, stemBed, arrange, soundFile, soundCredit, chatPings, risers } from './lib/sounds.mjs';
 import { place, knobOf } from './lib/transitions.mjs';
 import { pace } from './lib/pace.mjs';
 
@@ -273,7 +273,7 @@ if (style.voice) {
 const { renderSteps, drawEarly } = await import('./lib/render.mjs'); // where the cut and the render spent their time, for the report
 console.log('@stage cut');
 for (const m of muted) m.item.hasAudio = false;
-const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: !has('no-riser') });
+const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: has('no-riser') ? [] : risers(sfxDir) });
 const planCut = { ...plan, beats: tl.beats }; // the beats as the timeline cut them (a chat that shared a beat is a beat of its own): tl's b indexes these
 for (const s of tl.shots) if (muted.some(m => m.item.id === s.item)) s.vol = 0;
 style.mix?.(tl, planCut); // a genre's own say on the sound (README, "Pacing")

@@ -41,15 +41,15 @@ assert.equal(clipMusic({ ...post, sounds: [], desc: d({ clip_music: 'none' }) })
 const mutedRoll = [{ ...post, id: 'c01', epoch: 1 }, { ...post, id: 'c02', epoch: 2, desc: d({ clip_music: 'live' }) }];
 assert.deepEqual(finishNotes(mutedRoll).map(m => m.item.id), ['c01']);
 
-// names said in a clip become [bleep] in heard, so a quote with [bleep] passes the rule check and one with the name does not
+// names said in a clip stay in heard (never bleeped since 2026-12-08); a quote around the name passes the rule check and one with it does not
 const heard = bleepHeard({ heard: [{ t0: 1, t1: 2, text: 'Riley, you drum hog.' }], heard_names: ['Riley'] });
-assert.equal(heard[0].text, '[bleep], you drum hog.');
+assert.equal(heard[0].text, 'Riley, you drum hog.');
 const talk = [{ id: 'c01', kind: 'video', dur: 5, taken: '2026-11-25T19:40', epoch: 1, desc: d({ heard, heard_names: ['Riley'], interest: 4 }) }];
 const beat = say => ({ premise: 'p', sub: 's', title: 't', end_card: '', beats: [{ who: '', say, text: '', hold: 2, sfx: [], shots: [{ item: 'c01', start: 0 }] }] });
-assert.deepEqual(lint(beat('Someone yells "[bleep], you drum hog."'), talk), []);
+assert.deepEqual(lint(beat('Someone yells "you drum hog."'), talk), []);
 assert.match(lint(beat('Someone yells "Riley, you drum hog."'), talk).join(' '), /says the name "Riley"/);
 const unsafe = beat('Riley keeps drumming.');
-assert.ok(bleepNames(unsafe, talk) && unsafe.beats[0].say === '[bleep] keeps drumming.', 'the safety net bleeps a name nobody tagged');
+assert.ok(bleepNames(unsafe, talk) && unsafe.beats[0].say === 'Someone keeps drumming.', 'the safety net makes a name nobody tagged "someone"');
 assert.equal(shown('Someone yells [shouting] "[bleep], stop"'), 'Someone yells "[bleep], stop"', 'a stage direction goes, a bleep stays');
 const bar = textCanvas('hi [bleep] there', { font: 'TikTok Sans', size: 60, color: '#ffffff' });
 const px = bar.getContext('2d').getImageData(Math.round(bar.width / 2), Math.round(bar.height / 2), 1, 1).data;
@@ -90,8 +90,8 @@ assert.equal(bleepNames(fine, words), false, 'ordinary words are never bleeped')
 assert.match(nameIssues(two('Will hits the drums.', 'Shoutout kai_77.'), words).join(' | '), /"Will".*"kai_77"/, 'a capital name and a handle as written still count');
 const slip = two('Will hits the drums.', 'Shoutout kai_77.');
 bleepNames(slip, words);
-assert.deepEqual(slip.beats.map(b => b.say), ['[bleep] hits the drums.', 'Shoutout [bleep].']);
-assert.equal(bleepHeard({ heard: [{ t0: 0, t1: 2, text: 'Give it to me on the drums, Will.' }], heard_names: ['Will'], redact: ['@its.me_on_drums'] })[0].text, 'Give it to me on the drums, [bleep].');
+assert.deepEqual(slip.beats.map(b => b.say), ['Someone hits the drums.', 'Shoutout someone.']);
+assert.equal(bleepHeard({ heard: [{ t0: 0, t1: 2, text: 'Give it to me on the drums, Will, you bitch.' }], heard_names: ['Will'], redact: ['@its.me_on_drums'] })[0].text, 'Give it to me on the drums, Will, you [bleep].');
 // enforce() leaves heard_names alone, so "friend" never becomes a banned name; older notes that wrote "a friend" there are ignored
 const kept = enforce({ redact: ['Riley'], heard_names: ['Riley'], summary: 'Riley drums.' });
 assert.deepEqual([kept.heard_names, kept.summary], [['Riley'], 'a friend drums.']);
@@ -164,8 +164,8 @@ assert.equal(bleepAt({ kind: 'video', start: 0.5, dur: 3 }, flagged), 0.5);
 assert.equal(bleepAt({ kind: 'video', start: 4, dur: 1 }, { hands: [{ t: 4.9 }], desc: { censor: [] } }), 0.65, 'a late finger: still before the cut');
 // a busy hardware encoder falls back to the software one
 assert.equal(await encodeWith(async e => { if (e !== X264) throw new Error('busy'); return 'ok'; }, ['-c:v', 'h264_videotoolbox']), 'ok');
-// a name said in a clip: the line that lost it is muted on the piece, timed from the piece's start
-const said = bleepHeard({ heard: [{ t0: 2, t1: 2.8, text: 'Riley, get off the drums.' }, { t0: 0, t1: 0.5, text: 'Go.' }], heard_names: ['Riley'] });
+// a swear said in a clip: the line that lost it is muted on the piece, timed from the piece's start
+const said = bleepHeard({ heard: [{ t0: 2, t1: 2.8, text: 'Riley, get off the fucking drums.' }, { t0: 0, t1: 0.5, text: 'Go.' }], heard_names: ['Riley'] });
 assert.deepEqual(said.map(h => !!h.bleeped), [true, false]);
 assert.deepEqual(namedSpans({ start: 1, dur: 3 }, { desc: { heard: said } }), [[0.9, 1.9]]);
 assert.deepEqual(namedSpans({ start: 3, dur: 3 }, { desc: { heard: said } }), [], 'said before the piece starts');
@@ -179,6 +179,6 @@ const both = enforce(gang[0].desc);
 assert.deepEqual([both.heard_names, both.said_in_chat], [['Riley'], ['see you at the gym']]);
 const titled = { ...beat('Someone drums.'), title: 'Riley drums' };
 assert.equal(hard(lint(titled, talk)), 1, 'a name in the title is a hard break');
-assert.ok(bleepNames(titled, talk) && titled.title === '[bleep] drums');
+assert.ok(bleepNames(titled, talk) && titled.title === 'Someone drums');
 // cached v7 notes say "wide-eyed" (the old FUNNY anchor): main's looks filter takes the word, not the face moment
 assert.deepEqual(enforce({ faces: [{ t0: 14, t1: 15, what: 'leans into the lens with mouth open and a wide-eyed stare', funny: 3 }] }).faces.map(f => f.what), ['leans into the lens with mouth open and a stare']);

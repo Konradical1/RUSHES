@@ -106,6 +106,9 @@ export const sentences = str => (String(str).match(/[^.!?…]+(?:[.!?…]+["'”
 export const ENTER = 0.2, GLANCE = 0.5, CPS = 15, CPS_CAPS = 13, DWELL = 0.3, GLANCE_MIN = 1.2;
 // A shot that carries a line or text lasts SHOT_MIN (settle 0.33 s, about 1 s to recognise a picture, 0.3); a silent photo STILL_MIN.
 export const SHOT_MIN = 1.6, STILL_MIN = 1.2;
+// A plain photo with no words in a music-led reel may flash by, but for FLASH_MIN at least (2026-12-08, Konrad: 0.6 s flexing photos went
+// "really quick... I like it quick, but just not that quick"). A screenshot is read, never flashed: STILL_MIN.
+export const FLASH_MIN = 0.75;
 // Quiet before the payoff's line and the hold after its last word; the most of a narrated reel the voice may fill.
 export const PRE_PAYOFF = 0.5, POST_PAYOFF = 1.2, TALK_MAX = 0.7;
 export const isCaps = s => /\p{Lu}/u.test(s) && s === s.toUpperCase();

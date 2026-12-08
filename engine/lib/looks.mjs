@@ -26,10 +26,9 @@ export const END = { ...HOOK, y: 0.32 };
 // The other caption look: dark words on a white rounded plate, like text typed in the apps themselves. Chosen with --caps pill.
 export const pill = st => ({ ...st, color: '#111111', stroke: 0, shadow: 0, plate: '#ffffff', pad: 12 });
 
-// riser: off (2026-12-07, Konrad: "it sucks"). The code stays in render.mjs for the new sound to come; a look with riser: true turns it on.
-export const MUSIC_LED = { lead: 0, gap: 0, tail: 0, outro: 0.5, titleFor: 2, fade: false, zoom: 0.05, clipVol: 0.5, bedVol: 0.95, voVol: 1, bedFade: 0.005, textLead: 0, textFade: 0.03, hookFor: 1.4, musicStop: true, riser: false, title: HOOK, hook: HOOK, caption: CAPTION, end: END };
+export const MUSIC_LED = { lead: 0, gap: 0, tail: 0, outro: 0.5, titleFor: 2, fade: false, zoom: 0.05, clipVol: 0.5, bedVol: 0.95, voVol: 1, bedFade: 0.005, textLead: 0, textFade: 0.03, hookFor: 1.4, musicStop: true, title: HOOK, hook: HOOK, caption: CAPTION, end: END };
 // A voiced meme style: the voice sets the pace, its words show a few at a time, music sits far underneath.
-export const VOICED = { lead: 0.05, gap: 0.12, tail: 0, outro: 0.7, titleFor: 2, fade: false, zoom: 0.05, clipVol: 0.18, bedVol: 0.3, voVol: 1.5, textLead: 0, textFade: 0.02, subtitles: 'chunks', musicStop: false, riser: false, title: HOOK, hook: HOOK, caption: { ...CAPTION, size: 78 }, end: END };
+export const VOICED = { lead: 0.05, gap: 0.12, tail: 0, outro: 0.7, titleFor: 2, fade: false, zoom: 0.05, clipVol: 0.18, bedVol: 0.3, voVol: 1.5, textLead: 0, textFade: 0.02, subtitles: 'chunks', musicStop: false, title: HOOK, hook: HOOK, caption: { ...CAPTION, size: 78 }, end: END };
 export const one = (id, shape) => [{ id, name: id, fits: 'any roll', shape }];
 // The thread a genre's full framing needs (fits()): a chat, or words said aloud that ask, dare, doubt or claim, with a clip after it that can
 // answer. A place or a face filter that merely comes back is no thread. Items are in time order.

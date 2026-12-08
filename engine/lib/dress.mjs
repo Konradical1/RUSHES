@@ -129,6 +129,23 @@ export function seeded(seed) {
   let a = [...String(seed)].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261);
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
+// Which of k layouts each of n graphics of one kind takes (a reel's stamps, its exhibits): the k shuffled by the seed and dealt in turn.
+// The same seed deals the same (a re-render matches), another roll another order, and no two in a row share a layout. Seed it with the
+// roll and the kind of graphic ('<items>|stamp').
+export function deal(seed, k, n = 1) {
+  const r = seeded(seed), order = [...Array(k).keys()];
+  for (let i = k - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  return Array.from({ length: n }, (_, i) => order[i % k]);
+}
+// Where a canvas's ink is (alpha over 24), so words are centred on what shows: textCanvas centres a line's em box, so capitals without
+// descenders (League Gothic) sit about 0.13 of the size above its middle, and a lone letter's side bearings are not its advance.
+export function inkOf(c) {
+  const { width: w, height: h } = c, d = c.getContext('2d').getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 24) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = y + 1; }
+  if (x1 <= x0) { x0 = 0; y0 = 0; x1 = w; y1 = h; }
+  return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+}
 // Ink printed by hand: a second copy offset by [x, y] px at 25 % (misregistration), then specks of dropout over `dropout` of it (8 to 15 %).
 export function inked(c, { seed = 'ink', offset = [2.5, 2], dropout = 0.12 } = {}) {
   const [ox, oy] = offset, out = createCanvas(c.width + Math.ceil(Math.abs(ox)), c.height + Math.ceil(Math.abs(oy))), ctx = out.getContext('2d'), rnd = seeded(seed);

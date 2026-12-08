@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RUSHES Studio · Speed</title>
+<style>
+  :root { --bg: #0c0c0e; --panel: #16161a; --line: #2a2a30; --text: #ececef; --mute: #9b9ba4; --accent: #FF6A13; --bad: #ff5d5d; color-scheme: dark;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, sans-serif; }
+  a { color: var(--accent); }
+  button, select { font: inherit; color: inherit; background: #222228; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: rgba(12,12,14,.95); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0; letter-spacing: .04em; }
+  main { padding: 16px; max-width: 1100px; display: flex; flex-direction: column; gap: 22px; }
+  h2 { font-size: 13px; margin: 0 0 8px; color: var(--mute); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .tile .k { color: var(--mute); font-size: 12px; }
+  .tile .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile .s { color: var(--mute); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 8px; font-size: 12px; color: var(--mute); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .bar { display: flex; gap: 2px; height: 14px; }
+  .bar span { height: 100%; min-width: 0; }
+  .bar span:first-child { border-radius: 4px 0 0 4px; } .bar span:last-child { border-radius: 0 4px 4px 0; }
+  .big .bar { height: 30px; }
+  .big .lbl { display: flex; gap: 2px; font-size: 11px; color: var(--mute); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .big .lbl span { overflow: hidden; white-space: nowrap; text-overflow: clip; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--mute); font-weight: 500; font-size: 12px; }
+  .makes td.b { width: 45%; }
+  .makes tr:hover td { background: #141418; }
+  .failed { color: var(--bad); }
+  .note { color: var(--mute); font-size: 12px; max-width: 80ch; }
+  #tip { position: fixed; pointer-events: none; background: #1d1d22; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; z-index: 9; display: none; font-variant-numeric: tabular-nums; }
+  #tip div { display: flex; justify-content: space-between; gap: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RUSHES Studio · Speed</h1>
+  <a href="/">← Genres &amp; testers</a>
+  <label>Range <select id="range"><option value="1">24 h</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="0">All</option></select></label>
+  <label>Style <select id="genre"><option value="">All</option></select></label>
+  <button id="reload">Reload</button>
+  <span id="count" class="note" aria-live="polite"></span>
+</header>
+<main>
+  <section><h2>Typical make</h2><div class="tiles" id="tiles"></div></section>
+  <section class="big"><h2>Where the time goes (average make)</h2><div class="legend" id="legend"></div><div id="avg"></div>
+    <p class="note">Each phase's average, so the bar adds up to the average make. Phone = the tap until the last item is sent (getting clips ready, iCloud downloads and uploads overlap). Wait in line = sent until the worker picks it up. The rest is the Dell.</p>
+  </section>
+  <section><h2>By phase</h2><table id="phases"></table></section>
+  <section><h2>Every make</h2><table class="makes" id="makes"></table>
+    <p class="note">Upload speed is per connection: bytes over the time each upload took. Uploads run side by side, so the phone's whole pipe is faster than this. Makes the phone never reported (Studio runs, very old builds) are left out.</p>
+  </section>
+</main>
+<div id="tip" role="tooltip"></div>
+<script>
+const $ = id => document.getElementById(id);
+const PHASES = [['phone', 'Phone (ready + send)'], ['queue', 'Wait in line'], ['download', 'Download'], ['ingest', 'Ingest'], ['describe', 'Describe'], ['story', 'Story'], ['voice', 'Voice'], ['rest', 'Cut, render + rest']];
+const color = k => `var(--s${PHASES.findIndex(p => p[0] === k) + 1})`;
+const sec = ms => ms == null ? '–' : ms >= 60000 ? `${Math.floor(ms / 60000)}m ${String(Math.round(ms % 60000 / 1000)).padStart(2, '0')}s` : `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`;
+const pct = (vals, q) => { const v = vals.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.min(v.length - 1, Math.max(0, Math.ceil(q * v.length) - 1))] : null; };
+const mean = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) k === 'style' ? e.style.cssText = v : k.startsWith('on') ? e[k] = v : e.setAttribute(k, v); e.append(...kids.flat().filter(k => k != null)); return e; };
+
+let ALL = [];
+async function load() {
+  $('count').textContent = 'loading…';
+  try { ALL = (await (await fetch('/api/speed')).json()).rows ?? []; } catch (e) { $('count').textContent = `could not load: ${e.message}`; return; }
+  const genres = [...new Set(ALL.map(r => r.genre).filter(Boolean))].sort(), g = $('genre').value;
+  $('genre').replaceChildren(h('option', { value: '' }, 'All'), ...genres.map(x => h('option', { value: x }, x)));
+  $('genre').value = g;
+  draw();
+}
+
+// Tooltip: the phases of one bar, with their seconds.
+const tip = $('tip');
+function showTip(ev, r, title) {
+  tip.replaceChildren(h('b', {}, title), ...PHASES.map(([k, n]) => h('div', {}, h('span', {}, h('i', { style: `display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;background:${color(k)}` }), n), h('span', {}, sec(r.parts[k])))),
+    h('div', { style: 'border-top:1px solid var(--line);margin-top:3px;padding-top:3px' }, h('span', {}, 'Total'), h('span', {}, sec(r.total))));
+  tip.style.display = 'block';
+  tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = Math.min(ev.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
+}
+const bar = (r, scale, title) => h('div', { class: 'bar', role: 'img', 'aria-label': `${title}: ${PHASES.map(([k, n]) => `${n} ${sec(r.parts[k])}`).join(', ')}`,
+  onmousemove: ev => showTip(ev, r, title), onmouseleave: () => tip.style.display = 'none' },
+  PHASES.filter(([k]) => r.parts[k] > 0).map(([k]) => h('span', { style: `width:${r.parts[k] / scale * 100}%;background:${color(k)}` })));
+
+function draw() {
+  const days = +$('range').value, g = $('genre').value, since = days ? Date.now() - days * 864e5 : 0;
+  const rows = ALL.filter(r => r.phone && (!g || r.genre === g) && (!since || new Date(r.at) >= since));
+  const done = rows.filter(r => r.status === 'done' && r.timed);
+  const failed = rows.filter(r => r.status === 'failed').length;
+  $('count').textContent = `${done.length} finished make${done.length === 1 ? '' : 's'} by ${new Set(done.map(r => r.user)).size} people${failed ? `, ${failed} failed` : ''}`;
+
+  const tile = (k, v, s) => h('div', { class: 'tile' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v), h('div', { class: 's' }, s));
+  const ms = f => done.map(f), mid = f => sec(pct(ms(f), 0.5)), p90 = f => `p90 ${sec(pct(ms(f), 0.9))}`;
+  const work = r => r.total - r.parts.phone - r.parts.queue, mbps = done.map(r => r.phone.mbps);
+  $('tiles').replaceChildren(
+    tile('Tap → reel ready', mid(r => r.wall), p90(r => r.wall)),
+    tile('Phone: ready + send', mid(r => r.parts.phone), p90(r => r.parts.phone)),
+    tile('Wait in line', mid(r => r.parts.queue), p90(r => r.parts.queue)),
+    tile('Dell: making it', mid(work), p90(work)),
+    tile('Upload speed', pct(mbps, 0.5) == null ? '–' : `${pct(mbps, 0.5)} Mbps`, `slowest 10%: ${pct(mbps, 0.1) ?? '–'} Mbps`),
+    tile('Sent per make', `${pct(done.map(r => r.phone.mb), 0.5) ?? '–'} MB`, `${pct(done.map(r => r.phone.sent), 0.5) ?? '–'} items, ${pct(done.map(r => r.phone.icloud), 0.5) ?? '–'} from iCloud`),
+  );
+
+  $('legend').replaceChildren(...PHASES.map(([k, n]) => h('span', {}, h('i', { style: `background:${color(k)}` }), n)));
+  const avg = { parts: Object.fromEntries(PHASES.map(([k]) => [k, mean(ms(r => r.parts[k])) ?? 0])) };
+  avg.total = Object.values(avg.parts).reduce((a, b) => a + b, 0);
+  $('avg').replaceChildren(...(done.length ? [bar(avg, avg.total, 'Average make'),
+    h('div', { class: 'lbl' }, PHASES.filter(([k]) => avg.parts[k] > 0).map(([k]) => h('span', { style: `width:${avg.parts[k] / avg.total * 100}%` }, avg.parts[k] / avg.total > 0.06 ? sec(avg.parts[k]) : '')))] : [h('p', { class: 'note' }, 'No finished makes in this range.')]));
+
+  const sub = [['Phone: first upload starts', r => r.phone.first_upload_ms], ['Phone: getting clips ready (all exports, added up)', r => r.phone.export_ms],
+    ['Dell: claim + prep + engine start', r => (r.server.claim_ms ?? 0) + (r.server.prep_ms ?? 0) + (r.server.startup_ms ?? 0)], ['Dell: cut', r => r.server.cut_ms], ['Dell: render', r => r.server.render_ms], ['Dell: reel upload', r => r.server.upload_ms]];
+  $('phases').replaceChildren(h('tr', {}, ['Phase', 'Median', 'p90', 'Slowest', 'Share of time'].map(t => h('th', {}, t))),
+    ...PHASES.map(([k, n]) => { const v = ms(r => r.parts[k]); return h('tr', {}, h('td', {}, h('i', { style: `display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:${color(k)}` }), n),
+      h('td', {}, sec(pct(v, 0.5))), h('td', {}, sec(pct(v, 0.9))), h('td', {}, sec(pct(v, 1))), h('td', {}, avg.total ? `${Math.round(avg.parts[k] / avg.total * 100)}%` : '–')); }),
+    ...sub.map(([n, f]) => { const v = ms(f); return h('tr', {}, h('td', { style: 'color:var(--mute);padding-left:24px' }, n), h('td', {}, sec(pct(v, 0.5))), h('td', {}, sec(pct(v, 0.9))), h('td', {}, sec(pct(v, 1))), h('td', {}, '')); }));
+
+  const scale = Math.max(1, ...rows.map(r => r.total));
+  $('makes').replaceChildren(h('tr', {}, ['When', 'Style', 'Phases', 'Total', 'Items (iCloud)', 'Sent', 'Upload', 'App'].map(t => h('th', {}, t))),
+    ...rows.map(r => { const when = new Date(r.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      return h('tr', {}, h('td', {}, when), h('td', {}, r.genre ?? ''), h('td', { class: 'b' }, r.status === 'done' ? bar(r, scale, `${when} · ${r.genre}`) : h('span', { class: r.status === 'failed' ? 'failed' : 'note' }, r.status)),
+        h('td', {}, sec(r.total)), h('td', {}, `${r.phone.sent}/${r.phone.items} (${r.phone.icloud})`), h('td', {}, `${r.phone.mb} MB`), h('td', {}, r.phone.mbps == null ? '–' : `${r.phone.mbps} Mbps`), h('td', { class: 'note' }, r.phone.app ?? '')); }));
+}
+$('range').onchange = draw; $('genre').onchange = draw; $('reload').onclick = load;
+load();
+</script>
+</body>
+</html>

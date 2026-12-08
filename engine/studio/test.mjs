@@ -151,3 +151,20 @@ const fakeDb = (missing = []) => async (url, init) => {
 }
 
 console.log('studio ok');
+
+// Speed tab: a make's phases add up to its whole time, the queue is the seal to the worker's claim, the upload rate is bytes over upload time.
+{
+  const { rowOf, pct } = await import('./speed.mjs');
+  const r = rowOf({ id: 'j', status: 'done', genre: 'auto', created_at: '2026-12-08T10:00:00.200Z', finished_at: '2026-12-08T10:01:30.200Z', wclaimed: '2026-12-08T10:00:20Z',
+    phone: { total_ms: 10000, created_ms: 200, items: [{ outcome: 'sent', upload_ms: 1000, export: { bytes_out: 1e6, ms: 50 }, cloud: true }, { outcome: 'skipped' }] },
+    stages: { worker_ms: 60000, download_ms: 3000, ingest_ms: 10000, describe_ms: 9000, story_ms: 5000, voice_ms: 20000 } });
+  assert.deepEqual(r.parts, { phone: 10000, queue: 10000, download: 3000, ingest: 10000, describe: 9000, story: 5000, voice: 20000, rest: 13000 });
+  assert.equal(r.total, 80000);
+  assert.equal(r.wall, 90200);
+  assert.equal(r.phone.mbps, 8);
+  assert.equal(r.phone.icloud, 1);
+  assert.equal(rowOf({ id: 'k', stages: null, phone: null }).total, 0); // a job the phone never reported and no worker finished
+  assert.equal(pct([5, 1, 3, 2, 4], 0.5), 3);
+  assert.equal(pct([5, 1, 3, 2, 4], 0.9), 5);
+  assert.equal(pct([], 0.5), null);
+}

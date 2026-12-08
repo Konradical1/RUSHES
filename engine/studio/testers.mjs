@@ -118,6 +118,22 @@ export async function keepRoll({ s3, dir, job }) {
   return folder;
 }
 
+// The privacy policy: a tester who stops sharing (or deletes the job or account) gets the Studio's copy deleted too. Every kept/<job>/ whose
+// job is gone, or has keep false or no kept_at, is removed with its items.json; the caller drops its roll and runs. If the jobs cannot be
+// read, nothing is removed. Returns the removed job ids.
+export async function purgeKept({ db, dir }) {
+  const ids = (await readdir(dir, { withFileTypes: true }).catch(() => [])).filter(e => e.isDirectory() && UUID.test(e.name)).map(e => e.name);
+  if (!ids.length) return [];
+  let jobs;
+  try { jobs = new Map((await db('jobs', `select=id,keep,kept_at&id=in.(${ids})`)).map(j => [j.id, j])); } catch { return []; }
+  const gone = ids.filter(id => !(jobs.get(id)?.keep && jobs.get(id)?.kept_at));
+  for (const id of gone) {
+    await rm(path.join(dir, id), { recursive: true, force: true });
+    await rm(path.join(dir, `${id}.items.json`), { force: true });
+  }
+  return gone;
+}
+
 export const rollFor = (reel, folder) => ({ id: reel.job.id.slice(0, 8), label: `${reel.username} ${reel.day}`, folder, owner: reel.username });
 
 // The handoff's Testers section: every card and note written or changed after `since` (all of them when since is empty).

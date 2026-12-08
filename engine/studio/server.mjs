@@ -12,7 +12,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as testers from './testers.mjs';
 
@@ -239,7 +239,19 @@ async function setRolls(list) {
 
 // ---- testers (studio/testers.mjs): Supabase and R2 with engine/.env, read once at start ----
 let tc = null, testerReels = new Map(); // reel id -> the last list's reel, for its video and its kept clips
+// Kept clips no longer shared: the folder (testers.purgeKept), its roll and every run made on it, since those reels are her clips too.
+async function purgeKept() {
+  for (const id of await testers.purgeKept({ db: tc.db, dir: KEPT })) {
+    const folder = path.join(KEPT, id), mine = rolls.filter(r => path.resolve(r.folder) === folder).map(r => r.id);
+    if (!rolls.some(r => r.id === id.slice(0, 8))) mine.push(id.slice(0, 8)); // its roll was taken off the grid, its runs may still be here
+    if (rolls.some(r => mine.includes(r.id))) await setRolls(rolls.filter(r => !mine.includes(r.id)));
+    for (const g of await readdir(RUNS).catch(() => [])) for (const r of mine) await rm(path.join(RUNS, g, r), { recursive: true, force: true });
+    for (const [k, run] of runs) if (mine.includes(run.roll)) runs.delete(k);
+    console.log(`studio: removed the kept clips of job ${id} and their roll and runs: no longer shared`);
+  }
+}
 const testerList = async () => {
+  await purgeKept().catch(e => console.error(`studio: could not clear unshared kept clips: ${e.message}`));
   const got = await testers.load(tc);
   testerReels = new Map(got.reels.map(r => [r.id, r]));
   return got;
@@ -349,6 +361,7 @@ async function main() {
   if (!existsSync(ROLLS)) await writeFile(ROLLS, existsSync(SEED) ? await readFile(SEED, 'utf8') : '[]\n'); // the seed is local too: no roll is in git
   rolls = JSON.parse(await readFile(ROLLS, 'utf8'));
   tc = testers.clients(await testers.loadEnv(ENGINE));
+  await purgeKept().catch(e => console.error(`studio: could not clear unshared kept clips: ${e.message}`)); // before any make can use them
   beds = JSON.parse(await readFile(path.join(ENGINE, 'assets', 'music', 'beds.json'), 'utf8'));
   ({ styles } = await import(pathToFileURL(path.join(ENGINE, 'lib', 'styles.mjs')).href)); // a new genre file shows after a restart
   for (const run of await findRuns(RUNS)) {

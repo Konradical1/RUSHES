@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
-import { copyFile, link, mkdir, readdir, readFile, rename, rm, rmdir, stat, utimes } from 'node:fs/promises';
+import { copyFile, link, mkdir, readdir, readFile, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { styles } from '../lib/styles.mjs';
 import { probe, pool } from '../lib/ff.mjs';
@@ -282,6 +282,31 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
   };
   // ponytail: a failed delete leaves the object behind; a bucket lifecycle rule on raw/ is the backstop
   const dropRaw = () => Promise.all(valid.filter(it => !it.inbox).map(it => s3.del(rawKey(job, it)).catch(() => {}))); // inbox_trash deletes the inbox's
+  // SHARED CLIPS (jobs.keep, set by the app's set_keep: "share these clips to help make RUSHES better"). Read again once the reel is made,
+  // since the app may set it after the claim. This worker's copies of every item (the inbox's too: they were placed in media/ like the rest)
+  // go to keep/{user}/{job}/NN.ext, then items.json, then kept_at; keepSweep deletes them once keep goes off. A failure is logged and
+  // deletes what went up, and the job stays finished. True when they were kept.
+  const keepClips = async () => {
+    const pre = `keep/${job.user_id}/${job.id}/`, sent = [];
+    try {
+      const { data, error } = await db.from('jobs').select('keep').eq('id', job.id).maybeSingle();
+      if (error) throw new Error(error.message);
+      if (data?.keep !== true) return false;
+      const put = (name, file, type) => { const p = s3.put(pre + name, file, type); sent.push(p.then(() => pre + name, () => pre + name)); return p; };
+      await pool(valid, 4, it => put(`${nn(it)}.${it.ext}`, path.join(media, `${nn(it)}.${it.ext}`), 'application/octet-stream'));
+      const list = path.join(dir, 'items.json');
+      await writeFile(list, JSON.stringify({ job: job.id, day: job.day, kind: job.kind, genre,
+        items: valid.map(it => ({ n: it.n, name: `${nn(it)}.${it.ext}`, kind: it.kind, ext: it.ext, taken_at: it.taken_at, bytes: it.bytes })) }));
+      await put('items.json', list, 'application/json');
+      const r = await db.from('jobs').update({ kept_at: new Date().toISOString() }).eq('id', job.id);
+      if (r.error) throw new Error(r.error.message);
+      return true;
+    } catch (e) {
+      console.error(JSON.stringify({ job: job.id, keep: 'the shared clips could not be kept', error: String(e?.message ?? e).slice(0, 200) }));
+      await Promise.allSettled((await Promise.all(sent)).map(k => s3.del(k))); // each once its upload is over (a file being read cannot go on Windows)
+      return false;
+    }
+  };
   if (!shared.jobs++) shared.since = t0; // counted out in finally
   // claim_job hands a running job out again once its claimed_at is 10 minutes old, and long clips can take longer than that:
   // without this, another slot would make the same job too (paid twice, two runs in one folder). Renewed every minute while
@@ -402,8 +427,9 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     const done = await reportOf(), tf = Date.now();
     await finish({ ok: true, reel, error: null, usd: report.usd, report: done });
     const finishMs = Date.now() - tf; // the one step the report cannot hold (it is the report's write), so it goes in the log line
+    const kept = await keepClips();
     await dropRaw();
-    return { job: job.id, ok: true, genre, seconds: report.seconds, usd: report.usd, ms: Date.now() - t0, finish_ms: finishMs };
+    return { job: job.id, ok: true, genre, seconds: report.seconds, usd: report.usd, ms: Date.now() - t0, finish_ms: finishMs, ...(kept && { kept }) };
   } catch (e) {
     if (signal?.aborted) {
       // Stopping: put the job back as it was, so a restart does not cost the user one of their two tries.
@@ -557,6 +583,21 @@ async function inboxLoop(deps) {
   }
 }
 
+// Shared clips a tester stopped sharing (set_keep false after handleJob's keepClips): their keep/{user}/{job}/ objects go, then kept_at.
+// serve runs it every minute, on or off with the inbox. A failure leaves kept_at set, so the next sweep tries again.
+const KEEP_SWEEP_MS = 60_000;
+export async function keepSweep({ db, s3 }) {
+  const { data, error } = await db.from('jobs').select('id, user_id').eq('keep', false).not('kept_at', 'is', null).limit(50);
+  if (error) throw new Error(error.message);
+  for (const j of data ?? []) {
+    if (!UUID.test(j?.id ?? '') || !UUID.test(j?.user_id ?? '')) continue; // the prefix must name one job, never all of keep/
+    const pre = `keep/${j.user_id}/${j.id}/`;
+    await Promise.all((await s3.list(pre)).filter(k => k.startsWith(pre)).map(k => s3.del(k))); // a 404 is done too
+    const r = await db.from('jobs').update({ kept_at: null }).eq('id', j.id);
+    if (r.error) throw new Error(r.error.message);
+  }
+}
+
 // The worker loop: `jobs` slots side by side, each asking claim_job for a job, making it and asking again at once. With nothing queued a
 // slot asks again in RUSHES_POLL_MS (1 s; 0 is the old 5 s, which left a queued job waiting 2.5 s on average); while Supabase cannot be
 // reached it waits 10, 20, 40, then 60 s. Once signal aborts (Ctrl+C) every running job goes back in the queue (handleJob), waiting slots
@@ -594,6 +635,10 @@ export async function serve({ jobs = 1, worker, signal, log = console.log, ...de
   const drop = () => { dropNotes(deps.engine); dropNotes(deps.engine, Date.now() - 2 * NOTES_KEEP_MS, path.join(deps.engine, 'cache', 'inbox')); };
   drop();
   const sweep = setInterval(drop, 3600_000); // a quiet queue still lets the day's notes go
+  let unkeeping = null; // one keepSweep at a time
+  const unkeep = () => { unkeeping ??= keepSweep(deps).catch(e => console.error(JSON.stringify({ keep: String(e?.message ?? e).slice(0, 200) }))).finally(() => { unkeeping = null; }); };
+  unkeep();
+  const unkeepEvery = setInterval(unkeep, KEEP_SWEEP_MS);
   const inbox = speed('RUSHES_INBOX', 0) > 0 && inboxLoop({ ...deps, signal, log });
-  try { await Promise.all([...Array.from({ length: jobs }, slot), inbox]); } finally { clearInterval(sweep); }
+  try { await Promise.all([...Array.from({ length: jobs }, slot), inbox]); } finally { clearInterval(sweep); clearInterval(unkeepEvery); await unkeeping; }
 }

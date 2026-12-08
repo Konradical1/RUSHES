@@ -201,6 +201,14 @@ function place(shots, byId, unit) {
   const span = u => [u[0].start, u.at(-1).start + u.at(-1).dur - (u.at(-1).held ?? 0)];
   const video = u => u[0].kind === 'video', fixed = u => u.payRun || u.some(s => s.stops);
   for (const u of units.filter(u => video(u) && fixed(u))) {
+    // The payoff run is one take: each line's seconds follow the one before, and the run ends on the payoff's seconds (its best moment)
+    // as far as the clip allows; a run longer than the clip starts at 0 (2026-12-07: a set-up from 0 to 3 s, then the payoff from 0.5 s,
+    // showed the wind-up twice).
+    if (u.payRun && u.length > 1 && !u.some(s => s.stops)) {
+      const pre = u.slice(0, -1).reduce((a, s) => a + s.dur, 0);
+      let at = Math.max(0, Math.min(u.at(-1).start - pre, byId.get(u[0].item).dur - pre - u.at(-1).dur));
+      for (const s of u) { s.start = +at.toFixed(3); at += s.dur; }
+    }
     const [a, b] = span(u), it = byId.get(u[0].item), mine = taken(it.id);
     if (!clear(mine, a, b)) { const x = freeStart(it, mine, b - a, a, [a, b], null); if (x != null) shift(u, x - a); }
     mine.push(span(u));
@@ -241,6 +249,8 @@ function place(shots, byId, unit) {
     if (a == null && room >= Math.max(0.7 * len, STILL_MIN)) a = shorten(near);
     if (a == null) a = free(0, end);
     if (a == null && room >= STILL_MIN) a = shorten(near);
+    // a tease with no seconds of its own before the payoff run: it plays the run's opening, and ends before the payoff's own seconds
+    if (a == null && wind) a = shorten([shots[run].start, last.start]);
     if (a == null) a = shorten(longestFree(mine, 0, end));
     if (a == null) a = u[0].start; // nothing free at all: it shows what it showed
     shift(u, a - u[0].start);

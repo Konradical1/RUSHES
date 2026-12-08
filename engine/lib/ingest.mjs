@@ -203,13 +203,42 @@ export function soundSpans(windows) {
 }
 
 // Speech to text (whisper.cpp) for clips where the sound labels hear a voice. No model: no transcript (null). Whisper failing throws.
+// RUSHES_WHISPER_MODEL picks another model, RUSHES_WHISPER_VAD the voice filter's threshold. Measured 2026-12-07 (Metal, 11 talky clips):
+// large-v3 (ggml-large-v3.bin, beside small) took 24.9 s against small's 5.8 s, a 13-item roll's ingest 21.0 s against 11.3 s, and
+// wrote fuller sentences; neither heard the one word the owner says small got wrong. At its own 0.5 the voice filter kept 0.5 s of a
+// clip the sound labels heard talking for 6 s (one word); 0.35 kept all of it. Both stay off by default for now: any change to the words
+// heard makes the notes forget the names said in them (lib/ai.mjs describe: heard_names null), and lib/score.mjs then guesses every
+// capitalised word a name, so "Operation" and a misheard "Ballad" were bleeped. Switch them on with that fixed, or the notes made again.
 const WHISPER = process.env.RUSHES_WHISPER_MODEL || path.join(os.homedir(), 'radiopro-stt-bench', 'models', 'ggml-small.en-q8_0.bin');
 const VAD = path.join(path.dirname(WHISPER), 'ggml-silero-v5.1.2.bin'); // skips the stretches without a voice, where whisper invents words
+const VAD_AT = process.env.RUSHES_WHISPER_VAD || '0.5';
 const has = f => stat(f).then(() => true, () => false);
+// One large model is 3 GB in memory (RUSHES_WHISPER_MODEL): two at a time, however many clips ingest decodes at once.
+let talking = 0;
+const queue = [];
+const gate = async f => { while (talking >= 2) await new Promise(r => queue.push(r)); talking++; try { return await f(); } finally { talking--; queue.shift()?.(); } };
+// Lines as before, plus each word's seconds (words: [{t0, t1, w, k}], k the line it is in). With the voice filter whisper times words on the
+// speech it kept, joined up: its stderr says where each kept stretch came from (vad_segment_info), and that maps them back.
 async function transcribe(wav) {
   if (!await has(WHISPER)) return null;
-  await exec('whisper-cli', ['-m', WHISPER, '-f', wav, '-l', 'en', '-oj', '-of', wav.replace(/\.wav$/, ''), '-np', '-sns', '-t', '4', ...(await has(VAD) ? ['--vad', '-vm', VAD] : [])], { timeout: 120_000, env: childEnv() });
-  return JSON.parse(await readFile(wav.replace(/\.wav$/, '.json'), 'utf8')).transcription.map(s => ({ t0: s.offsets.from / 1000, t1: s.offsets.to / 1000, text: s.text }));
+  const vad = await has(VAD);
+  const { stderr } = await gate(() => exec('whisper-cli', ['-m', WHISPER, '-f', wav, '-l', 'en', '-oj', '-ojf', '-of', wav.replace(/\.wav$/, ''), '-sns', '-t', '4', ...(vad ? ['--vad', '-vm', VAD, '-vt', VAD_AT] : [])], { timeout: 180_000, env: childEnv(), maxBuffer: 1 << 24 }));
+  const kept = [...stderr.matchAll(/orig_start: ([\d.]+), orig_end: ([\d.]+), vad_start: ([\d.]+), vad_end: ([\d.]+)/g)].map(m => m.slice(1).map(Number));
+  return wordsOf(JSON.parse(await readFile(wav.replace(/\.wav$/, '.json'), 'utf8')).transcription, kept);
+}
+// whisper's -ojf segments as lines with words. A token that starts with a space starts a word, the rest (pieces, punctuation) join it.
+// kept: [[orig_start, orig_end, vad_start, vad_end]] (none without the voice filter): a word's time on the joined speech is moved back to the clip's.
+export function wordsOf(segs, kept = []) {
+  const real = t => { const k = kept.findLast(x => x[2] <= t + 1e-6) ?? kept[0]; return k ? Math.min(k[1] + 0.1, k[0] + Math.max(0, t - k[2])) : t; };
+  return segs.map(s => {
+    const words = [];
+    for (const tk of s.tokens ?? []) {
+      if (/^\[_/.test(tk.text)) continue;
+      const t0 = real(tk.offsets.from / 1000), t1 = Math.max(t0, real(tk.offsets.to / 1000));
+      if (/^\s/.test(tk.text) || !words.length) words.push({ t0, t1, w: tk.text.trim() }); else { words.at(-1).w += tk.text; words.at(-1).t1 = Math.max(words.at(-1).t1, t1); }
+    }
+    return { t0: s.offsets.from / 1000, t1: s.offsets.to / 1000, text: s.text, words: words.filter(w => /[\p{L}\p{N}]/u.test(w.w)) };
+  });
 }
 // Items whose senses fell back this time (a tool or whisper failed): the ingest cache does not keep them, so the next make tries again.
 const shaky = new WeakSet();
@@ -226,7 +255,7 @@ export function cleanHeard(segs, sounds) {
     const text = s.text.replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♪♫]/g, '').replace(/\s+/g, ' ').trim();
     const near = voice?.filter(v => over(v, s, 1)) ?? [], sure = Math.max(0, ...near.map(v => v.conf));
     const heard = voice ? near.length > 0 && !music.some(m => over(m, s) && m.conf > sure) : !STOCK.test(text);
-    if (/\p{L}/u.test(text) && heard && text !== out.at(-1)?.text) out.push({ t0: +s.t0.toFixed(1), t1: +s.t1.toFixed(1), text });
+    if (/\p{L}/u.test(text) && heard && text !== out.at(-1)?.text) out.push({ t0: +s.t0.toFixed(1), t1: +s.t1.toFixed(1), text, ...(s.words ? { words: s.words } : {}) });
   }
   return out;
 }
@@ -280,8 +309,9 @@ async function senseClip(item, base, pass = null) {
     loud: peaks(level, median(level.map(l => l[1])) + 8), // 8 LU over the clip's own middle level
     faces: [], speech: null,
   };
-  item.faces = item.sounds = item.heard = null;
-  if (!item.hasAudio) item.sounds = item.heard = []; // no sound track: nothing to hear, for certain
+  item.curve = curveOf(motion, level, item.dur);
+  item.faces = item.sounds = item.heard = item.words = null;
+  if (!item.hasAudio) item.sounds = item.heard = item.words = []; // no sound track: nothing to hear, for certain
   const tool = await swiftTool('sense');
   if (!tool) return;
   try {
@@ -295,9 +325,27 @@ async function senseClip(item, base, pass = null) {
   } catch { shaky.add(item); } // no faces or labels this time
   if (item.sounds?.some(s => VOICE.test(s.label.replace(/ /g, '_')))) {
     const said = await transcribe(wav).catch(() => { shaky.add(item); return null; });
-    if (said) item.heard = cleanHeard(said, item.sounds);
+    if (said) {
+      // The words go beside the lines, not in them: the notes compare heard with what they were made from (lib/ai.mjs describe).
+      const lines = cleanHeard(said, item.sounds);
+      item.words = lines.flatMap((h, k) => (h.words ?? []).map(w => [+w.t0.toFixed(2), +w.t1.toFixed(2), w.w, k]));
+      item.heard = lines.map(({ words, ...h }) => h);
+    }
     item.marks.speech = item.heard?.[0]?.t0 ?? null;
   } else if (item.sounds) item.heard = [];
+}
+// How much happens in a clip over time, kept for the cut (lib/render.mjs interestOf): every CURVE seconds, the most the picture changed
+// (scene score of the 6 fps pass: someone running scores, a held phone at a wall does not) and the sound's loudness (momentary LUFS, -70
+// for none). A motion bin no sample fell in (a long clip is sampled less often) takes the sample nearest it.
+export const CURVE = 0.25;
+export function curveOf(motion, level, dur) {
+  const n = Math.max(1, Math.ceil(dur / CURVE)), bin = (pairs, fill) => {
+    const out = Array(n).fill(null);
+    for (const [t, v] of pairs) { const i = Math.min(n - 1, Math.floor(t / CURVE)); out[i] = Math.max(out[i] ?? v, v); }
+    return out.map((v, i) => v ?? fill(i));
+  };
+  const near = i => (motion.length ? motion.reduce((a, p) => (Math.abs(p[0] - (i + 0.5) * CURVE) < Math.abs(a[0] - (i + 0.5) * CURVE) ? p : a))[1] : 0);
+  return { step: CURVE, motion: bin(motion, near).map(v => +v.toFixed(3)), loud: bin(level, () => -70).map(v => Math.round(v)) };
 }
 export const lines = r => r.stdout.trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
 
@@ -347,17 +395,38 @@ const words = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split
 // under a banner that says "HAPPY BIRTHDAY SAM". A group's "The Boys" or "Gym Bros" has none, so "the gym" stays in the notes.
 const COMMON = new Set(['the', 'and', 'for', 'our', 'big', 'lil', 'little', 'team', 'group', 'chat', 'gym', 'bros', 'boys', 'girls', 'squad', 'fam', 'family', 'crew', 'club', 'class', 'gang', 'house', 'home', 'mum', 'mom', 'dad']);
 export const nameParts = n => { const w = n.trim().split(/\s+/); return w.length > 1 ? w.filter(x => x.replace(/[^\p{L}]/gu, '').length >= 3 && !COMMON.has(x.toLowerCase())) : []; };
+// Text recognition misreads: l, I and 1 swap, O and 0 swap, two words come out as one ("bysamquinn") and one handle as two. So a name is
+// looked for in the line's letters run together, folded (I, l, 1 and | read alike, so do O and 0), with a letter or two wrong allowed in
+// a longer name (one from 5 letters, two from 8). A miss leaves the picture out; a wrong hit only blurs a little more.
+const fold = s => s.replace(/[i1|]/g, 'l').replace(/0/g, 'o');
+// Where `want` occurs in `hay` with at most k letters wrong, missing or extra (Sellers): [first, last] letter of each end found.
+export function fuzzyFind(hay, want, k) {
+  const m = want.length, out = [];
+  let prev = Array.from({ length: m + 1 }, (_, i) => i);
+  for (let j = 1; j <= hay.length; j++) {
+    const cur = [0];
+    for (let i = 1; i <= m; i++) cur[i] = Math.min(prev[i] + 1, cur[i - 1] + 1, prev[i - 1] + (want[i - 1] === hay[j - 1] ? 0 : 1));
+    if (cur[m] <= k) out.push([Math.max(0, j - m), j - 1]);
+    prev = cur;
+  }
+  return out;
+}
 export function blurRects(item) {
   const names = (item.desc?.redact ?? []).filter(n => words(n).length);
   if (!names.length) return [];
   if (!item.text) return null;
   const out = [];
   for (const line of item.text) {
-    const toks = line.w.flatMap(([s, ...b]) => words(s).map(t => ({ t, b }))); // "@sam_q" is two tokens in one box
+    const toks = line.w.flatMap(([s, ...b]) => words(s).map(t => ({ t: fold(t), b }))); // "@sam_q" is two tokens in one box
+    const hay = toks.map(x => x.t).join(''), at = toks.flatMap((x, i) => [...x.t].map(() => i));
     for (const name of names) for (const [j, want] of [words(name), ...nameParts(name).map(words)].entries()) {
-      for (let i = 0; i + want.length <= toks.length; i++) {
-        if (!want.every((w, k) => toks[i + k].t === w)) continue;
-        const bs = toks.slice(i, i + want.length).map(x => x.b);
+      const w = fold(want.join('')), k = w.length >= 8 ? 2 : w.length >= 5 ? 1 : 0;
+      // a name of one or two letters only as a word of its own: inside other words it is everywhere
+      const spans = w.length < 3 ? toks.flatMap((x, i) => (x.t === w ? [[i, i]] : [])) : fuzzyFind(hay, w, k).map(([a, b]) => [at[a], at[b]]);
+      // the ends found next to each other are one hit: their tokens together
+      const hits = spans.sort((p, q) => p[0] - q[0]).reduce((o, sp) => (o.length && sp[0] <= o.at(-1)[1] ? (o.at(-1)[1] = Math.max(o.at(-1)[1], sp[1]), o) : [...o, [...sp]]), []);
+      for (const [a, b] of hits) {
+        const bs = toks.slice(a, b + 1).map(x => x.b);
         const x0 = Math.min(...bs.map(b => b[0])), y0 = Math.min(...bs.map(b => b[1])), x1 = Math.max(...bs.map(b => b[0] + b[2])), y1 = Math.max(...bs.map(b => b[1] + b[3]));
         const p = (y1 - y0) * 0.3, r = { x: Math.max(0, x0 - p), y: Math.max(0, y0 - p) };
         out.push({ ...r, w: Math.min(1, x1 + p) - r.x, h: Math.min(1, y1 + p) - r.y, name: j ? '' : name }); // a part alone is blurred too, but finding it is not finding the name
@@ -462,21 +531,22 @@ const km = (a, b) => {
   return 12742 * Math.asin(Math.sqrt(h));
 };
 
-// ponytail: places are just clusters within 200 m, named by how often they appear.
-// The phone can swap in real categories ("a gym", "home") from MapKit later.
+// ponytail: places are just clusters within 200 m, lettered in the order the roll reaches them (items come in time order), so place A
+// is where the roll starts and every other place says how far it is from there, in miles ("318 km from place A" became "318 km from
+// the filter" in a line: the busiest place was place A, and the writer took the letter for a thing). The phone can swap in real
+// categories ("a gym", "home") from MapKit later.
+const MILE = 1.609344;
 export function labelPlaces(items) {
   const centers = [];
   for (const it of items) {
     if (!it.gps) continue;
     let c = centers.find(c => km(c, it.gps) < 0.2);
-    if (!c) centers.push(c = { ...it.gps, n: 0, items: [] });
-    c.n++;
+    if (!c) centers.push(c = { ...it.gps, items: [] });
     c.items.push(it);
   }
-  centers.sort((a, b) => b.n - a.n);
   centers.forEach((c, i) => {
-    const name = i < 26 ? `place ${String.fromCharCode(65 + i)}` : `place ${i + 1}`;
-    const far = i === 0 ? '' : `, about ${km(centers[0], c) < 1 ? 'under 1' : Math.round(km(centers[0], c))} km from place A`;
+    const name = i < 26 ? `place ${String.fromCharCode(65 + i)}` : `place ${i + 1}`, mi = km(centers[0], c) / MILE;
+    const far = i === 0 ? '' : `, about ${mi < 1 ? 'under a mile' : `${Math.round(mi)} mile${Math.round(mi) === 1 ? '' : 's'}`} from where the roll starts`;
     for (const it of c.items) it.place = name + far;
   });
   for (const it of items) delete it.gps; // coordinates stop here
@@ -492,7 +562,7 @@ export function labelPlaces(items) {
 // The tag also covers what else changes grab()'s answer: lib/ff.mjs, the Swift tools' source and whether they run here, the ffmpeg used, and
 // which whisper model (and voice filter) is there. An item whose senses fell back this time (shaky) is not kept at all; --fresh replaces it.
 const SOURCE = createHash('sha1').update((await Promise.all(['ingest.mjs', 'ff.mjs', '../tools/sense.swift', '../tools/ocr.swift'].map(f => readFile(new URL(f, import.meta.url), 'utf8').catch(() => '')))).join('\0')).digest('hex');
-const cacheTag = async () => createHash('sha1').update(`${SOURCE}|${process.env.RUSHES_ONEPASS !== '0'}|${HWACCEL()}|${FFMPEG}|${!!await swiftTool('sense')}|${!!await swiftTool('ocr')}|${WHISPER}|${await has(WHISPER)}|${await has(VAD)}`).digest('hex').slice(0, 10);
+const cacheTag = async () => createHash('sha1').update(`${SOURCE}|${process.env.RUSHES_ONEPASS !== '0'}|${HWACCEL()}|${FFMPEG}|${!!await swiftTool('sense')}|${!!await swiftTool('ocr')}|${WHISPER}|${VAD_AT}|${await has(WHISPER)}|${await has(VAD)}`).digest('hex').slice(0, 10);
 const samples = async it => it.kind === 'video' && !!await swiftTool('sense');
 async function reuse(it, dir, entry) {
   const got = JSON.parse(await readFile(path.join(entry, 'item.json'), 'utf8')), base = path.join(dir, it.id);

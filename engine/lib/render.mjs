@@ -59,6 +59,218 @@ export function onMoment(it, asked, from, len, at = null) {
   return +Math.max(0, Math.min(want, it.dur - len)).toFixed(3);
 }
 
+// WHAT A CLIP SAYS, word by word: [{t0, t1, w, name}] in the clip's seconds (ingest keeps each word's time in it.words, [t0, t1, word,
+// line]). A name lib/score.mjs bleepHeard took out of a line ("[bleep]" in desc.heard) is found among that line's words: the words before
+// and after it match, and the one or more between are the name (w "[bleep]", name true). [] without word times (an older ingest).
+const plain = w => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+export function heardWords(it) {
+  const words = it?.words ?? [];
+  if (!words.length) return [];
+  return (it.desc?.heard ?? []).flatMap((h, k) => {
+    const ws = words.filter(w => w[3] === k).map(([t0, t1, w]) => ({ t0, t1, w }));
+    if (!h.bleeped) return ws;
+    const said = h.text.split(/\s+/).filter(x => /[\p{L}\p{N}]|\[bleep\]/iu.test(x));
+    let i = 0;
+    for (let j = 0; j < said.length && i < ws.length; j++) {
+      if (!/\[bleep\]/i.test(said[j])) { i++; continue; }
+      const after = said[j + 1] && !/\[bleep\]/i.test(said[j + 1]) ? plain(said[j + 1]) : null;
+      // the name's own comma or full stop stays
+      do { ws[i] = { ...ws[i], w: `[bleep]${ws[i].w.match(/[^\p{L}\p{N}]+$/u)?.[0] ?? ''}`, name: true }; i++; } while (i < ws.length && (after == null ? j === said.length - 1 : plain(ws[i].w) !== after));
+    }
+    return ws;
+  });
+}
+// The seconds of a shot someone in it talks, on the reel: [{t0, t1}] from its words (else its heard lines), gaps under 0.4 s closed.
+function speechIn(s, it) {
+  const ws = heardWords(it), lines = ws.length ? ws : it?.desc?.heard ?? [], a = s.start, b = s.start + s.dur;
+  return lines.filter(w => w.t1 > a && w.t0 < b).map(w => ({ t0: +(s.t0 + Math.max(0, w.t0 - a)).toFixed(3), t1: +(s.t0 + Math.min(s.dur, w.t1 - a)).toFixed(3) }))
+    .reduce((o, x) => (o.length && x.t0 - o.at(-1).t1 < 0.4 ? (o.at(-1).t1 = Math.max(o.at(-1).t1, x.t1), o) : [...o, x]), []);
+}
+// Talk in a clip is brought to SPEECH_LUFS (momentary), from the loudness ingest measured over the seconds it is said (its louder quarter),
+// so a mumble and a shout come out alike: a gain of -6 to +10 dB, as a plain volume. null without the curve.
+const SPEECH_LUFS = -17;
+function levelOf(it, s, said) {
+  const { step, loud } = it.curve ?? {};
+  if (!loud) return null;
+  const db = said.flatMap(x => { const a = s.start + x.t0 - s.t0, b = s.start + x.t1 - s.t0; return loud.slice(Math.floor(a / step), Math.ceil(b / step)); }).filter(v => v > -70);
+  return db.length ? +(10 ** (Math.max(-6, Math.min(10, SPEECH_LUFS - quantile(db, 0.75))) / 20)).toFixed(3) : null;
+}
+
+// WHICH SECONDS OF A CLIP. interestOf(it): how much is going on every CURVE seconds, from what the phone measured (lib/ingest.mjs curveOf
+// and the senses): the picture moving (scene score, against the clip's own busiest tenth, so a sprint outscores the walk up to it), faces
+// on screen and faces that change, someone talking, a laugh or a shout, the sound jumping. null without the curve (an old ingest, no
+// senses): the shot then keeps the second the writer pointed at.
+const looks = new WeakMap();
+const quantile = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; };
+const inSpans = (spans, t, pad = 0) => spans.some(x => t >= x.t0 - pad && t <= x.t1 + pad);
+export function interestOf(it) {
+  if (it?.kind !== 'video' || !it.curve?.motion?.length) return null;
+  if (looks.has(it)) return looks.get(it);
+  const { step, motion, loud } = it.curve, top = Math.max(0.02, quantile(motion, 0.9)), mid = quantile(loud.filter(v => v > -70), 0.5);
+  const faces = it.faces ?? [], heard = it.desc?.heard ?? it.heard ?? [], lively = (it.desc?.sounds ?? it.sounds ?? []).filter(x => PEAK.test(x.label));
+  const funny = (it.desc?.faces ?? []).filter(f => f.funny >= 2), peaks = it.marks?.faces ?? [];
+  const score = motion.map((m, i) => {
+    const t = (i + 0.5) * step, f = faces.reduce((a, x) => (Math.abs(x.t - t) < Math.abs((a?.t ?? Infinity) - t) ? x : a), null);
+    const big = f && Math.abs(f.t - t) < 0.4 ? f.boxes.filter(b => b[3] >= 0.08).length : 0;
+    return Math.min(1.5, m / top) + 0.35 * Math.min(2, big) + (peaks.some(p => Math.abs(p - t) < 0.4) ? 0.8 : 0)
+      + funny.filter(x => t >= x.t0 && t <= x.t1).reduce((a, x) => Math.max(a, x.funny >= 3 ? 1 : 0.5), 0)
+      + (inSpans(heard, t) ? 0.5 : 0) + (inSpans(lively, t) ? 0.8 : 0) + (loud[i] > -70 ? 0.4 * Math.max(0, Math.min(1, (loud[i] - mid) / 8)) : 0);
+  });
+  const out = { step, score };
+  looks.set(it, out);
+  return out;
+}
+// How good `len` seconds from `a` are: the mean interest, weighted so what happens lands late in the shot (0.5 at the cut, 1.2 at 80 %,
+// 0.8 at the end): a dunk shows the run-up and the leap, not the ball thrown up and the wait for it to come down.
+function windowScore(look, a, len) {
+  const { step, score } = look, i0 = Math.max(0, Math.floor(a / step)), i1 = Math.min(score.length, Math.ceil((a + len) / step - 1e-6));
+  let sum = 0, w = 0;
+  for (let i = i0; i < i1; i++) { const x = ((i + 0.5) * step - a) / len, k = x <= 0.8 ? 0.5 + 0.875 * x : 1.2 - 2 * (x - 0.8); sum += k * score[i]; w += k; }
+  return w ? sum / w : 0;
+}
+// Where in a clip a shot looks for its seconds: the writer's moment (a second either side), the whole clip when the writer pointed at its
+// first second (the brief's default, not a choice), else a second and a half either side of the asked window.
+function regionOf(it, asked, len) {
+  const m = it.desc?.moments?.find(x => Math.abs(x.t0 - asked) < 0.6);
+  if (m) return [m.t0 - 1, Math.max(m.t1, m.t0 + len) + 1];
+  return asked < 0.1 ? [0, it.dur] : [asked - 1.5, asked + len + 1.5];
+}
+// THE LEDGER: no second of a clip is shown twice in a reel (an earlier cut showed one clip's face twice, two beats having snapped to it).
+// taken: [[a, b]] of the item. The best free start for `len` seconds: by interest inside [lo, hi] (else anywhere, a little worse per
+// second away), or without interest the free start nearest `near`. null when no free stretch is that long.
+const clear = (taken, a, b) => !taken.some(([x, y]) => a < y - 0.04 && b > x + 0.04);
+function freeStart(it, taken, len, near, [lo, hi] = [0, it.dur], look = interestOf(it), from = 0) {
+  let best = null;
+  for (let a = from; a <= it.dur - len + 1e-6; a += 0.125) {
+    if (!clear(taken, a, a + len)) continue;
+    const off = a < lo ? lo - a : a + len > hi ? a + len - hi : 0;
+    const v = look ? windowScore(look, a, len) - 0.15 * off - (near == null ? 0 : 0.08 * Math.abs(a - near)) : -Math.abs(a - near);
+    if (!best || v > best.v) best = { a, v };
+  }
+  // the exact asked second, when it is free and nothing scores better (the grid above is eighths of a second)
+  if (!look && clear(taken, near, near + len) && near >= from && near + len <= it.dur + 1e-6) return +near.toFixed(3);
+  return best ? +best.a.toFixed(3) : null;
+}
+// The longest free stretch between lo and hi: [a, b].
+const longestFree = (taken, lo, hi) => {
+  let at = lo, best = [lo, lo];
+  for (const [x, y] of [...taken.filter(([x, y]) => y > lo && x < hi).sort((p, q) => p[0] - q[0]), [hi, hi]]) { if (Math.min(x, hi) - at > best[1] - best[0]) best = [at, Math.min(x, hi)]; at = Math.max(at, y); }
+  return best;
+};
+// JUMP CUTS: a clip of people (two or more, or a face that does several things) or a long one with talking does not get one sliver: a
+// shot long enough is cut into 2 to 4 pieces at its best different moments, in time order, each at least JUMP_MIN, none shown before.
+const JUMP_MIN = 0.7;
+const talky = it => (it.desc?.heard ?? []).reduce((a, h) => a + h.t1 - h.t0, 0) >= 0.3 * it.dur;
+const crowd = it => (it.desc?.people_count ?? 0) >= 2 || (it.faces ?? []).some(f => f.boxes.filter(b => b[3] >= 0.08).length >= 2);
+function jumpCuts(it, taken, dur, unit, look, [lo, hi]) {
+  const part = unit ? unit * Math.max(1, Math.ceil(JUMP_MIN / unit - 1e-6)) : 0.9;
+  // a clip only a little longer than the shot has nothing to jump to
+  const k = Math.min(4, Math.floor(dur / Math.max(part, 0.85) + 1e-6));
+  if (k < 2 || it.dur < 3 * dur || !(crowd(it) || (it.dur >= 20 && talky(it)))) return null;
+  const lens = Array.from({ length: k }, (_, i) => (i < k - 1 ? (unit ? Math.round(dur / k / unit) * unit || unit : dur / k) : 0));
+  lens[k - 1] = dur - lens.slice(0, -1).reduce((a, b) => a + b, 0);
+  if (lens.some(l => l < JUMP_MIN - 1e-6)) return null;
+  // the best stretches one after the other, each at least a second from the others so the jump shows
+  const mine = [...taken], picks = [], within = { ...it, dur: hi };
+  for (const len of [...lens].sort((a, b) => b - a)) {
+    const a = freeStart(within, mine, len, null, [lo, hi], look, lo);
+    if (a == null) return null;
+    picks.push({ a, len });
+    mine.push([a - 1, a + len + 1]);
+  }
+  picks.sort((p, q) => p.a - q.a);
+  return picks.map(p => ({ start: p.a, dur: p.len })); // in the clip's order, each with the length it was picked for (on the beat)
+}
+// After the cuts are timed: every clip shot gets seconds of its own. First what is fixed (the payoff and the lines rolling into it, a
+// freeze or punch landing on a face), then every other shot in reel order, the hook last (it teases; the beats that tell the story get
+// their moments first). A clip that has not enough free seconds for its shot plays what it has (whole beats when on the music) and the
+// next shot comes in earlier (else the one before holds longer): no clip ever loops. Returns the shots, some split into jump cuts.
+function place(shots, byId, unit) {
+  const used = new Map(), taken = id => used.get(id) ?? used.set(id, []).get(id), placed = new Set(), out = new Map(); // out: a shot cut into jump cuts -> its pieces
+  const last = shots.at(-1), n = shots.length;
+  let run = n;
+  if (last.kind === 'video' && last.payoff) for (run = n - 1; run > 1 && shots[run - 1].item === last.item && shots[run - 1].kind === 'video';) run--;
+  // units: a shot and the lines rolling on from it play one stretch of the clip, and so do the payoff and the lines timed into it
+  const units = [];
+  shots.forEach((s, i) => {
+    const u = units.at(-1);
+    if (i > run || (s.kind === 'video' && s.rolls && i < run && u?.at(-1) === shots[i - 1] && u[0].item === s.item)) u.push(s);
+    else units.push(Object.assign([s], { payRun: i === run }));
+  });
+  const span = u => [u[0].start, u.at(-1).start + u.at(-1).dur - (u.at(-1).held ?? 0)];
+  const video = u => u[0].kind === 'video', fixed = u => u.payRun || u.some(s => s.stops);
+  for (const u of units.filter(u => video(u) && fixed(u))) {
+    const [a, b] = span(u), it = byId.get(u[0].item), mine = taken(it.id);
+    if (!clear(mine, a, b)) { const x = freeStart(it, mine, b - a, a, [a, b], null); if (x != null) shift(u, x - a); }
+    mine.push(span(u));
+    u.forEach(s => placed.add(s));
+  }
+  const order = units.filter(u => video(u) && !fixed(u)).sort((p, q) => (p[0].hook ? 1 : 0) - (q[0].hook ? 1 : 0));
+  const snapDown = l => (unit && l >= unit ? Math.floor(l / unit + 1e-6) * unit : l); // a shortened shot keeps whole beats on the music
+  for (const u of order) {
+    const it = byId.get(u[0].item), mine = taken(it.id), look = interestOf(it), asked = u[0].asked;
+    let len = u.reduce((a, s) => a + s.dur, 0);
+    // a hook on the payoff's clip is its wind-up: from the seconds before the payoff run, never after them
+    const wind = u[0].hook && last.payoff && u[0].item === last.item, end = wind ? shots[run].start : it.dur;
+    // a later beat on this clip that the writer pointed at a later second keeps that second: this shot ends by then
+    const later = units.slice(units.indexOf(u) + 1).filter(v => video(v) && v[0].item === it.id && v[0].asked > asked + 0.1).map(v => v[0].asked);
+    const [r0, r1] = wind ? [0, end] : regionOf(it, asked, len), lo = Math.max(0, r0), hi = Math.min(end, r1, ...later.map(x => x + 0.25));
+    // the writer's second pulls a little (none when it pointed at the clip's first second, which is no choice)
+    const pull = look && asked < 0.1 && !wind ? null : u[0].start, free = (l, h) => (h - l >= len - 1e-6 ? freeStart({ ...it, dur: h }, mine, len, pull, [l, h], look, l) : null);
+    // Jump cuts, unless the writer pointed at one moment that the shot can show whole (a turn plays as it happened; a long clip of people
+    // talking is jump cut all the same). They look a little either side of the writer's region, four times the shot's length in all.
+    const m = it.desc?.moments?.find(x => Math.abs(x.t0 - asked) < 0.6), pointed = m && m.t1 - m.t0 < 2 * len && !(it.dur >= 20 && talky(it)), mid = (lo + hi) / 2, w = Math.max(hi - lo, 4 * len) / 2;
+    const parts = u.length === 1 && !u[0].hook && look && !pointed ? jumpCuts(it, mine, len, unit, look, [Math.max(0, mid - w), Math.min(end, mid + w)]) : null;
+    if (parts) {
+      out.set(u[0], parts.map((p, i) => ({ ...u[0], start: p.start, dur: p.dur, t0: u[0].t0 + parts.slice(0, i).reduce((a, x) => a + x.dur, 0), jump: true, short: true })));
+      for (const p of parts) mine.push([p.start, p.start + p.dur]);
+      placed.add(u[0]);
+      continue;
+    }
+    const shorten = ([x, y]) => {
+      const fit = Math.min(len, snapDown(y - x));
+      if (fit < 0.3 || len - fit >= u.at(-1).dur - 0.3) return null;
+      if (fit < len - 1e-6) { give(shots, u.at(-1), len - fit, { used, byId, placed, out }); if (u.length === 1) u[0].short = true; len = fit; }
+      return x;
+    };
+    // In the writer's region; else shorter there, when most of the shot still fits; else anywhere in the clip; else as much as is left.
+    // (A short stretch of the writer's moment beats an equally short one of anything else.)
+    const near = longestFree(mine, lo, hi), room = snapDown(near[1] - near[0]);
+    let a = free(lo, hi);
+    if (a == null && room >= Math.max(0.7 * len, STILL_MIN)) a = shorten(near);
+    if (a == null) a = free(0, end);
+    if (a == null && room >= STILL_MIN) a = shorten(near);
+    if (a == null) a = shorten(longestFree(mine, 0, end));
+    if (a == null) a = u[0].start; // nothing free at all: it shows what it showed
+    shift(u, a - u[0].start);
+    mine.push(span(u));
+    u.forEach(s => placed.add(s));
+  }
+  return shots.flatMap(s => out.get(s) ?? [s]);
+}
+// A unit moved to start `d` seconds later in its clip.
+const shift = (u, d) => u.forEach(s => { s.start = +Math.max(0, s.start + d).toFixed(3); });
+// A shot cut short by `extra` seconds: the next shot comes in that much earlier (never the payoff's, whose time the music staging uses),
+// else the shot before holds that much longer. A clip shot already placed takes the seconds from just before (or after) its own, when they
+// are free. Else nothing can: the shot keeps its slot and holds its last frame.
+function give(shots, s, extra, { used, byId, placed, out }) {
+  const i = shots.indexOf(s), grow = (x, before) => {
+    if (!x || x.payoff || x.stops || x.rolls || out.has(x)) return false;
+    if (x.kind === 'video' && placed.has(x)) {
+      const mine = used.get(x.item), d = byId.get(x.item).dur;
+      if (before && x.start >= extra && clear(mine, x.start - extra, x.start)) x.start = +(x.start - extra).toFixed(3);
+      else if (!clear(mine, x.start + x.dur, x.start + x.dur + extra) || x.start + x.dur + extra > d) return false;
+      mine.push([x.start, x.start + x.dur + extra]);
+    }
+    x.dur += extra;
+    return true;
+  };
+  s.dur -= extra;
+  if (grow(shots[i + 1], true)) shots[i + 1].t0 -= extra;
+  else if (grow(shots[i - 1], false)) s.t0 += extra;
+  else s.dur += extra;
+}
+
 // Face boxes as ingest measures them ([{t, boxes: [[x, y, w, h]]}], 0..1 of the upright picture) as plain {x, y, w, h, t} boxes.
 // A face box runs from the brows to the chin, so it is grown by 30% upward for the forehead and hair (a caption moved just above
 // the bare box sat on the hair). Faces under 6% of the picture's height are background: captions do not dodge them and punches do not aim at them.
@@ -227,7 +439,7 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
       // A run of lines that would pass the clip's end is pulled back as a whole, so no second of the clip plays twice.
       const over = rolls ? from - Math.max(0, it.dur - each) : 0;
       for (let i = shots.length - 1; over > 0.01 && i >= 0 && shots[i].item === it.id && !shots[i].hook && Math.abs(shots[i].asked - s.start) < 0.05; i--) shots[i].start = Math.max(0, shots[i].start - over);
-      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, matrix: it.matrix, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - need)) : 0, hook, payoff, b, ...(stops && held ? { held } : {}), ...(shared || cutOff ? { short: true } : {}), boxes: faceBoxes(it.faces), ...(it.kind === 'photo' ? { blur: blurRects(it) ?? [{ x: 0, y: 0, w: 1, h: 1 }] } : {}), ...((hook || payoff) && !v ? { vol: 1 } : {}) });
+      shots.push({ item: it.id, kind: it.kind, src: it.file, clip: it.dur, hdr: !!it.hdr, matrix: it.matrix, still: it.frames?.[0]?.file, t0: t, dur: each, asked: s.start, start: it.kind === 'video' ? Math.max(0, Math.min(from, it.dur - need)) : 0, hook, payoff, b, ...(rolls ? { rolls } : {}), ...(stops && it.kind === 'video' ? { stops } : {}), ...(stops && held ? { held } : {}), ...(shared || cutOff ? { short: true } : {}), boxes: faceBoxes(it.faces), ...(it.kind === 'photo' ? { blur: blurRects(it) ?? [{ x: 0, y: 0, w: 1, h: 1 }] } : {}), ...((hook || payoff) && !v ? { vol: 1 } : {}) });
       t += each;
     });
   });
@@ -260,6 +472,26 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
     // (a clip with its own music always comes up).
     if (spoken && (tail >= 2 || tune(last)) && it.hasAudio) last.loudAt = Math.max(0, spoken.t0 + spoken.dur - last.t0);
   }
+  // Every clip shot its own seconds (none shown twice, none looped), the best ones it can have; some cut into jump cuts.
+  if (shots.some(s => s.kind === 'video')) shots.splice(0, shots.length, ...place(shots, byId, unit));
+  // A quote beat (beat.quote, with no narrator over it): what is said in its seconds shows as subtitles, one to three words at a time on the
+  // words' own seconds, a name as the black [bleep] bar; the beat's caption gives way to them. No words heard there: it keeps its caption.
+  plan.beats.forEach((beat, b) => {
+    if (!beat.quote || vo[b]) return;
+    const mine = shots.filter(s => s.b === b && s.kind === 'video');
+    const ws = mine.flatMap(s => heardWords(byId.get(s.item)).filter(w => w.t0 >= s.start - 0.05 && w.t0 < s.start + s.dur - 0.1)
+      .map(w => ({ ...w, t0: s.t0 + Math.max(0, w.t0 - s.start), t1: s.t0 + Math.min(s.dur, w.t1 - s.start), end: s.t0 + s.dur })));
+    if (!ws.length) return;
+    mine.forEach(s => { s.quote = true; });
+    for (let i = texts.length - 1; i >= 0; i--) if (texts[i].line === b && texts[i].role === 'caption') texts.splice(i, 1);
+    const groups = [];
+    for (const w of ws) {
+      const g = groups.at(-1), text = g && `${g.text} ${w.w}`;
+      if (g && g.n < 3 && w.t0 - g.t1 < 0.35 && w.end === g.end && !/[.,!?;:…]$/.test(g.text) && fits(text)) Object.assign(g, { text, t1: w.t1, n: g.n + 1 });
+      else groups.push({ text: w.w, t0: w.t0, t1: w.t1, end: w.end, n: 1 });
+    }
+    groups.forEach((g, i) => texts.push({ role: 'caption', text: g.text, t0: +g.t0.toFixed(3), t1: +Math.min(g.end, Math.max(g.t0 + 0.3, Math.min(groups[i + 1]?.t0 ?? Infinity, g.t1 + 0.6))).toFixed(3), line: b, spoken: true }));
+  });
   t += tail;
   // Sound staging. Music ducks under a silent hook clip's own sound (its own music too: that is the point of the clip), and stops dead for
   // about a second when the payoff starts. A payoff with its own music has the bed fade out under it instead; a clip with music anywhere
@@ -271,7 +503,19 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
     if (look.musicStop && n > 1 && heard(last)) music.push({ t0: payoffAt, t1: payoffAt + snap(1, 0.8), gain: 0 });
     if (last.loudAt != null) music.push({ t0: last.t0 + last.loudAt, t1: t, gain: 0.4 });
   }
-  for (const s of shots) if (tune(s) && !(s === last && n > 1) && !silentHook(s)) s.vol = Math.min(s.vol ?? look.clipVol, 0.1);
+  // Talk in a clip with no narrator over it is levelled (levelOf), and the bed steps down under it (talk: to 0.3, to 0.12 under a quote),
+  // so the music is never louder than what someone says. A clip with music in it that someone talks over keeps its level for the same
+  // reason (before, a music label put it at 0.1 under the bed, talk and all).
+  const talk = [];
+  for (const s of shots) {
+    if (!heard(s) || vos.some(v => v.t0 < s.t0 + s.dur && v.t0 + v.dur > s.t0)) continue;
+    const it = byId.get(s.item), said = speechIn(s, it);
+    if (!said.length) continue;
+    s.said = said;
+    s.vol = levelOf(it, s, said) ?? Math.max(s.vol ?? look.clipVol, look.clipVol);
+    talk.push(...said.map(x => ({ ...x, gain: s.quote ? 0.12 : 0.3 })));
+  }
+  for (const s of shots) if (tune(s) && !s.said && !(s === last && n > 1) && !silentHook(s)) s.vol = Math.min(s.vol ?? look.clipVol, 0.1);
   // A riser: one bar of rising noise that ends exactly on the cut into the payoff.
   const rise = look.riser && riser && n > 2 && payoffAt - shots[0].dur >= 1 ? { t1: payoffAt, dur: Math.min(Math.max(unit * 4 || 1.6, 1), 2, payoffAt - shots[0].dur) } : null;
   // Overload: on top of the written cues, an effect roughly every second, cycling through everything the style owns.
@@ -287,7 +531,7 @@ function timeBeats(plan, byId, vo, look, bed, { cast = {}, sfx = {}, overload = 
   // so the picture moves on even when the sentence does not.
   const still = look.still ?? 3.2;
   for (const s of shots) if (s !== last && s.kind !== 'card' && s.dur > still) for (let k = 1, n = Math.ceil(s.dur / still) - 1; k <= n; k++) (s.effects ??= []).push({ kind: 'punch', at: +((s.dur * k) / (n + 1)).toFixed(3), hard: true });
-  return { total: +t.toFixed(3), shots, texts, vos, fx, faces, music, riser: rise, musicLed };
+  return { total: +t.toFixed(3), shots, texts, vos, fx, faces, music, talk, riser: rise, musicLed };
 }
 
 // Where the cut and the render spent their time (ms, wall) and what they ran on, for the report (render_steps) and deploy/bench-render.mjs:
@@ -301,8 +545,7 @@ const since = t0 => Math.round(performance.now() - t0);
 // RUSHES_NOCUT (on unless 0): a clip shot whose piece nothing works on is not cut. The render reads its seconds straight from the source
 // (input seeking, the same window) through the cut's own filters, so there is one lossy encode fewer and no piece to write and read back.
 // Still cut as before: a clip from an HDR or HLG source (its conversion would move into the render's single thread and save nothing), a shot
-// keep(s) says censor.mjs works on (a hand pixelated or a name muted on the piece itself), and a clip too short for its slot (a piece loops
-// from its own start; a seek into the source cannot). If the render from the sources fails, render() cuts those shots and renders again.
+// keep(s) says censor.mjs works on (a hand pixelated or a name muted on the piece itself), and a clip too short for its slot. If the render from the sources fails, render() cuts those shots and renders again.
 export async function cut(tl, dir, keep = () => false) {
   await mkdir(dir, { recursive: true });
   const venc = encoder(), t0 = performance.now();
@@ -543,16 +786,17 @@ function overlay(sp, k, from, to, { x, y, t0, t1, fadeOut = 0 }, part = 0) {
   ];
 }
 
-// A clip shot's input: its piece or its window of the source (see cut). A clip clearly shorter than its slot plays again from its start;
-// a frozen last frame looks like a stall.
-const shotIn = s => (s.len < s.dur - 0.4 ? ['-stream_loop', '-1', ...inputOf(s)] : inputOf(s));
+// A clip shot's input: its piece or its window of the source (see cut). Never looped: a clip that played again from its start showed
+// its seconds twice (a 1.2 s clip three times under a 3.75 s hook). The timeline gives a clip no longer slot than it has seconds (place);
+// a few frames short, tpad holds its last one.
+const shotIn = s => inputOf(s);
 const hears = (s, look) => s.hasAudio && (s.vol ?? look.clipVol) > 0;
 // A clip shot's own sound, from input k, as one filter chain ending in [ca<i>]. last: the reel's last shot, whose sound fades out slowly.
 // The clip's sound follows its picture through a freeze (silent while it holds) or a slowmo (half speed, an octave down).
 function clipSound(s, i, k, look, last) {
   const sec = x => x.toFixed(3), warp = warpOf(s, look);
   const bend = !warp ? '' : `asplit[wa${i}][wb${i}];[wa${i}]atrim=end=${warp.a},afade=t=out:st=${sec(Math.max(0, warp.a - 0.03))}:d=0.03[wc${i}];[wb${i}]atrim=start=${warp.a},asetpts=PTS-STARTPTS,${warp.kind === 'freeze' ? `adelay=${Math.round(warp.hold * 1000)}:all=1` : 'asetrate=24000,aresample=48000'}[wd${i}];[wc${i}][wd${i}]concat=n=2:v=0:a=1,atrim=duration=${sec(s.dur)},`;
-  return `[${k}:a]${s.direct ? 'aformat=sample_rates=48000:channel_layouts=stereo,' : ''}atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,${bend}afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (last ? 1.2 : 0.08)))}:d=${last ? 1.2 : 0.08},volume=${s.loudAt != null ? `eval=frame:volume='${look.clipVol}+${(1 - look.clipVol).toFixed(3)}*clip((t-${sec(s.loudAt)})/0.25,0,1)'` : s.vol ?? look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`;
+  return `[${k}:a]${s.direct ? 'aformat=sample_rates=48000:channel_layouts=stereo,' : ''}atrim=duration=${sec(s.dur)},asetpts=PTS-STARTPTS,${bend}afade=t=in:d=0.06,afade=t=out:st=${sec(Math.max(0, s.dur - (last ? 1.2 : 0.08)))}:d=${last ? 1.2 : 0.08},volume=${s.loudAt != null ? `eval=frame:volume='${look.clipVol}+${((s.vol ?? 1) - look.clipVol).toFixed(3)}*clip((t-${sec(s.loudAt)})/0.25,0,1)'` : s.vol ?? look.clipVol},aformat=channel_layouts=stereo,adelay=${Math.round(s.t0 * 1000)}:all=1[ca${i}]`;
 }
 
 // Cloned voices come back at very different levels, so each line is brought to the same average level first: the gain for each.
@@ -590,8 +834,11 @@ function soundOf(tl, look, bed, add, graph, audio, lift) {
     // A window with a fade goes down to its gain over `fade` seconds from its start (the bed leaving under a payoff with its own music).
     const gain = m => (m.fade ? `${m.gain}+${1 - m.gain}*clip(1-(t-${sec(m.t0)})/${m.fade},0,1)` : m.gain);
     const duck = (tl.music ?? []).length ? `,volume=eval=frame:volume='${tl.music.reduce((rest, m) => `if(between(t,${sec(m.t0)},${sec(m.t1)}),${gain(m)},${rest})`, '1')}'` : '';
+    // and under talk in a clip (tl.talk): down to its gain over 0.15 s before the first word, back up over 0.15 s after the last
+    const R = 0.15, env = m => `clip((t-${sec(m.t0 - R)})/${R},0,1)*clip((${sec(m.t1 + R)}-t)/${R},0,1)`;
+    const under = (tl.talk ?? []).length ? `,volume=eval=frame:volume='${tl.talk.map(m => `(1-${(1 - m.gain).toFixed(2)}*${env(m)})`).join('*')}'` : '';
     // Real songs are mastered at very different levels (an orchestra opens far quieter than a pop track), so each is brought to one loudness first.
-    graph.push(`[${k}:a]atrim=start=${sec(bed.start ?? 0)}:end=${sec((bed.start ?? 0) + tl.total)},asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}${duck}[bed]`);
+    graph.push(`[${k}:a]atrim=start=${sec(bed.start ?? 0)}:end=${sec((bed.start ?? 0) + tl.total)},asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=${look.bedFade ?? 0.4},afade=t=out:st=${sec(Math.max(0, tl.total - 1.2))}:d=1.2,volume=${look.bedVol}${duck}${under}[bed]`);
     ducked.push('[bed]');
   }
   if (tl.riser) {
@@ -603,7 +850,9 @@ function soundOf(tl, look, bed, add, graph, audio, lift) {
   }
   (tl.fx ?? []).forEach((e, i) => {
     const k = add('-i', e.file);
-    graph.push(`[${k}:a]aresample=48000,volume=${((e.vol ?? 1) * (look.fxVol ?? 1)).toFixed(3)}${e.duckAt != null ? `,volume=eval=frame:volume='1-0.9*clip((t-${sec(e.duckAt)})/0.08,0,1)'` : ''},aformat=channel_layouts=stereo,adelay=${Math.round(e.t * 1000)}:all=1[fx${i}]`);
+    // an effect with a length (a bleep as long as the name it covers) is cut to it, with a short fade so it does not click
+    const len = e.dur ? `atrim=duration=${sec(e.dur)},afade=t=out:st=${sec(Math.max(0, e.dur - 0.015))}:d=0.015,` : '';
+    graph.push(`[${k}:a]${len}aresample=48000,volume=${((e.vol ?? 1) * (look.fxVol ?? 1)).toFixed(3)}${e.duckAt != null ? `,volume=eval=frame:volume='1-0.9*clip((t-${sec(e.duckAt)})/0.08,0,1)'` : ''},aformat=channel_layouts=stereo,adelay=${Math.round(e.t * 1000)}:all=1[fx${i}]`);
     (stung(e) ? ducked : audio).push(`[fx${i}]`);
   });
   if (voices.length && ducked.length) {

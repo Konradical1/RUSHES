@@ -3,10 +3,10 @@ import './test-senses.mjs';
 import './test-senses2.mjs';
 import assert from 'node:assert/strict';
 import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip, examplesOf, facts, shortlist, noteFile } from './lib/ai.mjs';
-import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf, tintFilters } from './lib/render.mjs';
+import { timeline, share, frameCount, screenBoxes, framed, EFFECTS, onMoment, faceBoxes, blurOf, tintFilters } from './lib/render.mjs';
 import { pool, childEnv } from './lib/ff.mjs';
-import { textCanvas, groupWords, sentences, shareTime, fitter, clearOf, readTime, glanceable, reads, saysOf, PRE_PAYOFF, POST_PAYOFF, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
-import { bar, counter, typewriter, plainCard, stamp, chatThread, chatLines, chatNeed, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded } from './lib/dress.mjs';
+import { textCanvas, groupWords, sentences, shareTime, fitter, clearOf, placeOff, onFace, facesIn, LOW, readTime, glanceable, reads, saysOf, PRE_PAYOFF, POST_PAYOFF, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
+import { bar, counter, typewriter, plainCard, stamp, chatThread, chatLines, chatNeed, SAFE, createCanvas, text, plate, tint, capFlashes, stagger, crowded, offFaces } from './lib/dress.mjs';
 import os from 'node:os';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { ttsKey, fishOf, truncated, noCues, elevenPace } from './lib/voice.mjs';
@@ -14,7 +14,7 @@ import { styles } from './lib/styles.mjs';
 import { observed, placeCard } from './lib/genres/nature.mjs';
 import { labelPlaces, mirrorVerdict, duplicates, looksApart, bigFrames } from './lib/ingest.mjs';
 import { pickBed, soundFile, stemBed, arrange, ARRANGEMENTS } from './lib/sounds.mjs';
-import { planPace, pace, REEL } from './lib/pace.mjs';
+import { planPace, pace, onFaces, REEL } from './lib/pace.mjs';
 import { existsSync, readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -400,7 +400,28 @@ assert.deepEqual(screenBoxes([{ x: 0, y: 0, w: 1, h: 1 }], 1290, 203)[0], { x: 0
 assert.equal(clearOf(1100, 100, []), 1100, 'no faces: the caption stays');
 assert.equal(clearOf(1100, 100, [{ x: 300, y: 1000, w: 400, h: 400 }]), 876, 'moved above the face, the nearer clear band inside the safe area');
 assert.equal(clearOf(400, 100, [{ x: 300, y: 300, w: 400, h: 300 }]), 624, 'moved below a face near the top');
-assert.equal(clearOf(600, 100, [{ x: 200, y: 280, w: 600, h: 980 }]), 600, 'no clear band: it stays');
+assert.equal(clearOf(600, 100, [{ x: 200, y: 280, w: 600, h: 980 }]), 394, 'no clear band: over the forehead (the box\'s top 22 %), never the eyes or the mouth');
+assert.equal(clearOf(1170, 100, [{ x: 300, y: 700, w: 480, h: 550 }], { ...SAFE, y1: LOW }), 1274, 'a caption on a chin goes down a little, not up over the head');
+// placeOff (Konrad 2026-12-08, every genre): a line's captions in one shot hold one place off the face, even the ones it does not cover; a
+// shot with no face keeps its caption where it was; a text never lands on another (fixed) that is up at the same time
+{
+  const shots = [{ t0: 0, dur: 3, start: 0, kind: 'video', faces: [{ x: 300, y: 700, w: 480, h: 550, t: 1.5 }] }, { t0: 3, dur: 2, start: 0, kind: 'video', faces: [] }];
+  const cap = (t0, t1) => ({ x: 340, y: 1170, w: 400, h: 100, t0, t1 }), caps = [cap(0, 1), cap(1, 2), cap(2, 3), cap(3, 4)];
+  assert.ok(!onFace(caps[0], facesIn(shots, 0, 1)) && onFace(caps[1], facesIn(shots, 1, 2)), 'only the middle caption is up while the face is seen');
+  assert.deepEqual(placeOff(caps, shots).map(c => c.y), [1274, 1274, 1274, 1170]);
+  assert.equal(placeOff([cap(1, 2)], shots, [{ x: 0, y: 1274, w: 1080, h: 80, t0: 0, t1: 3 }])[0].y, 1378, 'under the other text, still above LOW');
+  // a genre's layers: the parts of one graphic move as one, furniture and what fills the frame stay, and the check finds nothing left
+  const im = (w, h) => createCanvas(w, h), dressed = [{ image: im(400, 80), x: 340, y: 1100, t0: 1, t1: 2, group: 'strap' }, { image: im(300, 50), x: 390, y: 1115, t0: 1.1, t1: 2, group: 'strap' },
+    { image: im(300, 84), x: 170, y: 1000, t0: 0, t1: 5, read: 'chrome' }, { image: im(1080, 1920), x: 0, y: 0, t0: 1, t1: 2 }];
+  const { layers, boxes } = offFaces(dressed, shots);
+  assert.deepEqual(layers.map(l => l.y), [1274, 1289, 1000, 0], 'strap moved as one under the chin; the mark and the card stay');
+  assert.deepEqual([boxes.length, boxes.filter(b => b.chrome).length], [2, 1]);
+  assert.deepEqual(onFaces({ placed: { shots, texts: [{ ...cap(1, 2), says: 'hi' }] } }), ['"hi" covers a face at 1.0 s'], 'T11 finds a text left on a face');
+  assert.deepEqual(onFaces({ placed: { shots, texts: boxes.filter(b => !b.chrome) } }), [], 'T11: nothing left on a face');
+  // a punch-in zooms the picture toward the face, so the face texts keep off is where the viewer sees it: bigger, and lower down
+  const punched = framed({ kind: 'video', start: 0, faces: [{ x: 440, y: 600, w: 200, h: 270, t: 2 }], effects: [{ kind: 'punch', at: 1, hard: true }] }, {});
+  assert.deepEqual(punched.map(f => [Math.round(f.y), Math.round(f.h)]), [[672, 302]]);
+}
 
 // dressing kit: animated pieces keep one frame size, entrances end exactly at rest, a card fills the frame
 for (const seq of [bar({ frames: 10 }), counter({ from: 0, to: 120, frames: 12 }), typewriter('ROUND ONE', { size: 80 })]) assert.ok(seq.frames.length > 5 && seq.frames.every(c => c.width === seq.frames[0].width && c.height === seq.frames[0].height));

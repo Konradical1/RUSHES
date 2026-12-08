@@ -8,8 +8,8 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { mkdir, rename, unlink, rm, writeFile } from 'node:fs/promises';
 import { ffmpeg, still, probe, pool, loudness } from './ff.mjs';
-import { captionSprite, faceSprite, layerSprite, exitOf, clearOf, groupWords, shareTime, fitter, SILENT_MIN, POP, readTime, reads, glanceable, soundTime, SHOT_MIN, STILL_MIN, FLASH_MIN, DWELL, PRE_PAYOFF, POST_PAYOFF, TALK_MAX } from './text.mjs';
-import { plainCard, chatCard, chatThread, chatLines, chatNeed, quotes, capFlashes, crowded } from './dress.mjs';
+import { captionSprite, faceSprite, layerSprite, exitOf, placeOff, groupWords, shareTime, fitter, SILENT_MIN, POP, readTime, reads, glanceable, soundTime, SHOT_MIN, STILL_MIN, FLASH_MIN, DWELL, PRE_PAYOFF, POST_PAYOFF, TALK_MAX } from './text.mjs';
+import { plainCard, chatCard, chatThread, chatLines, chatNeed, quotes, capFlashes, crowded, offFaces } from './dress.mjs';
 import { pad, blurRects } from './ingest.mjs';
 import { REEL, GAP_MAX } from './pace.mjs';
 import { edges } from './transitions.mjs'; // a transition's sides, drawn on the end of each shot's chain (pictureGraph)
@@ -737,6 +737,28 @@ const FAST_GRADE = {
   'colorbalance=rs=-0.03:bs=0.04:rm=-0.02:bm=0.03': 'lutyuv=y=val-2:u=val+1:v=val-1', // true crime's archive
 };
 export const fastGrade = filter => (process.env.RUSHES_FAST_GRADE === '1' ? filter.replace(/colorbalance=[^,]*/g, cb => FAST_GRADE[cb] ?? cb) : filter);
+// Where a shot's punches zoom to (0..1 of the frame): the punch's own point, else the biggest face on screen at the moment of the punch
+// the writer asked for (not a pace punch-in), else the middle. How far one zooms in: 0.12 for a pace punch-in, else the genre's (0.25).
+function aimOf(s, ps) {
+  const p0 = ps.find(e => !e.hard) ?? ps[0], seen = p0 ? facesAt(s, p0.at, p0.at + 0.3) : [];
+  const face = [...(seen.length ? seen : s.faces ?? [])].sort((a, b) => b.w * b.h - a.w * a.h)[0], aim = ps.find(e => e.x != null);
+  return aim ? [aim.x, aim.y] : face ? [(face.x + face.w / 2) / W, (face.y + face.h / 2) / H] : [0.5, 0.5];
+}
+const zoomOf = (e, look) => e.zoom ?? (e.hard ? 0.12 : look.punch?.zoom ?? 0.25);
+// A shot's faces where the viewer sees them: after a punch the picture is zoomed in on its aim (finish), so a face is that much bigger
+// and nearer the aim; a photo's faces are there both before and after. Texts are placed off these (drawAndRun). ponytail: a shake's
+// jitter, a still's slow zoom and a freeze's shift in time are left to the 24 px a text keeps off a face.
+export function framed(s, look) {
+  const ps = (s.effects ?? []).filter(e => e.kind === 'punch');
+  if (!ps.length || !s.faces?.length) return s.faces ?? [];
+  const [px, py] = aimOf(s, ps), clip = (v, hi) => Math.max(0, Math.min(hi, v));
+  const at = (f, t) => { // the box at t seconds into the shot
+    const z = 1 + ps.filter(e => e.at <= t).reduce((n, e) => n + zoomOf(e, look), 0), X = clip(px * W - W / z / 2, W - W / z), Y = clip(py * H - H / z / 2, H - H / z);
+    return z === 1 ? f : { ...f, x: (f.x - X) * z, y: (f.y - Y) * z, w: f.w * z, h: f.h * z };
+  };
+  return s.faces.flatMap(f => (s.kind !== 'video' || f.t == null ? [f, ...ps.map(e => at(f, e.at))] : [at(f, f.t - s.start + 0.3)]));
+}
+
 // Everything else, drawn on the finished shot: punches and shakes as one zoom (toward the punch's point, the biggest face, or the
 // middle), flashes, the grey of a freeze or a grey effect, the shot's grade (s.grade), and grain on a drawn card (look.cardGrain, 4).
 function finish(s, look) {
@@ -745,11 +767,8 @@ function finish(s, look) {
   if (ps.length || sh.length) {
     const ease = e => (e.hard ? `gte(${t},${at(e)})` : `(1-pow(1-clip((${t}-${at(e)})/${RAMP},0,1),3))`);
     const env = e => `clip(1-(${t}-${at(e)})/${SHAKE},0,1)*gte(${t},${at(e)})`;
-    // A punch the writer asked for (not a pace punch-in) aims at the biggest face on screen at its moment.
-    const p0 = ps.find(e => !e.hard) ?? ps[0], seen = p0 ? facesAt(s, p0.at, p0.at + 0.3) : [];
-    const face = [...(seen.length ? seen : s.faces ?? [])].sort((a, b) => b.w * b.h - a.w * a.h)[0], aim = ps.find(e => e.x != null);
-    const [px, py] = aim ? [aim.x, aim.y] : face ? [(face.x + face.w / 2) / W, (face.y + face.h / 2) / H] : [0.5, 0.5];
-    const z = ['1', ...ps.map(e => `${e.zoom ?? (e.hard ? 0.12 : look.punch?.zoom ?? 0.25)}*${ease(e)}`), ...sh.map(e => `0.06*${env(e)}`)].join('+');
+    const [px, py] = aimOf(s, ps);
+    const z = ['1', ...ps.map(e => `${zoomOf(e, look)}*${ease(e)}`), ...sh.map(e => `0.06*${env(e)}`)].join('+');
     const pull = ps.length ? `min(1,${ps.map(ease).join('+')})` : '0', shake = sh.length ? `(${sh.map(env).join('+')})` : '0';
     const x = `max(0,min(iw-iw/zoom,(0.5+${(px - 0.5).toFixed(3)}*${pull})*iw-iw/zoom/2+iw*0.022*${shake}*sin(${t}*71)))`;
     const y = `max(0,min(ih-ih/zoom,(0.5+${(py - 0.5).toFixed(3)}*${pull})*ih-ih/zoom/2+ih*0.012*${shake}*cos(${t}*53)))`;
@@ -1198,7 +1217,10 @@ async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix, early
   t0 = performance.now();
 
   // A genre's dress layers, each a sprite with its own entrance and exit, over a chat's bubbles; its tints go on the picture itself.
-  // With the captions drawn early, the layers are drawn here while they finish.
+  // With the captions drawn early, the layers are drawn here while they finish. Whatever the genre left on a face (where the viewer sees
+  // it, punches included) moves off it first.
+  const seen = tl.shots.map(s => ({ ...s, faces: framed(s, look) })), unfaced = offFaces(tl.layers ?? [], seen);
+  tl.layers = unfaced.layers;
   const dressed = () => {
     const chats = tl.shots.flatMap(s => (s.card?.kind === 'chat' ? chatThread(s.card.lines, { ...look.chat, t0: s.t0, dur: s.dur }) : []));
     const all = [...chats, ...(tl.layers ?? [])], tints = capFlashes(all.filter(l => l.tint)), cuts = tl.shots.map(s => s.t0);
@@ -1218,12 +1240,15 @@ async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix, early
     const { st, pop, key } = captionOf(x, look);
     const sp = pre?.texts.get(key) ?? await captionSprite(path.join(dir, `text${pad(i)}`), x.text, st, pop);
     // y is the card's centre unless the style anchors it by its top or bottom edge (so a second line cannot push it into the app's own buttons)
-    // and it moves off any face in the shot under it
-    const under = tl.shots.find(s => x.t0 >= s.t0 - 1e-6 && x.t0 < s.t0 + s.dur);
-    const top = clearOf(st.anchor === 'top' ? H * st.y : st.anchor === 'bottom' ? H * st.y - sp.h : H * st.y - sp.h / 2, sp.h, facesAt(under, x.t0 - under?.t0, x.t1 - under?.t0));
-    // The frames are larger than the card by the room its overshoot needs, so they sit that much up and left of it.
-    return { ...x, ...sp, x: Math.round((W - sp.w) / 2) - sp.padX, y: Math.max(0, Math.min(H - sp.h, Math.round(top))) - sp.padY };
+    const top = st.anchor === 'top' ? H * st.y : st.anchor === 'bottom' ? H * st.y - sp.h : H * st.y - sp.h / 2;
+    return { ...x, ...sp, x: Math.round((W - sp.w) / 2), y: Math.max(0, Math.min(H - sp.h, Math.round(top))) };
   }));
+  // Then off the faces in the shots under them (a line's captions in one shot hold one place) and off the genre's layers. What every text
+  // and graphic ends up on is kept for the report (pace.mjs onFaces).
+  placeOff(cards, seen, unfaced.boxes);
+  tl.placed = { shots: seen, texts: [...unfaced.boxes.filter(b => !b.chrome), ...cards.map(c => ({ says: c.text, x: c.x, y: c.y, w: c.w, h: c.h, t0: c.t0, t1: c.t1 }))] };
+  // The frames are larger than the card by the room its overshoot needs, so they sit that much up and left of it.
+  for (const c of cards) { c.x -= c.padX; c.y -= c.padY; }
   // One sprite per speaker, however often they come in: the picture slides in from its own edge, overshoots, settles, and leaves the same way.
   const pics = { ...pre?.pics };
   for (const f of tl.faces ?? []) pics[f.file] ??= await faceSprite(path.join(dir, `face${Object.keys(pics).length}`), f.file, f.side, look.face);

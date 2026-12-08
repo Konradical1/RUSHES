@@ -3,7 +3,7 @@
 //   pace(tl, look)                  the finished timeline (T1 to T10), and how long every text was up against how long it needed.
 // timeline() in render.mjs builds each beat to these rules and repairs what it can (talk share, length) by laying the reel out again;
 // pace() reports what is left. Nothing is fixed silently.
-import { readTime, glanceable, reads, shown, saysOf, moveOf, exitOf, FPS, SHOT_MIN, STILL_MIN, FLASH_MIN, PRE_PAYOFF, POST_PAYOFF } from './text.mjs';
+import { readTime, glanceable, reads, shown, saysOf, moveOf, exitOf, onFace, facesIn, FPS, SHOT_MIN, STILL_MIN, FLASH_MIN, PRE_PAYOFF, POST_PAYOFF } from './text.mjs';
 import { chatNeed, quotes } from './dress.mjs';
 
 export const REEL = { min: 12, max: 40 }; // seconds a finished reel may run; narrated genres usually land between 18 and 30
@@ -139,4 +139,12 @@ export function pace(tl, look = {}) {
   // T10 a card or chat alone on screen far longer than it takes to read (slow text is re-read, and feels slow)
   for (const x of texts.filter(y => (y.kind === 'card' || y.kind === 'chat') && y.need != null)) if (x.t1 - x.t0 > x.need + 1.02 && !lines.some(l => l.t0 < x.t1 && l.t1 > x.t0)) out.push(`"${x.text}" stays ${(x.t1 - x.t0).toFixed(2)} s, ${(x.t1 - x.t0 - x.need).toFixed(1)} s longer than it takes to read`);
   return { breaks: [...new Set(out)], talk: s2(talk), texts: texts.map(x => ({ kind: x.kind, text: x.text, at: s2(x.t0), up: s2(x.t1 - x.t0), need: x.need == null ? 'spoken' : s2(x.need) })) };
+}
+
+// T11 a text or a graphic over a face (Konrad 2026-12-08), after render(): what it placed (tl.placed.texts: the captions and the genre's
+// layers at rest, furniture left out) against the faces on screen (tl.placed.shots: punches included) while it is up. render() moves them
+// off (placeOff in text.mjs), so this is what it could not: mostly a face that fills the frame, with nowhere left to go.
+export function onFaces(tl) {
+  const { shots = tl.shots, texts = [] } = tl.placed ?? {};
+  return [...new Set(texts.filter(b => onFace(b, facesIn(shots, b.t0, b.t1))).map(b => `"${b.says}" covers a face at ${b.t0.toFixed(1)} s`))];
 }

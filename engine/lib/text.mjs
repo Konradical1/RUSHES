@@ -5,7 +5,7 @@
 //   motion:  OUT, HIT, IN, MOVE, backOut(), spring(), inFrames()   the curves and lengths every move uses (research: motion.md)
 //            ENTRANCES, exitOf(), contactOf()   how a dress layer comes in, leaves, and the frame it lands on (where its sound goes)
 //            layerSprite()   a genre's dress layer (lib/dress.mjs) with its entrance and exit, or its own frames
-//   placing: clearOf()   moves a caption off the faces in its shot
+//   placing: clearOf(), placeOff(), onFace(), facesIn()   texts and graphics off the faces under them (dress.mjs offFaces for a genre's layers)
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 import { writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
@@ -496,14 +496,61 @@ export async function layerSprite(base, l, { win = Infinity, exit = exitOf(l) } 
   return { pattern: await writeFrames(base, [...pre, ...gone]), w, h, padX, padY, intro: pre.length - 1, exit: E, cycle: 0 };
 }
 
-// Where a caption goes in a shot with faces: a caption whose band (top to top + h) would cover a face moves to the clear band
-// just above or just below the faces, whichever is nearer, as long as that stays inside the area the apps leave clear.
-// faces are boxes on the screen {x, y, w, h} in pixels. With none, or no clear band, the caption stays where it was.
-export const SAFE = { x0: 160, x1: 920, y0: 290, y1: 1250 };
-export function clearOf(top, h, faces = [], safe = SAFE) {
-  const hit = faces.filter(f => f.x < safe.x1 && f.x + f.w > safe.x0);
-  const covers = y => hit.some(f => y < f.y + f.h && y + h > f.y);
-  if (!covers(top)) return top;
-  const fits = [Math.min(...hit.map(f => f.y)) - h - 24, Math.max(...hit.map(f => f.y + f.h)) + 24].filter(y => y >= safe.y0 && y + h <= safe.y1 && !covers(y));
-  return fits.length ? fits.reduce((a, b) => (Math.abs(a - top) <= Math.abs(b - top) ? a : b)) : top;
+// ---------------------------------------------------------------- placing: text off faces (Konrad 2026-12-08, every genre)
+
+// The area the apps leave clear, and LOW: how far down a text may go to keep off a face. Most of the time a caption on a face only needs
+// to go down a little (Konrad: "just move the captions down a little bit"), so the band under the clear area is free for it, down to where
+// the app's own byline and comment start (77 % of the frame, mobile ReelPage) and other apps' captions.
+export const SAFE = { x0: 160, x1: 920, y0: 290, y1: 1250 }, LOW = 1480;
+// The faces on screen from reel second a to b, in every shot that plays then (a text can run over a cut). A shot is { t0, dur, start,
+// kind, faces }: a clip's boxes carry the clip's own second (t, taken 0.3 s either side), a photo's are there all along.
+export const facesIn = (shots, a, b) => (shots ?? []).filter(s => s.t0 < b && s.t0 + s.dur > a).flatMap(s => (s.faces ?? []).filter(f => s.kind !== 'video' || f.t == null
+  || (f.t >= s.start + Math.max(a, s.t0) - s.t0 - 0.3 && f.t <= s.start + Math.min(b, s.t0 + s.dur) - s.t0 + 0.3)));
+// A face box (faceBoxes in render.mjs) is grown upward over the hair: the face itself, from the brows down, is its lower 78 %.
+const own = f => ({ ...f, y: f.y + f.h * 0.22, h: f.h * 0.78 });
+const area = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+// Does a box {x, y, w, h} cover a face? More than a tenth of the face from the brows down, or of the box (a small word on a big face).
+export const onFace = (box, faces) => faces.some(f => { const c = own(f); return area(box, c) > 0.1 * Math.min(c.w * c.h, box.w * box.h); });
+
+// Where a text h px tall goes when boxes (faces, or anything else to keep off) are on screen: where it was (top) if it covers none of
+// them, else the clear place nearest it inside band, down before up (a move down a little reads as the same place), 24 px off every box
+// and never on `others` (texts up at the same time: text over text reads as neither) while any place is off them. With no clear place,
+// where it covers least: faces are summed over every moment they are seen, and a face from the brows down counts five times its hair, so a
+// text that cannot leave a face goes over the forehead rather than the eyes or mouth; never more than where it was (unless that was on
+// another text). Boxes are {x, y, w, h}
+// on the screen; only what lies between band.x0 and band.x1 (the text's own width) counts.
+export function clearOf(top, h, faces = [], band = SAFE, others = []) {
+  const at = y => ({ x: band.x0, y, w: band.x1 - band.x0, h }), pad = b => ({ ...b, y: b.y - 24, h: b.h + 48 });
+  if (!faces.some(f => area(at(top), f) > 0)) return top;
+  const cost = y => Math.ceil(faces.reduce((c, f) => c + area(at(y), pad(f)) + 4 * area(at(y), own(f)), 0) / ((band.x1 - band.x0) * 8)); // in 8 px rows of the text's width
+  const far = y => (y >= top ? y - top : 2 * (top - y)), onText = y => others.some(o => area(at(y), pad(o)) > 0);
+  const ys = [top, band.y0, band.y1 - h, ...[...faces, ...others].map(pad).flatMap(b => [b.y - h, b.y + b.h])];
+  for (let y = band.y0; y < band.y1 - h; y += 8) ys.push(y);
+  return ys.filter(y => y === top || (y >= band.y0 && y + h <= band.y1)).map(y => [y, +onText(y), cost(y), far(y)]).sort((p, q) => p[1] - q[1] || p[2] - q[2] || p[3] - q[3])[0][0];
+}
+
+// Texts and graphics placed off the faces under them: each item { x, y, w, h, t0, t1 } (its box at rest and when it is up) gets a new y.
+// A run of them in one place one after another in one shot (a line's captions, a speech's subtitles) moves as one, so the words hold still
+// while the picture plays; one that the run's place still leaves on a face (it comes in later) then moves alone. Up from SAFE.y0, down to
+// LOW, or as far as it already reached; never over what is in `fixed`, stays put, or was placed before it at the same time. The lowest
+// goes first, so the room under a face goes to the text that was nearest it and a stack keeps its order. Returns the items.
+export function placeOff(items, shots, fixed = []) {
+  const shotOf = t => (shots ?? []).findIndex(s => t >= s.t0 - 1e-6 && t < s.t0 + s.dur), runs = [], faces = it => facesIn(shots, it.t0, it.t1);
+  for (const it of [...items].sort((a, b) => a.t0 - b.t0)) {
+    const same = r => { const p = r.at(-1); return shotOf(p.t0) === shotOf(it.t0) && p.t1 <= it.t0 + 1e-3 && Math.abs(p.x + p.w / 2 - it.x - it.w / 2) < 8 && (Math.abs(p.y - it.y) < 8 || Math.abs(p.y + p.h - it.y - it.h) < 8); };
+    (runs.findLast(same) ?? runs[runs.push([]) - 1]).push(it);
+  }
+  const moving = runs.filter(run => run.some(it => onFace(it, faces(it)))), placed = [...fixed, ...runs.filter(r => !moving.includes(r)).flat()];
+  const bottom = run => Math.max(...run.map(i => i.y + i.h));
+  for (const run of moving.sort((p, q) => bottom(q) - bottom(p))) {
+    const t0 = Math.min(...run.map(i => i.t0)), t1 = Math.max(...run.map(i => i.t1)), top = Math.min(...run.map(i => i.y)), h = bottom(run) - top;
+    const up = placed.filter(o => o.t0 < t1 && o.t1 > t0), y0 = Math.max(0, Math.min(SAFE.y0, top)), y1 = Math.min(1920, Math.max(LOW, top + h));
+    const dy = clearOf(top, h, facesIn(shots, t0, t1), { x0: Math.min(...run.map(i => i.x)), x1: Math.max(...run.map(i => i.x + i.w)), y0, y1 }, up) - top;
+    for (const it of run) {
+      it.y += Math.round(dy);
+      if (onFace(it, faces(it))) it.y = Math.round(clearOf(it.y, it.h, faces(it), { x0: it.x, x1: it.x + it.w, y0, y1 }, up));
+    }
+    placed.push(...run);
+  }
+  return items;
 }

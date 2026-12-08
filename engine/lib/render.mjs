@@ -258,7 +258,10 @@ function place(shots, byId, unit) {
     // a tease with no seconds of its own before the payoff run: it plays the run's opening, and ends before the payoff's own seconds
     if (a == null && wind) a = shorten([shots[run].start, last.start]);
     if (a == null) a = shorten(longestFree(mine, 0, end));
-    if (a == null) a = u[0].start; // nothing free at all: it shows what it showed
+    // nothing free at all: it shows seconds another shot shows, but never more of them than the clip has (2026-12-08: a 3 s hook on a
+    // 1.2 s clip a later beat had taken whole held its last frame for 1.8 s)
+    if (a == null && len > end + 1e-6) a = shorten([0, end]);
+    if (a == null) a = Math.max(0, Math.min(u[0].start, end - len));
     shift(u, a - u[0].start);
     mine.push(span(u));
     u.forEach(s => placed.add(s));

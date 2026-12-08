@@ -33,7 +33,7 @@ import { finishNotes } from './lib/score.mjs';
 import { findHands, censorPieces, bleeps, muteNames, speakWithBleeps } from './lib/censor.mjs';
 import { pickBed, stemBed, arrange, soundFile, soundCredit, chatPings, risers } from './lib/sounds.mjs';
 import { place, knobOf } from './lib/transitions.mjs';
-import { pace } from './lib/pace.mjs';
+import { pace, onFaces } from './lib/pace.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(here, '.env')); } catch { /* the key may already be in the environment */ }
@@ -327,6 +327,7 @@ const paced = pace(tl, style.look);
 await mkdir(path.join(here, 'out'), { recursive: true });
 const out = path.join(here, 'out', `${name}-${styleId}-${plan.sub}.mp4`);
 await render(tl, { dir: path.join(work, 'render'), out, look: style.look, bed, early: sprites, ...(style.drawCard ? { drawCard: async (card, c) => { try { return await style.drawCard(card, { ...c, owner, plan: planCut }); } catch (e) { console.error(`the ${styleId} card failed (${String(e?.message ?? e).split('\n')[0]}): a plain card instead`); return plainCard(card); } } } : {}) });
+paced.breaks.push(...onFaces(tl)); // T11, once the render has placed every text
 t.mark('render');
 
 const WHERE = { ingest: 'phone', describe: 'server, AI', story: 'server, AI', voice: 'server', cut: 'phone', render: 'server' };

@@ -15,9 +15,10 @@
 //   group: parts of one graphic share it (stagger), so crowded() does not count them twice. name: what crowded() calls it.
 // A tint(...) goes in the same list: a full-screen flash, dim, grey or vignette done by ffmpeg under every layer.
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
-import { textCanvas, shown, SAFE, contactOf, FPS, OUT, CPS, readTime, reads, VARIABLE } from './text.mjs';
+import { textCanvas, shown, SAFE, contactOf, FPS, OUT, CPS, readTime, reads, VARIABLE, placeOff, saysOf } from './text.mjs';
 
 export { createCanvas, loadImage, SAFE, FPS };
+export { LOW, clearOf, facesIn, onFace } from './text.mjs';
 export { OUT, HIT, IN, MOVE, bez, backOut, spring, SETTLE, SPRING, inFrames, outFrames, ENTRANCES, contactOf } from './text.mjs';
 export const W = 1080, H = 1920;
 
@@ -253,6 +254,26 @@ export function crowded(layers, gap = 6) {
     out.push({ a, b, frames: at(b) - at(a), says: `${nameOf(a)} and ${nameOf(b)} ${at(b) - at(a)} frames apart at ${a.t0.toFixed(2)} s` });
   }
   return out;
+}
+
+// ---------------------------------------------------------------- off the faces (Konrad 2026-12-08: no graphic over anyone's face)
+
+// render() runs every genre's layers through this before drawing them: whatever a genre left on a face moves up or down to the nearest
+// clear place (placeOff in text.mjs), the parts of one graphic (a group) as one, a run of them in one place (a speech's subtitles) as one.
+// Left where they are: tints, what fills the frame's height (a card, a flash, the police lights: there is nowhere to move it), and
+// furniture (a group all read: 'chrome', such as a channel mark or a counter), which the others keep off. Returns { layers (a moved one is
+// a new object), boxes: each graphic at rest, when it is up and what it says (chrome marked), which the captions keep off and pace checks }.
+export function offFaces(layers, shots) {
+  const im = l => l.image ?? l.frames?.at(-1), units = new Map();
+  layers.forEach((l, i) => { const k = l.group ?? `#${i}`; if (!l.tint && im(l) && im(l).height < H * 0.75) units.set(k, [...(units.get(k) ?? []), l]); });
+  const boxes = [...units.values()].map(ls => {
+    const x = Math.min(...ls.map(l => l.x)), y = Math.min(...ls.map(l => l.y));
+    return { ls, y0: y, x, y, w: Math.max(...ls.map(l => l.x + im(l).width)) - x, h: Math.max(...ls.map(l => l.y + im(l).height)) - y, t0: Math.min(...ls.map(l => l.t0)), t1: Math.max(...ls.map(l => l.t1)),
+      chrome: ls.every(l => l.read === 'chrome'), says: ls.map(l => saysOf(im(l))).filter(Boolean).join(' ') || ls[0].name || 'a graphic' };
+  });
+  placeOff(boxes.filter(b => !b.chrome), shots, boxes.filter(b => b.chrome));
+  const dy = new Map(boxes.flatMap(b => b.ls.map(l => [l, b.y - b.y0])));
+  return { layers: layers.map(l => (dy.get(l) ? { ...l, y: l.y + dy.get(l) } : l)), boxes: boxes.map(({ ls, y0, ...b }) => b) };
 }
 
 // ---------------------------------------------------------------- tints: the whole picture, done by ffmpeg (render.mjs tintFilters)

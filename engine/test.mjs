@@ -2,7 +2,7 @@
 import './test-senses.mjs';
 import './test-senses2.mjs';
 import assert from 'node:assert/strict';
-import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip, examplesOf, facts, shortlist, noteFile } from './lib/ai.mjs';
+import { repair, brief, fallbackPlan, lint, hourOf, enforce, planSchema, ownerSlip, examplesOf, facts, shortlist, noteFile, repeats } from './lib/ai.mjs';
 import { timeline, share, frameCount, screenBoxes, EFFECTS, onMoment, faceBoxes, blurOf, tintFilters } from './lib/render.mjs';
 import { pool, childEnv } from './lib/ff.mjs';
 import { textCanvas, groupWords, sentences, shareTime, fitter, clearOf, readTime, glanceable, reads, saysOf, PRE_PAYOFF, POST_PAYOFF, ENTRANCES, OUT, HIT, IN, MOVE, backOut, SETTLE, SPRING, inFrames, outFrames, moveOf, exitOf, contactOf, soundTime, layerSprite } from './lib/text.mjs';
@@ -18,6 +18,14 @@ import { planPace, pace, REEL } from './lib/pace.mjs';
 import { existsSync, readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+
+{ // Nothing twice: a content word in two beats is flagged unless the later line builds on it; the payoff's callback is free; one "-ass" chain a reel
+  const p = says => ({ beats: says.map(say => ({ say })) });
+  assert.match(repeats(p(['Hook here.', 'Someone turns the filter on.', 'The filter is on at lunch.', 'Done.']))[0], /beat 3: "filter" comes up 2 times/);
+  assert.deepEqual(repeats(p(['Hook here.', 'Someone turns the filter on.', 'Sadly, another filter.', 'The filter wins.'])), []);
+  assert.match(repeats(p(['Boy—', 'Look at you desk-ass stick-ass drummer', 'Out here lob-ass rim-ass hooper', 'Off that crowd-ass arms-ass']))[0], /beat 3: is "-ass" chain number 2/);
+  assert.deepEqual(repeats(p(['Boy—', 'Look at you desk-ass stick-ass drummer', 'Really thought that was going in', 'Off that crowd-ass arms-ass'])), []);
+}
 
 const desc = (over = {}) => ({ kind: 'photo', summary: 's', details: ['d'], people: 'none', setting: 'x', action: 'still', mood: 'm', visible_text: '', comedy: '', interest: 3, best_start: 0, sensitive: false, sensitive_why: '', ...over });
 const items = [

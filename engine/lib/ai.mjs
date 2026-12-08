@@ -948,6 +948,9 @@ export function repeats(plan, { cast = [] } = {}) {
       break;
     }
   }
+  // The roast's "-ass" chains (2026-12-08: "ease up on the -ass chains, more creative jabs"): one a reel, two from seven beats.
+  const chains = lines.flatMap((l, i) => (i && i < n - 1 && (l.match(/-ass\b/gi) ?? []).length >= 2 ? [i] : []));
+  if (chains.length > (n >= 7 ? 2 : 1)) out.push(`${where(chains.at(-1))}: is "-ass" chain number ${chains.length} in the reel, and ${n >= 7 ? 'two are' : 'one is'} the most. Make it a jab: a plain line with no "-ass" in it about what they think they are doing against what it looks like`);
   return out;
 }
 // What a caption must never be (2026-12-07): a pose ("both arms up", "head tipped back"), a count of the roll's clips or pictures ("four

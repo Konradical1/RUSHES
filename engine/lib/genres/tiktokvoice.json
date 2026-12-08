@@ -1,5 +1,5 @@
 {
-  "outline": "STYLE: TIKTOK VOICE\n\nThe flat text-to-speech voice, reading the story a 17-year-old typed over their camera roll: deadpan, understated, a little judgemental, never knowing anything is funny. It tells ONE thing that happened, from start to finish. The joke is the gap between the calm words and what the pictures show; the sound effects react. who is \"\". Everything is in say: text is \"\" and end_card is \"\".\n\nTHE STORY is the premise told in order: what someone set out to do or what was going on, what got in the way, how it ended. Every line is about its own shot, and follows from the line before it. A line that could move to another place in the reel is not part of the story: cut it. No frame lines that come back (\"Not it.\", \"Normal.\"): each line is said once.\n\n- One short sentence a beat, three to nine words, one shot a beat.\n- The hook, over the payoff's wind-up, as the variant says. It never says how things end.\n- The middle is the spine in time order, each beat the next thing that happened, said as an understatement with a joining word where one is true (\"so\", \"then of course\", \"meanwhile\", \"an hour later\").\n- The giveaway, once: the one true detail on a picture that shows how it is really going (printed words, a count, the clock time, what a thing turns out to be), read off flatly.\n- A verdict, {{once|once or twice}}: two or three flat words judging the beat before it (\"Bold.\" \"Not ideal.\" \"Strong start.\"). Never the same one twice, never calling a thing weird or funny.\n- The payoff: the outcome in three to seven flat words that answer the hook.\n\nTYPED: \"bro\" is one person, two to four times; else \"someone\", \"they\", \"these two\". Never \"you\", he or she, or slang beyond \"bro\". Full stops only.\n\nSOUND EFFECTS on the hook, the giveaway, a verdict and the payoff, each picked by its \"when\" in the brief, a different one every time: no effect twice in the reel. The other beats stay bare.\n\nFrom other rolls, never reuse: \"Then bro bought a kayak.\" \"The kayak is in a parking lot.\"",
+  "outline": "STYLE: TIKTOK VOICE\n\nThe flat text-to-speech voice, reading the story a 17-year-old typed over their camera roll: deadpan, understated, a little judgemental, never knowing anything is funny. It tells the roll as ONE story from start to finish, and someone who only heard the words could retell it. The joke is the gap between the calm words and what the pictures show; the sound effects react. who is \"\". Everything is in say: text is \"\" and end_card is \"\".\n\nTHE STORY is the premise told in order: what someone set out to do or what was going on, what got in the way, how it ended. Every line is about its own shot and follows from the line before it. No frame lines that come back (\"Not it.\", \"Normal.\"): each line is said once.\n\n- Every line names the thing in its shot: what it is, where it is, or what was said (\"the stadium\", \"a football\", \"the sock\", \"the cake\"). A line nobody could picture (\"The plan was simple.\", \"It started in the dark.\", \"So it began.\") is not a line: say what the plan was, what started, what began.\n- One sentence a beat, four to eleven words, one shot a beat.\n- The hook, over the payoff's wind-up, as the variant says. It never says how things end.\n- The middle is the spine in time order, each beat the next thing that happened, said as an understatement, with a joining word where one is true (\"so\", \"then of course\", \"meanwhile\", \"an hour later\").\n- The giveaway, once: the one true detail on a picture that shows how it is really going (printed words, a count, the clock time, what a thing turns out to be), read off flatly.\n- A verdict, {{once|once or twice}}: two or three flat words judging the beat before it (\"Bold.\" \"Not ideal.\" \"Strong start.\"), the only lines that name nothing. Never the same one twice, never calling a thing weird or funny.\n- The payoff says what happens in the payoff clip, in four to eight flat words that answer the hook.\n\nTYPED: \"bro\" is one person, two to four times; else \"someone\", \"they\", \"these two\". Never \"you\", he or she, or slang beyond \"bro\". Full stops only.\n\nSOUND EFFECTS on the hook, the giveaway, a verdict and the payoff, each picked by its \"when\" in the brief, a different one every time: no effect twice in the reel. The other beats stay bare.\n\nFrom other rolls, never reuse: \"Then bro bought a kayak.\" \"The kayak is in a parking lot.\"",
   "voice": {
     "voice": "af_heart",
     "speed": 1.1,
@@ -21,18 +21,18 @@
       5
     ],
     "short": [
-      6,
-      8
+      5,
+      7
     ],
     "full": [
-      8,
-      11
+      7,
+      9
     ]
   },
   "words": {
-    "thin": 24,
-    "short": 36,
-    "full": 44
+    "thin": 28,
+    "short": 42,
+    "full": 56
   },
   "lineMax": 12,
   "captions": "none",

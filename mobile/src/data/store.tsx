@@ -42,14 +42,17 @@
  *   roll                     the camera roll: items (what the next reel is made from, oldest first: today's and those of
  *                            the missed days since your last reel, six back at most; with me.devDay that day's alone),
  *                            picked (the ones a reel takes, pickReel), day (the day that reel is of), days (how many days
- *                            items are from), weekCount, access, askAccess(), pickMore(), removeFromRoll(id)
+ *                            items are from), weekCount, access, askAccess(), pickMore(), removeFromRoll(id);
+ *                            first: the first reel's picks to review in onboarding (null until the week is looked at,
+ *                            after AI consent), leaveOutOfFirst(id) (the next best takes its place while there are fewer
+ *                            than 12), addToFirst() (iOS's photo picker, any day; resolves to how many were added)
  *   clips                    today's own, oldest first
  *   addClip({ uri, kind })   saves a capture to Photos, then refreshes the roll
  *   removeClip(id)           roll.removeFromRoll(id)
  *   addFromRoll()            iOS's photo picker, any day: the picks join today's reel (and clips) whatever day they were
  *                            taken; resolves to how many were added (0 when cancelled or none could be read)
  *   job                      the reel being made (Job in types.ts), or null; stays after it ends until the next make
- *   makeReel(kind, genre?, keep?)   keep: share the clips (set_keep); 'first' uses the best 12 of the last 7 days (make.ts judge and understand, rules.ts pickBest), 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
+ *   makeReel(kind, genre?, keep?)   keep: share the clips (set_keep); 'first' uses roll.first as reviewed, else the best 12 of the last 7 days (make.ts lookAt, rules.ts pickBest), 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
  *   devMake(run)             dev tools: a pretend make on timers, no network ('normal', 'instant', 'slow', 'fail'); false while a real one runs
  *   postReel(id)             shows your reel to your friends
  *   toggleLike(reelId)       likes or unlikes
@@ -72,11 +75,11 @@ import { addListener } from 'expo-media-library';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
-import { forget, judge, make, poll, sendDay, understand } from '@/lib/make';
+import { bestOf, forget, judge, lookAt, make, poll, sendDay } from '@/lib/make';
 import { scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
-import { dayStart, isoDate, MAX_ITEMS, pickReel, PREPARE_DAY, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
+import { DAY_ITEMS, dayStart, isoDate, MAX_ITEMS, pickReel, PREPARE_DAY, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
 import { call, configured, google, hasGoogle, supabase } from '@/lib/supabase';
 import { channel, defaultChannel } from '@/theme';
 import { previews } from './previews';
@@ -138,6 +141,9 @@ export type Store = {
     askAccess: () => Promise<roll.Access>;
     pickMore: () => Promise<void>;
     removeFromRoll: (id: string) => void;
+    first: RollItem[] | null;
+    leaveOutOfFirst: (id: string) => void;
+    addToFirst: () => Promise<number>;
   };
   clips: RollItem[];
   addFromRoll: () => Promise<number>;
@@ -255,6 +261,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [genres, setGenres] = useState<Genre[]>([]);
   const [reels, setReels] = useState<Reel[]>([]);
   const [week, setWeek] = useState<RollItem[]>([]);
+  const [first, setFirst] = useState<RollItem[] | null>(null); // the first reel's reviewed picks (roll.first)
+  const leftOut = useRef(new Set<string>()); // left out of them by a tap
   const [added, setAdded] = useState<RollItem[]>([]); // picked by hand from any day for today's reel (roll.pickFromRoll)
   const [access, setAccess] = useState<roll.Access>('undetermined');
   const [job, setJob] = useState<Job | null>(null);
@@ -550,13 +558,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => photos.remove();
   }, [canRead]);
 
-  // In onboarding, the week is judged on the phone (make.ts judge) as soon as it is read, so the first reel's pick of
-  // the best of it does not wait at the tap; once you said yes to AI consent the server looks at it too (understand).
-  // Only what is new is judged again.
+  // In onboarding, the week is judged on the phone (make.ts judge) as soon as it is read; once you said yes to AI
+  // consent the server looks at it too (lookAt), and the best of it become the first reel's picks, to review before
+  // the make. Only what is new is judged again; picks already made stay.
   useEffect(() => {
     if (local.onboarded || !week.length) return;
-    judge(week);
-    if (local.aiConsentAt) understand(week);
+    if (!local.aiConsentAt) return void judge(week);
+    let live = true;
+    lookAt(week).then(() => live && setFirst((p) => p ?? bestOf(week.filter((i) => !leftOut.current.has(i.id)), DAY_ITEMS)));
+    return () => {
+      live = false;
+    };
   }, [local.onboarded, local.aiConsentAt, week]);
 
   // Friends see "filming today" from your day's count.
@@ -835,6 +847,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       pickMore: () => roll.pickMore().catch(fail),
       removeFromRoll,
+      first,
+      leaveOutOfFirst: (id) => {
+        leftOut.current.add(id);
+        setFirst((p) => {
+          if (!p) return p;
+          const kept = p.filter((i) => i.id !== id);
+          if (kept.length >= DAY_ITEMS) return kept;
+          const rest = week.filter((i) => !leftOut.current.has(i.id) && !kept.some((k) => k.id === i.id));
+          return [...kept, ...bestOf(rest, 1)].sort((a, b) => a.at - b.at);
+        });
+      },
+      addToFirst: async () => {
+        try {
+          const got = await roll.pickFromRoll();
+          if (!got?.length) return 0;
+          const now = first ?? [];
+          const fresh = got.filter((g) => !now.some((i) => i.id === g.id));
+          fresh.forEach((g) => leftOut.current.delete(g.id));
+          const next = [...now, ...fresh].slice(0, MAX_ITEMS).sort((a, b) => a.at - b.at);
+          setFirst(next);
+          return next.length - now.length;
+        } catch (e) {
+          fail(e);
+          return 0;
+        }
+      },
     },
     clips: [...today, ...extra],
     addFromRoll: async () => {
@@ -861,7 +899,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const mine = uid;
       try {
         const style = reelGenre(me.style, genres.map((g) => g.id)); // a saved style that went private: 'auto', not bad_genre
-        const end = await make(kind, genre ?? style, kind === 'first' ? week : picked, kind === 'first' ? todayIso : reelDay, setJob, () => uidRef.current !== mine, keep);
+        const reviewed = kind === 'first' && !!first?.length;
+        const items = kind === 'first' ? (reviewed ? first! : week) : picked;
+        const end = await make(kind, genre ?? style, items, kind === 'first' ? todayIso : reelDay, setJob, () => uidRef.current !== mine, keep, reviewed);
         await finish(end);
       } catch (e) {
         setJob((j) => j && { ...j, status: 'failed', error: plain(e) });

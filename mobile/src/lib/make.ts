@@ -317,6 +317,16 @@ export function understand(items: RollItem[]): Promise<void> {
   return judging;
 }
 
+/** Judges the week and has the server look at it (understand), waiting JUDGE_WAIT_MS at most. */
+export function lookAt(items: RollItem[]): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  judge(items);
+  return Promise.race([understand(items), new Promise<void>((go) => (timer = setTimeout(go, JUDGE_WAIT_MS)))]).finally(() => clearTimeout(timer));
+}
+
+/** The `max` best of `items` by what the judges have said so far (rules.ts pickBest), oldest first. */
+export const bestOf = (items: RollItem[], max: number) => pickBest(items, scores, max);
+
 type Update = (job: Job) => void;
 
 /**
@@ -326,8 +336,10 @@ type Update = (job: Job) => void;
  * the job is queued; the unqueued job is then left behind in 'uploading', which the worker never picks up.
  * `keep`: the style screen's "share these clips" switch was on; the job is marked to keep them (set_keep) as soon as it
  * has an id, opened or created. A no from set_keep never stops the make.
+ * `exact`: a first reel whose picks you reviewed in onboarding (store roll.first): `items` are those picks, and they go
+ * in as they are, like a daily's (no best-of, no stand-ins from the rest of the week).
  */
-export async function make(kind: Job['kind'], genre: string, items: RollItem[], day: string, onUpdate: Update, stopped: () => boolean, keep = false): Promise<Job> {
+export async function make(kind: Job['kind'], genre: string, items: RollItem[], day: string, onUpdate: Update, stopped: () => boolean, keep = false, exact = false): Promise<Job> {
   const kept = (id: string) => {
     if (keep) Promise.resolve(supabase.rpc('set_keep', { job: id, on: true })).then(() => {}, () => {});
     return id;
@@ -443,19 +455,15 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
   const held = new Map([...refs.keys()].map((id) => [id, ledger?.items[id]?.bytes ?? 0]));
 
   try {
-    // Pick, read, and pick again from what is left to stand in for anything skipped, until there are enough. Only the
-    // first reel refills, from the week: a daily or a remake sends at most what the review sheet showed (the store's
+    // Pick, read, and pick again from what is left to stand in for anything skipped, until there are enough. Only a
+    // first reel whose picks were not reviewed (`exact`) refills, from the week: a daily or a remake sends at most what the review sheet showed (the store's
     // roll.picked, which `items` then is), because the sheet promises nothing else leaves the phone.
     // A first reel takes the best of the week by the phone's judge (pickBest), and what stands in for a skipped item is
     // the next best; screenshots and the like never stand in (withoutJunk), unless the week has nothing else.
-    const max = kind === 'first' ? DAY_ITEMS : items.length;
-    if (kind === 'first') {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      judge(items);
-      await Promise.race([understand(items), new Promise((go) => (timer = setTimeout(go, JUDGE_WAIT_MS)))]);
-      clearTimeout(timer);
-    }
-    let pool = kind === 'first' ? withoutJunk(items, scores) : items;
+    const best = kind === 'first' && !exact;
+    const max = best ? DAY_ITEMS : items.length;
+    if (best) await lookAt(items);
+    let pool = best ? withoutJunk(items, scores) : items;
     let left = MAX_JOB_BYTES - [...held.values()].reduce((a, b) => a + b, 0);
     // ponytail: once one item could not come off iCloud (offline or too slow), the rest of this make stays off the
     // network, so a bad connection costs one stall and not one per item.
@@ -505,7 +513,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       }
     };
     while (ready.length < max && pool.length) {
-      const batch = kind === 'first' ? pickBest(pool, scores, max - ready.length) : pickItems(pool, max - ready.length);
+      const batch = best ? pickBest(pool, scores, max - ready.length) : pickItems(pool, max - ready.length);
       pool = pool.filter((i) => !batch.includes(i));
       set({ ready: { done: ready.length + taken.length, of: max } });
       const line = QUICK_FIRST ? quickFirst(batch) : [...batch];

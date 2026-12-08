@@ -14,7 +14,7 @@ import { nameIssues, castBrief, namedIn, bleepNames } from './cast.mjs';
 import { WRITER as DEFAULT_WRITER } from './styles.mjs';
 import { planPace, REEL } from './pace.mjs';
 import { STILL_MIN, FLASH_MIN } from './text.mjs';
-import { sung, spoken } from './looks.mjs';
+import { sung, spoken, vary } from './looks.mjs';
 import { asked, hasLayout, payoffOf, askPick, pickSchema, skeleton, askLines, linesSchema, assemble, filler, slips, JSON_P } from './skeleton.mjs';
 
 export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
@@ -47,7 +47,9 @@ async function ask(stage, { model, system, content, schema, effort, think = true
   const req = {
     model, max_tokens,
     // The writer's rules are identical for every user, so they are marked for caching (it only takes effect once the rules are long enough for the model's minimum).
-    system: cache ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system,
+    // system may be several texts (the shared WRITER, then the genre's outline with this roll's wordings): each is cached on its own, so
+    // WRITER is read from the cache whatever the genre or the roll
+    system: cache ? [system].flat().map(text => ({ type: 'text', text, cache_control: { type: 'ephemeral' } })) : [system].flat().join('\n\n'),
     messages: [{ role: 'user', content }],
     output_config: { effort, ...(plain ? {} : { format: zodOutputFormat(schema) }) },
   };
@@ -926,10 +928,32 @@ export function narrates(text, its) {
   const notes = ` ${its.flatMap(i => [i.desc?.main_subject, i.desc?.summary, i.desc?.funny_why, ...(i.desc?.details ?? []), ...(i.desc?.moments ?? []).map(m => m.what), ...(i.desc?.faces ?? []).map(f => f.what)]).filter(Boolean).map(x => sized(x).join(' ')).join(' ')} `;
   return words.length >= 2 && words.filter(w => notes.includes(` ${w} `)).length / words.length >= 0.6;
 }
+// NOTHING TWICE (2026-12-08, every genre: "filter on" said twice, "the pack" in two lines running, "I don't want it to ever seem repetitive").
+// A word of four letters or more that two beats' own words share (quotes, times and everyday words aside) is a repeat, unless the later
+// line builds on it ("still", "again", "another": the thing has moved on) or is the payoff, which picks up a planted word (WRITER's callback).
+// Not in a cast's argument, where speakers throw each other's words back. Two findings a plan at most: the rest follow from the fix.
+const EVERYDAY_WORD = new Set(`someone something they them their there these those that this with into from then than here have been were will would could what when where while just like over under about after before later first next last night nights morning evening afternoon today tonight days week weeks hour hours minute minutes second seconds time times thing things people person one two three four five six seven eight nine ten eleven twelve says said goes gets going getting comes came make makes made takes took still again another back same more also only even very really every each both some much many most does doing done cannot never always already almost around right left down away onto upon being having across behind between through until whole anyway okay guys what's it's that's there's don't can't won't isn't monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december`.split(' ').flatMap(w => [w, ...stems(w)]));
+const BUILDS = /\b(?:still|again|another|back|same|more|once more|this time|no longer|sadly)\b/i;
+export function repeats(plan, { cast = [] } = {}) {
+  if (cast.length) return [];
+  const n = plan.beats.length, lines = plan.beats.map(b => String(b.say || b.text || '').replace(/"[^"]*"|“[^”]*”/g, ' ').replace(STAMPED, ' '));
+  const words = lines.map(l => new Set(stems(l.replace(/[\p{L}'’]+(?:-[\p{L}'’]+)+/gu, ' ')).filter(w => w.length >= 4 && !EVERYDAY_WORD.has(w) && !/^\d/.test(w))));
+  const where = i => (i === 0 ? 'the hook' : i === n - 1 ? 'the payoff' : `beat ${i + 1}`), out = [];
+  for (let j = 1; j < n - 1 && out.length < 2; j++) { // never the payoff: it picks up a word planted earlier (WRITER's callback)
+    if (BUILDS.test(lines[j])) continue;
+    for (let i = 0; i < j; i++) {
+      const w = [...words[j]].find(x => words[i].has(x));
+      if (!w) continue;
+      out.push(`${where(j)}: "${w}" comes up 2 times (it is in ${where(i)} too). Nothing is said twice in a reel: call it something else, or build on it ("still", "again", "sadly, another")`);
+      break;
+    }
+  }
+  return out;
+}
 // What a caption must never be (2026-12-07): a pose ("both arms up", "head tipped back"), a count of the roll's clips or pictures ("four
 // clips"), a clip's own length ("41 seconds on the drums"). Anywhere: a distance in km, or one measured from another item's thing ("190 km
 // from the dark room"); a distance is miles from where the day started.
-const POSE = /\b(?:(?:both|one|their) )?(?:arms?|hands?|head|eyes|mouth|tongue|fists?|legs?|feet)\s+(?:\w+\s+)?(?:up|back|down|out|open|shut|closed|raised|crossed|wide|tilted|tipped)\b|\b(?:raised|crossed) (?:arms|hands|fists)\b/i;
+const POSE = /\b(?:(?:both|one|their) )?(?:arms?|hands?|head|eyes|mouth|tongue|fists?|legs?|feet)\s+(?:\w+\s+)?(?:up|back|down|out|open|shut|closed|raised|crossed|wide|tilted|tipped)\b|\b(?:raised|crossed) (?:arms|hands|fists)\b|\b(?:raises?|lifts?|holds? up|throws? up) (?:both |one |an |their |his |her )?(?:arms?|hands?|fists?)\b|\b(?:stares?|staring|looks?|looking|gazes?) (?:straight |right )?(?:down|into|at) (?:the |a )?(?:lens|camera)\b|\bbent over\b|\bleans? (?:in )?close\b/i;
 const COUNTED = /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a few|several|a couple of|a dozen)\s+(?:clips?|photos?|pictures?|pics?|videos?|items?|shots?|selfies?|screenshots?|takes?)\b/i;
 const CLIP_LENGTH = /\b(?:\d+|[a-z]+ty(?:[- ][a-z]+)?|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty)[- ]seconds?\b(?! (?:later|after|before|in))/i;
 const KM = /\b\d[\d,.]*\s*km\b|\bkilomet(?:er|re)s?\b/i, FROM_THING = /\bmiles? (?:away )?from (?!where\b|home\b|the start\b|start\b)[\w'’]+(?: [\w'’]+){0,2}/i;
@@ -1092,6 +1116,10 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (silent && b.text && narrates(b.text, itemsOf(shown))) out.push(`${where}: the caption "${b.text}" only says what is on screen. Say what the moment is about (what someone is going for, what came before), or leave it off`);
     const pose = silent && b.text && (POSE.exec(b.text) ?? CLIP_LENGTH.exec(b.text));
     if (pose) out.push(`${where}: the caption "${b.text}" describes a pose or a clip's length ("${pose[0]}"). Say what the moment is about, or leave it off`);
+    // A narrator's line that reads a pose aloud (2026-12-08, every voiced genre: "mouth wide open", "one of them raises both arms", "someone
+    // bent over by a door"): what the people are up to, never where a body part is. A cast arguing over a picture may point at one.
+    const posed = !silent && !cast.length && b.say && POSE.exec(b.say.replace(/"[^"]*"|“[^”]*”/g, '""'));
+    if (posed) out.push(`${where}: the line "${b.say}" describes a pose ("${posed[0]}"), which everyone can see. Say what they are up to or how it is going for them, from the item's whole notes (the place, the sounds, what happens next)`);
     // Words on screen are read in silence: a card, a chat, and the wordless montage need no line.
     if (!silent && !b.say && !card && b.role !== 'montage' && !itemsOf(b).some(x => x.desc?.said_in_chat?.length)) out.push(`${where}: has no spoken line. Give it one, or make it the montage`);
     const own = wordsOf(b.say.replace(/"[^"]*"|“[^”]*”/g, '""')); // a quote is the roll's own words: only the writer's count
@@ -1105,6 +1133,10 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   // Lines that open with "then" only follow each other in time: two of them are a list of what happened (rule 5 of WRITER, as a count).
   const thens = plan.beats.filter(b => /^(?:and )?(?:then|next)\b/i.test(String(b.say || b.text || '').trim())).length;
   if (thens >= 2) out.push(`${thens} lines start with "then": that is a list of what happened. Join a beat to the one before by but or so, or cut it`);
+  // 2026-12-08: a reel opened on "Then they reached up to the shelf." Nothing came before the first line.
+  const opens = String(plan.beats[0]?.say || plan.beats[0]?.text || '').trim();
+  if (plan.beats.length > 1 && /^(?:and )?then\b/i.test(opens)) out.push(`the hook: the line "${opens}" starts with "then", and nothing came before it. Start in the middle of the moment another way`);
+  out.push(...repeats(plan, { cast }));
   // One story (writing research 2026-12-01): words only over spine items, at most one wordless montage in a voiced style, and each
   // beat that moves to a new item joined to the one before by "but" or "therefore". A plan saved before the spine existed skips these.
   const spine = plan.spine ?? [];
@@ -1315,6 +1347,9 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
   if (usable.length > MAX_ITEMS) {
     usable = [...usable].sort((a, b) => b.desc.interest - a.desc.interest).slice(0, MAX_ITEMS).sort((a, b) => a.epoch - b.epoch);
   }
+  // This roll's wordings of the outline and the variants (vary in lib/looks.mjs): the day and the roll pick them, so two reels differ.
+  const pick = `${seed}|${usable.map(i => i.hash ?? i.id).join('|')}`, base = style; // base: the skeleton knows a style by the object itself
+  style = { ...style, outline: vary(style.outline, pick), subs: style.subs.map(x => ({ ...x, shape: vary(x.shape, pick) })) };
   try {
     const b = brief(usable, style, { sub, avoid, used, sfx, seed, owner, tags });
     // The limit includes the model's thinking. One-voice drafts used up to 4,700; a three-speaker argument has used 15,900, so the writer gets 32,000.
@@ -1343,7 +1378,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     };
     // think false: no thinking, so effort stays at high at most (as the patch's). The request is the same as before when it thinks.
     const brief1 = { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } };
-    const draft = (extra, eff, max, think = true) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, content: [...pictures, brief1, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: think || ['low', 'medium', 'high'].includes(eff) ? eff : 'high', max_tokens: max, think, send: via(extra ? 'rewrite' : 'draft') });
+    const draft = (extra, eff, max, think = true) => ask('story', { model, system: [writer, style.outline], cache: true, content: [...pictures, brief1, ...(extra ? [{ type: 'text', text: extra }] : [])], schema: planSchema(style), effort: think || ['low', 'medium', 'high'].includes(eff) ? eff : 'high', max_tokens: max, think, send: via(extra ? 'rewrite' : 'draft') });
     const write = (extra, eff, think) => draft(extra, eff, 32000, think);
     // A genre may add its own rule check (style.lint), run with the engine's every time.
     const check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, { owner: b.limits.me || b.limits.owner, usable }) ?? [])]; // me: a tagged owner
@@ -1362,7 +1397,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
       const list = triggers(issues);
       if (!patchable(list)) return false;
       try {
-        const fix = await ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: last, plain: last, content: [...pictures, last ? brief1 : { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) + (last ? JSON_P(b.limits.label, sid) : '') }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send: via(last ? 'skeleton-patch' : 'patch') });
+        const fix = await ask('story', { model, system: [writer, style.outline], cache: last, plain: last, content: [...pictures, last ? brief1 : { type: 'text', text: b.text }, { type: 'text', text: patchAsk(plan, list) + (last ? JSON_P(b.limits.label, sid) : '') }], schema: patchSchema(b.limits.label), effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens: 4000, send: via(last ? 'skeleton-patch' : 'patch') });
         const redone = repair(splice(plan, fix.data), usable, b.limits);
         // The shots stay the draft's: repair ran on them already, and run again on a middle payoff codeFix made a turn it would move its
         // start by the payoff's longer lead (3 s against 1.5).
@@ -1381,14 +1416,14 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // meet the counts (checked on stand-in lines before any line is paid for), a hard or structural break left, a beat still without its
     // line (the patch failed or left it: a voiced reel with no narration), or any failure: the writer below, as before. `path` says which ran
     // and why, for the report (story_path).
-    const sid = asked(style);
+    const sid = asked(base);
     if (sid != null) {
       // P8 (lines in a row over one still) is left to the reel's report here: the layout gives a still a second line only when the roll is
       // short of clips. ponytail: the writer fixes it, the skeleton does not.
       const t0 = Date.now(), stuck = list => triggers(list).filter(x => !/over the (?:still|clip) /.test(x) && (hard([x]) || !WORDING.test(x) || /: has no spoken line/.test(x)));
       path = { used: 'writer', why: hasLayout(sid) ? null : `no layout for ${sid || 'this style'}`, ms: null, notes: [], lines: null };
       if (hasLayout(sid)) try {
-        const call = (kind, text, schema, max_tokens, signal = null) => ask('story', { model, system: `${writer}\n\n${style.outline}`, cache: true, plain: true, content: [...pictures, brief1, { type: 'text', text }], schema, effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens, signal, send: via(kind) });
+        const call = (kind, text, schema, max_tokens, signal = null) => ask('story', { model, system: [writer, style.outline], cache: true, plain: true, content: [...pictures, brief1, { type: 'text', text }], schema, effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'high', think: false, max_tokens, signal, send: via(kind) });
         const roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed, sid) }, pick = askPick(roll, sid); // no pick: the recap's cut is all code's
         const sk = skeleton(pick && (await call('skeleton-pick', pick, pickSchema(sid), 1500)).data, roll, sid);
         path.notes = sk.notes;

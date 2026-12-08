@@ -1651,7 +1651,7 @@ const ingestCache = (async () => {
     // P8 (lines in a row over one still) is the writer's to fix: a layout short of clips gives a still its second line, and story() sends
     // that to the writer like a beat short. ponytail: counted, not prevented, in the layout.
     stillRuns += breaks.some(x => /over the (?:still|clip) /.test(x));
-    breaks = breaks.filter(x => !/over the (?:still|clip) /.test(x));
+    breaks = breaks.filter(x => !/over the (?:still|clip) /.test(x) && !/comes up 2 times/.test(x)); // the filler's stand-in lines share their words
     assert.deepEqual(triggers(breaks).filter(x => !/^the plan has \d+ beats/.test(x)), [], `${id}, ${size} items: ${breaks.join(' | ')}`);
     if (breaks.length) { assert.ok(sk.notes.some(x => /too few moments/.test(x)), sk.notes.join('; ')); shortN++; shortOf[id] = (shortOf[id] ?? 0) + 1; short ??= { usable, id }; }
     cases++; montage += sk.beats.some(x => x.kind === 'montage');

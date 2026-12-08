@@ -149,7 +149,10 @@ export async function unloadVoice() {
 // `age` below 1 lowers and slows the voice (the renderer applies it); dur already accounts for that.
 export async function speak(lines, opts, whos = [], cast = {}) {
   const out = await raw(lines, opts, whos, cast);
-  return Promise.all(out.map((v, i) => tidy(v, lines[i], i, opts.dir, opts.filter)));
+  // An interruption needs someone to interrupt: with one voice (no cast) a line that ends on a dash trails off whole (2026-12-08: the roast's
+  // "...keyboard-hogging ass—" lost its "ass").
+  const several = Object.keys(cast ?? {}).length > 1;
+  return Promise.all(out.map((v, i) => tidy(v, lines[i], i, opts.dir, opts.filter, several)));
 }
 
 // A line the writer ended on a dash is an interruption: the next speaker cuts in on that frame.
@@ -159,10 +162,10 @@ export const cutOff = line => /[—–-]\s*$/.test(line ?? '');
 // so each line is trimmed to the speech itself. An interrupted line also loses its last syllable: it stops mid-word.
 // voice.filter 'phone' puts every line through a phone's band (300 to 3400 Hz) with a little compression; the mix levels it afterwards.
 const FILTERS = { phone: ',highpass=f=300,lowpass=f=3400,acompressor=threshold=-20dB:ratio=6' };
-async function tidy(v, line, i, dir, filter) {
+async function tidy(v, line, i, dir, filter, several = true) {
   if (!v) return v;
   const edge = 'silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.02';
-  const chop = cutOff(line) ? `,atrim=start=${Math.min(0.12, v.dur * v.age * 0.12).toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=0.015` : '';
+  const chop = several && cutOff(line) ? `,atrim=start=${Math.min(0.12, v.dur * v.age * 0.12).toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=0.015` : '';
   const file = path.join(dir, `line-${pad(i)}.wav`);
   try {
     await ffmpeg(['-i', v.file, '-af', `${edge},areverse,${edge}${chop},areverse${FILTERS[filter] ?? ''}`, file]);

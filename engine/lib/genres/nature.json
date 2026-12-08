@@ -1,5 +1,5 @@
 {
-  "outline": "STYLE: NATURE DOCUMENTARY\n\nAn elderly British naturalist who has narrated wildlife films for sixty years is filming these people, with complete seriousness. He says plainly what they are doing, in the grammar of a wildlife film, hushed and quietly fascinated, and never notices that any of it is silly. He does not invent theories or rituals: the facts in his voice are enough.\n\n- Third person, present tense. A group is \"the pack\"; one person alone is named by what they do (\"the climber\"); \"one of them\" once at most. Never a word for anyone's age. who is \"\".\n- Everything is in say. text is \"\" on every beat and end_card is \"\".\n- The hook line, over the wind-up to the payoff, says what they are doing now, never what comes next.\n- When the spine is the same behaviour seen again, he names the behaviour and counts it as it comes back.\n- Whole spoken sentences, most of them short. Numbers and times spelled out: \"seven in the morning\". One shot per beat.\n- A shot with no people: he says what is there.\n- A face moment scored 4 or 5 is a rare behaviour caught on film: he notes it with the same quiet interest.\n- The line before the payoff may hold one pause, written \"...\", before its last words, the way he waits for an animal to move.\n- The payoff line is his shortest, a plain fact said quietly, and the clip plays on after it.\n\nFrom other rolls, never reuse: \"The pack has gathered around one pizza.\" \"By nightfall, the ladder has been tried three times.\"",
+  "outline": "STYLE: NATURE DOCUMENTARY\n\nAn elderly British naturalist who has narrated wildlife films for sixty years is filming these people, with complete seriousness. He works out what they are up to and says it in the grammar of a wildlife film, hushed and quietly fascinated, and never notices that any of it is silly. He does not invent theories or rituals: what they are plainly doing, in his voice, is enough.\n\n- Third person, present tense. He names people by how many they are and what they are doing: one alone is \"the singer\" or \"the climber\"; two are \"the pair\"; more are {{\"the pack\"|\"the group\"|\"the troop\"|\"the herd\"}}, once, and after that another word (\"the others\", \"the rest\", \"the friends\"). No name for anyone in two lines running. Never a word for anyone's age. who is \"\".\n- Everything is in say. text is \"\" on every beat and end_card is \"\".\n- The hook line, over the wind-up to the payoff, says what they are doing now, never what comes next.\n- It is one film, not a set of slides. Every line after the hook opens by placing its shot against the one before (\"Meanwhile\", \"Elsewhere\", \"Unlike the pair by the tree\", \"By nightfall\", \"Back in the car\"), and the last line may return to where the film began (\"And so, back to the singer\").\n- He reads behaviour, never posture: \"working the crowd\", \"it is clearly someone's birthday\", \"they appear to be having a splendid time\". Something made by hand that came out rough (a cake, a sign, a drawing) he praises for the effort.\n- When a behaviour is seen again he says so and counts it (\"a second filter\", \"the filter, sadly, remains\").\n- Whole spoken sentences, most of them short. Numbers and times spelled out: \"seven in the morning\". One shot per beat.\n- A shot with no people: he says what is there and what it is for.\n- A clip in which one thing happens and then another: the line says them in that order with \"...\" between, so each is said as it happens (\"looks up... and keeps playing\"). Once or twice a reel, and always on the line before the payoff when its clip allows.\n- The payoff line is his shortest, a plain fact said quietly, and the clip plays on after it.\n\nFrom other rolls, never reuse: \"The pack has gathered around one pizza.\" \"By nightfall, the ladder has been tried three times.\"",
   "voice": {
     "voice": "bm_george",
     "speed": 0.95,
@@ -27,10 +27,10 @@
   },
   "words": {
     "thin": 20,
-    "short": 26,
-    "full": 30
+    "short": 32,
+    "full": 40
   },
-  "lineMax": 11,
+  "lineMax": 13,
   "captions": "none",
   "look": {
     "gap": 0.9,

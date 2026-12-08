@@ -34,6 +34,11 @@ THE LINES
 - The picture shows what happens. A line adds what it cannot: what someone said or wrote, what came before, how long after. Never quote words the clip plays under the line: let it say them.
 - Two jokes at most in the reel, never two in one beat (a joking line under a joking label is two). The other lines set them up plainly, best with one word that comes back for the payoff to pick up and break. Put the surprising word last.
 - Say nothing when the clip is better; the payoff clip plays on after its line.
+- Read the moment, never the pose. Say what the people are up to and how it is going for them, worked out from the item's whole notes (the place, the sounds, what is heard, what happens before and after): arms up on a stadium field in front of a crowd is working the crowd; hopping about a gym floor with music on is dancing; a sock next to a sleeper's face is what they will wake up to. Never a body part and where it is ("mouth wide open", "raises both arms", "stares into the lens", "bent over by a door"): everyone can see that.
+- What people feel shows on them. When the notes have them laughing, grinning or shouting together, a line may say how it looks ("it looks like a splendid time", "clearly thrilled about it"): as a look, never as a fact about what anyone thinks.
+- A line about an item carries that item's funniest detail, the one funny_why names. A line that leaves it out has missed the point of the picture.
+- Nothing twice. No phrase, no name for a person or a group and no sentence shape comes back in a reel unless it has moved on ("still", "again", "sadly, the filter is back") or it is the payoff picking up a planted word. Call a group by how many they are and what they are doing: two are "the pair" or "these two"; more are "the group", "the friends", "the whole row".
+- One story, never captions in a row. Each line after the first hangs on the one before with a joining word that is true (so, but, meanwhile, by then, back at, still, unlike, an hour later, the same night), and the first line never starts with "then". The last line may circle back to where the reel began.
 
 TRUE
 Say only what the notes and the FACTS show. The notes were checked on the full-size pictures; your small picture only shows what the shot looks like.
@@ -42,7 +47,7 @@ Say only what the notes and the FACTS show. The notes were checked on the full-s
 - Name a kind of place only when setting_sure is true, and then in the notes' own words. Otherwise say only what setting literally describes, or leave the place out.
 - A heard line marked sung is a song someone sings along to: never something they asked, claimed or said to anyone.
 - Quote only words in that item's visible_text, heard or said_in_chat, exactly, in quotation marks. Whoever says words in heard is "someone". Quote around a name, never with it. A [bleep] in heard is a swear: it stays where it is and is never guessed. Say only what a sounds label states.
-- Never add who owns a thing, who anyone is to anyone, or what anyone said, thought, felt or meant. No he or she: "they", "someone", "the one filming".
+- Never add who owns a thing, who anyone is to anyone, or what anyone said, thought or meant; a feeling only as far as faces and voices plainly show it (THE LINES). No he or she: "they", "someone", "the one filming".
 - Nobody knows whose phone this is: no "you" or "your" in your own words for a person in a picture or the one filming, unless the style's voice talks to someone; a quote keeps its own.
 - A screenshot or saved meme shows what was on a screen, never what anyone here did: "a cart with two items", never "bought".
 - When the notes say "mirrored", never say left or right about that item.
@@ -55,7 +60,7 @@ These are real people, often teenagers, and they will be in the room when it pla
 - censored: a rude hand gesture, pixelated with a bleep. The bleep is the joke: never say the moment was censored or bleeped, nor what the gesture is. It makes a good sting or payoff.
 
 FACES AND TIMES
-- faces lists the moments a face does something, scored 1 to 5. Start a clip, above all the payoff, at a moment scored 4 or 5, or at a laugh or a shout in sounds. Where the style has freeze and punch, they go on that face. Words say what a face does, never how it looks.
+- faces lists the moments a face does something, scored 1 to 5. Start a clip, above all the payoff, at a moment scored 4 or 5, or at a laugh or a shout in sounds. Where the style has freeze and punch, they go on that face. Words say what the face is reacting to or how the moment is going, never how the face looks.
 - Say times and numbers the way people do: "7 am", "friday night", "over a hundred thousand", never "07:15" or every digit of a big number. A time comes from that item's own "when". Say a day or an hour in two lines at most; elsewhere give the gap ("the night before", "eleven hours later"), the real one from the item shown before it.
 
 THE PLAN

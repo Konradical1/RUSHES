@@ -6,6 +6,13 @@ import { readFileSync } from 'node:fs';
 // Read synchronously through a file URL: a genre is a module, and this works the same on the Mac and the Windows server.
 export const knobs = url => JSON.parse(readFileSync(new URL(url.replace(/\.mjs$/, '.json')), 'utf8'));
 
+// VARIATION (2026-12-08, Konrad on every genre: "I don't want things to be repetitive ... this should be a global change"): an outline or a
+// variant's shape may offer several wordings as {{one|two|three}}. vary() keeps one of each, picked by the seed (the day and the roll), so
+// two reels of a genre do not open, turn and close on the same words, and a roll made again the same day keeps its own. Without a seed
+// (the Studio showing an outline, a test) the first of each stays.
+const hashOf = x => [...String(x)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
+export const vary = (text, seed = null) => { let k = 0; return String(text ?? '').replace(/\{\{([^{}]+)\}\}/g, (_, list) => { const o = list.split('|'); return o[seed == null ? 0 : hashOf(`${seed}|${k++}`) % o.length]; }); };
+
 // The on-screen caption voice of the two music-led styles. v2 (2026-12-07): v1 asked for "the real time, a number from FACTS, or the one
 // odd detail", and the captions came out as stamps and inventory ("monday, 11 am. head tipped back", "four clips", "very big tree"). Konrad
 // wants a spin on the moment, what someone is going for, said plainly: an inference, never wordplay.

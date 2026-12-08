@@ -6,10 +6,10 @@ const k = knobs(import.meta.url); // the quick knobs, in tiktokvoice.json (the S
 export default {
   name: 'TikTok voice',
   outline: k.outline,
-  // Two threads over the same reveals, so --avoid can rotate them and the three frame lines are not the same every night.
+  // Two ways into the same story, so --avoid can rotate them and two nights running do not open alike.
   subs: [
-    { id: 'why', name: 'why', fits: 'any roll', shape: 'The typist wants to know why the hook is happening and goes back through the camera roll for a reason. Rewind: a flat question naming what the hook showed ("Ok so why is bro in a shopping cart."). Verdict: "Not it." the first time, "Also not it." the second. Closing words: back to the hook\'s object ("Anyway. Back to the cart.").' },
-    { id: 'how', name: 'how', fits: 'any roll', shape: 'The typist explains how the hook came about, and offers every picture as a step that explains nothing. Rewind: "Ok so here is how" and what the hook showed, in the hook\'s own words. Verdict: "Normal." the first time, "Still normal." the second. Closing words: the explanation is finished, "That is how."' },
+    { id: 'why', name: 'the question', fits: 'any roll', shape: 'The hook is a flat question about what the payoff clip shows at its start ({{"Ok so why is bro in a shopping cart."|"So what is bro doing in a shopping cart."|"Someone explain the shopping cart."}}). The middle is the answer, told in order from the beginning: each beat is the next thing that led there. The payoff line is the answer in full, and it is not a good reason.' },
+    { id: 'how', name: 'the plan', fits: 'any roll', shape: 'The hook states what someone set out to do, as a plan that sounds fine ({{"Bro said the cart would be faster."|"The plan was to take the cart."|"So bro had a plan for the cart."}}). The middle is the plan being carried out, each beat one step further from fine. The payoff line is how the plan went, said as if it went to plan.' },
   ],
   target: k.target, beats: k.beats, // the finished reel runs about 3 s over target: the pauses between beats and the 2 s the payoff clip plays on
   words: k.words, lineMax: k.lineMax,

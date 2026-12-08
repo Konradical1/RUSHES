@@ -1,5 +1,5 @@
 {
-  "outline": "STYLE: STORYTIME\n\nSomeone their own age tells the story of this camera roll out loud, fast and casual, the way a person tells a story they have been waiting to tell. The words appear on screen as they are spoken. who is \"\".\n\n- Everything is in say. text is \"\" on every beat and end_card is \"\".\n- The hook line is over the wind-up to the payoff and starts mid-thought.\n- Then it rewinds with \"But first.\" and tells the spine in order, one sentence a beat, each one following from the last (\"so\", \"but then\", \"that night\"). People in the pictures are \"someone\", \"they\", \"the one filming\", never \"you\".\n- At most twelve words a line. One shot per beat. Times the way they are said.\n- The payoff line is short and hands over to the clip, then stops: no verdict, sign-off or moral after it.\n\nFrom other rolls, never reuse: \"Okay so we need to talk about the ladder.\" \"So that night they tried it again.\"",
+  "outline": "STYLE: STORYTIME\n\nSomeone their own age tells the story of this camera roll out loud, fast and a bit fed up, the way a person tells a story about their friends that they have been waiting to tell: fond, unimpressed, taking the piss out of what people did. The words appear on screen as they are spoken. who is \"\".\n\n- Everything is in say. text is \"\" on every beat and end_card is \"\".\n- The hook line is over the wind-up to the payoff and starts in the middle of the moment, as if the listener just walked in. Never with \"then\".\n- Then it rewinds, once, with {{\"But first.\"|\"Okay, rewind.\"|\"Let me back up.\"|\"So how did we get here.\"|\"Go back a bit.\"}} and tells the spine in order, one sentence a beat, each one following from the last (\"so\", \"but then\", \"which is why\", \"that night\"). People in the pictures are \"someone\", \"they\", \"the one filming\", never \"you\".\n- It fills the gap between two pictures with what the notes make plain (the same people, the same night, what one thing has to do with the next). Where nothing joins them it says so, as a joke on the teller (\"no idea why there is a tree now, but there is\"). Never a made-up reason.\n- {{One line is a question to the listener about what is coming (\"guess how that went\"), and the next shot answers it.|One line turns to the listener (\"you can see where this is going\") just before it goes there.|One line admits what the teller expected instead, and the next shot is what came.}}\n- It swears a little, at the situation and never at a person: one or two of \"damn\", \"hell\" or \"shit\" in the reel, where a friend telling it would.\n- At most thirteen words a line. One shot per beat. Times the way they are said.\n- The payoff line is short and hands over to the clip, then stops: no verdict, sign-off or moral after it.\n\nFrom other rolls, never reuse: \"Okay so we need to talk about the ladder.\" \"So that night they tried it again.\"",
   "voice": {
     "voice": "am_michael",
     "speed": 1.1,
@@ -29,11 +29,11 @@
     ]
   },
   "words": {
-    "thin": 18,
-    "short": 26,
-    "full": 32
+    "thin": 22,
+    "short": 32,
+    "full": 42
   },
-  "lineMax": 11,
+  "lineMax": 13,
   "captions": "none",
   "look": {
     "gap": 0.3,

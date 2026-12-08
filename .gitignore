@@ -14,6 +14,8 @@ cache
 engine/assets/models
 # music whose site forbids re-posting the bare file: engine/tools/get-music.sh fetches it
 **/assets/music/local
+# licensed Splice stems (beds.json entries with stems; the Dell falls back to the tracks in music/ without them)
+**/assets/music-local
 
 # local only
 docs/video-transcripts-local/

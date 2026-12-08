@@ -3,6 +3,7 @@
 //                              too_soon, too_many). Answers {sent} with how many phones it reached.
 //   POST /push/job {job}       the service role only (the Dell worker, once a job has ended): "your reel is ready" with the
 //                              reel's id, which the app opens on a tap; or, failed for good, that it could not be made.
+//   POST /push (a Database Webhook's payload: table reports goes to report, any other table to event)
 //   POST /push/report {record} the service role only (a Database Webhook on public.reports INSERT, set up in the
 //                              dashboard): "new report." with what was reported and why, to the moderator, the user id
 //                              in the MODERATOR_ID secret. Without that secret it sends nothing.
@@ -67,11 +68,14 @@ async function send(admin: SupabaseClient, user: string, kind: string | null, ti
 
 Deno.serve(async (req) => {
   try {
-    const token = req.headers.get('Authorization')?.replace(/^Bearer /, '');
+    // A Database Webhook made in the dashboard sends the secret key as `apikey`, with no Authorization.
+    const token = req.headers.get('Authorization')?.replace(/^Bearer /, '') ?? req.headers.get('apikey');
     if (req.method !== 'POST' || !token) return json({ error: 'not_signed_in' }, 401);
     const admin = createClient(env('SUPABASE_URL'), SERVICE_KEY, { auth: { persistSession: false } });
     const body = await req.json().catch(() => ({}));
-    const route = new URL(req.url).pathname.split('/').pop();
+    // The dashboard's webhooks can only call /push itself: there the payload's table says which route it is.
+    const last = new URL(req.url).pathname.split('/').pop();
+    const route = last !== 'push' ? last : body.table === 'reports' ? 'report' : body.table ? 'event' : last;
 
     // The service role, whichever form of its key the caller holds: only it can read push_tokens.
     const isService = async () =>

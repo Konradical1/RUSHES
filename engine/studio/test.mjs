@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, readFile, readdir, stat } from 'node:fs/promises';
 import { matchOutputs, diffKnobs, estimate, sameShape, findRuns } from './server.mjs';
+import { clients, load, summary, keepRoll, rollFor, testersSection, purgeKept } from './testers.mjs';
 
 // A run's files only: not the run whose id starts the same, not another genre, and the report is never the plan or the timeline.
 const files = ['studio-r1-abc-roast-chain.plan.json', 'studio-r1-abc-roast-chain.json', 'studio-r1-abc-roast-chain.mp4', 'studio-r1-abc-roast-chain.timeline.json',
@@ -42,5 +43,111 @@ await writeFile(path.join(root, 'roast', 'r1', 'broken', 'run.json'), '{"id": ')
 assert.deepEqual(await findRuns(root), [{ id: 'a1', status: 'done' }]);
 assert.deepEqual(await findRuns(path.join(root, 'missing')), []);
 await rm(root, { recursive: true });
+
+// ---- testers (testers.mjs), against a fake PostgREST and a fake bucket ----
+const U = n => `${String(n).repeat(8)}-0000-4000-8000-000000000000`; // U(1) is 11111111-...
+const KEY = 'service-role-secret';
+const env = { SUPABASE_URL: 'https://db.test/', SUPABASE_SERVICE_ROLE_KEY: KEY };
+const tables = {
+  feedback: [
+    { id: 'f1', reel_id: U(1), at_s: null, rating: 2, chips: ['too_fast', 'cringe_words'], text: 'the end drags', created_at: '2026-12-07T10:00:00+00:00', updated_at: '2026-12-07T12:00:00.123456+00:00' },
+    { id: 'f2', reel_id: U(1), at_s: '12.5', rating: null, chips: [], text: 'this clip is\nblurry', created_at: '2026-12-07T09:00:00+00:00', updated_at: '2026-12-07T09:00:00+00:00' },
+    { id: 'f3', reel_id: U(1), at_s: '3', rating: null, chips: [], text: 'best bit', created_at: '2026-12-07T11:00:00+00:00', updated_at: '2026-12-07T11:00:00+00:00' },
+  ],
+  jobs: [
+    { id: U(5), user_id: U(9), day: '2026-12-06', genre: 'roast', reel_id: U(2), keep: true, kept_at: '2026-12-06T20:00:00+00:00', created_at: '2026-12-06T19:00:00+00:00',
+      report: { title: 'x', seconds: 30, usd: 0.1, items: [{ n: 1, used: true, why: null }, { n: 2, used: false, why: 'duplicate' }, { n: 3, used: false, why: 'too_short' }, { n: 4, used: false, why: 'duplicate' }, { n: 5, used: false, why: null }] } },
+    { id: U(6), user_id: U(8), day: '2026-12-07', genre: 'nature', reel_id: U(1), keep: false, kept_at: null, created_at: '2026-12-07T08:00:00+00:00', report: null },
+  ],
+  reels: [
+    { id: U(1), user_id: U(8), day: '2026-12-07', genre: 'nature', title: 'a walk', seconds: 31, video_key: `reels/${U(8)}/${U(1)}.mp4`, created_at: '2026-12-07T08:30:00+00:00' },
+    { id: U(2), user_id: U(9), day: '2026-12-06', genre: 'roast', title: 'x', seconds: 30, video_key: `reels/${U(9)}/${U(2)}.mp4`, created_at: '2026-12-06T20:00:00+00:00' },
+  ],
+  profiles: [{ id: U(8), username: 'ana' }, { id: U(9), username: 'ben' }],
+};
+const asked = [];
+const fakeDb = (missing = []) => async (url, init) => {
+  asked.push(url);
+  assert.equal(init.headers.apikey, KEY); assert.equal(init.headers.Authorization, `Bearer ${KEY}`);
+  const table = /\/rest\/v1\/(\w+)\?/.exec(url)[1];
+  if (missing.includes(table)) return new Response(JSON.stringify({ code: '42P01', message: `relation "public.${table}" does not exist` }), { status: 404 });
+  return Response.json(tables[table]);
+};
+{
+  const { reels, errors } = await load(clients(env, { fetch: fakeDb() }));
+  assert.deepEqual(errors, []);
+  assert.ok(asked[0].startsWith('https://db.test/rest/v1/feedback?'), asked[0]);
+  assert.ok(asked[1].includes(`or=(kept_at.not.is.null,reel_id.in.(${U(1)}))`), asked[1]);
+  assert.deepEqual(reels.map(r => [r.id, r.username]), [[U(1), 'ana'], [U(2), 'ben']]); // newest first; one with kept clips and no feedback is in
+  const [a, b] = reels;
+  assert.deepEqual(a.card.chips, ['too fast', 'words were cringe']); // the words, not the ids
+  assert.deepEqual(a.notes.map(x => [x.at_s, x.id]), [[3, 'f3'], [12.5, 'f2']]); // in time order, numbers
+  assert.equal(a.job.id, U(6)); assert.equal(a.job.report.line, 'no skip log');
+  assert.equal(b.card, null); assert.equal(b.job.kept_at, '2026-12-06T20:00:00+00:00');
+  assert.equal(b.job.report.line, 'used 1 of 5; skipped 2 duplicate, 1 too short; 1 usable left out by the story');
+  assert.deepEqual(rollFor(b, '/k/x'), { id: '55555555', label: 'ben 2026-12-06', folder: '/k/x', owner: 'ben' });
+
+  // The handoff: only what changed after the last one; ISO with Z and Postgres' +00:00 compare as times, not strings.
+  const all = testersSection(reels, '', { names: { nature: 'Nature' }, rolls: [] });
+  assert.equal(all.n, 1); // ben left no card or note
+  assert.ok(all.md.includes(`## Nature (nature) on ana 2026-12-07, reel ${U(1)}`));
+  assert.ok(all.md.includes("Tester's card: 2/5, too fast, words were cringe") && all.md.includes('> the end drags'));
+  assert.ok(all.md.includes('- at 3.0 s: best bit') && all.md.includes('- at 12.5 s: this clip is blurry'));
+  const later = testersSection(reels, '2026-12-07T10:30:00.000Z').md;
+  assert.ok(later.includes('- at 3.0 s: best bit') && !later.some(l => l.includes('blurry')) && later.some(l => l.startsWith("Tester's card")));
+  assert.equal(testersSection(reels, '2026-12-07T12:00:01.000Z').n, 0);
+}
+{
+  // Before the migration: no feedback table, no kept_at column. The tab says why, nothing throws, the key is in no error.
+  const { reels, errors } = await load(clients(env, { fetch: fakeDb(['feedback', 'jobs']) }));
+  assert.deepEqual(reels, []);
+  assert.deepEqual(errors, ['feedback: 404 relation "public.feedback" does not exist', 'jobs: 404 relation "public.jobs" does not exist']);
+  const off = await load(clients({}, { fetch: () => assert.fail('no call without a url') }));
+  assert.equal(off.errors[0], 'SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY not set in engine/.env');
+  const down = await load(clients(env, { fetch: async () => { throw new Error('fetch failed'); } }));
+  assert.ok(down.errors.every(e => !e.includes(KEY)) && down.errors[0] === 'fetch failed');
+}
+{
+  // make it a roll: the kept clips into kept/<job>/, items.json beside it, dated by taken_at; again fetches nothing; odd keys never land.
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-kept-')), job = { id: U(5), user_id: U(9) }, pre = `keep/${U(9)}/${U(5)}/`;
+  const store = { [`${pre}01.mov`]: 'mov', [`${pre}02.jpg`]: 'jpg', [`${pre}items.json`]: JSON.stringify({ day: '2026-12-06', items: [{ n: 1, ext: 'mov', taken_at: '2026-12-06T15:00:00Z' }] }),
+    [`${pre}../escape.jpg`]: 'x', [`keep/${U(9)}/other/03.jpg`]: 'x' };
+  const got = [];
+  const s3 = { list: async p => Object.keys(store).filter(k => k.startsWith(p.slice(0, -37))), get: async (k, f) => { got.push(k); await writeFile(f, store[k]); } };
+  const folder = await keepRoll({ s3, dir, job });
+  assert.equal(folder, path.join(dir, U(5)));
+  assert.deepEqual((await readdir(folder)).sort(), ['01.mov', '02.jpg']);
+  assert.equal(JSON.parse(await readFile(path.join(dir, `${U(5)}.items.json`), 'utf8')).day, '2026-12-06');
+  assert.equal((await stat(path.join(folder, '01.mov'))).mtime.toISOString(), '2026-12-06T15:00:00.000Z');
+  assert.equal(got.length, 3);
+  await keepRoll({ s3, dir, job });
+  assert.equal(got.length, 3);
+  await assert.rejects(keepRoll({ s3: { list: async () => [], get: assert.fail }, dir, job: { id: U(7), user_id: U(9) } }), /no kept clips/);
+  await rm(dir, { recursive: true });
+}
+{
+  // The bucket's list answer is XML; a failed call names the status only.
+  const s3env = { S3_ENDPOINT: 'https://r2.test/', S3_REGION: 'auto', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'id', S3_SECRET_ACCESS_KEY: 'secret' };
+  const { s3 } = clients(s3env, { s3fetch: async url => url.includes('list-type=2&prefix=keep%2Fu%2Fj%2F') ? new Response('<ListBucketResult><Contents><Key>keep/u/j/01.mov</Key></Contents><Contents><Key>keep/u/j/a&amp;b.jpg</Key></Contents></ListBucketResult>') : new Response('', { status: 403 }) });
+  assert.deepEqual(await s3.list('keep/u/j/'), ['keep/u/j/01.mov', 'keep/u/j/a&b.jpg']);
+  await assert.rejects(s3.get('reels/x.mp4', path.join(os.tmpdir(), 'never.mp4')), { message: 'storage get: 403' });
+  assert.equal(summary(null).line, 'no skip log');
+}
+
+{
+  // Stopped sharing: keep false, kept_at null, or the job gone. Only those folders and their items.json go; nothing goes when the jobs
+  // cannot be read; a folder that is not a job's is never touched.
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-purge-')), ids = [U(1), U(2), U(3), U(4)];
+  for (const id of ids) { await mkdir(path.join(dir, id)); await writeFile(path.join(dir, id, '01.jpg'), 'x'); await writeFile(path.join(dir, `${id}.items.json`), '[]'); }
+  await mkdir(path.join(dir, 'not-a-job'));
+  const rows = [{ id: U(1), keep: true, kept_at: '2026-12-07T00:00:00Z' }, { id: U(2), keep: false, kept_at: '2026-12-07T00:00:00Z' }, { id: U(3), keep: true, kept_at: null }];
+  const db = async (table, query) => { assert.equal(table, 'jobs'); assert.ok(ids.every(id => query.includes(id))); return rows; };
+  assert.deepEqual(await purgeKept({ db: async () => { throw new Error('jobs: 503'); }, dir }), []);
+  assert.equal((await readdir(dir)).length, 9);
+  assert.deepEqual((await purgeKept({ db, dir })).sort(), [U(2), U(3), U(4)]);
+  assert.deepEqual((await readdir(dir)).sort(), [U(1), `${U(1)}.items.json`, 'not-a-job']);
+  assert.deepEqual(await purgeKept({ db: assert.fail, dir: path.join(dir, 'missing') }), []);
+  await rm(dir, { recursive: true });
+}
 
 console.log('studio ok');

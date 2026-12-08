@@ -265,8 +265,14 @@ type Update = (job: Job) => void;
  * first): the week for a first reel, which takes 12 of it; for a daily or a remake exactly what goes in. Reports every change
  * through `onUpdate` and resolves with the job once it is done, failed or canceled. Throws when a step fails before
  * the job is queued; the unqueued job is then left behind in 'uploading', which the worker never picks up.
+ * `keep`: the style screen's "share these clips" switch was on; the job is marked to keep them (set_keep) as soon as it
+ * has an id, opened or created. A no from set_keep never stops the make.
  */
-export async function make(kind: Job['kind'], genre: string, items: RollItem[], day: string, onUpdate: Update, stopped: () => boolean): Promise<Job> {
+export async function make(kind: Job['kind'], genre: string, items: RollItem[], day: string, onUpdate: Update, stopped: () => boolean, keep = false): Promise<Job> {
+  const kept = (id: string) => {
+    if (keep) Promise.resolve(supabase.rpc('set_keep', { job: id, on: true })).then(() => {}, () => {});
+    return id;
+  };
   let job: Job = { id: null, kind, status: 'uploading', stage: null, sent: 0, total: 0, skipped: { cloud: 0, big: 0, failed: 0 }, position: null, error: null, reelId: null };
   const set = (patch: Partial<Job>) => onUpdate((job = { ...job, ...patch }));
   set({});
@@ -330,7 +336,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     ? Promise.resolve(supabase.rpc('open_job', { day, kind, genre, items: plan.items })).then(({ data, error }) => {
         if (error) return noOpen(error);
         createdMs = Date.now() - started;
-        return (data as { id: string }).id;
+        return kept((data as { id: string }).id);
       }, noOpen)
     : Promise.resolve(null);
   // sign_item checks the item against the opened job and records its real ext and size before the link is signed.
@@ -474,7 +480,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       if (error) throw error;
       createdMs = Date.now() - started;
       ready.forEach((r, i) => (r.n = i + 1));
-      return row.id as string;
+      return kept(row.id as string);
     };
 
     // Every item not up yet goes on the background session. A round signs every link still needed (each good for 10

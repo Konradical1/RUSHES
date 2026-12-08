@@ -54,18 +54,40 @@
   .settings input[type=text] { width: 300px; }
   .settings textarea.outline { width: 100%; height: 320px; font-size: 12.5px; }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; }
+  .tabs { display: flex; gap: 2px; }
+  .tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  #testers { padding: 12px 16px 40px; display: flex; flex-direction: column; gap: 10px; max-width: 980px; }
+  .tester { display: grid; grid-template-columns: 218px 1fr; gap: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 10px; }
+  .tester h2 { font-size: 14px; margin: 0 0 2px; }
+  .tester > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 12px; }
+  .chip.loved { border-color: var(--accent); color: var(--accent); }
+  .stars { color: var(--accent); font-weight: 700; }
+  blockquote { margin: 0; padding-left: 8px; border-left: 2px solid var(--line); white-space: pre-wrap; }
+  ul.notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+  ul.notes button { text-align: left; width: 100%; background: none; border-color: transparent; padding: 2px 4px; }
+  ul.notes button:hover { border-color: var(--line); }
+  ul.notes b { color: var(--accent); font-variant-numeric: tabular-nums; margin-right: 6px; }
+  details.skips summary { cursor: pointer; }
+  details.skips ol { margin: 4px 0 0; padding-left: 18px; font-size: 12px; color: var(--mute); }
   dialog label { display: grid; grid-template-columns: 80px 320px; gap: 8px; margin: 6px 0; align-items: center; }
 </style>
 </head>
 <body>
 <header>
   <h1><b>RUSHES</b> Studio</h1>
+  <div class="tabs" role="group" aria-label="View">
+    <button id="tabGenres" aria-pressed="true">Genres</button>
+    <button id="tabTesters" aria-pressed="false">Testers</button>
+  </div>
   <span id="busy" aria-live="polite"></span>
   <button id="addRoll">Add roll</button>
   <button id="toClaude" class="go">Hand to Claude</button>
 </header>
 <div id="handoff" hidden aria-live="polite"></div>
-<div class="wrap"><div class="grid" id="grid"></div></div>
+<div class="wrap" id="genres"><div class="grid" id="grid"></div></div>
+<section id="testers" hidden aria-label="What testers said"></section>
 
 <dialog id="rollDialog">
   <form method="dialog" id="rollForm">
@@ -255,11 +277,56 @@ $('toClaude').onclick = async () => {
   try {
     const out = await api('POST', '/api/handoff');
     const prompt = h('textarea', { readonly: true, 'aria-label': 'Prompt for a new Claude Code session' }); prompt.value = out.prompt;
-    box.replaceChildren(h('div', {}, `${out.runs} run${out.runs === 1 ? '' : 's'} with new feedback, ${out.knobs} knob change${out.knobs === 1 ? '' : 's'}: ${out.file}. `,
+    box.replaceChildren(h('div', {}, `${out.runs} run${out.runs === 1 ? '' : 's'} with new feedback, ${out.testers} tester reel${out.testers === 1 ? '' : 's'}, ${out.knobs} knob change${out.knobs === 1 ? '' : 's'}: ${out.file}. `,
       out.copied ? 'The prompt is on the clipboard: paste it into a new Claude Code session.' : 'Copy the prompt into a new Claude Code session:'), prompt);
   } catch (e) { box.textContent = `Handoff failed: ${e.message}`; }
   refresh();
 };
+
+// ---- the testers tab: what beta testers said in the app, read from Supabase when the tab opens (and on Reload) ----
+const tab = testers => {
+  $('genres').hidden = testers; $('testers').hidden = !testers; $('addRoll').hidden = testers;
+  $('tabGenres').setAttribute('aria-pressed', String(!testers)); $('tabTesters').setAttribute('aria-pressed', String(testers));
+  if (testers) loadTesters();
+};
+$('tabGenres').onclick = () => tab(false);
+$('tabTesters').onclick = () => tab(true);
+const clock = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+
+async function loadTesters() {
+  const box = $('testers'), reload = h('button', { onclick: loadTesters }, 'Reload');
+  box.replaceChildren(h('p', { class: 'mute' }, 'Reading tester feedback…'));
+  let T;
+  try { T = await api('GET', '/api/testers'); } catch (e) { return box.replaceChildren(h('p', {}, `No tester data: ${e.message}`), reload); }
+  box.replaceChildren(h('div', { class: 'top' }, h('span', { class: 'mute' }, T.reels.length ? `${T.reels.length} reel${T.reels.length === 1 ? '' : 's'} with feedback or shared clips` : 'No tester data yet.'), reload),
+    ...(T.errors.length ? [h('pre', { class: 'err' }, T.errors.join('\n'))] : []), ...T.reels.map(testerCard));
+}
+
+function testerCard(r) {
+  const video = h('video', { src: `/testers/${r.id}.mp4`, controls: true, preload: 'none', playsinline: true, 'aria-label': `${r.username}'s ${r.genre} reel of ${r.day}` });
+  const c = r.card, rep = r.job?.report, name = S?.genres.find(g => g.id === r.genre)?.name ?? r.genre;
+  const seek = s => { video.currentTime = s; video.play().catch(() => {}); };
+  const roll = h('button', { class: 'go', onclick: async () => {
+    roll.disabled = true; roll.textContent = 'Downloading the clips…';
+    try { const x = await api('POST', `/api/testers/${r.job.id}/roll`); roll.replaceWith(h('span', { class: 'status' }, `roll ${x.id}: on the Genres tab`)); refresh(); }
+    catch (e) { roll.disabled = false; roll.textContent = `make it a roll (failed: ${e.message})`; }
+  } }, 'make it a roll');
+  return h('article', { class: 'tester', 'aria-label': `${r.username}, ${r.day}` },
+    video,
+    h('div', {},
+      h('h2', {}, `${r.username} · ${r.day} · ${name}`),
+      h('div', { class: 'meta' }, `${r.title ? `“${r.title}” · ` : ''}${r.seconds != null ? `${Number(r.seconds).toFixed(1)} s` : ''} · ${r.cached ? 'video on this Mac' : 'video fetched from R2 on play'}`),
+      c ? h('div', {}, h('span', { class: 'stars', 'aria-label': c.rating ? `rated ${c.rating} of 5` : 'no rating' }, c.rating ? `${c.rating}/5` : 'no rating'))
+        : h('div', { class: 'mute' }, 'No "how was it?" answer.'),
+      c?.chips.length ? h('div', { class: 'chips' }, c.chips.map(w => h('span', { class: `chip${w === 'loved it' ? ' loved' : ''}` }, w))) : null,
+      c?.text?.trim() ? h('blockquote', {}, c.text.trim()) : null,
+      r.notes.length ? h('ul', { class: 'notes', 'aria-label': 'Notes at a moment' }, r.notes.map(n => h('li', {},
+        h('button', { title: `Play from ${clock(n.at_s)}`, onclick: () => seek(n.at_s) }, h('b', {}, clock(n.at_s)), n.text)))) : null,
+      rep ? h('details', { class: 'skips' }, h('summary', { class: 'meta' }, `Report: ${rep.line}`),
+        h('ol', {}, rep.items.map(i => h('li', { value: i.n }, `${i.kind ?? '?'}${i.seconds != null ? ` ${i.seconds} s` : ''}: ${i.used ? 'used' : i.why ? i.why.replace(/_/g, ' ') : 'left out by the story'}`))))
+        : h('div', { class: 'meta' }, 'No job report.'),
+      r.roll ? h('span', { class: 'status' }, `roll ${r.roll}: on the Genres tab`) : r.job?.kept_at ? h('div', {}, roll, h('span', { class: 'mute' }, ' the tester shared this day\'s clips')) : null));
+}
 
 refresh();
 setInterval(refresh, 3000);

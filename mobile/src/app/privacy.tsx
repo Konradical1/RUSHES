@@ -4,11 +4,11 @@ import { Legal } from '@/components/friends/pieces';
 const TEXT = `
 # privacy policy.
 
-Last updated 5 December 2026.
+Last updated 8 December 2026.
 
 ## the short version
 
-RUSHES turns the photos and videos from your day into a 20 second reel for you and your friends. To make it, the photos and videos you choose leave your phone, are made into a reel on our servers with the help of a few AI services, and are deleted once the reel is made. There are no ads and no tracking. You can delete your account and everything in it from the app at any time.
+RUSHES turns the photos and videos from your day into a 20 second reel for you and your friends. To make it, the photos and videos you choose leave your phone, are made into a reel on our servers with the help of a few AI services, and are deleted once the reel is made, unless you choose to share them with us to help make RUSHES better. There are no ads and no tracking. You can delete your account and everything in it from the app at any time.
 
 ## who we are
 
@@ -24,6 +24,8 @@ RUSHES is a small independent app. "We" means the people who run it. You can rea
 - The comments and likes you leave, your friends and friend requests, the people you block and the reports you send.
 - How many photos and videos you have today, so your friends can see who is filming.
 - The style you pick, and when you accepted these terms and agreed to send your photos to the AI services below.
+- The feedback you send about your reels: how you rated one, the quick answers you tapped, what you wrote, and the notes you pin to a moment of a reel.
+- If you turn on "share these clips to help make RUSHES better" when you make a reel, that day's photos and videos and when they were taken.
 
 Photos and videos can have the place they were taken saved inside them. We don't collect your location separately, and anything saved inside a photo or video is deleted with it. We don't collect your contacts or anything from other apps. The app has no ads and no analytics or tracking tools, and we never sell your information.
 
@@ -46,10 +48,13 @@ Before your first reel the app asks you to agree to this. If you don't, no reel 
 - Only your friends see the reels you post, the comments and likes on them, and how many photos and videos you have today.
 - A reel you haven't posted is seen only by you.
 - A comment you leave on a friend's reel is seen by everyone who can see that reel.
+- The feedback you send about your reels, and any photos and videos you share with us, are seen only by you and by us. Your friends never see them.
 
 ## how long we keep it
 
-- The photos and videos you upload for a reel are deleted once the reel is made.
+- The photos and videos you upload for a reel are deleted once the reel is made. Written notes on what they show and what is said in them are kept on our own computer for up to a day, so making the reel again does not study them twice, and are then deleted.
+- If you turn on sharing for a reel, that day's photos and videos are kept to improve RUSHES until you stop sharing or delete your account. You can stop sharing from the reel's notes at any time, and they are deleted.
+- Feedback you send is kept until you delete it or your account.
 - Your reels are kept until you delete your account.
 - Everything else is kept while you have an account.
 - Our providers keep short technical logs, such as IP addresses, for a limited time to run and protect the service. Copies in their routine backups expire on their own schedule.

@@ -1,10 +1,12 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
-import { useEffect } from 'react';
-import { AccessibilityInfo, Alert, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import type { VideoPlayer } from 'expo-video';
+import { useEffect, useRef } from 'react';
+import { AccessibilityInfo, Alert, DeviceEventEmitter, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { interpolate, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -30,6 +32,22 @@ export function dayLabel(day: string) {
   const date = new Date(y, m - 1, d);
   const ago = Math.round((new Date().setHours(0, 0, 0, 0) - date.getTime()) / 86_400_000); // rounded: a DST day is 23 or 25 hours
   return ago === 0 ? 'today' : ago === 1 ? 'yesterday' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+/** The notes sheet asks the reel under it to go to a note's second: DeviceEventEmitter.emit(SEEK, { reelId, at }). */
+export const SEEK = 'rushes.seek';
+
+const ASKED = 'rushes.asked'; // reels whose "how was it?" card has come up, on this phone
+/** True the first time it is asked for a reel on this phone: the "how was it?" card comes up once per reel. */
+async function firstAsk(reelId: string) {
+  try {
+    const asked: string[] = JSON.parse((await AsyncStorage.getItem(ASKED)) ?? '[]');
+    if (asked.includes(reelId)) return false;
+    await AsyncStorage.setItem(ASKED, JSON.stringify([...asked, reelId].slice(-500)));
+    return true;
+  } catch {
+    return false; // never worth a second card
+  }
 }
 
 let sharing = false; // one share sheet at a time, however fast the button is pressed again
@@ -88,6 +106,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
   const mine = reel.userId === me.id;
   const first = reel.comments.at(0);
   const commenter = first ? (user(first.userId)?.username ?? 'someone') : '';
+  const video = useRef<VideoPlayer>(null);
   const lastTap = useSharedValue(0);
   const heart = useSharedValue(1); // how far the burst has run; 1 is over
   const heartX = useSharedValue(0);
@@ -124,6 +143,24 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
   }));
 
   const openComments = () => router.push(`/comments/${reel.id}`);
+  // Your own reel, watched to the end for the first time: "how was it?" comes up once.
+  const watched = () => {
+    firstAsk(reel.id).then((first) => first && router.push(`/notes/${reel.id}?ask=1`));
+  };
+  // A note is pinned to the second the flag was tapped; the reel waits there while it is written.
+  const note = () => {
+    const p = video.current;
+    const at = p ? Math.round(p.currentTime * 10) / 10 : 0;
+    p?.pause();
+    router.push(`/notes/${reel.id}?at=${at}`);
+  };
+  useEffect(() => {
+    if (!mine) return;
+    const sub = DeviceEventEmitter.addListener(SEEK, (e: { reelId: string; at: number }) => {
+      if (e.reelId === reel.id && video.current) video.current.currentTime = e.at;
+    });
+    return () => sub.remove();
+  }, [mine, reel.id]);
   const more = () =>
     reportOrBlock('reel', name, () => block(reel.userId), (reason) => report({ userId: reel.userId, reelId: reel.id, reason }));
 
@@ -132,7 +169,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
       <View style={[s.page, { height }]}>
         {/* The poster is always under the player, so a page is never blank while the video loads. */}
         {!!reel.posterUrl && <Image source={reel.posterUrl} style={StyleSheet.absoluteFill} contentFit="cover" />}
-        {near && !!reel.videoUrl && <ReelVideo source={reel.videoUrl} poster={reel.posterUrl} active={active} muted={muted} />}
+        {near && !!reel.videoUrl && <ReelVideo ref={video} source={reel.videoUrl} poster={reel.posterUrl} active={active} muted={muted} onEnd={mine ? watched : undefined} />}
         {!reel.videoUrl && <Text variant="subhead" style={s.loading}>loading this reel.</Text>}
         {/* The status bar, the pill and a back button read on bright footage. */}
         <Shade from="top" height={insets.top + 96} />
@@ -200,7 +237,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
             />
             <Action icon="bubble.right.fill" count={reel.comments.length} label={`Comments, ${reel.comments.length}`} onPress={openComments} />
             <Action icon="arrowshape.turn.up.right.fill" label="Save or share" onPress={() => shareReel(reel)} />
-            {!mine && <Action icon="ellipsis" label="Report or block" onPress={more} />}
+            {mine ? <Action icon="flag" label="Notes, add one at this moment" onPress={note} /> : <Action icon="ellipsis" label="Report or block" onPress={more} />}
           </View>
         </View>
       </View>

@@ -12,14 +12,16 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import * as testers from './testers.mjs';
 
 const ENGINE = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const LOCAL = path.join(ENGINE, 'studio-local'), RUNS = path.join(LOCAL, 'runs'), HANDOFFS = path.join(LOCAL, 'handoffs');
 const ROLLS = path.join(LOCAL, 'rolls.json'), SEED = path.join(LOCAL, 'rolls.seed.json'), LAST = path.join(HANDOFFS, 'last.json');
+const TESTERS = path.join(LOCAL, 'testers'), KEPT = path.join(LOCAL, 'kept');
 const OUT = path.join(ENGINE, 'out'), GENRES = path.join(ENGINE, 'lib', 'genres'), SC = path.join(ENGINE, 'studio', 'sharedcut.mjs');
-const PORT = 4747, AT_ONCE = 2, CONFIRM_OVER = 2; // two makes at a time; a regenerate estimated over $2 needs a confirm
+const PORT = Number(process.env.STUDIO_PORT) || 4747, AT_ONCE = 2, CONFIRM_OVER = 2; // two makes at a time; a regenerate estimated over $2 needs a confirm
 
 // ---- the pure parts (studio/test.mjs) ----
 
@@ -185,6 +187,9 @@ async function handoff() {
     if (lines?.length) md.push('SharedCut edits Konrad made by hand:', '', ...lines.map(l => `- ${l}`), '');
   }
   if (!n) md.push('No run has new feedback or SharedCut edits.', '');
+  const t = await testerList().then(({ reels, errors }) => ({ ...testers.testersSection(reels, since, testerCtx()), errors }), e => ({ md: [], n: 0, errors: [e.message] }));
+  md.push('# Testers', '', 'What beta testers said in the app about their own reels (rating 1 to 5, chips, text, and notes pinned to a second of the reel).', '',
+    ...t.md, ...(t.n ? [] : ['No tester card or note is new.', '']), ...(t.errors.length ? [`(could not read all tester data: ${t.errors.join('; ')})`, ''] : []));
   const changed = diffKnobs(last?.knobs ?? Object.fromEntries(ids.map(id => [id, committed(id)])), knobs);
   md.push('# Genre knobs changed', '', since ? `Since the handoff of ${since}, in lib/genres/<id>.json:` : 'Since the last commit, in lib/genres/<id>.json:', '');
   for (const g of new Set(changed.map(c => c.genre))) md.push(`## ${g}`, '', ...knobLines(changed.filter(c => c.genre === g)), '');
@@ -194,9 +199,9 @@ async function handoff() {
   await mkdir(HANDOFFS, { recursive: true });
   await writeFile(path.join(HANDOFFS, file), md.join('\n'));
   await writeFile(LAST, JSON.stringify({ at, file, knobs, edits }, null, 2));
-  const prompt = `Read engine/studio-local/handoffs/${file} and improve the RUSHES engine so these problems stop happening in every reel, not just these ones: find the patterns across Konrad's feedback and edits, fix them at the root (genre prompts, shared rules in lib/, pacing), re-run the affected genres in the Studio, and report what changed.`;
+  const prompt = `Read engine/studio-local/handoffs/${file} and improve the RUSHES engine so these problems stop happening in every reel, not just these ones: find the patterns across Konrad's feedback and edits and what testers said, fix them at the root (genre prompts, shared rules in lib/, pacing), re-run the affected genres in the Studio, and report what changed.`;
   const copied = await new Promise(ok => { const p = execFile('pbcopy', e => ok(!e)); p.stdin.on('error', () => {}); p.stdin.end(prompt); });
-  return { file: path.join(HANDOFFS, file), prompt, copied, runs: n, knobs: changed.length };
+  return { file: path.join(HANDOFFS, file), prompt, copied, runs: n, testers: t.n, knobs: changed.length };
 }
 
 // ---- http ----
@@ -224,6 +229,53 @@ function sendVideo(req, res, file) {
 }
 
 const ROLL_ID = /^[a-z0-9][a-z0-9-]{0,23}$/i;
+async function setRolls(list) {
+  const ok = Array.isArray(list) && list.every(r => ROLL_ID.test(r?.id) && ['label', 'folder', 'owner'].every(k => typeof r[k] === 'string')) && new Set(list.map(r => r.id)).size === list.length;
+  if (!ok) return [400, { error: 'each roll needs an id (letters, digits, -; at most 24), a label, a folder and an owner (may be empty)' }];
+  rolls = list.map(({ id, label, folder, owner }) => ({ id, label, folder, owner }));
+  await writeFile(ROLLS, JSON.stringify(rolls, null, 2) + '\n');
+  return [200, rolls];
+}
+
+// ---- testers (studio/testers.mjs): Supabase and R2 with engine/.env, read once at start ----
+let tc = null, testerReels = new Map(); // reel id -> the last list's reel, for its video and its kept clips
+// Kept clips no longer shared: the folder (testers.purgeKept), its roll and every run made on it, since those reels are her clips too.
+async function purgeKept() {
+  for (const id of await testers.purgeKept({ db: tc.db, dir: KEPT })) {
+    const folder = path.join(KEPT, id), mine = rolls.filter(r => path.resolve(r.folder) === folder).map(r => r.id);
+    if (!rolls.some(r => r.id === id.slice(0, 8))) mine.push(id.slice(0, 8)); // its roll was taken off the grid, its runs may still be here
+    if (rolls.some(r => mine.includes(r.id))) await setRolls(rolls.filter(r => !mine.includes(r.id)));
+    for (const g of await readdir(RUNS).catch(() => [])) for (const r of mine) await rm(path.join(RUNS, g, r), { recursive: true, force: true });
+    for (const [k, run] of runs) if (mine.includes(run.roll)) runs.delete(k);
+    console.log(`studio: removed the kept clips of job ${id} and their roll and runs: no longer shared`);
+  }
+}
+const testerList = async () => {
+  await purgeKept().catch(e => console.error(`studio: could not clear unshared kept clips: ${e.message}`));
+  const got = await testers.load(tc);
+  testerReels = new Map(got.reels.map(r => [r.id, r]));
+  return got;
+};
+const testerVideo = r => { const f = path.join(TESTERS, `${r.id}.mp4`); return existsSync(f) ? f : null; };
+const testerCtx = () => ({ names: Object.fromEntries(Object.entries(styles).map(([id, s]) => [id, s.name])), rolls, video: testerVideo });
+const fetching = new Map(); // reel id -> its download, so the video's range requests share one
+async function testerFile(id) {
+  const file = path.join(TESTERS, `${id}.mp4`), r = testerReels.get(id);
+  if (existsSync(file)) return file;
+  if (!r?.video_key) return null;
+  if (!fetching.has(id)) fetching.set(id, mkdir(TESTERS, { recursive: true }).then(() => tc.s3.get(r.video_key, file)).finally(() => fetching.delete(id)));
+  await fetching.get(id);
+  return file;
+}
+async function makeRoll(jobId) {
+  const r = [...testerReels.values()].find(x => x.job?.id === jobId);
+  if (!r) return [404, { error: 'no such job in the list: reload the testers tab' }];
+  if (!r.job.kept_at) return [409, { error: 'this tester did not share the clips' }];
+  const roll = testers.rollFor(r, await testers.keepRoll({ s3: tc.s3, dir: KEPT, job: { id: r.job.id, user_id: r.user_id } }));
+  if (rolls.some(x => x.id === roll.id)) return [200, rolls.find(x => x.id === roll.id)];
+  const [code, body] = await setRolls([...rolls, roll]);
+  return code === 200 ? [200, roll] : [code, body];
+}
 async function regenerate({ genre, roll, confirm }) {
   if (!Object.hasOwn(styles, genre)) return [404, { error: `no genre "${genre}"` }];
   const which = roll ? rolls.filter(r => r.id === roll) : rolls;
@@ -263,13 +315,17 @@ async function route(req, res) {
     return file && existsSync(file) ? sendVideo(req, res, file) : send(res, 404, { error: 'no reel' });
   }
   if (req.method === 'PUT' && p === '/api/rolls') {
-    const list = await bodyOf(req);
-    const ok = Array.isArray(list) && list.every(r => ROLL_ID.test(r?.id) && ['label', 'folder', 'owner'].every(k => typeof r[k] === 'string')) && new Set(list.map(r => r.id)).size === list.length;
-    if (!ok) return send(res, 400, { error: 'each roll needs an id (letters, digits, -; at most 24), a label, a folder and an owner (may be empty)' });
-    rolls = list.map(({ id, label, folder, owner }) => ({ id, label, folder, owner }));
-    await writeFile(ROLLS, JSON.stringify(rolls, null, 2) + '\n');
-    return send(res, 200, rolls);
+    return send(res, ...await setRolls(await bodyOf(req)));
   }
+  if (req.method === 'GET' && p === '/api/testers') {
+    const { reels, errors } = await testerList();
+    return send(res, 200, { reels: reels.map(({ video_key, ...r }) => ({ ...r, cached: !!testerVideo(r), roll: r.job && rolls.find(x => x.id === r.job.id.slice(0, 8))?.id || null })), errors });
+  }
+  if (req.method === 'GET' && (m = /^\/testers\/([0-9a-f-]{36})\.mp4$/.exec(p))) {
+    const file = await testerFile(m[1]).catch(e => { console.error(`studio: tester reel ${m[1]}: ${e.message}`); return null; });
+    return file ? sendVideo(req, res, file) : send(res, 404, { error: 'no reel' });
+  }
+  if (req.method === 'POST' && (m = /^\/api\/testers\/([0-9a-f-]{36})\/roll$/.exec(p))) return send(res, ...await makeRoll(m[1]));
   if (req.method === 'PUT' && (m = /^\/api\/genres\/(\w+)$/.exec(p))) {
     if (!Object.hasOwn(styles, m[1])) return send(res, 404, { error: 'no such genre' });
     const knobs = await bodyOf(req);
@@ -304,6 +360,8 @@ async function main() {
   await mkdir(RUNS, { recursive: true });
   if (!existsSync(ROLLS)) await writeFile(ROLLS, existsSync(SEED) ? await readFile(SEED, 'utf8') : '[]\n'); // the seed is local too: no roll is in git
   rolls = JSON.parse(await readFile(ROLLS, 'utf8'));
+  tc = testers.clients(await testers.loadEnv(ENGINE));
+  await purgeKept().catch(e => console.error(`studio: could not clear unshared kept clips: ${e.message}`)); // before any make can use them
   beds = JSON.parse(await readFile(path.join(ENGINE, 'assets', 'music', 'beds.json'), 'utf8'));
   ({ styles } = await import(pathToFileURL(path.join(ENGINE, 'lib', 'styles.mjs')).href)); // a new genre file shows after a restart
   for (const run of await findRuns(RUNS)) {

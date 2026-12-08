@@ -622,11 +622,11 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
 
   const variants = offered.map(s => `- ${s.id} ("${s.name}"). Shape: ${s.shape}`).join('\n');
   const { groups, takes } = related(usable);
-  // MUST USE (the music-led styles, which show most of a roll): the roll's best, a funny score of 5 or more, as many as the beats have room
-  // for, best first. Never a document, a code or a ticket, and of two takes only the better one. A voiced style tells one story with a
+  // MUST USE (the music-led styles, which show most of a roll): the roll's best, a funny score of 5 or more (the recap, coverage 'all': every
+  // item, as he asked to see most of the roll, 2026-12-07), as many as the beats have room for, best first. Never a document, a code or a ticket, and of two takes only the better one. A voiced style tells one story with a
   // few items (SPINE) and is left to choose.
   const lesser = new Set(takes.map(([a, b]) => { const [x, y] = [a, b].map(id => usable.find(i => i.id === id)); return (y.desc.funny_score ?? 0) > (x.desc.funny_score ?? 0) ? a : b; }));
-  const must = style.voice !== null ? [] : usable.filter(it => (it.desc.funny_score ?? 0) >= 5 && it.desc.kind !== 'document' && !lesser.has(it.id) && !/\b(?:qr|barcode|ticket|receipt)\b/i.test(`${it.desc.main_subject} ${it.desc.visible_text}`))
+  const must = style.voice !== null ? [] : usable.filter(it => (it.desc.funny_score ?? 0) >= (style.coverage === 'all' ? 0 : 5) && it.desc.kind !== 'document' && !lesser.has(it.id) && !/\b(?:qr|barcode|ticket|receipt)\b/i.test(`${it.desc.main_subject} ${it.desc.visible_text}`))
     .sort((a, b) => b.desc.funny_score - a.desc.funny_score).slice(0, Math.max(1, maxBeats - 2)).map(it => it.id).sort();
 
   const timed = usable.filter(i => i.taken);

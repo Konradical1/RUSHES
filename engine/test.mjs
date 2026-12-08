@@ -1786,9 +1786,11 @@ const ingestCache = (async () => {
   ];
   const rel = related(roll);
   assert.deepEqual([rel.groups, rel.takes], [[['c01', 'c02'], ['c03', 'c04']], [['c03', 'c04']]], 'a poster and its toy, takes minutes apart; two places the same minute are never one group');
-  const b = brief(roll, styles.recap);
-  assert.deepEqual(b.limits.must, ['c04', 'c07'], 'the best, and of two takes the better one');
-  assert.match(b.text, /Must use, the roll's best[^\n]*c04, c07[\s\S]*Groups[^\n]*c01 c02; c03 c04[\s\S]*Takes of one action: c03 and c04/);
+  const b1 = brief(roll, styles.oneline), br = brief(roll, styles.recap);
+  assert.deepEqual(b1.limits.must, ['c04', 'c07'], 'the best, and of two takes the better one');
+  assert.deepEqual(br.limits.must, ['c01', 'c02', 'c04', 'c05', 'c06', 'c07'], 'the recap shows the whole roll but the lesser take');
+  const b = { ...br, limits: { ...br.limits, must: b1.limits.must } }; // the checks below: the recap's rules with the short must-use list
+  assert.match(b1.text, /Must use, the roll's best[^\n]*c04, c07[\s\S]*Groups[^\n]*c01 c02; c03 c04[\s\S]*Takes of one action: c03 and c04/);
   assert.doesNotMatch(b.text, /\d+ clips and \d+ stills|saved images or screenshots|between midnight and 5 am/, 'no counts of the roll for the writer to repeat');
   assert.deepEqual(['recap', 'familyguy'].map(id => /QUOTE BEATS/.test(brief(roll, styles[id]).text)), [true, false]);
   assert.deepEqual(brief(roll, styles.familyguy).limits.must, [], 'a voiced style tells one story and is left to choose');

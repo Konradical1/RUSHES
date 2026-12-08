@@ -19,6 +19,6 @@ ${CAPTION_VOICE}
 - end_card is "".`,
   subs: one('cut', 'Hook on the wind-up, time order with uneven holds and a fast run of stills, payoff last with no words.'),
   target: k.target, beats: k.beats,
-  voice: null, bed: k.bed, captions: k.captions, payoffSilent: true, captionMax: 7,
+  voice: null, bed: k.bed, captions: k.captions, payoffSilent: true, captionMax: 7, coverage: 'all',
   look: { ...MUSIC_LED },
 };

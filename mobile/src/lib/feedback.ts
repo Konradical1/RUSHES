@@ -112,8 +112,8 @@ export const pop = () => {
   impact('Light');
   sound('pop');
 };
-/** Your reel was posted (a rubber stamp). */
+/** Your reel was posted (a rubber stamp), as the stamp lands: the success haptic with it. */
 export const stamp = () => {
-  impact('Rigid');
+  success();
   sound('stamp');
 };

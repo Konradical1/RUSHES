@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import type { VideoPlayer } from 'expo-video';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Alert, DeviceEventEmitter, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { interpolate, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -13,6 +13,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { Shade, StyleTag } from '@/components/film';
 import { reportOrBlock } from '@/components/home/moderation';
+import { PostButton, PostStamp, usePost } from '@/components/home/Post';
 import { ReelVideo } from '@/components/ReelVideo';
 import { Avatar, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
@@ -107,6 +108,10 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
   const first = reel.comments.at(0);
   const commenter = first ? (user(first.userId)?.username ?? 'someone') : '';
   const video = useRef<VideoPlayer>(null);
+  // Your own reel not posted yet (any kind): Post, the most obvious thing on it. Stays (posted) for the rest of the visit.
+  const p = usePost(reel);
+  const posting = mine && p.offer;
+  const [ended, setEnded] = useState(false);
   const lastTap = useSharedValue(0);
   const heart = useSharedValue(1); // how far the burst has run; 1 is over
   const heartX = useSharedValue(0);
@@ -145,6 +150,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
   const openComments = () => router.push(`/comments/${reel.id}`);
   // Your own reel, watched to the end for the first time: "how was it?" comes up once.
   const watched = () => {
+    setEnded(true);
     firstAsk(reel.id).then((first) => first && router.push(`/notes/${reel.id}?ask=1`));
   };
   // A note is pinned to the second the flag was tapped; the reel waits there while it is written.
@@ -187,6 +193,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
         <Animated.View pointerEvents="none" style={[s.burst, burst]}>
           <SymbolView name="heart.fill" size={BURST} tintColor={videoChrome.red} />
         </Animated.View>
+        {posting && <PostStamp p={p} style={s.stampAt} />}
         {/* Sound sits up top, level with the pill: the reels' burned-in captions fill the middle band of the frame
             (about 42-54% of its height), so the column below stays short enough to start under it. */}
         <View style={[s.sound, { top: insets.top + space.xs }]}>
@@ -225,6 +232,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
                 ♪ {reel.musicCredit}
               </Text>
             )}
+            {posting && <PostButton p={p} ended={ended} style={s.post} />}
           </View>
           <View style={s.actions}>
             <Action
@@ -288,6 +296,9 @@ const s = StyleSheet.create({
   icon: { width: 30, height: 30, fontSize: 28 },
   count: { fontWeight: '600', marginTop: 2 },
   burst: { position: 'absolute', left: 0, top: 0, width: BURST, height: BURST },
+  post: { marginTop: space.s },
+  // Clear of the sound button above and of the rail below it, on the upper side of the captions' band.
+  stampAt: { position: 'absolute', right: space.xxl, top: '26%' },
   problem: {
     flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, paddingHorizontal: space.m, paddingVertical: space.s,
     borderRadius: radius.card, backgroundColor: `${videoChrome.bg}E6`,

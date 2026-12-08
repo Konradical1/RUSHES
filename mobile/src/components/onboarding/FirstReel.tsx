@@ -7,6 +7,7 @@ import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Shade } from '@/components/film';
+import { PostButton, PostStamp, usePost } from '@/components/home/Post';
 import { Button, Text } from '@/components/ui';
 import type { Reel } from '@/data/types';
 import { holdAudio } from '@/lib/feedback';
@@ -19,14 +20,19 @@ type Props = {
 };
 
 /**
- * Page 8: your first reel, full screen with sound, from its link. "Keep it" appears when the reel ends, on a tap, or
- * at once when it fails to load.
+ * Page 8: your first reel, full screen with sound, from its link. Post (and "Not now") appear when the reel ends or on
+ * a tap; posted, the stamp lands and "Keep going" moves on. "Keep it" alone, at once, when it fails to load.
  */
 export function FirstReel({ reel, onPlaying, onKeep }: Props) {
   const insets = useSafeAreaInsets();
   const [keep, setKeep] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const p = usePost(reel);
   const player = useVideoPlayer(reel.videoUrl);
-  useEventListener(player, 'playToEnd', () => setKeep(true));
+  useEventListener(player, 'playToEnd', () => {
+    setKeep(true);
+    setEnded(true);
+  });
   const { status } = useEvent(player, 'statusChange', { status: player.status });
   const failed = status === 'error';
 
@@ -59,7 +65,7 @@ export function FirstReel({ reel, onPlaying, onKeep }: Props) {
           onPressIn={() => setKeep(true)}
           accessibilityRole="button"
           accessibilityLabel="Your first reel"
-          accessibilityHint="Shows the Keep it button."
+          accessibilityHint="Shows the Post button."
         >
           <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsVideoFrameAnalysis={false} />
         </Pressable>
@@ -70,10 +76,19 @@ export function FirstReel({ reel, onPlaying, onKeep }: Props) {
             <Text variant="subhead" color="textMuted" style={s.centred}>Your reel didn't load. It's saved, and you can watch it on Home.</Text>
           </View>
         )}
+        {!failed && <PostStamp p={p} style={s.stampAt} />}
         {(keep || failed) && <Shade height="30%" />}
         {(keep || failed) && (
           <Animated.View entering={FadeIn.duration(motion.swapMs).reduceMotion(ReduceMotion.Never)} style={[s.keep, { paddingBottom: insets.bottom + space.s }]}>
-            <Button title="Keep it" onPress={keepIt} />
+            {failed ? (
+              <Button title="Keep it" onPress={keepIt} />
+            ) : (
+              <>
+                <PostButton p={p} ended={ended} lineStyle={s.centred} style={p.done && s.middle} />
+                {/* Posting stays a choice: the reel is on Home either way. */}
+                {p.done ? <Button title="Keep going" onPress={keepIt} /> : <Button variant="quiet" title="Not now" onPress={keepIt} />}
+              </>
+            )}
           </Animated.View>
         )}
       </View>
@@ -85,5 +100,7 @@ const s = StyleSheet.create({
   // Opaque, so it also covers the player's own "can't play" glyph.
   failed: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.side, backgroundColor: videoChrome.bg },
   centred: { textAlign: 'center' },
-  keep: { position: 'absolute', left: space.side, right: space.side, bottom: 0 },
+  keep: { position: 'absolute', left: space.side, right: space.side, bottom: 0, gap: space.xs },
+  middle: { justifyContent: 'center' },
+  stampAt: { position: 'absolute', right: space.xxl, top: '30%' },
 });

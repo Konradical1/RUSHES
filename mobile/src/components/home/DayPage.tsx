@@ -6,7 +6,7 @@ import {
   AccessibilityInfo, Alert, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance,
 } from 'react-native';
 import Animated, {
-  Extrapolation, interpolate, LayoutAnimationConfig, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring,
+  Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring,
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
@@ -15,12 +15,13 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { ClipImage } from '@/components/ClipImage';
 import { Caps, Glow, Grain, Shade, Streak, StyleTag } from '@/components/film';
 import { Wordmark } from '@/components/brand';
+import { PostButton, PostStamp, usePost } from '@/components/home/Post';
 import { Action, shareReel, type Insets } from '@/components/home/ReelPage';
 import { ReelVideo, useFirstFrame } from '@/components/ReelVideo';
 import { Avatar, BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
 import { reelTime, useReels, useStore } from '@/data/store';
 import type { Job, Reel, RollItem } from '@/data/types';
-import { land, select, stamp, tap } from '@/lib/feedback';
+import { land, select, tap } from '@/lib/feedback';
 import { useMaking } from '@/lib/making';
 import { dayStart } from '@/lib/rules';
 import { defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, type, useTheme, videoChrome } from '@/theme';
@@ -37,12 +38,17 @@ type Props = {
 
 const MAKING: Job['status'][] = ['uploading', 'queued', 'running'];
 
-/** Your reel of today (the daily one; of me.devDay when dev tools set one), and whether a reel is being made. Home reads it too, for the status bar. */
+/**
+ * Your reel of today (of me.devDay when dev tools set one), and whether a reel is being made. Home reads it too, for
+ * the status bar. The daily one; until there is one, a first reel made that day (onboarding's), which a remake
+ * replaces in place just as it would the daily one.
+ */
 export function useDay() {
   const { me, job, roll } = useStore();
   const reels = useReels();
   useEffect(() => setDevClock(me.devHome ? DEV_CLOCK[me.devHome] : null), [me.devHome]);
-  const reel = me.devHome ? undefined : reels.find((r) => r.userId === me.id && r.day === roll.day && r.kind === 'daily');
+  const mine = me.devHome ? [] : reels.filter((r) => r.userId === me.id && r.day === roll.day);
+  const reel = mine.find((r) => r.kind === 'daily') ?? mine.find((r) => r.kind === 'first');
   // A finished job whose reel the store is still fetching counts as making, so the make button doesn't flash back.
   const making = !!job && (MAKING.includes(job.status) || (job.status === 'done' && !!job.reelId && !reels.some((r) => r.id === job.reelId)));
   return { reel, making };
@@ -662,31 +668,16 @@ function Friends({ height, friendsBelow }: { height: number; friendsBelow: boole
 
 // ---------- your reel ----------
 
-// The stamp is on the reel in the frame Post is pressed, a little large, and settles like something with weight.
-const STAMP_FROM = 1.35;
-const LAND = motion.object;
-function stampIn() {
-  'worklet';
-  return { initialValues: { transform: [{ scale: STAMP_FROM }] }, animations: { transform: [{ scale: withSpring(1, LAND) }] } };
-}
-
-/** Your reel of today, full screen, with Remake, Save or share, and Post. Posting stamps it at once. */
+/** Your reel of today, full screen, with Remake, Save or share, and Post (Post.tsx: the dot flies up into the stamp). */
 function MyReel({ reel, height, insets, near, active, muted, onToggleMute, friendsBelow }: Props & { reel: Reel }) {
-  const { postReel } = useStore();
-  const reduced = useReducedMotion();
-  const posted = reel.postedAt !== null;
-
-  const post = () => {
-    stamp();
-    AccessibilityInfo.announceForAccessibility('Posted');
-    return postReel(reel.id); // shows at once; the store puts it back and says why if the server refuses
-  };
+  const p = usePost(reel);
+  const [ended, setEnded] = useState(false); // played through once: Post's ring pulses
 
   return (
     <OnVideo>
       <View style={[s.page, { height, backgroundColor: videoChrome.bg }]}>
         {!!reel.posterUrl && <Image source={reel.posterUrl} style={StyleSheet.absoluteFill} contentFit="cover" />}
-        {near && !!reel.videoUrl && <ReelVideo source={reel.videoUrl} poster={reel.posterUrl} active={active} muted={muted} />}
+        {near && !!reel.videoUrl && <ReelVideo source={reel.videoUrl} poster={reel.posterUrl} active={active} muted={muted} onEnd={() => setEnded(true)} />}
         {!reel.videoUrl && <Text variant="subhead" style={[s.onVideo, s.loading]}>loading your reel.</Text>}
         <Pressable
           style={StyleSheet.absoluteFill}
@@ -725,16 +716,7 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute, frien
             </View>
           </View>
           <View pointerEvents="box-none" style={s.grow}>
-            {/* Mounted with the page, so a stamp already there when you scroll back up does not land again. */}
-            <LayoutAnimationConfig skipEntering>
-              {posted && (
-                <View pointerEvents="none" style={[s.stampAt, !reduced && s.stampTilt]} accessible accessibilityLabel="Posted">
-                  <Animated.View entering={stampIn} style={s.stamp}>
-                    <Caps size={44} color="accent">Posted</Caps>
-                  </Animated.View>
-                </View>
-              )}
-            </LayoutAnimationConfig>
+            <PostStamp p={p} style={s.stampAt} />
           </View>
           <View style={s.mine}>
             <Button
@@ -744,16 +726,15 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute, frien
               accessibilityHint="Makes it again in another style"
               style={s.remake}
             />
-            {posted ? (
-              <View style={s.posted}>
-                <Text variant="subhead" style={[s.onVideo, s.right]} numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-                  {friendsBelow ? "posted. friends' reels are below" : 'posted. your friends can see it.'}
-                </Text>
-                {friendsBelow && <SymbolView name="chevron.down" size={13} weight="semibold" tintColor={videoChrome.text} />}
-              </View>
-            ) : (
-              <Button title="Post" onPress={post} accessibilityHint="Shows it to your friends" style={s.grow} />
-            )}
+            <PostButton
+              p={p}
+              ended={ended}
+              line={friendsBelow ? "posted. friends' reels are below" : undefined}
+              lineStyle={s.right}
+              style={[s.grow, p.done && s.posted]}
+            >
+              {friendsBelow && <SymbolView name="chevron.down" size={13} weight="semibold" tintColor={videoChrome.text} />}
+            </PostButton>
           </View>
         </View>
       </View>
@@ -813,14 +794,12 @@ const s = StyleSheet.create({
   mineTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.s },
   mineWords: { flexShrink: 1, gap: space.xs, marginTop: space.m },
   stampAt: { position: 'absolute', right: space.xs, top: '26%' },
-  stampTilt: { transform: [{ rotate: '-8deg' }] },
-  stamp: { borderWidth: 3, borderColor: videoChrome.accent, borderRadius: radius.poster, paddingHorizontal: space.m, paddingTop: space.s, paddingBottom: space.m },
   mine: { flexDirection: 'row', alignItems: 'center', gap: space.m },
   tagRow: { flexDirection: 'row', alignItems: 'center', gap: space.s, flexShrink: 1 },
   // On video a second line is cream at 80%, never the muted grey, which goes grey on grey over footage.
   onVideo: { color: `${videoChrome.text}CC` },
   // The label, not its 44 pt tap area, sits on the left margin.
   remake: { marginLeft: -space.m },
-  right: { textAlign: 'right', flexShrink: 1 },
-  posted: { flex: 1, minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space.s },
+  right: { textAlign: 'right' },
+  posted: { justifyContent: 'flex-end' },
 });

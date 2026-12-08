@@ -1115,7 +1115,8 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     plan.beats.forEach((b, i) => {
       const told = silent ? b.text || i === 0 || i === plan.beats.length - 1 : b.role !== 'montage';
       const off = told ? itemsOf(b).filter(x => !spine.includes(x.id)) : [];
-      if (off.length) out.push(`${whereOf(i)}: shows ${off.map(x => x.id).join(' and ')}, which is not on the spine. Cut it, or flash it by in the montage`);
+      // a music-led reel shows most of the roll (must use): an item off the spine keeps its beat and only loses the caption
+      if (off.length) out.push(`${whereOf(i)}: shows ${off.map(x => x.id).join(' and ')}, which is not on the spine. ${silent ? 'Leave its caption off (the clip still plays), or put it on the spine' : 'Cut it, or flash it by in the montage'}`);
     });
   }
   const montages = plan.beats.map((b, i) => (b.role === 'montage' ? i : -1)).filter(i => i >= 0);

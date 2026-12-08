@@ -193,11 +193,10 @@ test('finish_job: a failure is queued again once, then failed', async () => {
   assert.equal((await q('service', `select * from claim_job('w1')`))[0].id, null);
 });
 
-test('suggest_friends: friend of a friend first, never blocked or pending', async () => {
+test('suggest_friends: friends of friends only, never a stranger, blocked or pending', async () => {
   const ids = (await q(U.a, 'select * from suggest_friends()')).map((r) => r.id);
   assert.equal(ids[0], U.d); // via b
-  assert.ok(ids.includes(U.c)); // a stranger fills in after
-  for (const k of ['a', 'b', 'e', 'f']) assert.ok(!ids.includes(U[k]), `${k} suggested`);
+  for (const k of ['a', 'b', 'c', 'e', 'f']) assert.ok(!ids.includes(U[k]), `${k} suggested`);
 });
 
 test('search_users: matches anywhere or with a typo, and people you likely know come first', async () => {
@@ -215,7 +214,7 @@ test('search_users: matches anywhere or with a typo, and people you likely know 
 });
 
 test('the word filter refuses a listed word, whole words only', async () => {
-  const [{ word }] = await sql('select word from private.blocked_words order by word limit 1');
+  const [{ word }] = await sql('select word from private.blocked_words where anywhere order by word limit 1');
   const say = (text) => q(U.a, 'insert into comments (reel_id, user_id, text) values ($1, $2, $3)', [bPosted, U.a, text]);
   await assert.rejects(say(`ok ${word.toUpperCase()}`), /blocked_word/);
   await say('spicy noodles at 1 am'); // "spic" is listed; "spicy" is not
@@ -271,11 +270,13 @@ test('create_job: an upload in progress counts toward the daily cap; retrying an
   await limits(0.02, 0.06, 7);
 });
 
-test('create_profile refuses a listed word anywhere inside a username', async () => {
+test('create_profile refuses an `anywhere` word inside a username, and a whole-word one between dots', async () => {
   const id = crypto.randomUUID();
   await sql('insert into auth.users (id) values ($1)', [id]);
-  const [{ word }] = await sql('select word from private.blocked_words order by word limit 1');
+  const [{ word }] = await sql('select word from private.blocked_words where anywhere order by word limit 1');
   await assert.rejects(q(id, `select create_profile($1, '2000-01-01', 'UTC')`, [`X${word.toUpperCase()}99`]), /blocked_word/);
+  await assert.rejects(q(id, `select create_profile('a.cock.b', '2000-01-01', 'UTC')`), /blocked_word/);
+  await q(id, `select create_profile('peacock99', '2000-01-01', 'UTC')`); // innocent inside another word
 });
 
 test('a user writes only the profile_private columns the app writes, and never their profiles row', async () => {

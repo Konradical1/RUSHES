@@ -73,10 +73,12 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const route = new URL(req.url).pathname.split('/').pop();
 
+    // The service role, whichever form of its key the caller holds: only it can read push_tokens.
+    const isService = async () =>
+      !(await createClient(env('SUPABASE_URL'), token, { auth: { persistSession: false } }).from('push_tokens').select('token').limit(1)).error;
+
     if (route === 'job') {
-      // The service role, whichever form of its key the caller holds: only it can read push_tokens.
-      const probe = createClient(env('SUPABASE_URL'), token, { auth: { persistSession: false } });
-      if ((await probe.from('push_tokens').select('token').limit(1)).error) return json({ error: 'not_allowed' }, 403);
+      if (!(await isService())) return json({ error: 'not_allowed' }, 403);
       const { data: job, error } = await admin.from('jobs').select('user_id, status, reel_id, kind').eq('id', body.job).maybeSingle();
       if (error) throw error;
       if (!job) return json({ error: 'not_found' }, 404);
@@ -90,7 +92,7 @@ Deno.serve(async (req) => {
     }
 
     if (route === 'report') {
-      if (token !== SERVICE_KEY) return json({ error: 'not_allowed' }, 403);
+      if (!(await isService())) return json({ error: 'not_allowed' }, 403);
       const r = body.record ?? {};
       if (!env('MODERATOR_ID')) return json({ sent: 0 });
       const what = r.comment_id ? 'a comment' : r.reel_id ? 'a reel' : 'an account';
@@ -98,7 +100,7 @@ Deno.serve(async (req) => {
     }
 
     if (route === 'event') {
-      if (token !== SERVICE_KEY) return json({ error: 'not_allowed' }, 403);
+      if (!(await isService())) return json({ error: 'not_allowed' }, 403);
       const r = body.record ?? {};
       // A friendship row is inserted only for a new request (one the other side had sent already is updated instead).
       // ponytail: asking, taking it back and asking again pushes each time; the one asked can block. A per-pair gap if

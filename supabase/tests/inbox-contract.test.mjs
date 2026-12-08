@@ -125,6 +125,7 @@ const phone = { rpc: (...a) => rpc(me)(...a) };
 const FAKES = {
   'react-native': 'export const AppState = globalThis.fake.AppState;',
   'expo-file-system': 'export const { File, Directory, Paths } = globalThis.fake;',
+  'expo-notifications': 'export const scheduleNotificationAsync = async () => null, cancelScheduledNotificationAsync = async () => {}, SchedulableTriggerInputTypes = {};',
   '../../modules/photos': 'export default globalThis.fake.Photos;',
   './supabase': 'export const { call, supabase } = globalThis.fake;',
   '@react-native-async-storage/async-storage': 'export default globalThis.fake.AsyncStorage;',

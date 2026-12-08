@@ -675,9 +675,8 @@ ${style.label}`,
 A beat over a clip whose own words (its heard lines, never sung ones) are the joke may set quote true: its text is "", the words show on screen as subtitles and the music drops right down so they are heard. Start it just before the words and hold it until they end. Two at most, never the hook; every other beat has quote false.`,
   ].filter(Boolean).join('\n\n');
   // The rules first drafts kept breaking, said as counts the writer can check (RUSHES_BRIEF_RULES; 0 leaves them out). Each one is a rule the
-  // brief, WRITER or the outline already gives and lint() already counts: in Family Guy every first draft had too few swears, and the middle out
-  // of time order was the commonest break of all. Nothing is new or looser; a swear counts only when lint's word list has it.
-  const range = Array.from({ length: maxBeats - minBeats + 1 }, (_, k) => minBeats + k);
+  // brief, WRITER or the outline already gives and lint() already counts: the middle out of time order was the commonest break of all.
+  // Nothing is new or looser.
   // RUSHES_PAYOFF_FIX (0 leaves it out): the seconds a beat before the payoff needs on the payoff's clip, the numbers of P6 and P7 in
   // lib/pace.mjs. The outlines put the hook "over the payoff's wind-up" and the line above allows the beat before on that clip, but nothing
   // said those beats play the seconds before the payoff's start (timeline() moves them there), so a payoff on a short clip, or on its
@@ -688,7 +687,7 @@ A beat over a clip whose own words (its heard lines, never sung ones) are the jo
   const counts = on('BRIEF_RULES') ? `\n\nCOUNT BEFORE YOU ANSWER
 - ${minBeats} to ${maxBeats} ${cast.length ? 'lines' : 'beats'}.${words ? `\n- ${words} words at most, all the lines added up.` : ''}
 - From the second beat to the one before the payoff, the story goes forward in time. The ids are numbered in time order (c01 is the earliest), so there no beat may show an item with a lower id than an item an earlier one of those beats showed (an item whose time is unknown does not count).
-- The payoff's clip shows only in the hook, the beat right before the payoff and the payoff: in a plan of N beats, never in beats 2 to N-2.${seconds}${style.swears && range.some(k => k > 3) ? `\n- A swear in at least one line in three: ${range.filter(k => k > 3).map(k => `${Math.ceil(k / 3)} of ${k}`).join(', ')}. Only damn, hell, crap, shit, ass (jackass, dumbass, asshole) and fuck count. Thrown at another speaker, never at anyone in the pictures.` : ''}` : '';
+- The payoff's clip shows only in the hook, the beat right before the payoff and the payoff: in a plan of N beats, never in beats 2 to N-2.${seconds}` : '';
 
   const text = `VARIANTS
 Write the "${offered[0].id}" variant.
@@ -712,7 +711,7 @@ ${lines.join('\n')}`;
       subs: offered.map(s => s.id), names: style.subs.map(s => s.name.toLowerCase()),
       silent: !style.voice, target, tail: style.look?.tail ?? 2, spineMax,
       captions: style.captions ?? 'all', captionMax: style.captionMax ?? 9, payoffSilent: !!style.payoffSilent, lineMax: style.lineMax ?? 13,
-      cast, sfxNames: style.sfx ? sfx.map(x => x.name) : [], sfxPerBeat: style.sfx === 'overload' ? 3 : 1, you: !!style.you, swears: !!style.swears,
+      cast, sfxNames: style.sfx ? sfx.map(x => x.name) : [], sfxPerBeat: style.sfx === 'overload' ? 3 : 1, you: !!style.you,
       effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: tagged ? '' : name, label: !!style.label, labelRead: style.look?.labelRead ?? '',
       examples: examplesOf([DEFAULT_WRITER, style.outline, style.label ?? '', ...style.subs.map(s => s.shape)].join('\n\n')),
       tags, me: tagged ? name : '', // a tagged owner is checked like any tagged name (lib/cast.mjs nameIssues), not by ownerSlip
@@ -1004,13 +1003,9 @@ function gap(where, line, its, before) {
 }
 
 const BAIT = /\b(wait for it|watch (till|until|to) the end|nobody:)|^pov\b/i;
-// Names a Family Guy writer reaches for that are not our speakers: Lois was in 23 lines of 171 saved Family Guy plans, Quagmire in 2 (2026-12-05).
-// ponytail: a list, since a name at the start of a line ("Lois, ...") looks like "Quiet, ..."; add a name when a draft shows it.
-// Joe in a common phrase (a Sloppy Joe, a cup of Joe, a G.I. Joe, an average Joe) is no name.
-const OTHERS = /\b(?:Lois|Quagmire|Brian|Meg|Chris|(?<!(?:Sloppy|[Cc]up of|G\.I\.|[Aa]verage) )Joe)\b/;
 
 // Returns a list of broken rules in plain words (empty = clean). story() asks for one rewrite when it is not empty.
-export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, swears = false, owner = '', examples = [], tags = null, me = '', spineMax = 4, fallback = false, must = [], groups = [], takes = [] } = {}) {
+export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, owner = '', examples = [], tags = null, me = '', spineMax = 4, fallback = false, must = [], groups = [], takes = [] } = {}) {
   const byId = new Map(usable.map(i => [i.id, i]));
   const itemsOf = b => (b ? b.shots.map(s => byId.get(s.item)).filter(Boolean) : []);
   const out = [];
@@ -1024,7 +1019,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   // in 19 of 66 saved Family Guy first drafts (2026-12-05). RUSHES_LINT_ADDRESS=0: counted as before. ponytail: so a real list with a
   // speaker's name in the middle ("Lois, Peter, and Stewie") passes too.
   const aside = cast.length && on('LINT_ADDRESS') ? new RegExp(String.raw`,\s*(?:${cast.join('|')}),`, 'gi') : null;
-  // Three slips of drafts written without thinking that nothing else catches (RUSHES_LINT_SLIPS, below). allowed: names the roll may say.
+  // Two slips of drafts written without thinking that nothing else catches (RUSHES_LINT_SLIPS, below). allowed: names the roll may say.
   const slips = on('LINT_SLIPS'), allowed = new Set([owner, me, ...Object.values(tags ?? {})].filter(Boolean).map(n => n.toLowerCase()));
   const check = (where, line, its) => {
     if (!line) return;
@@ -1097,11 +1092,10 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     if (!silent && !b.say && !card && b.role !== 'montage' && !itemsOf(b).some(x => x.desc?.said_in_chat?.length)) out.push(`${where}: has no spoken line. Give it one, or make it the montage`);
     const own = wordsOf(b.say.replace(/"[^"]*"|“[^”]*”/g, '""')); // a quote is the roll's own words: only the writer's count
     if (!silent && own > lineMax + 1) out.push(`${where}: the line is ${own} words. ${lineMax} is the limit`);
-    // A speaker saying their own name ("Peter, ..." from peter), and a name from the show who is not a speaker ("Lois, ...").
+    // A speaker saying their own name ("Ann, ..." from ann).
     if (slips && cast.includes(b.who)) {
-      const bare = b.say.replace(/"[^"]*"|“[^”]*”/g, '""'), other = OTHERS.exec(bare)?.[0];
+      const bare = b.say.replace(/"[^"]*"|“[^”]*”/g, '""');
       if (!allowed.has(b.who) && new RegExp(String.raw`\b${b.who}\b`, 'i').test(bare)) out.push(`${where}: says the name "${b.who[0].toUpperCase()}${b.who.slice(1)}", but ${b.who} is the one speaking. Start with the name of the one it is said to`);
-      if (other && !allowed.has(other.toLowerCase())) out.push(`${where}: says the name "${other}", who is not one of the speakers. Say it to ${cast.join(', ')} or nobody`);
     }
   });
   // Lines that open with "then" only follow each other in time: two of them are a list of what happened (rule 5 of WRITER, as a count).
@@ -1161,11 +1155,6 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   if (cast.length > 1 && plan.beats.length > 3) {
     if (new Set(plan.beats.map(b => b.who)).size < 2) out.push('only one speaker talks. The others must interrupt');
     if (plan.beats.some((b, i) => i > 0 && b.who === plan.beats[i - 1].who)) out.push('the same speaker has two lines in a row. Give the second line to someone who answers the first');
-  }
-  if (swears && plan.beats.length > 3) {
-    const SWEAR = /damn|\bhell\b|\bcrap|shit|\b(jack|dumb)?ass(hole)?\b|fuck/i; // whole words where a plain word hides one ("hello", "class")
-    const n = plan.beats.filter(b => SWEAR.test(b.say)).length, need = Math.ceil(plan.beats.length / 3);
-    if (n < need) out.push(`only ${n} of ${plan.beats.length} lines have a swear in them and this fight needs at least ${need}. Put a swear inside an order or a question thrown at another speaker, never at anyone in a picture`);
   }
   check('end card', plan.end_card, itemsOf(plan.beats.at(-1)));
   check('the title', plan.title, usable); // the app shows it with the reel

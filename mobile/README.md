@@ -23,7 +23,7 @@ says "not connected" on the sign-in page.
 ## Assets
 
 - `assets/previews/`: an eight-second reel and poster per style, made by `engine/tools/preview.mjs` from AI-generated
-  stills (`src/data/previews.ts`). Styles without one (Quandale, Family Guy, new engine styles) show a colour card.
+  stills (`src/data/previews.ts`). Styles without one (Quandale, new engine styles) show a colour card.
   Sources and licences: `assets/previews/CREDITS.md`.
 - `assets/clips/`: four stills for the onboarding pictures.
 - `assets/sounds/`: three recorded CC0 samples (shutter, pop, stamp), played only through `src/lib/feedback.ts`.

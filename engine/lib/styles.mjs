@@ -72,7 +72,7 @@ export * from './looks.mjs';
 
 // Every style is one file in lib/genres/<id>.mjs whose default export is the style object: adding a file adds a genre, deleting it
 // removes it (the worker and the app read the list from here). ORDER only sets the order; a genre not in it comes after, alphabetically.
-const ORDER = ['recap', 'oneline', 'nature', 'story', 'quandale', 'familyguy', 'tiktokvoice', 'roast', 'fight', 'mission', 'timecards', 'reality', 'truecrime'];
+const ORDER = ['recap', 'oneline', 'nature', 'story', 'quandale', 'tiktokvoice', 'roast', 'fight', 'mission', 'timecards', 'reality', 'truecrime'];
 const found = readdirSync(new URL('./genres/', import.meta.url)).filter(f => f.endsWith('.mjs')).map(f => f.slice(0, -4)).sort();
 const GENRES = [...ORDER.filter(id => found.includes(id)), ...found.filter(id => !ORDER.includes(id))];
 export const styles = Object.fromEntries(await Promise.all(GENRES.map(async id => [id, (await import(`./genres/${id}.mjs`)).default])));

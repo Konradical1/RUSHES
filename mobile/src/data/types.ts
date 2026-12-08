@@ -1,4 +1,4 @@
-/** A style id from the `genres` table ('nature', 'familyguy', 'quandale', ...). New engine styles arrive without a build. */
+/** A style id from the `genres` table ('nature', 'roast', 'quandale', ...). New engine styles arrive without a build. */
 export type Style = string;
 /** A style: its name, its colour, one line in its own voice, and (for the six bundled ones) an eight-second preview. */
 export type Genre = {

@@ -19,11 +19,8 @@ Real recordings, each cut to 75 seconds from the second in "From" (past a slow o
 | chernobyl-instrumental.m4a | "Chernobyl Instrumental" by Kontext | CC BY 4.0 | https://freemusicarchive.org/music/Kontext/rest-in-beats-john-dope/chernobyl-instrumental/ | 12.15 |
 | tension.m4a | "Tension" by 1000 Handz (1000Handz.com) x Coba Beats | CC BY 4.0 | https://freemusicarchive.org/music/1000-handz/cc-by-free-to-use-melodic-rap-instrumentals-vol-2/tension-4/ | 12.77 |
 | hold-the-ace.m4a | "Hold the Ace" by Mr Smith | CC BY 4.0 | https://freemusicarchive.org/music/mr-smith/fredson-drive/hold-the-ace/ | 0 |
-| swing-out.m4a | "Swing Out" by Mr Smith | CC BY 4.0 | https://freemusicarchive.org/music/mr-smith/a-new-roar/swing-out/ | 0.22 |
 | crunchy-funk.m4a | "Crunchy Funk" by Mr Smith | CC BY 4.0 | https://freemusicarchive.org/music/mr-smith/studio-city/crunchy-funk/ | 0.1 |
 | chi-town-funk.m4a | "Chi Town Funk" by Mr Smith | CC BY 4.0 | https://freemusicarchive.org/music/mr-smith/streamliner/chi-town-funk/ | 0.02 |
-| urban-gentry.m4a | "The Urban Gentry" by JMHBM (Johnathon M. Horner) | CC BY 4.0 | https://freemusicarchive.org/music/beat-mekanik/single/the-urban-gentry/ | 14.6 |
-| swing-party.m4a | "Swing Party" by JMHBM | CC BY 4.0 | https://freemusicarchive.org/music/beat-mekanik/single/swing-party-1/ | 14.51 |
 | touch-of-funk.m4a | "Touch of Funk" by JMHBM | CC BY 4.0 | https://freemusicarchive.org/music/beat-mekanik/single/touch-of-funk/ | 7.44 |
 | struttin-while-cussin.m4a | "Struttin' While Cussin'" by legacyAlli | CC BY 4.0 | https://freemusicarchive.org/music/legacyalli/legacyalli-2025/struttin-while-cussin/ | 34.55 |
 | caught-in-the-beat.m4a | "Caught In The Beat" by Broke For Free, from Slam Funk | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | https://freemusicarchive.org/music/Broke_For_Free/Slam_Funk/Broke_For_Free_-_Slam_Funk_-_04_Caught_In_The_Beat/ | 22.82 |

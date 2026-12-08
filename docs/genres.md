@@ -127,6 +127,8 @@ Nostalgic, not live and not dead. Peak March to mid 2022, one revival in spring 
 
 ## 2. Family Guy
 
+> Removed on 2026-12-07: the show's characters and voices can't be licensed, so this genre can never ship.
+
 ### What it is and where it comes from
 
 Two or three AI-cloned cartoon voices, almost always Peter and Stewie, talk over looping gameplay while a cut-out of whoever is speaking pops up beside big captions. It grew out of 2022 to 2023 "sludge" posts that stacked real show clips on mobile-game footage. In June 2023 an endless AI-generated stream on Twitch showed the cloned voices could carry new dialogue. In 2024 open-source and paid generators turned it into a template: a model writes a Peter and Stewie dialogue on any topic, text-to-speech voices it, ffmpeg lays it over gameplay.

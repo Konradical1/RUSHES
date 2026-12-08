@@ -16,10 +16,10 @@ const REPORT = {
 test('pickGenre keeps a chosen genre and picks auto from liked public styles by user and day', () => {
   assert.equal(pickGenre({ job: { genre: 'nature' }, likedStyles: ['recap'], publicGenres: ['recap'] }), 'nature');
   const job = { genre: 'auto', user_id: 'u1', day: '2026-12-01' };
-  const g = pickGenre({ job, likedStyles: ['quandale', 'familyguy', 'gone'], publicGenres: ['recap', 'quandale', 'familyguy'] });
-  assert.ok(['quandale', 'familyguy'].includes(g));
-  assert.equal(pickGenre({ job, likedStyles: ['familyguy', 'quandale'], publicGenres: ['familyguy', 'recap', 'quandale'] }), g); // order does not matter
-  const days = Array.from({ length: 20 }, (_, d) => pickGenre({ job: { ...job, day: `2026-12-${String(d + 1).padStart(2, '0')}` }, likedStyles: ['quandale', 'familyguy'], publicGenres: ['quandale', 'familyguy'] }));
+  const g = pickGenre({ job, likedStyles: ['quandale', 'roast', 'gone'], publicGenres: ['recap', 'quandale', 'roast'] });
+  assert.ok(['quandale', 'roast'].includes(g));
+  assert.equal(pickGenre({ job, likedStyles: ['roast', 'quandale'], publicGenres: ['roast', 'recap', 'quandale'] }), g); // order does not matter
+  const days = Array.from({ length: 20 }, (_, d) => pickGenre({ job: { ...job, day: `2026-12-${String(d + 1).padStart(2, '0')}` }, likedStyles: ['quandale', 'roast'], publicGenres: ['quandale', 'roast'] }));
   assert.equal(new Set(days).size, 2);
   assert.equal(pickGenre({ job, likedStyles: ['gone'], publicGenres: ['recap'] }), 'recap');
   assert.equal(pickGenre({ job, likedStyles: null, publicGenres: ['story'] }), 'story');

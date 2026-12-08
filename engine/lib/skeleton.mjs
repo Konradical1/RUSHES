@@ -1,32 +1,18 @@
 // THE SKELETON (RUSHES_STORY_SKELETON, lib/ai.mjs story()). The story stage without thinking, for a style with a layout below:
-//   pick   one call: the story's choices only (premise, the running joke, the spine, the montage, the cutaway) around a payoff code chose
+//   pick   one call: the story's choices only (premise, the running joke, the spine, the montage) around a payoff code chose
 //   skeleton()   code lays the reel out from them so that every count the rule check makes holds: time order, the payoff's clip only where
-//      allowed, the spine, the beat count, the seconds a line needs (lib/pace.mjs P6 and P7), speakers, swear slots, the cutaway, effects
+//      allowed, the spine, the beat count, the seconds a line needs (lib/pace.mjs P6 and P7), speakers, effects
 //   lines  three calls at once write the words for that fixed cut; story() keeps the first with no break that asks for a second call
 // Everything here is pure: story() makes the calls, and every plan goes through its repair(), lint(), the genre's lint and the patch.
-// From work/speed2/code-plans-llm-jokes/skel.mjs (measured there: Family Guy 5.4 s against 40.8 s, the roast 4.5 s against 16.3 s).
+// From work/speed2/code-plans-llm-jokes/skel.mjs (measured there: the roast 4.5 s against 16.3 s).
 // The recap has no voice and no pick: code cuts the whole reel (recapCut) and the lines are its few captions.
 import { z } from 'zod';
 import { styles } from './styles.mjs';
 import { hourOf } from './ai.mjs'; // a cycle (ai.mjs imports this file), safe: used only when called
 
 // What each style's running joke is, for the pick, and the job of each kind of line, for the lines. From the style outlines, shortened.
-// cutaway: the pick names one. hook: the hook's line, said by code. silent: captions, no voice.
+// hook: the hook's line, said by code. silent: captions, no voice.
 const LAYOUTS = {
-  familyguy: {
-    cutaway: true,
-    angle: "peter's one loud, wrong theory of what is REALLY going on, which he keeps to the end",
-    payCap: 4, hookCap: 10,
-    job: ({ role, who, n, sub, chat, cutaway, last }) =>
-      role === 'hook' ? "peter's theory over the payoff's wind-up, cut off with a dash at the very end"
-      : role === 'payoff' ? (sub === 'rush' ? 'the payoff cuts this speaker off mid-theory: the line ends on a dash' : "peter refusing to admit stewie is right: a stunned swear or his hook's theory called back")
-      : cutaway ? 'the cutaway: software says "This is worse than the time" here, no line to write'
-      : who === 'stewie' ? `stewie despises both and blurts the real story (THE STORY above)${chat ? ", quoting the chat's words exactly, in quotation marks" : ' in plain words, never what is on screen'}`
-      : chat ? "quotes the chat's words exactly, in quotation marks, as evidence in the fight"
-      : who === 'peter' ? 'this shot is new evidence for the theory, and the theory gets bigger'
-      : n === 2 ? "answers peter's theory with an equally wrong one of cleveland's own"
-      : last ? 'cleveland loses it, once' : "attacks the last theory with one built on this shot's detail",
-  },
   roast: {
     angle: 'the object the payoff names: the hook says "Boy, if you don\'t get your ... ass" and the payoff finishes "off that <object>"',
     payCap: 7, hookCap: 10,
@@ -87,7 +73,7 @@ const LAYOUTS = {
   },
 };
 
-// The switch: "1" every style, "familyguy,roast" just those; unset or "0" none. The style's id when the switch asks for it (one with no
+// The switch: "1" every style, "roast,story" just those; unset or "0" none. The style's id when the switch asks for it (one with no
 // layout too, so the report can say so), "" for a style from another pack, else null.
 export function asked(style) {
   const v = process.env.RUSHES_STORY_SKELETON ?? '0', id = Object.keys(styles).find(k => styles[k] === style) ?? '';
@@ -100,10 +86,9 @@ export const hasLayout = id => id in LAYOUTS;
 // each one is a cache of its own.
 export const pickSchema = id => z.object({
   payoff: z.object({ item: z.string(), start: z.number() }), premise: z.string(), angle: z.string(), spine: z.array(z.string()), montage: z.array(z.string()),
-  ...(LAYOUTS[id].cutaway ? { cutaway: z.string() } : {}),
 });
 export const linesSchema = z.object({ title: z.string(), beats: z.array(z.object({ n: z.number(), say: z.string().optional(), text: z.string().optional(), label: z.string().optional(), sfx: z.array(z.string()).optional() })) });
-export const JSON_P = (label, id) => `${LAYOUTS[id]?.cutaway ? '\nA line that is only "This is worse than the time" is the cutaway: leave it as it is.' : ''}\nAnswer with the JSON only: {"beats": [{"n": 1, "say": "", "text": ""${label ? ', "label": ""' : ''}}], "title": "", "end_card": ""}`;
+export const JSON_P = (label, id) => `\nAnswer with the JSON only: {"beats": [{"n": 1, "say": "", "text": ""${label ? ', "label": ""' : ''}}], "title": "", "end_card": ""}`;
 
 const funny = it => it.desc.funny_score ?? it.desc.interest ?? 3;
 const isChat = it => !!it.desc.said_in_chat?.length;
@@ -121,14 +106,14 @@ export function payoffOf(usable, seed = 0, id = '') {
 // null: the style has no pick (a caption style: code cuts it all).
 export function askPick({ style, limits, payoff }, id) {
   if (LAYOUTS[id].silent) return null;
-  const m = limits.spineMax, cut = LAYOUTS[id].cutaway, mont = id !== 'quandale';
+  const m = limits.spineMax, mont = id !== 'quandale';
   return `THIS STEP: THE STORY ONLY. Software lays the reel out from your answer: the hook, the beats, which moment each one shows, the time order, the timing, the speakers and every count. A second step writes the lines. Here you only choose:
 - payoff: {item, start}: the item is ${payoff} (software chose it from the funniest items); start is the second its wind-up starts, from its moments or faces (0 for a picture).
 - premise: as in FIND THE STORY FIRST, at most 16 words, ending on ${payoff}. "They" for anyone, never he or she.
 - angle: ${LAYOUTS[id].angle}, in at most 10 words.
 - spine: the ${m === 2 ? '1 or 2' : `2 to ${m}`} items that tell the premise, the payoff first, then the others by importance. Never more than ${m}.${mont ? '' : ' Never a chat.'}
-- montage: ${mont ? 'two or three items off the spine that flash by without words, or [] for none' : '[] (this style has none)'}.${cut ? '\n- cutaway: a spine item other than the payoff for the one cutaway, or "" for none.' : ''}
-Answer with the JSON only: {"payoff": {"item": "${payoff}", "start": 0}, "premise": "", "angle": "", "spine": ["${payoff}"], "montage": []${cut ? ', "cutaway": ""' : ''}}`;
+- montage: ${mont ? 'two or three items off the spine that flash by without words, or [] for none' : '[] (this style has none)'}.
+Answer with the JSON only: {"payoff": {"item": "${payoff}", "start": 0}, "premise": "", "angle": "", "spine": ["${payoff}"], "montage": []}`;
 }
 
 // ---------- skeleton: code makes the pick obey the rules ----------
@@ -259,22 +244,15 @@ export function skeleton(a, roll, id) {
   if (montage.length) { const k = place(montage), i = seq.findIndex(b => items.indexOf(b.item) >= k); seq.splice(i < 0 ? seq.length : i, 0, { kind: 'montage', shots: montage }); }
   // the wind-up plays the seconds right before the payoff's start (timeline() moves it there whatever start it has)
   if (windup) seq.push({ kind: 'line', item: P.id, start: +Math.max(0, payStart - need(windCap) - 1).toFixed(1), windup: true });
-  // 10. beats, speakers, swear slots, the cutaway, effects
+  // 10. beats, speakers, effects
   const cast = limits.cast ?? [];
   const beats = [{ kind: 'line', role: 'hook', ...hook }, ...seq, { kind: 'line', role: 'payoff', item: P.id, start: payStart }];
   beats.forEach((b, i) => { if (!b.role) b.role = b.kind === 'montage' ? 'montage' : i <= Math.floor(beats.length / 2) ? 'setup' : 'turn'; });
   const spoken = beats.filter(b => b.kind === 'line');
-  // Family Guy: peter, cleveland, peter, cleveland ... stewie late (the real story), peter last; never one speaker twice in a row.
-  // ponytail: one fixed order; the thinking writer varied who answers whom.
-  if (id === 'familyguy') spoken.forEach((b, k) => { b.who = k === spoken.length - 1 ? 'peter' : k === spoken.length - 2 ? 'stewie' : k % 2 ? 'cleveland' : 'peter'; });
-  else spoken.forEach((b, k) => { b.who = cast.length ? cast[k % cast.length] : ''; });
+  spoken.forEach((b, k) => { b.who = cast.length ? cast[k % cast.length] : ''; });
   beats.forEach((b, i) => { if (b.kind === 'montage') b.who = cast.find(c => c !== beats[i - 1]?.who && c !== beats[i + 1]?.who) ?? cast[0] ?? ''; });
-  if (S.cutaway && a.cutaway) {
-    const k = beats.findIndex((b, i) => i >= 2 && i <= beats.length - 3 && b.kind === 'line' && b.item === a.cutaway && !b.windup && !chat(b.item));
-    if (k >= 0) beats[k].cutaway = true;
-  }
   spoken.forEach(b => {
-    b.cap = b.cutaway ? 6 : b.role === 'hook' ? hookCap : b.role === 'payoff' ? payCap : b.windup ? windCap : midCap;
+    b.cap = b.role === 'hook' ? hookCap : b.role === 'payoff' ? payCap : b.windup ? windCap : midCap;
     if (id === 'roast' && chat(b.item) && b.role !== 'hook' && b.role !== 'payoff') { b.cap = 3; b.quote = true; } // the flat line: the chat quoted, 3 words more
   });
   // Quandale: the middle lines are the charges (three words each, code frames them), the statement is the wind-up, else the last of three
@@ -300,12 +278,6 @@ export function skeleton(a, roll, id) {
     if (first) Object.assign(first, { rewind: true, cap: Math.min(first.cap, lineMax - 1) });
   }
   if (id === 'nature') { beats[0].askLabel = true; if (spoken.length > 2) spoken.at(-2).pause = true; }
-  if (limits.swears) {
-    // lint wants a swear in ceil(beats / 3) lines: the payoff, cleveland losing it, then peter's lines from the latest back
-    const needN = Math.ceil(beats.length / 3), order = [spoken.at(-1), spoken.findLast(b => b.who === 'cleveland'), ...spoken.filter(b => b.who === 'peter').reverse(), ...spoken.filter(b => b.who === 'cleveland').reverse()];
-    for (const b of [...new Set(order.filter(Boolean))].filter(b => !b.cutaway).slice(0, needN)) b.swear = true;
-    const loses = spoken.findLast(b => b.who === 'cleveland' && b.swear); if (loses) loses.fuck = true;
-  }
   const fx = style.effects ?? [], face = b => faceAt(byId.get(b.item), b.start);
   if (id === 'quandale') {
     // a shake on each charge, a punch on the funniest face (a charge then built from it), else on the payoff
@@ -365,10 +337,10 @@ export function askLines({ usable, limits }, sk) {
     const shows = chat ? `${b.item}, a chat: ${chat.map(l => `"${l}"`).join(' / ')}` : `${b.item}${it.kind === 'video' ? ` from ${b.start} s` : ''}: ${at(it, b.start)}${silent && b.cap ? ` (taken ${when(it)})` : ''}`;
     if (b.fixed) return `${n}. ${b.role} | shows ${shows} | software says "${b.fixed}": not in your answer.`;
     if (silent && !b.cap) return `${n}. ${b.role} | shows ${shows} | no caption: not in your answer.`;
-    const job = S.job({ role: b.role, who: b.who, n, k: spoken.filter(x => x.role !== 'hook' && x.role !== 'payoff').indexOf(b), sub: limits.subs[0], chat, cutaway: b.cutaway, last: b === sk.beats.filter(x => x.who === 'cleveland').at(-1), b });
+    const job = S.job({ role: b.role, who: b.who, n, k: spoken.filter(x => x.role !== 'hook' && x.role !== 'payoff').indexOf(b), sub: limits.subs[0], chat, b });
     // who the line is said to: the speaker before it, the hook to the one who answers it
     const k = spoken.indexOf(b), to = limits.cast.length ? (k ? spoken[k - 1].who : spoken[1]?.who) : '';
-    return `${n}. ${b.role}${b.who ? `, ${b.who}${to && to !== b.who ? ` to ${to}` : ''}` : ''} | shows ${shows} | at most ${b.cap} words${b.quote ? ' besides the quote' : ''} | ${job}${b.swear ? ` | SWEAR${b.fuck ? ': this is the reel\'s one "fuck"' : ''}` : ''}${b.sfxN ? ` | ${b.sfxN} sound effect${b.sfxN > 1 ? 's' : ''}` : ''}`;
+    return `${n}. ${b.role}${b.who ? `, ${b.who}${to && to !== b.who ? ` to ${to}` : ''}` : ''} | shows ${shows} | at most ${b.cap} words${b.quote ? ' besides the quote' : ''} | ${job}${b.sfxN ? ` | ${b.sfxN} sound effect${b.sfxN > 1 ? 's' : ''}` : ''}`;
   });
   const story = sk.premise ? `\n\nTHE STORY: ${sk.premise}\nTHE RUNNING JOKE: ${sk.angle}` : '';
   if (silent) return `THIS STEP: THE CAPTIONS ONLY. Software cut this reel from the roll and shows each caption over its own shot. Write the words for it. Everything above still holds: TRUE, KIND, the style and its voice.${story}
@@ -392,9 +364,9 @@ ${rows.join('\n')}
 
 EVERY LINE
 - About its own shot: that item's main_subject, summary, details and the moment shown; never anything its cannot_tell lists.
-- At most the words given, a quote included. One sentence.${limits.cast.length ? '\n- It starts with the name of the one it is said to ("Peter, ..."), then at most one more comma. Only the three speakers\' names.' : ''}
+- At most the words given, a quote included. One sentence.${limits.cast.length ? '\n- It starts with the name of the one it is said to, then at most one more comma. Only the speakers\' names.' : ''}
 - Never he, she, his, her, him: "they", "someone", "this one".
-- Never what anyone wears or how anyone looks (face, hair, filter): say what they do.${limits.swears ? '\n- A line marked SWEAR has one of damn, hell, crap, shit, ass (jackass, dumbass, asshole) or fuck in it, thrown at another speaker. Others may have one too.' : ''}
+- Never what anyone wears or how anyone looks (face, hair, filter): say what they do.
 - No "like a", no "as if", no "nobody" or "everyone", no list of three, no dash except a cut-off at the very end.
 Return title (two or three plain words) and, for every n above except the montage${spoken.some(b => b.fixed) ? ' and the lines software says' : ''}, say${sfx}${label ? ` and, on the ${label}, label` : ''}.
 Answer with the JSON only: {"title": "", "beats": [{"n": 1, "say": ""${limits.sfxNames.length ? ', "sfx": []' : ''}${label ? ', "label": ""' : ''}}]}`;
@@ -410,8 +382,7 @@ export function assemble({ usable, style, limits }, sk, got) {
     premise: sk.premise, spine: sk.spine, sub: limits.subs[0], title: got.title,
     beats: sk.beats.map((x, i) => {
       const line = by.get(i + 1), last = i === sk.beats.length - 1;
-      // the cutaway's line is the outline's own words, so it carries no made-up "time" (the first one written without thinking was sexual)
-      let say = x.kind === 'montage' ? '' : x.fixed ?? (x.cutaway ? 'This is worse than the time' : line?.say ?? ''), label = x.cutaway ? 'cutaway' : x.askLabel ? bare(line?.label) : '';
+      let say = x.kind === 'montage' ? '' : x.fixed ?? line?.say ?? '', label = x.askLabel ? bare(line?.label) : '';
       if (x.charge) {
         label = bare(say.replace(/^.*\bincluding\s+/i, '').replace(/^and\s+/i, '')).replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase()); // mid-sentence
         say = !label ? '' : x.charge === 'first' ? `I have been arrested for multiple crimes, including ${label}${x.only ? '.' : ','}` : x.charge === 'last' ? `and ${label}.` : `${label},`;
@@ -434,11 +405,11 @@ export function assemble({ usable, style, limits }, sk, got) {
   };
 }
 
-// Stand-in lines at every word cap (a swear where one is asked for): what the layout's counts come to before any line is paid for. A
+// Stand-in lines at every word cap: what the layout's counts come to before any line is paid for. A
 // caption starts one word further on than the one before, so no two start alike.
 const FILL = 'that secret keyboard plays notes for the boss upstairs again tonight and then some more after that one'.split(' ');
 export const filler = sk => ({ title: 'Keys', beats: sk.beats.map((x, i) => {
-  const words = `${[...(sk.id === 'familyguy' ? [x.who === 'peter' ? 'Cleveland,' : 'Peter,'] : []), ...(x.swear ? ['damn'] : []), ...FILL.slice(LAYOUTS[sk.id].silent ? i : 0)].slice(0, x.cap).join(' ')}.`;
+  const words = `${FILL.slice(LAYOUTS[sk.id].silent ? i : 0).slice(0, x.cap).join(' ')}.`;
   return { n: i + 1, say: x.kind === 'montage' ? '' : words, text: words, ...(x.askLabel ? { label: FILL.slice(0, 2).join(' ') } : {}) };
 }) });
 

@@ -134,14 +134,12 @@ assert.match(lint(cap1('seven fifty one, they did this'), usable, { silent: true
 assert.doesNotMatch(lint(cap1('eleven thirty, 3 15 they did this'), usable, { silent: true }).join(), /read to the minute/, 'a quarter is how people say it');
 const signed = usable.map(i => (i.id === 'c03' ? { ...i, desc: { ...i.desc, visible_text: '"TAKE US TO YOUR NEXT GATHERING" (poster)' } } : i));
 assert.deepEqual(lint(cap1('the poster says "take us to your next gathering"'), signed, { silent: true }), [], 'words read off a sign are not about anyone');
-// lint: a stated gap must be the real one between this picture and the one before it; a fight needs its swearing
+// lint: a stated gap must be the real one between this picture and the one before it
 const gap3 = t => ({ title: '', end_card: '', beats: ['c03', 'c01', 'c02'].map((item, k) => ({ say: '', text: k === 2 ? t : k ? '' : 'the table', hold: 2, shots: [{ item, start: 0 }] })) });
 assert.deepEqual(lint(gap3('three hours later'), usable, { silent: true, captions: 'some' }), []);
 assert.match(lint(gap3('next morning'), usable, { silent: true, captions: 'some' }).join(), /says "next mornin"/);
-const calm = { title: '', end_card: '', beats: ['a', 'b', 'a', 'b'].map(who => ({ who, sfx: [], say: 'Hello, class.', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] })) };
-assert.match(lint(calm, usable, { cast: ['a', 'b'], you: true, swears: true }).join(), /only 0 of 4 lines have a swear/);
 // brief: the day's variant is the same whatever is avoided, and an avoided one is skipped
-assert.deepEqual([0, 1, 2, 3].map(seed => brief(usable, styles.familyguy, { seed, avoid: ['wrong'] }).limits.subs[0]), ['rush', 'rush', 'rush', 'rush']);
+assert.deepEqual([0, 1, 2, 3].map(seed => brief(usable, styles.tiktokvoice, { seed, avoid: ['why'] }).limits.subs[0]), ['how', 'how', 'how', 'how']);
 // lint: nobody on screen is "you" (unless the style's voice talks to someone), and nobody is "he" or "she"
 assert.match(lint(cap1('you filmed this'), usable, { silent: true }).join(), /says "you"/);
 assert.deepEqual(lint(cap1('look at you'), usable, { silent: true, you: true }), []);
@@ -217,7 +215,8 @@ assert.deepEqual(shareTime(['a', 'b', 'c'], 0, 0.6).map(x => +(x.t1 - x.t0).toFi
 
 // timeline, an argument: a line that ends on a dash is cut off, so the next voice starts before it has finished; lines over one clip keep
 // rolling; the wind-up runs into the payoff on the frame it starts; a line with one effect shows its last word alone; a speaker who carries on stays up
-const fg = styles.familyguy.look, line = (who, say, item, start, sfx = []) => ({ who, sfx, say, text: '', hold: 2, shots: [{ item, start }] });
+const { VOICED } = await import('./lib/looks.mjs'); // a look with several speakers who cut each other off (no style uses one since Family Guy went)
+const fg = { ...VOICED, gap: 0.06, overlap: 0.04, outro: 2.6, caption: { ...VOICED.caption, size: 96, stroke: 9, shadow: 8, anchor: 'bottom', y: 1040 / 1920 }, face: { height: 4, feet: -4000 } }, line = (who, say, item, start, sfx = []) => ({ who, sfx, say, text: '', hold: 2, shots: [{ item, start }] });
 const row = timeline({ title: '', end_card: '', beats: [
   line('p', 'Whoa this one is about to—', 'c03', 8), line('c', 'Peter, they sit in a booth.', 'c01', 0), line('p', 'Fine, a booth and—', 'c01', 0),
   line('c', 'Peter, look at the table!', 'c03', 6, ['boom']), line('p', 'It is a table of—', 'c03', 6), line('s', 'They started.', 'c03', 10),
@@ -300,7 +299,7 @@ assert.deepEqual([filt.main_subject, filt.summary, filt.details], ['A person wea
 assert.equal(enforce({ main_subject: '', summary: 'A person stares at the lens.', people: 'One person, a face filter applied' }).main_subject, 'Someone wearing a face filter. A person stares at the lens.');
 
 // brief: one variant is offered, and the seed moves it on; background details never reach the writer
-assert.deepEqual([0, 1, 2].map(seed => brief(usable, styles.familyguy, { seed }).limits.subs[0]), ['wrong', 'rush', 'wrong']);
+assert.deepEqual([0, 1, 2].map(seed => brief(usable, styles.tiktokvoice, { seed }).limits.subs[0]), ['why', 'how', 'why']);
 assert.doesNotMatch(brief([{ ...items[0], desc: desc({ incidental: ['a phone on the mat'] }) }], styles.recap).text, /phone/);
 
 // genres: every listed genre loads with what the engine needs, and asks only for effects the renderer has
@@ -338,7 +337,7 @@ assert.match(lint({ ...cap1('they sit'), title: 'He gets you' }, usable, { silen
 const fx = { ...styles.timecards, effects: ['punch', 'freeze', 'slowmo'] };
 assert.ok(planSchema(fx).parse({ premise: '', spine: [], sub: '', title: '', end_card: '', beats: [{ role: 'setup', link: '', who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [{ kind: 'punch', at: -1 }], card: { kind: 'time', text: 'later' } }] }));
 assert.equal(planSchema(styles.recap).parse({ premise: '', spine: [], sub: '', title: '', end_card: '', beats: [{ role: 'hook', link: '', who: '', sfx: [], say: '', text: '', hold: 1, shots: [], effects: [], quote: false }] }).beats[0].effects, undefined, 'styles without effects keep the old plan');
-assert.deepEqual(['recap', 'oneline', 'familyguy'].map(id => 'quote' in planSchema(styles[id]).shape.beats.element.shape), [true, true, false], 'only the music-led styles may quote a clip');
+assert.deepEqual(['recap', 'oneline', 'roast'].map(id => 'quote' in planSchema(styles[id]).shape.beats.element.shape), [true, true, false], 'only the music-led styles may quote a clip');
 const lim = brief(usable, fx).limits;
 assert.match(brief(usable, fx).text, /SHOT EFFECTS[\s\S]*CARDS/);
 const fxPlan = repair({ premise: '', sub: 'x', title: '', end_card: '', beats: [
@@ -585,7 +584,7 @@ for (const [bad, good] of [
 assert.deepEqual([said('Nobody moved.', 'Everyone stayed.'), said('Nobody moved.', 'They stayed.'), said('The kettle did not boil.', 'The cat never left.')], [1, 0, 0]);
 assert.equal(said('And zen... no. I cannot.'), 0, 'a pause is not a full stop');
 assert.equal(slopIn([{ ...items[0], desc: desc({ summary: 'A graduation ceremony on a stage.' }) }], 'Then the graduation ceremony.'), 0, 'a ceremony the notes name is a ceremony');
-const argued = lint({ title: '', end_card: '', beats: [{ who: 'peter', say: 'Cleveland, the cat audits the desk!', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { who: 'cleveland', say: 'Wait—Peter, nobody asked you!', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['peter', 'cleveland'] });
+const argued = lint({ title: '', end_card: '', beats: [{ who: 'ann', say: 'Bo, the cat audits the desk!', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }, { who: 'bo', say: 'Wait—Ann, nobody asked you!', text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['ann', 'bo'] });
 assert.deepEqual(argued.filter(x => / is a /.test(x)), [], "a cartoon's wrong theory may give a cat a human job, and an argument interrupts and retorts");
 // the premise is checked like a line and kept to 16 words; the payoff clip only opens, leads into and is the payoff; the middle keeps
 // time order; a day or an hour in two lines at most
@@ -1251,16 +1250,13 @@ const ingestCache = (async () => {
   assert.notEqual(cutOf({ ...p, beats: p.beats.map((b, i) => (i === 1 ? { ...b, role: 'setup' } : b)) }), cutOf(p), 'the test reel is long enough to lose a beat');
 }
 
-// speed, story: the brief says the rules first drafts kept breaking as counts (Family Guy's swears by the number of lines, the time order,
-// where the payoff's clip may go), and RUSHES_BRIEF_RULES=0 leaves the section out
+// speed, story: the brief says the rules first drafts kept breaking as counts (the time order, where the payoff's clip may go), and RUSHES_BRIEF_RULES=0 leaves the section out
 {
   const before = process.env.RUSHES_BRIEF_RULES, seven = Array.from({ length: 7 }, (_, k) => ({ ...items[2], id: `c0${k + 1}`, epoch: k }));
   delete process.env.RUSHES_BRIEF_RULES;
-  const fg = brief(seven, styles.familyguy).text;
-  assert.match(fg, /COUNT BEFORE YOU ANSWER\n- 7 to 9 lines\.\n- 65 words at most[\s\S]*ids are numbered in time order[\s\S]*never in beats 2 to N-2[\s\S]*3 of 7, 3 of 8, 3 of 9\. Only damn/);
-  assert.doesNotMatch(brief(seven, styles.roast).text, /swear/);
+  assert.match(brief(seven, styles.roast).text, /COUNT BEFORE YOU ANSWER\n- 5 to 6 beats\.\n- 60 words at most[\s\S]*ids are numbered in time order[\s\S]*never in beats 2 to N-2/);
   process.env.RUSHES_BRIEF_RULES = '0';
-  assert.doesNotMatch(brief(seven, styles.familyguy).text, /COUNT BEFORE|3 of 7/);
+  assert.doesNotMatch(brief(seven, styles.roast).text, /COUNT BEFORE/);
   if (before === undefined) delete process.env.RUSHES_BRIEF_RULES; else process.env.RUSHES_BRIEF_RULES = before;
 }
 
@@ -1473,11 +1469,11 @@ const ingestCache = (async () => {
   const before = process.env.RUSHES_PAYOFF_FIX, seven = Array.from({ length: 7 }, (_, k) => ({ ...items[2], id: `c0${k + 1}`, epoch: k }));
   const LINE = /\n- A beat before the payoff that shows the payoff's clip[^\n]*/;
   delete process.env.RUSHES_PAYOFF_FIX;
-  const on = brief(seven, styles.familyguy).text;
+  const on = brief(seven, styles.roast).text;
   assert.match(on, /never in beats 2 to N-2\.\n- A beat before the payoff that shows the payoff's clip plays seconds from before the payoff's start, never after it, and a line needs 0\.6 s plus 0\.4 s a word of them, 1\.6 s at least\.[^\n]*plus 1 s when that beat shows it, and the two added up when both do, since the hook plays before that beat; the clip also lasts those seconds plus 2\.3 s plus 0\.4 s a payoff word\. A 10-word hook and a 5-word payoff: the payoff starts 4\.6 s or more into a clip of 8\.9 s or more\./);
   assert.doesNotMatch(brief(seven, styles.recap).text, LINE, 'a caption style has no P6 or P7');
   process.env.RUSHES_PAYOFF_FIX = '0';
-  assert.equal(brief(seven, styles.familyguy).text, on.replace(LINE, ''));
+  assert.equal(brief(seven, styles.roast).text, on.replace(LINE, ''));
   if (before === undefined) delete process.env.RUSHES_PAYOFF_FIX; else process.env.RUSHES_PAYOFF_FIX = before;
   // the brief's rule, as written: a line needs 0.6 s plus 0.4 s a word, 1.6 s at least
   const need = w => Math.max(1.6, 0.6 + 0.4 * w), say = w => Array(w).fill('word').join(' ');
@@ -1495,11 +1491,11 @@ const ingestCache = (async () => {
   assert.ok(n > 400);
   // what timeline() does and P6 and P7 do not count, which the brief says too: with the hook and the beat right before both on the payoff's
   // clip the hook plays first, so their seconds add up, and a clip too short for the payoff pulls it back over the beat before. A plan
-  // that keeps to the brief never shows a second of the clip twice (Family Guy and the roast, lines at 0.3 or 0.4 s a word) and passes
+  // that keeps to the brief never shows a second of the clip twice (storytime and the roast, lines at 0.3 or 0.4 s a word) and passes
   // P6 and P7; P6 and P7 alone let such a plan through
   const P67 = /both play c03, but the payoff starts|replays the hook's footage of c03/;
   let twice = 0;
-  for (const id of ['familyguy', 'roast']) for (const rate of [0.3, 0.4]) for (const hw of [1, 4, 10]) for (const pw of [1, 5]) for (const bw of [2, 8]) for (const at of [1, 2.5, 4.5, 7, 10]) for (const dur of [5, 7.1, 9, 15]) for (const hook of [0, 1]) {
+  for (const id of ['story', 'roast']) for (const rate of [0.3, 0.4]) for (const hw of [1, 4, 10]) for (const pw of [1, 5]) for (const bw of [2, 8]) for (const at of [1, 2.5, 4.5, 7, 10]) for (const dur of [5, 7.1, 9, 15]) for (const hook of [0, 1]) {
     if (at >= dur) continue;
     const beat = (item, w, start = 0) => ({ role: 'turn', who: '', sfx: [], say: say(w), text: '', hold: 2, shots: [{ item, start }] });
     const plan = { title: '', end_card: '', beats: [beat(hook ? 'c03' : 'c01', hw), beat('c01', 3), beat('c03', bw), beat('c03', pw, at)] }, roll = [items[0], { ...clip, dur }];
@@ -1559,8 +1555,8 @@ const ingestCache = (async () => {
 }
 
 { // RUSHES_LINT_ADDRESS: a speaker's name said to them between commas is not a list of three; a real list or "baby" still is
-  const lists = (...says) => says.map(say => lint({ title: '', end_card: '', beats: [{ who: 'peter', say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['peter', 'cleveland', 'stewie'], you: true }).filter(x => /a list of three/.test(x)).length);
-  const was = process.env.RUSHES_LINT_ADDRESS, says = ['Shut up, Stewie, the van is in the lake.', 'A ladder, Stewie, a dog, and a pizza.', 'Quiet, baby, the van is in the lake.'];
+  const lists = (...says) => says.map(say => lint({ title: '', end_card: '', beats: [{ who: 'ann', say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['ann', 'bo', 'cy'], you: true }).filter(x => /a list of three/.test(x)).length);
+  const was = process.env.RUSHES_LINT_ADDRESS, says = ['Shut up, Cy, the van is in the lake.', 'A ladder, Cy, a dog, and a pizza.', 'Quiet, baby, the van is in the lake.'];
   delete process.env.RUSHES_LINT_ADDRESS;
   assert.deepEqual(lists(...says), [0, 1, 1]);
   process.env.RUSHES_LINT_ADDRESS = '0';
@@ -1568,17 +1564,16 @@ const ingestCache = (async () => {
   if (was === undefined) delete process.env.RUSHES_LINT_ADDRESS; else process.env.RUSHES_LINT_ADDRESS = was;
 }
 
-{ // RUSHES_LINT_SLIPS: a speaker saying their own name, a name from the show who is not a speaker, an item's id in a line; each is words, so the patch fixes it
-  const slipped = (who, say, opts = {}) => lint({ title: '', end_card: '', beats: [{ who, say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['peter', 'cleveland', 'stewie'], you: true, ...opts }).filter(x => /says the name "|an item's id/.test(x));
-  const { patchable } = await import('./lib/ai.mjs'), was = process.env.RUSHES_LINT_SLIPS, lines =[['cleveland', 'Cleveland, the van is in the lake.'], ['peter', 'Lois, the van is in the lake—'], ['stewie', 'Peter, this is c01 again.'], ['peter', 'Cleveland, the c99 bus is late.'], ['stewie', 'Peter, Lois will hear the van.']];
+{ // RUSHES_LINT_SLIPS: a speaker saying their own name, an item's id in a line; each is words, so the patch fixes it
+  const slipped = (who, say, opts = {}) => lint({ title: '', end_card: '', beats: [{ who, say, text: '', hold: 2, shots: [{ item: 'c01', start: 0 }] }] }, usable, { cast: ['ann', 'bo', 'cy'], you: true, ...opts }).filter(x => /says the name "|an item's id/.test(x));
+  const { patchable } = await import('./lib/ai.mjs'), was = process.env.RUSHES_LINT_SLIPS, lines = [['bo', 'Bo, the van is in the lake.'], ['cy', 'Ann, this is c01 again.'], ['ann', 'Bo, the c99 bus is late.']];
   delete process.env.RUSHES_LINT_SLIPS;
   const found = lines.map(([who, say]) => slipped(who, say));
-  assert.deepEqual(found.map(x => x.length), [1, 1, 1, 0, 1]);
+  assert.deepEqual(found.map(x => x.length), [1, 1, 0]);
   assert.ok(found.flat().every(x => patchable([x])), found.flat().join('\n'));
-  assert.deepEqual([slipped('cleveland', 'Cleveland, the van.', { owner: 'Cleveland' }), slipped('peter', 'Lois, the van—', { tags: { p1: 'Lois' } })], [[], []], 'a name the roll may say is fine');
-  assert.deepEqual(['Cleveland, that is a Sloppy Joe, not evidence.', 'Cleveland, it is a cup of Joe.', 'Cleveland, the G.I. Joe fell off.', 'Cleveland, Joe saw the van.'].map(say => slipped('peter', say).length), [0, 0, 0, 1], 'Joe in a common phrase is no name');
+  assert.deepEqual(slipped('bo', 'Bo, the van.', { owner: 'Bo' }), [], 'a name the roll may say is fine');
   process.env.RUSHES_LINT_SLIPS = '0';
-  assert.deepEqual(lines.map(([who, say]) => slipped(who, say).length), [0, 0, 0, 0, 0]);
+  assert.deepEqual(lines.map(([who, say]) => slipped(who, say).length), [0, 0, 0]);
   if (was === undefined) delete process.env.RUSHES_LINT_SLIPS; else process.env.RUSHES_LINT_SLIPS = was;
 }
 
@@ -1621,9 +1616,9 @@ const ingestCache = (async () => {
   // first." on the line after it and no verdict on the payoff; nature's hook not cut off and the one species name on it
   let cases = 0, montage = 0, short = null, shortN = 0, stillRuns = 0;
   const shortOf = {};
-  for (let size = 3; size <= 24; size++) for (const id of ['familyguy', 'roast', 'quandale', 'recap', 'oneline', 'story', 'nature']) for (let seed = 0; seed < 6; seed++) {
+  for (let size = 3; size <= 24; size++) for (const id of ['roast', 'quandale', 'recap', 'oneline', 'story', 'nature']) for (let seed = 0; seed < 6; seed++) {
     const usable = fake(size), style = styles[id], b = brief(usable, style, { seed }), roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed, id) }, ids = usable.map(i => i.id);
-    const a = { payoff: { item: rnd() < 0.8 ? roll.payoff : ids[Math.floor(rnd() * size)], start: +(rnd() * 20).toFixed(1) }, premise: 'p', angle: 'x', spine: some(ids, 3), montage: some(ids, 2), cutaway: ids[Math.floor(rnd() * size)] };
+    const a = { payoff: { item: rnd() < 0.8 ? roll.payoff : ids[Math.floor(rnd() * size)], start: +(rnd() * 20).toFixed(1) }, premise: 'p', angle: 'x', spine: some(ids, 3), montage: some(ids, 2) };
     const sk = skeleton(a, roll, id), check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, {}) ?? [])];
     let plan = repair(assemble(roll, sk, filler(sk)), usable, b.limits), breaks = check(plan);
     if (breaks.some(x => / is a (?:hook|payoff) in the middle/.test(x))) breaks = check(plan = codeFix(plan));
@@ -1645,7 +1640,7 @@ const ingestCache = (async () => {
     if (id === 'nature') assert.ok(!/—$/.test(plan.beats[0].say) && plan.beats[0].label && plan.beats.slice(1).every(x => !x.label), JSON.stringify(plan.beats));
     if (id === 'oneline') assert.ok(plan.beats[0].text && plan.beats.at(-1).text.split(' ').length <= 3 && plan.beats.slice(1, -1).every(x => !x.text) && plan.beats.at(-1).hold === 4 && sk.beats.slice(1, -1).every(x => x.hold < 2 || usable.find(i => i.id === x.item).desc.kind === 'screenshot'), JSON.stringify(plan.beats));
   }
-  assert.deepEqual([cases, montage > 40, cases - montage > 40, shortN <= 16], [924, true, true, true], `${montage} with a montage, ${shortN} a beat short: ${JSON.stringify(shortOf)}`);
+  assert.deepEqual([cases, montage > 40, cases - montage > 40, shortN <= 16], [792, true, true, true], `${montage} with a montage, ${shortN} a beat short: ${JSON.stringify(shortOf)}`);
   { // a charge written with a capital is lowercased mid-sentence (the stamp prints capitals anyway); two recap captions with a time slip
     const usable = fake(8), payoff = payoffOf(usable, 0, 'quandale'), r = { usable, style: styles.quandale, limits: brief(usable, styles.quandale).limits, payoff };
     const sk = skeleton({ payoff: { item: payoff, start: 0 }, premise: 'p', angle: 'x', spine: [], montage: [] }, r, 'quandale');
@@ -1654,7 +1649,7 @@ const ingestCache = (async () => {
     assert.deepEqual([slips('recap', { beats: [{ text: 'monday, 10 pm. keys' }, { text: '7 pm drums' }] }).length, slips('recap', { beats: [{ text: 'monday, 10 pm. keys' }, { text: 'drums' }] }).length], [1, 0]);
     // the payoff is a good clip when the roll has one, on every day's seed: never the chat second funniest; with no good clip, any item
     const pr = [['video', 6], ['video', 5], ['screenshot', 8], ['video', 10]].map(([kind, f], k) => ({ id: `p${k}`, kind: kind === 'video' ? 'video' : 'photo', desc: { kind, funny_score: f, interest: 3, said_in_chat: kind === 'screenshot' ? ['bring the van'] : [] } }));
-    assert.deepEqual([...['familyguy', 'roast', 'story', 'nature', 'quandale', 'recap'].map(id => payoffOf(pr, 1, id)), payoffOf(pr.map(i => ({ ...i, desc: { ...i.desc, interest: i.kind === 'video' ? 1 : 3 } })), 1, 'roast')], ['p0', 'p0', 'p0', 'p0', 'p0', 'p0', 'p2']);
+    assert.deepEqual([...['roast', 'story', 'nature', 'quandale', 'recap'].map(id => payoffOf(pr, 1, id)), payoffOf(pr.map(i => ({ ...i, desc: { ...i.desc, interest: i.kind === 'video' ? 1 : 3 } })), 1, 'roast')], ['p0', 'p0', 'p0', 'p0', 'p0', 'p2']);
     // Quandale's is never a chat, a screen recording of one (the funniest good clip here) included
     const rec = pr.map(i => (i.id === 'p3' ? { ...i, desc: { ...i.desc, said_in_chat: ['bring the van'] } } : i));
     assert.deepEqual([0, 1].map(seed => payoffOf(rec, seed, 'quandale')), ['p0', 'p1']);
@@ -1746,8 +1741,8 @@ const ingestCache = (async () => {
   const parts = { layers: [{ sp: looped, x: -13, y: 300, t0: 0, t1: 1, over: false }, { sp: leaving, x: 501, y: 1700, t0: 0.2, t1: 0.8, over: true }], pics: {}, cards: [{ ...held, x: 101, y: 1201, t0: 0.1, t1: 0.7 }, { ...held, x: 33, y: 7, t0: 0.8, t1: 1 }], tints: [] };
   const reel = (look, opt) => () => { const g = pictureGraph(tl, look, parts, opt); return [...g.inputs, '-filter_complex', g.graph.join(';'), '-map', `[${g.last}]`, '-frames:v', '30']; };
   await Promise.all([
-    ...[styles.familyguy.look, styles.nature.look].flatMap(look => [{}, { from: 9, to: 30, pin: true }].map(opt => same('RUSHES_SPRITE_YUVA', reel(look, opt)))),
-    same('RUSHES_FPS_FIRST', reel(styles.familyguy.look, {})),
+    ...[styles.roast.look, styles.nature.look].flatMap(look => [{}, { from: 9, to: 30, pin: true }].map(opt => same('RUSHES_SPRITE_YUVA', reel(look, opt)))),
+    same('RUSHES_FPS_FIRST', reel(styles.roast.look, {})),
     ...[[c60, ''], [vfr, ''], [hlg, HLG]].flatMap(([f, sdr]) => [[], ['-ss', '0.217', '-t', '0.6']].map(win => same('RUSHES_FPS_FIRST', () => [...win, '-i', f, '-vf', cutFilters(sdr)]))),
   ]);
   await rm(dir, { recursive: true, force: true });
@@ -1792,8 +1787,8 @@ const ingestCache = (async () => {
   const b = { ...br, limits: { ...br.limits, must: b1.limits.must } }; // the checks below: the recap's rules with the short must-use list
   assert.match(b1.text, /Must use, the roll's best[^\n]*c04, c07[\s\S]*Groups[^\n]*c01 c02; c03 c04[\s\S]*Takes of one action: c03 and c04/);
   assert.doesNotMatch(b.text, /\d+ clips and \d+ stills|saved images or screenshots|between midnight and 5 am/, 'no counts of the roll for the writer to repeat');
-  assert.deepEqual(['recap', 'familyguy'].map(id => /QUOTE BEATS/.test(brief(roll, styles[id]).text)), [true, false]);
-  assert.deepEqual(brief(roll, styles.familyguy).limits.must, [], 'a voiced style tells one story and is left to choose');
+  assert.deepEqual(['recap', 'roast'].map(id => /QUOTE BEATS/.test(brief(roll, styles[id]).text)), [true, false]);
+  assert.deepEqual(brief(roll, styles.roast).limits.must, [], 'a voiced style tells one story and is left to choose');
   const beat = (item, text = '', start = 0, more = {}) => ({ role: 'setup', link: '', who: '', sfx: [], say: '', text, hold: 2, shots: [{ item, start }], ...more });
   const plan = beats => ({ premise: 'p', spine: ['c07', 'c04'], sub: 'cut', title: '', end_card: '', beats });
   const breaks = (beats, lim = b.limits) => lint(plan(beats), roll, lim).join('\n');
@@ -1807,7 +1802,7 @@ const ingestCache = (async () => {
   const q = fix(plan([beat('c07', 'hook', 0, { quote: true }), beat('c03', 'x', 0, { quote: true }), beat('c07', 'one', 1, { quote: true }), beat('c07', 'two', 1, { quote: true }), beat('c07', 'three', 1, { quote: true }), beat('c04')]), roll, b.limits);
   assert.deepEqual(q.beats.map(x => [!!x.quote, x.text]), [[false, 'hook'], [false, 'x'], [true, ''], [true, ''], [false, 'three'], [false, '']]);
   assert.ok(q.beats[2].hold >= 3.5, 'held until the words end');
-  assert.equal(fix(plan([beat('c07'), beat('c07', '', 1, { quote: true })]), roll, brief(roll, styles.familyguy).limits).beats[1].quote, undefined, 'only where the style allows it');
+  assert.equal(fix(plan([beat('c07'), beat('c07', '', 1, { quote: true })]), roll, brief(roll, styles.roast).limits).beats[1].quote, undefined, 'only where the style allows it');
   // a must-use item the writer left out gets a wordless beat of its own, before the set-up and payoff; the lint then has nothing to say
   const added = fix(plan([beat('c07', 'they wanted the whole stand up'), beat('c01'), beat('c02'), beat('c03', '', 1), beat('c07', '', 1)]), roll, b.limits);
   assert.deepEqual(added.beats.map(x => x.shots[0].item), ['c07', 'c01', 'c02', 'c04', 'c03', 'c07']);

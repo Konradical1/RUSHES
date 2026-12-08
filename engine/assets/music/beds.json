@@ -49,13 +49,6 @@
     {"file": "life-on-cassette.m4a", "bpm": 81, "start": 0.221, "credit": "\"Life On Cassette\" by HoliznaCC0 (freemusicarchive.org), CC0", "fallback": true},
     {"file": "handymans-lament.m4a", "bpm": 92, "start": 0, "rare": true, "credit": "Music - \"The Handyman's Lament\" (no vocals) by Josh Woodward. Free download: https://www.joshwoodward.com/ · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ (CC BY 4.0 on his site) · Edited", "fallback": true}
   ],
-  "familyguy": [
-    {"stems": "Liveidk", "bpm": 101, "credit": "Music: Splice samples (licensed)"},
-    {"file": "urban-gentry.m4a", "bpm": 100, "start": 0.023, "credit": "\"The Urban Gentry\" by JMHBM (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
-    {"file": "local/big-swing-band.m4a", "bpm": 118, "start": 0, "credit": "Music - \"Big Swing Band\" by Jason Shaw, Audionautix.com (https://audionautix.com/) · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Edited"},
-    {"file": "swing-party.m4a", "bpm": 120, "start": 0, "credit": "\"Swing Party\" by JMHBM (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"},
-    {"file": "swing-out.m4a", "bpm": 115, "start": 0.012, "credit": "\"Swing Out\" by Mr Smith (freemusicarchive.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), cut and levelled"}
-  ],
   "nature": [
     {"file": "morning-mood.m4a", "bpm": 0, "start": 0, "credit": "Grieg, Peer Gynt Suite No. 1, \"Morning Mood\", Musopen Symphony recording, public domain"},
     {"file": "in-the-steppes.m4a", "bpm": 0, "start": 0, "credit": "Borodin, \"In the Steppes of Central Asia\", Musopen Symphony recording (2012), public domain"},

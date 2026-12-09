@@ -69,6 +69,10 @@ Fish community voices: Fish's terms put the rights on whoever uploaded the voice
 | esbuild (bundles the engine JS for the phone, build time only, never shipped), `mobile/localreel/js` | MIT | ok |
 | fonts (app copy) | `mobile/localreel/Sources/ReelSprites/Resources/fonts/` (copied from `engine/assets/fonts/`, bundled in the iOS app): SIL OFL 1.1, licence files copied beside them | ok |
 | Dev-only shortcuts in the on-device test app (Konrad, 2026-12-09: "Sure"): Splice stems and sounds, the current roast voice and the Fish key inside builds installed from Xcode | Splice terms forbid handing out raw stems, so **never in TestFlight or the App Store**; all in gitignored `assets-local/` | dev builds only |
+| XcodeGen 2.49 (writes the test app's Xcode project from `mobile/localreel/App/project.yml`, build time only, never shipped), 2026-12-09 | MIT | ok |
+| Line bank for the on-device writers (`mobile/localreel/Sources/ReelWriters/BankLines.swift`), 2026-12-09: caption and roast templates written by us for this app, filled only with facts from the user's own clips | our own text | ok |
+| Offline stand-in voice (`AVSpeechSynthesizer`, Apple's built-in system voice, used when Fish cannot be reached), 2026-12-09 | Apple SDK; Apple's terms for putting system-voice audio into a video people share are not confirmed | ok for the dev build; **check Apple's terms before a shipped reel uses it** |
+| Packed engine root for device builds (`mobile/localreel/assets-local/engine-root`, gitignored, built by `scripts/pack-engine-root.sh`), 2026-12-09: copies of the music, sound effects, risers and light leaks already listed above | same as each row above (the risers and light leaks are still **unknown**) | dev builds only until those rows clear |
 
 ## not allowed, whatever the tool says
 

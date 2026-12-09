@@ -11,7 +11,8 @@ import Animated, {
 import { Glow, Grain, Shade, Streak, StyleTag } from '@/components/film';
 import { Wordmark } from '@/components/brand';
 import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
-import { castHeight, FriendRings, Pips, ShotDeck } from '@/components/home/Shots';
+import { GAP, Ghost, RollPanel, useRoll } from '@/components/home/Roll';
+import { castHeight, FriendRings, Pips, rowOf, ShotDeck } from '@/components/home/Shots';
 import {
   Action, FirstComment, MusicCredit, NOT_LOADED, Pill, Reactions, SeenBy, useLoad, useNote, useOwnReel, type Insets,
 } from '@/components/home/ReelPage';
@@ -32,6 +33,8 @@ type Props = {
   muted: boolean;
   onToggleMute: () => void;
   friendsBelow: boolean;
+  /** Today's camera roll opened or closed on your day's page: the pager holds still while it is open. */
+  onRoll?: (open: boolean) => void;
 };
 
 const MAKING: Job['status'][] = ['uploading', 'queued', 'running'];
@@ -85,7 +88,7 @@ const underHeight = (scale: number) => Math.max(44, Math.ceil(type.subhead.lineH
  * countdown gives way to how far it has got. Every height is worked out from the window, and the deck takes what the
  * rest leaves, so the page fits an iPhone SE and the cards grow with a taller phone.
  */
-function Day({ height, insets, active, friendsBelow, making }: Props & { making: boolean }) {
+function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & { making: boolean }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const { me, roll, friends, addFromRoll, loaded, error } = useStore();
@@ -103,6 +106,10 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
   const under = underHeight(scale);
   const cast = castHeight(scale);
   const viewer = height - insets.top - TOP - space.xs - under - cast - BUTTON - insets.bottom - 4 * space.l;
+  // Today's camera roll opens in this page: the cards go to a row where the deck's top was, the grid comes up under it.
+  const row = rowOf(width, viewer);
+  const deckTop = insets.top + TOP + space.xs;
+  const mode = useRoll(shots, [0, 1, 2].map((i) => ({ x: space.side + i * (row.w + GAP), y: deckTop, w: row.w, h: row.h })), onRoll);
   const early = isEarly(to);
   // You deleted this day's reel: its done job still counts on the server, so no other is made of it.
   const spent = !making && me.spentDay === roll.day;
@@ -166,7 +173,8 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
       {three ? (
         <ShotDeck
           h={viewer} shots={three} clips={shots.clips} got={shots.got} friends={friends.length} awake={awake} front={front} onFront={setFront}
-          onOpen={(i) => router.navigate({ pathname: '/roll', params: { slot: String(i) } })}
+          onOpen={(i) => (mode.open ? mode.slotTap(i) : mode.show(shots.clips[i] ? null : i))}
+          t={mode.t} open={mode.open} picking={mode.picking} drag={mode.drag}
         />
       ) : (
         <View style={{ height: viewer, marginTop: space.xs }} />
@@ -178,7 +186,7 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
             : <Hero spent={spent} empty={!roll.items.length} primed={primed} onClock={setTo} />}
         </View>
         {!!three && <Pips bits={shots.bits} front={front} />}
-        <Press onPress={() => router.navigate('/roll')} accessibilityLabel="Today's camera roll" accessibilityHint="Shows every clip from today and which shot each is" style={s.hit}>
+        <Press onPress={() => mode.show()} accessibilityLabel="Today's camera roll" accessibilityHint="Shows every clip from today and which shot each is" style={s.hit}>
           <SymbolView name="square.grid.2x2.fill" size={24} tintColor={colors.text} />
         </Press>
       </View>
@@ -227,6 +235,8 @@ function Day({ height, insets, active, friendsBelow, making }: Props & { making:
           </Press>
         ) : null}
       </View>
+      <RollPanel mode={mode} shots={shots} top={deckTop + row.h + space.m} height={height} bottom={insets.bottom} />
+      <Ghost held={mode.held} drag={mode.drag} />
       <Grain />
     </View>
   );

@@ -43,6 +43,7 @@ export default function Home() {
   const bottom = Math.max(probed, safe.bottom, TAB_BAR);
   const [index, setIndex] = useState(0);
   const [muted, setMuted] = useState(true);
+  const [rolling, setRolling] = useState(false); // today's camera roll is open on your day: the pager holds still
   // The page the pager mounts on, fixed for that mount. VirtualizedList scrolls to initialScrollIndex once, on the first
   // content size change after it is above 0, so the live index here jumped the pager back to a stale page when the
   // reels below changed.
@@ -105,13 +106,14 @@ export default function Home() {
         renderItem={({ item, index: i }) => {
           const near = Math.abs(i - index) <= 1;
           return item === 'day' ? (
-            <DayPage height={height} insets={insets} near={near} active={index === 0} muted={muted} onToggleMute={toggleMute} friendsBelow={pages.length > 1} />
+            <DayPage height={height} insets={insets} near={near} active={index === 0} muted={muted} onToggleMute={toggleMute} friendsBelow={pages.length > 1} onRoll={setRolling} />
           ) : (
             <ReelPage reel={item} height={height} insets={insets} near={near} active={i === index} muted={muted} onToggleMute={toggleMute} />
           );
         }}
         getItemLayout={(_, i) => ({ length: height, offset: height * i, index: i })}
         pagingEnabled
+        scrollEnabled={!rolling}
         maintainVisibleContentPosition={HOLD}
         onScroll={pulling.onScroll} // pull down on page 1 to refresh
         showsVerticalScrollIndicator={false}

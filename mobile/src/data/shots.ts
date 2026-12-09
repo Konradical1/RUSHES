@@ -116,6 +116,9 @@ export function useShots() {
   // What was filmed for a slot goes in it; then the phone fills what else it can.
   useEffect(() => {
     if (get().mine.day !== day) return;
+    // ponytail: no clips read yet looks the same as a day with none, and the first must not empty the kept shots (it
+    // did at every launch). So a day whose every clip was deleted keeps its shots until one arrives; a loaded flag on the roll if that matters.
+    if (!today.length && get().mine.slots.some(Boolean)) return;
     let next = get().mine;
     if (filming && Date.now() - filming.since > FILMING_MS) filming = null;
     const since = filming?.since ?? 0;

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { RollItem } from '@/data/types';
 import { isoDate } from '@/lib/rules';
 import { assign, countBits, dayIndex, fresh, hasBit, put, take, toBits, type Mine, type Rule, type Seen, type ShotDay } from '@/lib/shots';
+import { SHOTS } from '@/lib/shots-list';
 import { supabase } from '@/lib/supabase';
 import Photos from '../../modules/photos';
 import { useStore } from './store';
@@ -15,8 +16,8 @@ const LIST = 'rushes.shots.list.v1';
 const MINE = 'rushes.shots.mine.v1';
 
 /** `ready`: what the phone kept has been read, so nothing writes over it before then. */
-type State = { ready: boolean; list: ShotDay[] | null; mine: Mine; seen: Record<string, Seen> };
-let state: State = { ready: false, list: null, mine: fresh(''), seen: {} };
+type State = { ready: boolean; list: ShotDay[]; mine: Mine; seen: Record<string, Seen> };
+let state: State = { ready: false, list: SHOTS, mine: fresh(''), seen: {} };
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
 const get = () => state;
@@ -34,7 +35,8 @@ async function start() {
   try {
     const [list, mine] = await AsyncStorage.multiGet([LIST, MINE]);
     const kept = mine[1] ? (JSON.parse(mine[1]) as Pick<State, 'mine' | 'seen'>) : null;
-    set({ ready: true, ...(list[1] ? { list: JSON.parse(list[1]) } : {}), ...(kept?.mine ? kept : {}) });
+    const had = list[1] ? (JSON.parse(list[1]) as ShotDay[]) : null;
+    set({ ready: true, ...(had?.length ? { list: had } : {}), ...(kept?.mine ? kept : {}) });
   } catch {
     set({ ready: true }); // unreadable: start empty
   }
@@ -52,16 +54,17 @@ async function start() {
   AsyncStorage.setItem(LIST, JSON.stringify(rows)).catch(() => {});
 }
 
-/** The three for a date (YYYY-MM-DD), or null until the list is here. Also for the week of morning notifications. */
-export const shotsOn = (day: string, list = state.list): ShotDay | null => (list?.length ? list[dayIndex(day, list.length)] : null);
+/** The three for a date (YYYY-MM-DD). Also for the week of morning notifications. */
+export const shotsOn = (day: string, list = state.list): ShotDay => list[dayIndex(day, list.length)];
 
-/** The list as the phone last had it, for code outside React (notify.ts). */
-export async function keptList(): Promise<ShotDay[] | null> {
-  if (state.list) return state.list;
+/** The list as the phone last had it, for code outside React (notify.ts): the server's when it was ever read, else the app's own. */
+export async function keptList(): Promise<ShotDay[]> {
+  if (state.list !== SHOTS) return state.list;
   try {
-    return JSON.parse((await AsyncStorage.getItem(LIST)) ?? 'null');
+    const kept = JSON.parse((await AsyncStorage.getItem(LIST)) ?? 'null') as ShotDay[] | null;
+    return kept?.length ? kept : SHOTS;
   } catch {
-    return null;
+    return SHOTS;
   }
 }
 
@@ -111,7 +114,7 @@ export function useShots() {
 
   // What was filmed for a slot goes in it; then the phone fills what else it can.
   useEffect(() => {
-    if (!three || get().mine.day !== day) return;
+    if (get().mine.day !== day) return;
     let next = get().mine;
     if (filming && Date.now() - filming.since > FILMING_MS) filming = null;
     const since = filming?.since ?? 0;
@@ -155,6 +158,6 @@ export function useShots() {
 /** Which clip is which shot, for the engine: the three, each with the job item number it is (null: not got). */
 export function jobShots(day: string, n: (id: string) => number | undefined) {
   const three = shotsOn(day);
-  if (!three || state.mine.day !== day) return null;
+  if (state.mine.day !== day) return null;
   return three.shots.map((s, i) => ({ words: s.words, n: (state.mine.slots[i] && n(state.mine.slots[i]!)) ?? null }));
 }

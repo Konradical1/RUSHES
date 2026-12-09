@@ -58,10 +58,10 @@ await rm(root, { recursive: true });
   assert.equal(answersTo([H, B])?.run, 'a'); // B still making: a second remake answers the same note
   assert.equal(answersTo([H, { ...B, status: 'failed' }])?.run, 'a'); // B failed: the next make answers it
   assert.equal(answersTo([A, { ...B, status: 'done' }])?.run, 'a'); // B done, not watched, no words of its own: Claude's next round answers A too
-  assert.equal(answersTo([A, { ...B, status: 'done', watched: '2026-12-09T03:00:00.000Z' }]), null); // he watched B and said nothing
+  assert.deepEqual(answersTo([A, { ...B, status: 'done', watched: '2026-12-09T03:00:00.000Z' }]), { run: 'b', text: '', rating: null, at: null }); // he watched B and said nothing: the remake is marked, with no note
   assert.deepEqual(answersTo([{ ...H, feedback: fb('still corny') }, B]).text, 'still corny'); // new words on A: always answered
-  assert.equal(answersTo([A, { ...B, status: 'done', after: null }]), null); // the newest reel has no feedback
-  assert.equal(answersTo([{ ...A, feedback: fb('', null, null) }]), null);
+  assert.equal(answersTo([A, { ...B, status: 'done', after: null }])?.run, 'b'); // the newest reel has no feedback: marked as a remake of it
+  assert.deepEqual(answersTo([{ ...A, feedback: fb('', null, null) }]), { run: 'a', text: '', rating: null, at: null });
   assert.equal(answersTo([failed]), null);
   assert.equal(answersTo([]), null);
 }

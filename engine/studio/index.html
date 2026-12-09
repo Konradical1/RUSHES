@@ -86,7 +86,7 @@
     <button id="tabTesters" aria-pressed="false">Testers</button>
   </div>
   <a href="/speed">Speed</a>
-  <button id="toWatch" hidden title="Reels made after your feedback that you have not watched: go to the next one"></button>
+  <button id="toWatch" hidden title="Regenerated reels you have not watched: go to the next one"></button>
   <span id="busy" aria-live="polite"></span>
   <button id="addRoll">Add roll</button>
   <button id="toClaude" class="go">Hand to Claude</button>
@@ -243,14 +243,14 @@ function view(c, run, i, shown, g, r) {
   // Made after his feedback: what it answers, a flip to the old reel to compare, and watched (by playing to the end, or by hand).
   const a = run.after, fresh = isFresh(run), old = a ? shown.findIndex(x => x.id === a.run) : -1, said = (f, pre) => `${pre}${f.rating ? ` (${f.rating}/5)` : ''}: ${f.text?.trim() ? `“${f.text.trim()}”` : 'no words'}`;
   const answer = a && [
-    h('blockquote', { class: 'said' }, said(a, 'You said')),
+    a.text || a.rating ? h('blockquote', { class: 'said' }, said(a, 'You said')) : null,
     h('div', { class: 'nav' },
       h('button', { disabled: old < 0, title: old < 0 ? 'That reel is not on this cell any more' : '', onclick: () => go(old) }, 'See the old one'),
       run.watched ? h('span', {}, `watched ${when(run.watched)}`) : null,
       h('button', { 'data-k': 'watched', onclick: () => setWatched(run, !run.watched) }, run.watched ? 'Mark not watched' : 'Mark watched')),
   ];
   return [
-    fresh ? h('span', { class: 'pill' }, 'new after your feedback') : null,
+    fresh ? h('span', { class: 'pill' }, a.text || a.rating ? 'new after your feedback' : 'regenerated') : null,
     h('video', { 'data-k': 'video', src: `/media/${run.id}.mp4`, controls: true, preload: 'metadata', playsinline: true, 'aria-label': `${g.name} reel on ${r.label}`, onended: fresh ? () => setWatched(run, true) : null }),
     nav, answer,
     h('div', { class: 'title' }, run.title ? `“${run.title}”` : ''),

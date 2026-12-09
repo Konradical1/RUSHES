@@ -72,7 +72,8 @@ export async function findRuns(root) {
 export function answersTo(cell) {
   const last = [...cell].sort((a, b) => b.created.localeCompare(a.created)).find(r => r.status === 'done');
   const f = last?.feedback?.text?.trim() || last?.feedback?.rating ? last.feedback : last?.handled;
-  if (!f) return last?.after && !last.watched ? last.after : null;
+  // No note at all: a remake is still marked, with nothing to quote (Konrad 2026-12-08: "they should be highlighted regardless").
+  if (!f) return last?.after?.text || last?.after?.rating ? (last.watched ? { run: last.id, text: '', rating: null, at: null } : last.after) : last ? { run: last.id, text: '', rating: null, at: null } : null;
   return { run: last.id, text: f.text?.trim() ?? '', rating: f.rating ?? null, at: f.updated ?? null };
 }
 

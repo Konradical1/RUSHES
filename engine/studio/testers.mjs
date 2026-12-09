@@ -23,10 +23,12 @@ export async function loadEnv(engine) {
 // (engine/worker/node_modules; `npm ci` there). An error says which table or call and the status, never a key.
 export function clients(env, { fetch: f = fetch, s3fetch } = {}) {
   const need = names => { const miss = names.filter(k => !env[k]); if (miss.length) throw new Error(`${miss.join(', ')} not set in engine/.env`); };
-  const db = async (table, query) => {
+  // `patch`: the rows the query names are changed to it (the shots page); without it, a read.
+  const db = async (table, query, patch) => {
     need(['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']);
     const key = env.SUPABASE_SERVICE_ROLE_KEY;
-    const res = await f(`${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/${table}?${query}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+    const res = await f(`${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/${table}?${query}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, ...(patch && { 'content-type': 'application/json', Prefer: 'return=representation' }) },
+      ...(patch && { method: 'PATCH', body: JSON.stringify(patch) }) });
     if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(`${table}: ${res.status}${b?.message ? ` ${String(b.message).slice(0, 200)}` : ''}`); }
     return res.json();
   };

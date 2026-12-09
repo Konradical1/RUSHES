@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RUSHES Studio · Shots</title>
+<style>
+  :root { --bg: #0c0c0e; --panel: #16161a; --line: #2a2a30; --text: #ececef; --mute: #9b9ba4; --accent: #FF6A13; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, sans-serif; }
+  a { color: var(--accent); }
+  button { font: inherit; color: inherit; background: #222228; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+  button:disabled { opacity: .35; }
+  input { font: inherit; color: inherit; background: #101013; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: rgba(12,12,14,.95); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0; letter-spacing: .04em; }
+  main { padding: 16px; max-width: 1100px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--mute); font-weight: 500; font-size: 12px; }
+  td.when { white-space: nowrap; color: var(--mute); }
+  tr.today td.when { color: var(--accent); font-weight: 600; }
+  .how { color: var(--mute); font-size: 11px; margin-top: 2px; }
+  .note { color: var(--mute); font-size: 12px; max-width: 90ch; }
+  .err { color: #ff5d5d; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RUSHES Studio · Shots</h1>
+  <a href="/">← Genres &amp; testers</a>
+  <a href="/growth">Growth</a>
+  <a href="/speed">Speed</a>
+  <span id="when" class="note" aria-live="polite"></span>
+</header>
+<main>
+  <p class="note">The day's three shots, the same for everyone. The list goes round: after the last day comes the first again. "Phone finds it" means the app ticks the shot off from the camera roll by itself; "picked by hand" means the person chooses the clip. Change a shot's words and it becomes picked by hand until a new rule is written for it (ask Claude). Phones read the list when the app opens; the 9 am notification shows the old words until then.</p>
+  <table id="rows"></table>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) k.startsWith('on') ? e[k] = v : e.setAttribute(k, v); e.append(...kids); return e; };
+const KINDS = ['thing', 'person', 'moment'];
+// The same sum as the app (mobile/src/lib/shots.ts dayIndex): days since 2026-01-01, modulo the list's length.
+const dayOf = d => Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(2026, 0, 1)) / 864e5);
+function draw(rows) {
+  const now = new Date(), today = ((dayOf(now) % rows.length) + rows.length) % rows.length;
+  // In the order they come up, today first.
+  const order = rows.map((_, i) => rows[(today + i) % rows.length]);
+  $('rows').replaceChildren(h('tr', {}, h('th', {}, 'Runs next'), h('th', {}, 'A thing'), h('th', {}, 'A person'), h('th', {}, 'A moment'), h('th', {}, '')),
+    ...order.map((r, i) => {
+      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+      const inputs = KINDS.map(k => h('input', { value: r[k], maxlength: 40, 'aria-label': `${k}, ${date.toDateString()}` }));
+      const msg = h('span', { class: 'note' });
+      const save = h('button', { disabled: '' }, 'Save');
+      const changed = () => inputs.some((e, j) => e.value.trim() !== r[KINDS[j]]);
+      inputs.forEach(e => e.oninput = () => { save.disabled = !changed(); msg.textContent = ''; });
+      save.onclick = async () => {
+        save.disabled = true;
+        const res = await fetch('/api/shots', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ n: r.n, ...Object.fromEntries(KINDS.map((k, j) => [k, inputs[j].value])) }) });
+        const b = await res.json().catch(() => ({}));
+        if (!res.ok) { msg.textContent = b.error ?? 'not saved'; msg.className = 'note err'; save.disabled = false; return; }
+        load();
+      };
+      return h('tr', i ? {} : { class: 'today' }, h('td', { class: 'when' }, i ? date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : 'today'),
+        ...KINDS.map((k, j) => h('td', {}, inputs[j], h('div', { class: 'how' }, r[`${k}_rule`] ? 'phone finds it' : 'picked by hand'))),
+        h('td', {}, save, ' ', msg));
+    }));
+}
+async function load() {
+  const res = await fetch('/api/shots'), b = await res.json().catch(() => ({}));
+  if (!res.ok || !b.rows?.length) { $('when').textContent = b.error ? `Could not read the list: ${b.error}` : 'The list is empty.'; $('when').className = 'note err'; return; }
+  $('when').textContent = `${b.rows.length} days`;
+  draw(b.rows);
+}
+load();
+</script>
+</body>
+</html>

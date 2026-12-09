@@ -342,6 +342,19 @@ async function route(req, res) {
     const jobs = await tc.db('jobs', 'select=id,status,genre,user_id,created_at,finished_at,phone,stages:report->stages,wclaimed:report->>claimed_at&order=created_at.desc&limit=2000');
     return send(res, 200, { rows: jobs.map(rowOf) });
   }
+  // The day's three shots (public.shots): read them all, change one day's words. A shot whose words change loses its rule, so the
+  // phone no longer ticks it off by itself (the person picks the clip) until a new rule is written for it.
+  if (req.method === 'GET' && p === '/shots') return send(res, 200, await readFile(path.join(ENGINE, 'studio', 'shots.html')), 'text/html; charset=utf-8');
+  if (req.method === 'GET' && p === '/api/shots') return send(res, 200, { rows: await tc.db('shots', 'select=*&order=n') });
+  if (req.method === 'POST' && p === '/api/shots') {
+    const b = await bodyOf(req) ?? {}, KINDS = ['thing', 'person', 'moment'];
+    const words = Object.fromEntries(KINDS.map(k => [k, String(b[k] ?? '').replace(/\s+/g, ' ').trim()]));
+    if (!Number.isInteger(b.n) || KINDS.some(k => !words[k] || words[k].length > 40)) return send(res, 400, { error: 'each shot needs 1 to 40 characters' });
+    const [was] = await tc.db('shots', `select=*&n=eq.${b.n}`);
+    if (!was) return send(res, 404, { error: 'no such day' });
+    const [row] = await tc.db('shots', `n=eq.${b.n}`, Object.fromEntries(KINDS.flatMap(k => words[k] === was[k] ? [] : [[k, words[k]], [`${k}_rule`, null]])));
+    return send(res, 200, { row: row ?? was });
+  }
   if (req.method === 'GET' && p === '/growth') return send(res, 200, await readFile(path.join(ENGINE, 'studio', 'growth.html')), 'text/html; charset=utf-8');
   if (req.method === 'GET' && p === '/api/growth') return send(res, 200, await growth.load(tc)); // sign-ups, active people, makes (studio/growth.mjs)
   if (req.method === 'PUT' && p === '/api/rolls') {

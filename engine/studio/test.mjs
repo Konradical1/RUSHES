@@ -215,3 +215,11 @@ console.log('studio ok');
   assert.equal(g.series.at(-1).total, 2); assert.equal(g.series.at(-1).active, 2); assert.equal(g.series.find(s => s.day === '2026-12-03').makes, 1);
   assert.deepEqual(g.people.map(p => p.name), ['anna', null]); // b seen 10:00 today, anna's last act at 12:00 today too → anna first
 }
+
+// The shots page locks the day that is live: the same row the phone shows (mobile/src/lib/shots.ts dayIndex). The first day out is row 13.
+{
+  const { shotToday } = await import('./server.mjs');
+  assert.equal(shotToday(30, new Date(2026, 11, 10)), 13);
+  assert.equal(shotToday(30, new Date(2026, 0, 1)), 0);
+  assert.equal(shotToday(30, new Date(2025, 11, 31)), 29);
+}

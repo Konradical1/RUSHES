@@ -14,13 +14,23 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: rgba(12,12,14,.95); border-bottom: 1px solid var(--line); }
   header h1 { font-size: 15px; margin: 0; letter-spacing: .04em; }
-  main { padding: 16px; max-width: 1100px; }
-  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--mute); font-weight: 500; font-size: 12px; }
-  td.when { white-space: nowrap; color: var(--mute); }
-  tr.today td.when { color: var(--accent); font-weight: 600; }
-  .how { color: var(--mute); font-size: 11px; margin-top: 2px; }
+  main { padding: 16px; max-width: 1500px; }
+  h2 { font-size: 12px; font-weight: 500; color: var(--mute); text-transform: uppercase; letter-spacing: .08em; margin: 22px 0 8px; }
+  .week { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .day { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .day.today { border-color: var(--accent); }
+  .day.changed { border-color: #6a6a78; }
+  .when { display: flex; justify-content: space-between; align-items: baseline; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .when small { color: var(--mute); font-weight: 400; }
+  .today .when small { color: var(--accent); }
+  .kind { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--mute); display: flex; justify-content: space-between; }
+  .kind b { font-weight: 600; }
+  .thing b { color: #ffb347; } .person b { color: #7cc4ff; } .moment b { color: #b9f18c; }
+  .day textarea { font: 600 15px/1.25 system-ui, -apple-system, sans-serif; color: var(--text); background: none; border: 1px solid transparent; border-radius: 6px; padding: 3px 5px; margin: 1px -5px 0; width: calc(100% + 10px); resize: none; field-sizing: content; min-height: 2.5em; }
+  .day textarea:hover:enabled, .day textarea:focus { border-color: var(--line); background: #101013; }
+  .day textarea:disabled { opacity: 1; color: var(--text); }
+  .push { margin-top: auto; border-top: 1px solid var(--line); padding-top: 7px; color: var(--mute); font-size: 11px; }
+  .foot { display: flex; gap: 8px; align-items: center; min-height: 26px; }
   .note { color: var(--mute); font-size: 12px; max-width: 90ch; }
   .err { color: #ff5d5d; }
 </style>
@@ -34,44 +44,47 @@
   <span id="when" class="note" aria-live="polite"></span>
 </header>
 <main>
-  <p class="note">The day's three shots, the same for everyone. The list goes round: after the last day comes the first again. "Phone finds it" means the app ticks the shot off from the camera roll by itself; "picked by hand" means the person chooses the clip. Change a shot's words and it becomes picked by hand until a new rule is written for it (ask Claude). Phones read the list when the app opens; the 9 am notification shows the old words until then.</p>
-  <table id="rows"></table>
+  <p id="off" class="note err" hidden>Not on the server yet: this is the list the app ships with, to read only. Days can be changed here once the shots table is deployed.</p>
+  <p class="note">The day's three shots, the same for everyone. The day that is live is locked. The list goes round: after the last day comes the first again. "Phone finds it" means the app ticks the shot off from the camera roll by itself; "picked by hand" means the person chooses the clip. Change a shot's words and it becomes picked by hand until a new rule is written for it (ask Claude). Phones read the list when the app opens; the 9 am notification shows the old words until then.</p>
+  <div id="rows"></div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) k.startsWith('on') ? e[k] = v : e.setAttribute(k, v); e.append(...kids); return e; };
 const KINDS = ['thing', 'person', 'moment'];
-// The same sum as the app (mobile/src/lib/shots.ts dayIndex): days since 2026-01-01, modulo the list's length.
-const dayOf = d => Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(2026, 0, 1)) / 864e5);
-function draw(rows) {
-  const now = new Date(), today = ((dayOf(now) % rows.length) + rows.length) % rows.length;
-  // In the order they come up, today first.
-  const order = rows.map((_, i) => rows[(today + i) % rows.length]);
-  $('rows').replaceChildren(h('tr', {}, h('th', {}, 'Runs next'), h('th', {}, 'A thing'), h('th', {}, 'A person'), h('th', {}, 'A moment'), h('th', {}, '')),
-    ...order.map((r, i) => {
-      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-      const inputs = KINDS.map(k => h('input', { value: r[k], maxlength: 40, 'aria-label': `${k}, ${date.toDateString()}` }));
-      const msg = h('span', { class: 'note' });
-      const save = h('button', { disabled: '' }, 'Save');
-      const changed = () => inputs.some((e, j) => e.value.trim() !== r[KINDS[j]]);
-      inputs.forEach(e => e.oninput = () => { save.disabled = !changed(); msg.textContent = ''; });
-      save.onclick = async () => {
-        save.disabled = true;
-        const res = await fetch('/api/shots', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ n: r.n, ...Object.fromEntries(KINDS.map((k, j) => [k, inputs[j].value])) }) });
-        const b = await res.json().catch(() => ({}));
-        if (!res.ok) { msg.textContent = b.error ?? 'not saved'; msg.className = 'note err'; save.disabled = false; return; }
-        load();
-      };
-      return h('tr', i ? {} : { class: 'today' }, h('td', { class: 'when' }, i ? date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : 'today'),
-        ...KINDS.map((k, j) => h('td', {}, inputs[j], h('div', { class: 'how' }, r[`${k}_rule`] ? 'phone finds it' : 'picked by hand'))),
-        h('td', {}, save, ' ', msg));
-    }));
+function card(r, date, i, live) {
+  const locked = !i || !live;
+  const inputs = KINDS.map(k => h('textarea', { rows: 2, maxlength: 40, 'aria-label': `${k}, ${date.toDateString()}`, ...(locked && { disabled: '' }) }, r[k]));
+  const push = h('span', {}), msg = h('span', { class: 'note' }), save = h('button', { hidden: '' }, 'Save');
+  const el = h('section', { class: `day${i ? '' : ' today'}` },
+    h('div', { class: 'when' }, date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), h('small', {}, i ? i === 1 ? 'tomorrow' : '' : 'live today · locked')),
+    ...KINDS.map((k, j) => h('label', { class: k }, h('div', { class: 'kind' }, h('b', {}, `a ${k}`), h('span', {}, r[`${k}_rule`] ? 'phone finds it' : 'picked by hand')), inputs[j])),
+    h('div', { class: 'push' }, '9 am · today\'s three. ', push), h('div', { class: 'foot' }, save, msg));
+  const said = () => inputs.map(e => e.value.replace(/\s+/g, ' ').trim());
+  const show = () => { const now = said(), changed = now.some((w, j) => w !== r[KINDS[j]]); push.textContent = `${now.join(', ')}.`; save.hidden = !changed; el.classList.toggle('changed', changed); msg.textContent = ''; };
+  inputs.forEach(e => { e.oninput = show; e.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); if (!save.hidden) save.click(); } }; });
+  save.onclick = async () => {
+    save.disabled = true;
+    const res = await fetch('/api/shots', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ n: r.n, ...Object.fromEntries(KINDS.map((k, j) => [k, said()[j]])) }) });
+    const b = await res.json().catch(() => ({}));
+    if (!res.ok) { msg.textContent = b.error ?? 'not saved'; msg.className = 'note err'; save.disabled = false; return; }
+    load();
+  };
+  show();
+  return el;
+}
+function draw({ rows, today, live }) {
+  const now = new Date(), start = rows.findIndex(r => r.n === today);
+  // In the order they come up, today first: this week, next week, then the rest.
+  const cards = rows.map((_, i) => card(rows[(start + i) % rows.length], new Date(now.getFullYear(), now.getMonth(), now.getDate() + i), i, live));
+  $('off').hidden = live;
+  $('rows').replaceChildren(...[['The next seven days', 0, 8], ['The week after', 8, 15], ['Later', 15, rows.length]].flatMap(([t, a, b]) => [h('h2', {}, t), h('div', { class: 'week' }, ...cards.slice(a, b))]));
 }
 async function load() {
   const res = await fetch('/api/shots'), b = await res.json().catch(() => ({}));
   if (!res.ok || !b.rows?.length) { $('when').textContent = b.error ? `Could not read the list: ${b.error}` : 'The list is empty.'; $('when').className = 'note err'; return; }
   $('when').textContent = `${b.rows.length} days`;
-  draw(b.rows);
+  draw(b);
 }
 load();
 </script>

@@ -55,7 +55,19 @@ export function clients(env, { fetch: f = fetch, s3fetch } = {}) {
       await rename(`${file}.part`, file);
     },
   };
-  return { db, s3 };
+  // Every sign-up (auth.users), for the growth tab. ponytail: pages of 1000 until a short page.
+  const users = async () => {
+    need(['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']);
+    const key = env.SUPABASE_SERVICE_ROLE_KEY, out = [];
+    for (let page = 1; ; page++) {
+      const res = await f(`${env.SUPABASE_URL.replace(/\/+$/, '')}/auth/v1/admin/users?page=${page}&per_page=1000`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+      if (!res.ok) throw new Error(`auth users: ${res.status}`);
+      const list = (await res.json()).users ?? [];
+      out.push(...list);
+      if (list.length < 1000) return out;
+    }
+  };
+  return { db, s3, users };
 }
 
 // jobs.report (worker/lib.mjs reportOf): items is the skip log, one row per upload with used and why.

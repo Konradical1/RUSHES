@@ -16,6 +16,7 @@ import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as testers from './testers.mjs';
 import { rowOf } from './speed.mjs';
+import * as growth from './growth.mjs';
 
 const ENGINE = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // STUDIO_LOCAL: another data folder, to try the page's writes on a copy of the runs while the real Studio keeps running on 4747.
@@ -341,6 +342,8 @@ async function route(req, res) {
     const jobs = await tc.db('jobs', 'select=id,status,genre,user_id,created_at,finished_at,phone,stages:report->stages,wclaimed:report->>claimed_at&order=created_at.desc&limit=2000');
     return send(res, 200, { rows: jobs.map(rowOf) });
   }
+  if (req.method === 'GET' && p === '/growth') return send(res, 200, await readFile(path.join(ENGINE, 'studio', 'growth.html')), 'text/html; charset=utf-8');
+  if (req.method === 'GET' && p === '/api/growth') return send(res, 200, await growth.load(tc)); // sign-ups, active people, makes (studio/growth.mjs)
   if (req.method === 'PUT' && p === '/api/rolls') {
     return send(res, ...await setRolls(await bodyOf(req)));
   }

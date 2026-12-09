@@ -196,3 +196,22 @@ console.log('studio ok');
   assert.equal(pct([5, 1, 3, 2, 4], 0.9), 5);
   assert.equal(pct([], 0.5), null);
 }
+
+// Growth: test accounts left out, active = anything that day, the 30-day total ends at the user count.
+{
+  const { growthOf } = await import('./growth.mjs');
+  const now = new Date(2026, 11, 9, 15).getTime(), t = (d, h = 12) => new Date(2026, 11, d, h).toISOString();
+  const g = growthOf({ now,
+    auth: [{ id: 'a', email: 'a@x.com', created_at: t(1), last_sign_in_at: t(1), app_metadata: { provider: 'apple' } },
+      { id: 'b', email: 'b@x.com', created_at: t(9, 9) }, { id: 'z', email: 'rushes-test-a@example.com', created_at: t(9), last_sign_in_at: t(9) }],
+    profiles: [{ id: 'a', username: 'anna' }],
+    jobs: [{ user_id: 'a', genre: 'roast', status: 'done', usd: 0.2, created_at: t(9) }, { user_id: 'z', genre: 'roast', status: 'done', usd: 1, created_at: t(9) },
+      { user_id: 'a', genre: 'auto', status: 'failed', usd: 0.1, created_at: t(3) }],
+    tokens: [{ user_id: 'b', updated_at: t(9, 10) }],
+  });
+  assert.deepEqual(g.users, { total: 2, onboarded: 1, today: 1, week: 1, tests: 1 });
+  assert.deepEqual(g.active, { today: 2, week: 2, month: 2 });
+  assert.equal(g.makes.today, 1); assert.equal(g.makes.usdTotal, 0.3); assert.equal(g.makes.successRate, 50);
+  assert.equal(g.series.at(-1).total, 2); assert.equal(g.series.at(-1).active, 2); assert.equal(g.series.find(s => s.day === '2026-12-03').makes, 1);
+  assert.deepEqual(g.people.map(p => p.name), ['anna', null]); // b seen 10:00 today, anna's last act at 12:00 today too → anna first
+}

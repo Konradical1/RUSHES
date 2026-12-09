@@ -17,6 +17,7 @@ Audit of 2026-12-07. Status: **ok** (cleared), **paid** (cleared once the plan i
 | message sent / received | `engine/assets/sfx-local/message-*.wav` | Splice (replaced Apple's iMessage sounds, 2026-12-07) | ok |
 | fight, truecrime, timecards sounds | `engine/assets/sfx/<genre>/` | CC0 / CC BY / PD, rows in each `CREDITS.md` | ok |
 | riser-1, riser-2 | `engine/assets/sfx-local/` (gitignored) | YouTube uploads "SFX - Riser Metallic (Transition)" (Sound FX Center, youtube.com/watch?v=IZGT_cQLVLY) and "Riser - Sound Effect (Free)" (Sound Central, youtube.com/watch?v=Am4wYTiHHx8); no licence stated | **unknown**: Konrad's call 2026-12-08 ("those riser sfx are everywhere, you're good"). Splice risers are the cleared swap if the App Store review or a takedown asks |
+| ring-1, ring-2 (one phone ring each, mission) | `engine/assets/sfx-local/` (gitignored), cut 2026-12-08 from `FF_HF_foley_housephone_black.wav` and `TelephoneRingDigital_SFXB.4.wav` in Konrad's Downloads | file names read like Splice packs; not confirmed | **unknown** until Konrad confirms they came from his Splice plan; the synth ring in `lib/genres/mission.mjs` is the fallback and is ours |
 | bleep, synth stings | made by ffmpeg in `lib/` | ours | ok |
 | undertaker-bell, low-honor, hells-kitchen, flashbang, among-us, taco-bell, travis-scott, don-pollo | `engine/assets/sfx-local/` | lifted from WWE, Red Dead Redemption 2, a TV show, Counter-Strike, Among Us, Taco Bell's trademark, an artist's ad-lib and a real person's meme | **blocked**: replace with Splice sounds of the same feel |
 | god-damn, mentality, fah, get-out, 999-credit-score, brain-fart, metal-pipe, vine-boom | `engine/assets/sfx-local/` | meme sounds, origin unknown | **unknown**: treat as blocked until a source and licence are found; Splice has stand-ins for most |
@@ -25,7 +26,7 @@ Audit of 2026-12-07. Status: **ok** (cleared), **paid** (cleared once the plan i
 
 | genre | voice | source | status |
 |---|---|---|---|
-| mission | ec998956 Frank, 732ea755 Beau | Fish Official | paid (Fish paid plan) |
+| mission | a086315d "Lamar Gta 5" (Konrad's pick 2026-12-08, uploader "Sparkle Bubu") | Fish community clone of a game character's actor | **blocked** for the App Store (rule 4): Studio and tests only; store builds use 732ea755 Beau (Fish Official, paid) through `safeFish`. The lines are written fresh: no game, character or catchphrase |
 | any (local) | Kokoro am_michael, bm_george | Apache-2.0 | ok |
 | ElevenLabs voices | premade and Voice Library | ElevenLabs terms | paid: needs RUSHES's own paid plan, not the Jarvis key |
 | fight | 88872b3d "Mortal Kombat Announcer" | Fish community clone | **blocked**: use 4c6a6762 ATOMIC (community, check below) |

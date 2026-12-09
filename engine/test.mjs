@@ -32,6 +32,8 @@ import path from 'node:path';
   const L = says => lint({ title: '', end_card: '', beats: says.map((say, i) => ({ say, text: '', hold: 2, shots: [{ item: three[i % 3].id, start: 0 }] })) }, three).join('\n');
   const cam = L(['Boy—', 'Bench-hogging at the gym again.', 'Smiling at the camera all day.', 'Posing for the lens again.']);
   assert.ok(/"Bench-hogging" is a stock line/.test(cam) && /"lens" is a line about the camera/.test(cam) && !/"camera" is/.test(cam), cam);
+  for (const pose of ['Still pulling faces. Fine.', 'You are posing in a bathroom now.', 'Someone makes a silly face again.']) assert.match(L(['Hook here.', pose, 'Done.']), /describes a pose/, pose);
+  assert.doesNotMatch(L(['Hook here.', 'They face the hoop and miss.', 'Done.']), /describes a pose/);
   assert.ok(!/sandals/.test(L(['Boy—', 'Wearing sandals in a basketball gym.', 'Done.'])) && /names "shirt"/.test(L(['Boy—', 'Nice red shirt.', 'Done.'])));
 }
 
@@ -1004,8 +1006,11 @@ const dressOf = async (id, tl, { owner = '', look = styles[id].look, faces = [] 
 };
 const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
 {
-  // a mission: "mission passed!" is up its reading time, no money on screen, and the subtitle line holds one text at a time
-  const mi = styles.mission, tl = timeline({ title: '', end_card: '', beats: [gBeat('Got a job. Seven tonight.', 'g1', 'Book run'), gBeat('Eight that morning.', 'g2', 'Play the song.'), gBeat('Top shelf. Reach the shelf.', 'g3', 'Reach the shelf.'), gBeat('Fine.', 'g4', 'PASSED')] }, gRoll, [gLine(2), gLine(1.2), gLine(1.6), gLine(0.6)], mi.look, null);
+  // a mission: "mission passed!" is up its reading time, no money on screen, and the subtitle line holds one text at a time. Its payoff is
+  // a clip whose notes show the job done (a photo cannot: it is "to be continued...", below); g4 is put back at the end of the block.
+  const g4 = gRoll[3], g4was = { ...g4 };
+  Object.assign(g4, { kind: 'video', dur: 6, file: 'g4.mov', desc: desc({ kind: 'video', summary: 'someone reaches up and pulls a book off a high shelf' }) });
+  const mi = styles.mission, tl = timeline({ title: '', end_card: '', beats: [gBeat('Got a job. Pull that book down.', 'g1', 'Book run'), gBeat('Eight that morning.', 'g2', 'Play the song.'), gBeat('Top shelf. Reach the shelf.', 'g3', 'Reach the shelf.'), gBeat('Fine.', 'g4', 'PASSED')] }, gRoll, [gLine(2), gLine(1.2), gLine(1.6), gLine(0.6)], mi.look, null);
   const pass = await dressOf('mission', tl), head = pass.find(l => saidBy(l) === 'mission passed!');
   assert.ok(head && tl.total - head.t0 >= readTime('mission passed!') - 1e-9, 'the end screen is read');
   assert.ok(!pass.some(l => /\$/.test(saidBy(l) ?? '')), 'no cash');
@@ -1029,13 +1034,56 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
   // (labelRead 'said') or a result fight prints after the line (no labelRead)
   const lead = id => { const x = timeline({ title: '', end_card: '', beats: [gBeat('Got a job.', 'g1'), gBeat('She climbs.', 'g2', 'Reach the top shelf now'), gBeat('Fine.', 'g3')] }, gRoll, [gLine(1), gLine(1), gLine(1)], styles[id].look, null); return x.vos[1].t0 - x.shots.find(s => s.b === 1).t0; };
   assert.deepEqual(['mission', 'quandale', 'fight'].map(id => lead(id) > 2), [true, false, false]);
-  // fits: a job needs someone asking, daring or doubting; without that it is free roam, which lint keeps free of names and orders
-  const at = (id, kind, over = {}) => ({ id, kind, dur: kind === 'video' ? 5 : 0, desc: desc({ kind, ...over }) });
-  assert.deepEqual([mi.fits([at('a', 'video'), at('b', 'photo'), at('c', 'video')]).sub, mi.fits([at('a', 'video'), at('b', 'photo', { said_in_chat: ['you won\'t finish it'] }), at('c', 'video')]).ok], ['roam', true]);
-  const lintOf = (sub, labels, says) => mi.lint({ sub, beats: labels.map((label, i) => ({ label, say: says[i] })) }).join('\n');
-  assert.match(lintOf('roam', ['Book run', '', ''], ['a', 'b', 'c']), /free roam has no mission name/);
-  assert.match(lintOf('job', ['Book run', 'Reach the shelf.', 'PASSED'], ['a', 'Top shelf.', 'Fine.']), /does not give the order/);
-  assert.equal(lintOf('job', ['Book run', 'Reach the shelf.', 'PASSED'], ['a', 'Top shelf. Reach the shelf.', 'Fine.']), '');
+  // the call goes in at once: the phone comes up ringing 0.1 s in, he talks by 1.25 s, and the mission's name shares that second above the
+  // phone, never on it; one variant for every roll (no free roam). The ring is a recorded one where assets/sfx-local has them (the Mac),
+  // else the synth ring (the server, where that folder is not)
+  const call = await dressOf('mission', tl), ph = call.find(l => l.name === 'phone'), open = call.find(l => l.name === 'opening');
+  const recorded = ['ring-1', 'ring-2'].some(f => existsSync(path.join(engine, 'assets', 'sfx-local', `${f}.wav`)));
+  assert.ok(ph.t0 <= 0.1 && soundTime(ph) <= 0.1 && (recorded ? /^ring[12]$/ : /^ring$/).test(ph.sound) && tl.vos[0].t0 <= 1.25 && open.t0 === 0 && open.y + open.image.height <= ph.y, JSON.stringify([ph.t0, ph.sound, tl.vos[0].t0, open.y]));
+  // a face that fills the top leaves the name no place off it above the phone: it is left out, never dropped under the subtitle line
+  const big = [{ x: 160, y: 290, w: 760, h: 960 }], named = (await dressOf('mission', tl, { faces: big })).find(l => l.name === 'opening');
+  assert.ok(!named || !onFace({ x: named.x, y: named.y, w: named.image.width, h: named.image.height }, big), JSON.stringify(named && [named.y]));
+  assert.deepEqual([mi.fits, mi.subs.map(s => s.id)], [undefined, ['job']]);
+  // the end screen is honest: a miss is "mission failed", an open one "to be continued...", a label it cannot read never a pass
+  const ending = async label => (await dressOf('mission', timeline({ title: '', end_card: '', beats: tl.beats.map((b, i) => (i === tl.beats.length - 1 ? { ...b, label } : b)) }, gRoll, [gLine(2), gLine(1.2), gLine(1.6), gLine(0.6)], mi.look, null))).filter(l => l.group === 'end' && l.image && l.name !== 'end band').map(saidBy);
+  assert.deepEqual(await Promise.all(['FAILED', 'TO BE CONTINUED', 'MISSION?', 'NOT PASSED', 'PASSED'].map(ending)), [['mission failed'], ['to be continued...'], ['to be continued...'], ['to be continued...'], ['mission passed!']]);
+  // ...and a pass a draft kept that its payoff cannot show is "to be continued...": on a still, or an order they are never seen doing
+  Object.assign(g4, { kind: 'photo' });
+  const still = await ending('PASSED');
+  Object.assign(g4, { kind: 'video', desc: desc({ kind: 'video', summary: 'people stand on a football field; the camera swings up to a goal post' }) });
+  const posts = (await dressOf('mission', timeline({ title: '', end_card: '', beats: [gBeat("Yo, it's me. Put one through the posts.", 'g1', 'Field Goal'), ...tl.beats.slice(1)] }, gRoll, [gLine(2), gLine(1.2), gLine(1.6), gLine(0.6)], mi.look, null))).filter(l => l.group === 'end' && l.image && l.name !== 'end band').map(saidBy);
+  assert.deepEqual([still, posts], [['to be continued...'], ['to be continued...']]);
+  // lint: an order said in the line, a pose for an order, a line that reads the picture back, a pass the payoff's notes cannot vouch for, a
+  // mission the payoff never shows tried; every one worded as a patch of the lines, not a new plan
+  const lintOf = (labels, says, usable) => mi.lint({ beats: labels.map((label, i) => ({ label, say: says[i], shots: [{ item: `m${Math.min(i, 2)}` }] })) }, { usable }).join('\n');
+  assert.match(lintOf(['Top Shelf', 'Reach the shelf.', 'PASSED'], ['a', 'Top shelf.', 'Fine.']), /the label "Reach the shelf\." is not in his line/);
+  assert.equal(lintOf(['Top Shelf', 'Reach the shelf.', 'PASSED'], ['a', 'Ayo, step up. Reach the shelf.', 'Fine.']), '');
+  const it = (id, over) => ({ id, kind: 'video', dur: 5, desc: desc({ kind: 'video', ...over }) });
+  const roll = [it('m0', { summary: 'someone reaches for a book on a high shelf' }), it('m1', { summary: 'someone poses in a bathroom mirror' }), it('m2', { summary: 'someone stretches up to a book on a high shelf', cannot_tell: ['whether the book comes down'] })];
+  const found = lintOf(['Top Shelf', 'Strike a pose', 'PASSED'], ["Yo, it's me. Get that book off the top shelf.", "You're in a bathroom mirror now. Strike a pose", "Ain't no way. I'm out."], roll);
+  for (const want of [/beat 2: the label "Strike a pose" is a pose/, /beat 2: "You're in a bathroom mirror now\." only says what is on screen/, /the payoff: the label "PASSED" claims more than its notes show: they cannot tell "whether the book comes down"/]) assert.match(found, want);
+  assert.match(lintOf(['Long Note', 'Grab the ball', 'FAILED'], ["Yo, it's me. Hit the long note.", 'C\'mon now, grab the ball', 'Nah. I\'m out.'], roll), /the hook: the label "Long Note" names nothing the payoff's notes show them trying/);
+  assert.doesNotMatch(lintOf(['Top Shelf', 'Grab the ball', 'TO BE CONTINUED'], ["Yo, it's me. Get that book off the top shelf.", 'C\'mon now, grab the ball', 'We gon\' see. I\'m out.'], roll), /claims more|names nothing|only says/);
+  assert.match(lintOf(['Top Shelf', 'Take a breath', 'TO BE CONTINUED'], ["Yo, it's me. Get that book off the top shelf.", "Deadpan in a big hall? Take a breath", 'Still up there. I\'m out.'], roll), /beat 2: the line "Deadpan in a big hall\? Take a breath" describes a pose \("Deadpan"\)/);
+  // the field goal nobody kicks: the order's doing word is not in the payoff's notes
+  const goal = [it('m0', {}), it('m1', {}), it('m2', { summary: 'people stand on a football field; the camera swings up to a goal post' })];
+  assert.match(lintOf(['Field Goal', 'Grab the ball', 'PASSED'], ["Yo, it's me. Kick that field goal.", 'C\'mon now, grab the ball', 'Ain\'t no way. I\'m out.'], goal), /the hook: says "kick", which the payoff's notes never show them doing/);
+  // ...but notes that only doubt what kind of thing it was ("what the book is about", "serious or a joke") let a pass stand
+  roll[2].desc.cannot_tell = ['what the book is about', 'whether the stretch is serious or a joke'];
+  assert.doesNotMatch(lintOf(['Top Shelf', 'Grab the ball', 'PASSED'], ["Yo, it's me. Get that book off the top shelf.", 'C\'mon now, grab the ball', 'Book in hand. I\'m out.'], roll), /claims more/);
+  // the field goal said without a doing word on the list ("Put one through the posts"), a pass on a still, a step that opens on the picture
+  // as a question, a doubting chat shown after a call about something else, a slur; and no flag for "hope" (it is not "hop")
+  const more = lintOf(['Field Goal', 'Grab the ball', 'PASSED'], ["Yo, it's me. Put one through the posts.", 'Keys at ten? Grab the ball.', 'Ain\'t no way. I\'m out.'], [...goal.slice(0, 1), it('m1', { summary: 'someone plays keys at night' }), goal[2]]);
+  for (const want of [/the hook: says "through", which the payoff's notes never show them doing/, /beat 2: "Keys at ten\?" only says what is on screen/]) assert.match(more, want);
+  const photo = [it('m0', {}), it('m1', {}), { ...it('m2', { summary: 'someone holds a book from a high shelf' }), kind: 'photo' }];
+  assert.match(lintOf(['Top Shelf', 'Grab the ball', 'PASSED'], ["Yo, it's me. Get that book off the top shelf.", 'C\'mon now, grab the ball', 'Book in hand. I\'m out.'], photo), /the payoff: the label "PASSED" is on a still/);
+  const chat = [{ ...it('m0', { summary: 'a chat', said_in_chat: ["You'll never land a kickflip"] }), kind: 'photo' }, it('m1', {}), it('m2', { summary: 'someone stretches up to a book on a high shelf' })];
+  assert.match(lintOf(['Top Shelf', 'Grab the ball', 'TO BE CONTINUED'], ["Yo, it's me. Get that book off the top shelf.", 'C\'mon now, grab the ball', 'We gon\' see. I\'m out.'], chat), /the hook: the label "Top Shelf" leaves out what the chat in m0 doubts/);
+  assert.match(lintOf(['Top Shelf', 'Grab the ball', 'TO BE CONTINUED'], ['Yo, nigga, get that book off the top shelf.', 'C\'mon now, grab the ball', 'We gon\' see. I\'m out.'], roll), /the hook: says "n-word"/);
+  assert.doesNotMatch(lintOf(['Top Shelf', 'Grab the ball', 'TO BE CONTINUED'], ["Yo, I hope you're ready. Get that book off the top shelf.", 'C\'mon now, grab the ball', 'We gon\' see. I\'m out.'], roll), /: says "/);
+  const { patchable } = await import('./lib/ai.mjs');
+  assert.ok(patchable(found.split('\n')) && patchable(more.split('\n')) && patchable(mi.lint({ beats: [{ label: '', say: 'Look at the shot.' }, { label: 'WON', say: 'x' }] })), found);
+  Object.assign(g4, g4was);
 }
 {
   // reality: a two-line subtitle breaks at its comma, and every drawn layer smaller than the frame sits inside the safe width
@@ -1141,7 +1189,7 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
   const said = say => lint({ title: '', end_card: '', beats: [beat('hook', '', say, [['c03', 0]])] }, usable, { you: true }).join('\n');
   assert.deepEqual([/list of three/.test(said('Look at you, canoe-dragging-ass, lake-staring-ass dude, paddle up.')), /list of three/.test(said('A canoe, a paddle, and a lake.'))], [false, true]);
   assert.match(said('Someone in a hooded top waits.'), /names "hooded"/);
-  assert.match(styles.mission.lint({ sub: 'roam', beats: [{ label: '', say: 'A cat walks across the shot.' }] }).join('\n'), /talks about "the shot"/);
+  assert.match(styles.mission.lint({ beats: [{ label: 'Cat Run', say: 'A cat walks across the shot.' }, { label: 'PASSED', say: 'Fine.' }] }).join('\n'), /the hook: says "the shot"/);
   // pace: a fragment of four words or fewer may run fast (Fish says them at about 4.7 a second); a card's own words drawn as a layer are the card's
   const base = { total: 12, musicLed: false, talkMax: 1, shots: [{ t0: 0, dur: 12, kind: 'photo', b: 0 }], texts: [], layers: [] };
   const quick = n => pace({ ...base, vos: [{ t0: 1, dur: n / 5, text: Array(n).fill('go').join(' '), b: 0 }] }, {}).breaks.join('\n');

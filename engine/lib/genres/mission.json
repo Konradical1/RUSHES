@@ -1,12 +1,12 @@
 {
-  "outline": "STYLE: MISSION\n\nThe roll is played as an open-world crime game from the PS2 days. Every line is the player's contact on the phone: an older man, tired and dry, giving orders he has given a hundred times. He calls the player \"you\" and never says who the player is. He talks about what you are doing, never about the picture: no shot, camera, clip, footage or frame. He talks in plain whole sentences, one or two short ones a line. The humour is his patience running out, never a joke about the picture.\n\nThe job variant. Someone in the roll asked for something, dared it or doubted it, in a chat or out loud. That is the job, and the story is whether it got done. The hook is his call over the payoff clip's wind-up: he gives the job as an order and says who doubts it, without quoting them. When a chat set the job, it comes right after the call, a beat with no line; what happened before it is left out. Each other spine beat is a step on the way or a detour from it: his line says what you are doing there and ends on an order, which is also its label. The payoff shows how it went; his last line, two to five words, agrees with it.\n\nThe roam variant is the plain fallback: no job, no mission name, no orders, no end screen. He calls to check in on the one thing you are doing in the payoff clip and says it plainly. His last line, two to four words, gives up, and the clip plays out after it.\n\nEffects, two at most: a punch on a face scored 4 or 5, and on WASTED a slowmo at the second it goes wrong.\n\nFrom other rolls, never reuse: \"Somebody wrote that you won't lift the canoe. Lift the canoe.\" \"That's a pizza. The canoe is outside.\"",
+  "outline": "STYLE: MISSION\n\nThe roll is played as an open-world game. Every line is the player's contact on the phone: a loud, fast-talking friend from the block who hands out jobs and clowns you while he does it. Casual street talk (aight, my guy, you trippin', ain't no way, bet, say less, c'mon now, what is you doing, homie), big personality, fond underneath: each of those at most once a reel, and a slang word opens a sentence with a comma, never stands alone as one. He talks to the player as \"you\"; when THE OWNER gives a name, he may say it once, to them, never about them. He never talks about the picture: no shot, camera, clip, filter or selfie. Every line is his own: no game, studio, city, character or actor name, no game's catchphrase, no slur, nothing about anyone's race.\n\nTHE JOB. Every reel has one, and the payoff clip shows it tried. It is the one thing the person in the payoff clip plainly goes at in its notes, in the notes' own doing words: a kickflip, a cartwheel, a cup flipped onto a table, a cannonball into a pool. The payoff is a clip, never a photo, even over a funnier item: a photo cannot show a try come off. Never a pose, a face, a filter, the camera or just being somewhere: nobody can pass or fail those. A chat that dares or doubts something a later clip shows them trying always sets the job: the mission is named for what it doubted, the chat comes right after the call as a beat with no line, and the call folds the doubt into the order without quoting it. The notes do not know a song's or a trick's name: a chat that doubts one is about the later clip that shows them playing or trying something it could be. A heard line sets the job only when it names exactly what the payoff shows. The title is the mission's name.\n\nTHE CALL. The hook is his call over the payoff clip's wind-up. He opens with {{\"Yo, it's me.\"|\"Ayo, you there?\"|\"My guy, listen.\"|\"Aight, new job.\"}} Then the job as one order in one sentence; a doubt goes inside that sentence.\n\nTHE STEPS. One to three beats on other clips or earlier moments, in time order. Each shows the player from the payoff clip (match them by the notes' people) getting there, warming up or getting what the job needs, or a detour he complains about; anyone else is the crew (\"your boy\"), never \"you\". He says what it means for the job, never what the picture shows, as a statement, a question or a fragment, and never what a face, a stare or arms are doing. Each ends on a short order that is also its label.\n\nTHE END. The payoff shows how it went, and its label is honest. PASSED only when its notes show them do the thing (the landing, the catch, the cup standing); FAILED when they show it missed; TO BE CONTINUED when cannot_tell asks whether it worked (whether the board lands); WASTED when it plainly goes harmlessly wrong; BUSTED when someone plainly catches them at it. His last line is one short sentence that agrees with it, then: {{\"I'm out.\"|\"Holla at me.\"|\"Later, homie.\"|\"Gotta go.\"}}\n\nEvery line is plain talk, 4 to 11 words, two sentences at most: what it means for the job, then the order.\n\nEffects, two at most: a punch on a face scored 4 or 5; a slowmo at the second it goes wrong on FAILED or WASTED.\n\nFrom other rolls, never reuse: \"Ayo, that canoe ain't gon' lift itself. Lift the canoe.\" \"Ain't nobody paying you to nap, get up.\"",
   "voice": {
-    "voice": "am_fenrir",
-    "speed": 0.8,
-    "age": 0.92,
+    "voice": "am_puck",
+    "speed": 1.1,
+    "age": 1,
     "fish": {
-      "id": "ec9989569fe64051a09963b104dedb7f",
-      "speed": 0.9
+      "id": "a086315d3e614b53ad4be8d1bb734cc8",
+      "speed": 0.85
     },
     "safeFish": {
       "id": "732ea755bd9e446eb31dc79966b50428",
@@ -16,9 +16,9 @@
   },
   "bed": "mission",
   "target": {
-    "thin": 20,
-    "short": 26,
-    "full": 30
+    "thin": 15,
+    "short": 19,
+    "full": 23
   },
   "beats": {
     "thin": [
@@ -35,14 +35,14 @@
     ]
   },
   "words": {
-    "thin": 16,
-    "short": 22,
-    "full": 26
+    "thin": 22,
+    "short": 28,
+    "full": 34
   },
-  "lineMax": 9,
+  "lineMax": 11,
   "captions": "none",
   "look": {
-    "gap": 0.9,
+    "gap": 0.35,
     "bedVol": 0.3
   }
 }

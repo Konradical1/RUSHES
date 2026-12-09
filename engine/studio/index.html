@@ -30,6 +30,10 @@
   .genre { padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); display: flex; flex-direction: column; gap: 6px; align-self: start; }
   .genre h2 { font-size: 14px; margin: 0; }
   .cell { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .cell.fresh { border: 2px solid var(--accent); padding: 7px; box-shadow: 0 0 18px rgba(255,106,19,.28); }
+  .pill { align-self: flex-start; border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 0 8px; font-size: 11px; }
+  .said { font-size: 12px; color: var(--mute); max-height: 96px; overflow-y: auto; }
+  #toWatch { border-color: var(--accent); color: var(--accent); }
   .top { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
   .status { color: var(--accent); font-size: 12px; }
   video { width: 218px; aspect-ratio: 9 / 16; background: #000; border-radius: 6px; display: block; }
@@ -82,6 +86,7 @@
     <button id="tabTesters" aria-pressed="false">Testers</button>
   </div>
   <a href="/speed">Speed</a>
+  <button id="toWatch" hidden title="Reels made after your feedback that you have not watched: go to the next one"></button>
   <span id="busy" aria-live="polite"></span>
   <button id="addRoll">Add roll</button>
   <button id="toClaude" class="go">Hand to Claude</button>
@@ -148,8 +153,9 @@ function build() {
     cells.set(g.id, { regen: regenAll });
     for (const r of S.rolls) {
       const status = h('span', { class: 'status' }), view = h('div'), regen = h('button', { onclick: () => regenerate(g.id, r.id) });
-      grid.append(h('div', { class: 'cell', role: 'group', 'aria-label': `${g.name} on ${r.label}` }, h('div', { class: 'top' }, regen, status), view));
-      cells.set(`${g.id}|${r.id}`, { status, view, regen, sel: null, sig: '' });
+      const box = h('div', { class: 'cell', role: 'group', 'aria-label': `${g.name} on ${r.label}` }, h('div', { class: 'top' }, regen, status), view);
+      grid.append(box);
+      cells.set(`${g.id}|${r.id}`, { box, status, view, regen, sel: null, sig: '' });
     }
     grid.append(settings);
   }
@@ -166,20 +172,52 @@ function update() {
       const shown = mine.filter(x => x.status === 'done' || x.status === 'failed'), busy = mine.filter(x => x.status === 'queued' || x.status === 'running');
       c.regen.textContent = `Regenerate · ~${usd(each)}`;
       c.status.textContent = busy.map(x => x.status === 'running' ? `making: ${x.stage ?? 'starting'}` : 'queued').join(', ');
+      const typing = document.activeElement?.tagName === 'TEXTAREA' && c.view.contains(document.activeElement);
+      // A reel made after his feedback lands while the cell is held on an older run (typing or a rating holds it): show it, once, so See the old one still works.
+      if (isFresh(shown[0]) && c.jumped !== shown[0].id && !typing) { c.jumped = shown[0].id; c.sel = null; }
       const i = Math.max(0, shown.findIndex(x => x.id === c.sel)), run = shown[i];
-      const sig = `${run?.id}|${run?.status}|${i}|${shown.length}|${!!run?.sharedcut}`;
-      if (sig !== c.sig) { c.sig = sig; c.view.replaceChildren(...view(c, run, i, shown, g, r)); }
+      const sig = `${run?.id}|${run?.status}|${i}|${shown.length}|${!!run?.sharedcut}|${run?.watched}|${run?.handled?.at}`;
+      // Never rebuilt under his typing: the box would lose focus and a pending autosave. It catches up on the first poll after he leaves it.
+      // A rebuilt button or video gets the focus back (data-k), so a keyboard flip between old and new reels keeps its place.
+      if (sig !== c.sig && !typing) {
+        const k = c.view.contains(document.activeElement) && document.activeElement.dataset.k;
+        c.sig = sig; c.view.replaceChildren(...view(c, run, i, shown, g, r).flat().filter(Boolean));
+        c.box.classList.toggle('fresh', isFresh(run));
+        if (k) c.view.querySelector(`[data-k="${k}"]`)?.focus();
+      }
     }
   }
+  const n = freshRuns().length;
+  $('toWatch').hidden = !n;
+  $('toWatch').textContent = `${n} new to watch`;
 }
+
+// A reel made after his feedback that he has not watched yet (2026-12-08, Konrad: "to see if it actually did improve it").
+const isFresh = run => run?.status === 'done' && !!run.after && !run.watched;
+const freshRuns = () => {
+  const at = x => S.genres.findIndex(g => g.id === x.genre) * 1000 + S.rolls.findIndex(r => r.id === x.roll); // grid order
+  return S.runs.filter(x => isFresh(x) && cells.has(`${x.genre}|${x.roll}`)).sort((a, b) => at(a) - at(b));
+};
+let lastFresh = null; // the one we went to last, not a counter: the list shrinks as he watches (if it was watched, findIndex is -1: the first)
+$('toWatch').onclick = () => {
+  const list = freshRuns();
+  if (!list.length) return;
+  const run = list[(list.findIndex(x => x.id === lastFresh) + 1) % list.length], c = cells.get(`${run.genre}|${run.roll}`);
+  lastFresh = run.id;
+  tab(false);
+  c.sel = run.id; c.sig = ''; update();
+  c.box.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+  c.box.querySelector('video')?.focus({ preventScroll: true });
+};
+const setWatched = (run, watched) => api('PUT', `/api/runs/${run.id}/watched`, { watched }).then(refresh, e => alert(`Not saved: ${e.message}`));
 
 function view(c, run, i, shown, g, r) {
   if (!run) return [h('p', { class: 'mute' }, 'No reel yet.')];
   const go = j => { c.sel = j === 0 ? null : shown[j].id; c.sig = ''; update(); }; // the newest is never pinned, so a new make shows when it lands
   const nav = h('div', { class: 'nav' },
-    h('button', { 'aria-label': 'Older run', disabled: i >= shown.length - 1, onclick: () => go(i + 1) }, '‹'),
+    h('button', { 'aria-label': 'Older run', 'data-k': 'older', disabled: i >= shown.length - 1, onclick: () => go(i + 1) }, '‹'),
     h('span', {}, `${shown.length - i} of ${shown.length} · ${when(run.created)}`),
-    h('button', { 'aria-label': 'Newer run', disabled: i === 0, onclick: () => go(i - 1) }, '›'));
+    h('button', { 'aria-label': 'Newer run', 'data-k': 'newer', disabled: i === 0, onclick: () => go(i - 1) }, '›'));
   if (run.status === 'failed') return [nav, h('strong', {}, 'Failed'), h('pre', { class: 'err' }, run.error ?? '')];
   const breaks = run.rule_breaks_left ?? [];
   const fb = { ...run.feedback }, saved = h('div', { class: 'saved' }, fb.updated ? `saved ${when(fb.updated)}` : '');
@@ -190,7 +228,8 @@ function view(c, run, i, shown, g, r) {
   const stars = [1, 2, 3, 4, 5].map(n => h('button', { 'aria-pressed': String(fb.rating === n), 'aria-label': `Rate ${n} of 5`, onclick: () => {
     fb.rating = fb.rating === n ? null : n; stars.forEach((b, k) => b.setAttribute('aria-pressed', String(fb.rating === k + 1))); store();
   } }, String(n)));
-  const text = h('textarea', { 'aria-label': `Feedback on ${g.name} for ${r.label}`, placeholder: 'What is wrong, what works…', oninput: e => {
+  // Saved on leaving the box too: pressing Regenerate within the 600 ms would otherwise ask for the make before the words it answers.
+  const text = h('textarea', { 'aria-label': `Feedback on ${g.name} for ${r.label}`, placeholder: 'What is wrong, what works…', onchange: store, oninput: e => {
     fb.text = e.target.value; c.sel = run.id; clearTimeout(timer); saved.textContent = '…'; timer = setTimeout(store, 600);
   } });
   text.value = fb.text ?? '';
@@ -201,13 +240,25 @@ function view(c, run, i, shown, g, r) {
     catch (e) { sc.textContent = e.status === 501 ? 'SharedCut export not built yet' : `SharedCut: ${e.message}`; }
     sc.disabled = false;
   } }, run.sharedcut ? 'Open in SharedCut' : 'Edit in SharedCut');
+  // Made after his feedback: what it answers, a flip to the old reel to compare, and watched (by playing to the end, or by hand).
+  const a = run.after, fresh = isFresh(run), old = a ? shown.findIndex(x => x.id === a.run) : -1, said = (f, pre) => `${pre}${f.rating ? ` (${f.rating}/5)` : ''}: ${f.text?.trim() ? `“${f.text.trim()}”` : 'no words'}`;
+  const answer = a && [
+    h('blockquote', { class: 'said' }, said(a, 'You said')),
+    h('div', { class: 'nav' },
+      h('button', { disabled: old < 0, title: old < 0 ? 'That reel is not on this cell any more' : '', onclick: () => go(old) }, 'See the old one'),
+      run.watched ? h('span', {}, `watched ${when(run.watched)}`) : null,
+      h('button', { 'data-k': 'watched', onclick: () => setWatched(run, !run.watched) }, run.watched ? 'Mark not watched' : 'Mark watched')),
+  ];
   return [
-    h('video', { src: `/media/${run.id}.mp4`, controls: true, preload: 'metadata', playsinline: true, 'aria-label': `${g.name} reel on ${r.label}` }),
-    nav,
+    fresh ? h('span', { class: 'pill' }, 'new after your feedback') : null,
+    h('video', { 'data-k': 'video', src: `/media/${run.id}.mp4`, controls: true, preload: 'metadata', playsinline: true, 'aria-label': `${g.name} reel on ${r.label}`, onended: fresh ? () => setWatched(run, true) : null }),
+    nav, answer,
     h('div', { class: 'title' }, run.title ? `“${run.title}”` : ''),
     h('ol', { class: 'script', 'aria-label': 'Script' }, (run.script ?? []).map(l => h('li', {}, l))),
     h('div', { class: 'meta' }, `${run.usd != null ? usd(run.usd) : '?'} · ${run.seconds != null ? run.seconds.toFixed(1) : '?'} s reel · made in ${run.make_s ?? '?'} s · `,
-      h('span', { class: breaks.length ? 'warn' : '', title: breaks.map(b => typeof b === 'string' ? b : JSON.stringify(b)).join('\n') }, `${breaks.length} rule break${breaks.length === 1 ? '' : 's'} left`)),
+      h('span', { class: breaks.length ? 'warn' : '', title: breaks.map(b => typeof b === 'string' ? b : JSON.stringify(b)).join('\n') }, `${breaks.length} rule break${breaks.length === 1 ? '' : 's'} left`),
+      run.fellBack ? h('span', { class: 'warn', title: `spoken by ${run.narrator}, not the genre's Fish voice` }, ' · voice fell back to the local stand-in') : null),
+    run.handled ? h('blockquote', { class: 'said' }, said(run.handled, `handled ${when(run.handled.at)}`)) : null,
     h('div', { class: 'rating', role: 'group', 'aria-label': 'Rating, 1 to 5' }, stars),
     text, saved, sc,
   ];

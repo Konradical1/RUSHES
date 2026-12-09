@@ -18,7 +18,8 @@ import * as testers from './testers.mjs';
 import { rowOf } from './speed.mjs';
 
 const ENGINE = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const LOCAL = path.join(ENGINE, 'studio-local'), RUNS = path.join(LOCAL, 'runs'), HANDOFFS = path.join(LOCAL, 'handoffs');
+// STUDIO_LOCAL: another data folder, to try the page's writes on a copy of the runs while the real Studio keeps running on 4747.
+const LOCAL = process.env.STUDIO_LOCAL ? path.resolve(process.env.STUDIO_LOCAL) : path.join(ENGINE, 'studio-local'), RUNS = path.join(LOCAL, 'runs'), HANDOFFS = path.join(LOCAL, 'handoffs');
 const ROLLS = path.join(LOCAL, 'rolls.json'), SEED = path.join(LOCAL, 'rolls.seed.json'), LAST = path.join(HANDOFFS, 'last.json');
 const TESTERS = path.join(LOCAL, 'testers'), KEPT = path.join(LOCAL, 'kept');
 const OUT = path.join(ENGINE, 'out'), GENRES = path.join(ENGINE, 'lib', 'genres'), SC = path.join(ENGINE, 'studio', 'sharedcut.mjs');
@@ -64,6 +65,21 @@ export async function findRuns(root) {
   return found;
 }
 
+// 2026-12-08, Konrad: "highlight the reels that have been regenerated after feedback ... to see if it actually did improve it".
+// What a new make of one genre on one roll answers: the feedback on the cell's newest done reel, else the feedback Claude marked handled
+// on it, else, when that reel itself answers a note and he has neither watched it nor written on it, the same note (Claude's next round
+// of remakes). A failed or unfinished make is skipped: it has no reel to leave feedback on.
+export function answersTo(cell) {
+  const last = [...cell].sort((a, b) => b.created.localeCompare(a.created)).find(r => r.status === 'done');
+  const f = last?.feedback?.text?.trim() || last?.feedback?.rating ? last.feedback : last?.handled;
+  if (!f) return last?.after && !last.watched ? last.after : null;
+  return { run: last.id, text: f.text?.trim() ?? '', rating: f.rating ?? null, at: f.updated ?? null };
+}
+
+// Spoken by the free local voice although the knobs it was made with name a Fish voice: Fish failed or had no key (2026-12-08, a roast
+// reel in the wrong voice confused Konrad).
+export const fellBack = (knobs, narrator) => /^kokoro\b/.test(narrator ?? '') && !!knobs?.voice?.fish?.id;
+
 // ---- the server ----
 
 const runs = new Map(); // id -> run, as in its run.json
@@ -89,7 +105,7 @@ async function collect(run) {
   if (!run.files.report) return;
   const r = JSON.parse(await readFile(run.files.report, 'utf8'));
   Object.assign(run, { usd: r.usd ?? null, seconds: r.seconds ?? null, make_s: r.ms?.total ? +(r.ms.total / 1000).toFixed(1) : null,
-    title: r.title ?? '', script: r.script ?? [], rule_breaks_left: r.rule_breaks_left ?? [] });
+    title: r.title ?? '', script: r.script ?? [], rule_breaks_left: r.rule_breaks_left ?? [], narrator: r.narrator ?? null });
   spent = null; // the averages change
 }
 
@@ -164,6 +180,7 @@ async function handoff() {
     'Each run is one make by `node rushes.mjs make <roll> --style <genre>`; its files are on this Mac. A rating is 1 (bad) to 5 (good).', '',
   ];
   let n = 0;
+  const handed = {}; // what each listed run's feedback was, so "handled" can tell words Claude saw from newer ones
   for (const run of [...runs.values()].sort((a, b) => a.created.localeCompare(b.created))) {
     let lines = null;
     if (run.sharedcut && sc?.readBack) {
@@ -174,6 +191,7 @@ async function handoff() {
     const said = run.feedback?.text?.trim() || run.feedback?.rating;
     if (!(said && (run.feedback.updated ?? '') > since) && !newEdits) continue;
     n++;
+    handed[run.id] = { text: run.feedback?.text ?? '', rating: run.feedback?.rating ?? null };
     const used = diffKnobs({ [run.genre]: run.knobs ?? {} }, { [run.genre]: knobs[run.genre] });
     md.push(`## ${styles[run.genre]?.name ?? run.genre} (${run.genre}) on ${rollOf(run)?.label ?? run.roll}, run ${run.id}`, '',
       `- Status: ${run.status}${run.error ? ` (${run.error.split('\n').at(-1)})` : ''}`,
@@ -199,7 +217,7 @@ async function handoff() {
   const file = `${at.replace(/[:.]/g, '-')}.md`;
   await mkdir(HANDOFFS, { recursive: true });
   await writeFile(path.join(HANDOFFS, file), md.join('\n'));
-  await writeFile(LAST, JSON.stringify({ at, file, knobs, edits }, null, 2));
+  await writeFile(LAST, JSON.stringify({ at, file, knobs, edits, handed }, null, 2));
   const prompt = `Read engine/studio-local/handoffs/${file} and improve the RUSHES engine so these problems stop happening in every reel, not just these ones: find the patterns across Konrad's feedback and edits and what testers said, fix them at the root (genre prompts, shared rules in lib/, pacing), re-run the affected genres in the Studio, and report what changed.`;
   const copied = await new Promise(ok => { const p = execFile('pbcopy', e => ok(!e)); p.stdin.on('error', () => {}); p.stdin.end(prompt); });
   return { file: path.join(HANDOFFS, file), prompt, copied, runs: n, testers: t.n, knobs: changed.length };
@@ -285,9 +303,10 @@ async function regenerate({ genre, roll, confirm }) {
   if (est.total > CONFIRM_OVER && !confirm) return [409, { error: `about $${est.total.toFixed(2)}: confirm first`, estimate: est }];
   const made = which.map(r => {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const after = answersTo([...runs.values()].filter(x => x.genre === genre && x.roll === r.id));
     const run = { id, genre, roll: r.id, name: `studio-${r.id}-${id}`, created: now(), status: 'queued', stage: null, error: null, started: null, finished: null,
-      knobs: null, files: null, usd: null, seconds: null, make_s: null, title: '', script: [], rule_breaks_left: [],
-      feedback: { text: '', rating: null, updated: null }, sharedcut: null };
+      knobs: null, files: null, usd: null, seconds: null, make_s: null, title: '', script: [], rule_breaks_left: [], narrator: null,
+      feedback: { text: '', rating: null, updated: null }, sharedcut: null, after, watched: null, handled: null };
     runs.set(id, run); save(run); queue.push(run);
     return id;
   });
@@ -308,7 +327,8 @@ async function route(req, res) {
     return send(res, 200, {
       genres: Object.entries(styles).map(([id, s]) => ({ id, name: s.name, knobs: knobsOf(id), estimate: estimate(spend[id] ?? []) })),
       rolls, beds: Object.keys(beds), confirmOver: CONFIRM_OVER, lastHandoff: last?.at ?? null, sharedcut: existsSync(SC),
-      runs: [...runs.values()].map(({ knobs, sharedcut, ...r }) => ({ ...r, sharedcut: sharedcut && { url: sharedcut.url, projectId: sharedcut.projectId, at: sharedcut.at } })), // the page needs no knobs or edit
+      runs: [...runs.values()].map(({ knobs, sharedcut, ...r }) => ({ ...r, sharedcut: sharedcut && { url: sharedcut.url, projectId: sharedcut.projectId, at: sharedcut.at }, // the page needs no knobs or edit
+        narrator: r.narrator ?? null, fellBack: fellBack(knobs, r.narrator), after: r.after ?? null, watched: r.watched ?? null, handled: r.handled ?? null })), // older run.json files have none of these
     });
   }
   if (req.method === 'GET' && (m = /^\/media\/(\w+)\.mp4$/.exec(p))) {
@@ -348,6 +368,34 @@ async function route(req, res) {
     await save(run);
     return send(res, 200, run.feedback);
   }
+  // He watched a reel made after his feedback to its end, or pressed Mark watched (false puts the highlight back).
+  if (req.method === 'PUT' && (m = /^\/api\/runs\/(\w+)\/watched$/.exec(p))) {
+    const run = runs.get(m[1]), b = await bodyOf(req);
+    if (!run) return send(res, 404, { error: 'no such run' });
+    if (typeof b?.watched !== 'boolean') return send(res, 400, { error: 'watched: true or false' });
+    run.watched = b.watched ? now() : null;
+    await save(run);
+    return send(res, 200, { watched: run.watched });
+  }
+  // Claude dealt with a run's feedback: it moves to run.handled, so the box is empty for new words and the next make still knows what it answers.
+  // The handoff lists only feedback, so a handled run is never listed again. A second handle replaces the first (the handoffs keep both).
+  if (req.method === 'POST' && (m = /^\/api\/runs\/(\w+)\/handled$/.exec(p))) {
+    const run = runs.get(m[1]);
+    if (!run) return send(res, 404, { error: 'no such run' });
+    const { text = '', rating = null, updated = null } = run.feedback ?? {};
+    if (!text.trim() && !rating) return send(res, 409, { error: 'no feedback on this run' });
+    // Words written after the last handoff were never in one: handling them would drop them unread (an autosave just before counts too).
+    const last = JSON.parse(await readFile(LAST, 'utf8').catch(() => 'null'));
+    // (A save that lands just after the handoff with the same words is in it: the handoff file is the proof.)
+    // Since 2026-12-08 the handoff records each run's words (last.handed); for the one written before that, the handoff file is the proof.
+    const h = last?.handed?.[run.id], file = !last?.handed && last?.file ? await readFile(path.join(HANDOFFS, last.file), 'utf8').catch(() => '') : '';
+    const seen = h ? h.text.trim() === text.trim() && h.rating === rating : !!text.trim() && file.includes(`${run.id}`) && file.replace(/\n> ?/g, '\n').replace(/\s+/g, ' ').includes(text.trim().replace(/\s+/g, ' '));
+    if ((updated ?? '') > (last?.at ?? '') && !seen) return send(res, 409, { error: 'this feedback changed after the last handoff: hand it to Claude first' });
+    run.handled = { text, rating, updated, at: now() };
+    run.feedback = { text: '', rating: null, updated: null };
+    await save(run);
+    return send(res, 200, run.handled);
+  }
   if (req.method === 'POST' && (m = /^\/api\/runs\/(\w+)\/sharedcut$/.exec(p))) {
     const run = runs.get(m[1]);
     if (!run) return send(res, 404, { error: 'no such run' });
@@ -372,6 +420,8 @@ async function main() {
   ({ styles } = await import(pathToFileURL(path.join(ENGINE, 'lib', 'styles.mjs')).href)); // a new genre file shows after a restart
   for (const run of await findRuns(RUNS)) {
     runs.set(run.id, run);
+    // Made before the Studio kept the narrator: read it from the report, so an older reel in the stand-in voice is marked too.
+    if (run.narrator === undefined && run.files?.report) run.narrator = await readFile(run.files.report, 'utf8').then(s => JSON.parse(s).narrator ?? null).catch(() => null);
     if (run.status !== 'queued' && run.status !== 'running') continue;
     await collect(run).catch(() => {}); // the Studio stopped while this one was queued or making: done if the engine got that far
     await finish(run, run.files?.mp4 && run.files?.report ? null : 'abandoned: the Studio stopped before this make finished');

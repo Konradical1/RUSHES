@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import { mkdtemp, mkdir, writeFile, rm, readFile, readdir, stat } from 'node:fs/promises';
-import { matchOutputs, diffKnobs, estimate, sameShape, findRuns } from './server.mjs';
+import { matchOutputs, diffKnobs, estimate, sameShape, findRuns, answersTo, fellBack } from './server.mjs';
 import { clients, load, summary, keepRoll, rollFor, testersSection, purgeKept } from './testers.mjs';
 
 // A run's files only: not the run whose id starts the same, not another genre, and the report is never the plan or the timeline.
@@ -43,6 +43,34 @@ await writeFile(path.join(root, 'roast', 'r1', 'broken', 'run.json'), '{"id": ')
 assert.deepEqual(await findRuns(root), [{ id: 'a1', status: 'done' }]);
 assert.deepEqual(await findRuns(path.join(root, 'missing')), []);
 await rm(root, { recursive: true });
+
+// What a new make answers: the newest done reel's feedback (a failed or unfinished make after it skipped), else what Claude marked handled
+// on it, else the note that reel answers while he has not watched it; a reel with none, or older feedback under a newer reel, answers nothing.
+{
+  const fb = (text, rating = null, updated = '2026-12-08T23:00:00.000Z') => ({ text, rating, updated });
+  const A = { id: 'a', created: '2026-12-08T10:00:00.000Z', status: 'done', feedback: fb('too corny  ', 2) };
+  const failed = { id: 'f', created: '2026-12-08T11:00:00.000Z', status: 'failed', feedback: fb('', null, null) };
+  assert.deepEqual(answersTo([failed, A]), { run: 'a', text: 'too corny', rating: 2, at: '2026-12-08T23:00:00.000Z' });
+  assert.deepEqual(answersTo([{ ...A, feedback: fb(' ', 4) }]), { run: 'a', text: '', rating: 4, at: '2026-12-08T23:00:00.000Z' });
+  const H = { ...A, feedback: fb('', null, null), handled: { text: 'too corny', rating: 2, updated: '2026-12-08T23:00:00.000Z', at: '2026-12-09T01:00:00.000Z' } };
+  assert.deepEqual(answersTo([H]), { run: 'a', text: 'too corny', rating: 2, at: '2026-12-08T23:00:00.000Z' });
+  const B = { id: 'b', created: '2026-12-09T02:00:00.000Z', status: 'queued', feedback: fb('', null, null), after: answersTo([H]) };
+  assert.equal(answersTo([H, B])?.run, 'a'); // B still making: a second remake answers the same note
+  assert.equal(answersTo([H, { ...B, status: 'failed' }])?.run, 'a'); // B failed: the next make answers it
+  assert.equal(answersTo([A, { ...B, status: 'done' }])?.run, 'a'); // B done, not watched, no words of its own: Claude's next round answers A too
+  assert.equal(answersTo([A, { ...B, status: 'done', watched: '2026-12-09T03:00:00.000Z' }]), null); // he watched B and said nothing
+  assert.deepEqual(answersTo([{ ...H, feedback: fb('still corny') }, B]).text, 'still corny'); // new words on A: always answered
+  assert.equal(answersTo([A, { ...B, status: 'done', after: null }]), null); // the newest reel has no feedback
+  assert.equal(answersTo([{ ...A, feedback: fb('', null, null) }]), null);
+  assert.equal(answersTo([failed]), null);
+  assert.equal(answersTo([]), null);
+}
+
+// The stand-in voice is flagged only when the knobs name a Fish voice; runs from before the Studio kept the narrator flag nothing.
+assert.equal(fellBack({ voice: { fish: { id: 'ba3f' } } }, 'kokoro am_eric'), true);
+assert.equal(fellBack({ voice: { fish: { id: 'ba3f' } } }, 'fish audio (ba3f)'), false);
+assert.equal(fellBack({ voice: { voice: 'bm_george' } }, 'kokoro bm_george'), false);
+assert.equal(fellBack(null, undefined), false);
 
 // ---- testers (testers.mjs), against a fake PostgREST and a fake bucket ----
 const U = n => `${String(n).repeat(8)}-0000-4000-8000-000000000000`; // U(1) is 11111111-...

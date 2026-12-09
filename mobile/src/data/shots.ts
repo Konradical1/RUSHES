@@ -155,6 +155,9 @@ export function useShots() {
   };
 }
 
+/** The clips you have for today's three, for the reel's pick (store.tsx): a shot you got is always in your reel. */
+export const useShotSlots = () => useSyncExternalStore(subscribe, () => state.mine.slots);
+
 /** Which clip is which shot, for the engine: the three, each with the job item number it is (null: not got). */
 export function jobShots(day: string, n: (id: string) => number | undefined) {
   const three = shotsOn(day);

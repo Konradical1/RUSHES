@@ -239,6 +239,7 @@ const plan = planFile ? JSON.parse(await readFile(path.resolve(planFile), 'utf8'
   used: flag('used', '').split('|').filter(Boolean),
   sfx: Object.entries(sfx).map(([name, e]) => ({ name, when: e.when ?? '' })),
   avoid: flag('avoid', '').split(',').filter(Boolean),
+  shots: (() => { try { return JSON.parse(flag('shots', 'null')); } catch { return null; } })(), // the day's three (worker: jobs.shots)
   owner, tags,
   ...(pack.WRITER ? { writer: pack.WRITER } : {}),
 });

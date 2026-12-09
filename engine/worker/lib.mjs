@@ -59,11 +59,14 @@ export function pickGenre({ job, likedStyles, publicGenres }) {
 // characters, and no leading dashes, so a title can never read as another flag.
 const clean = s => String(s ?? '').replace(/[|\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '').slice(0, 80);
 
-export function buildArgs({ mediaDir, genre, jobId, recentReels = [] }) {
+export function buildArgs({ mediaDir, genre, jobId, recentReels = [], shots = null }) {
   const avoid = [...new Set(recentReels.map(r => r.variant).filter(v => /^\w[\w-]{0,39}$/.test(v ?? '')))];
   const used = [...new Set(recentReels.map(r => clean(r.title)).filter(Boolean))];
+  // jobs.shots is written by the phone: only its words (cleaned) and item numbers go on.
+  const day3 = (Array.isArray(shots) ? shots : []).slice(0, 3).map(x => ({ words: clean(x?.words), n: Number.isInteger(x?.n) ? x.n : null })).filter(x => x.words);
   return ['rushes.mjs', 'make', mediaDir, '--style', genre, '--name', jobId, '--clean',
-    ...(avoid.length ? ['--avoid', avoid.join(',')] : []), ...(used.length ? ['--used', used.join('|')] : [])];
+    ...(avoid.length ? ['--avoid', avoid.join(',')] : []), ...(used.length ? ['--used', used.join('|')] : []),
+    ...(day3.length ? ['--shots', JSON.stringify(day3)] : [])];
 }
 
 // The engine's .json report, cut down to what the reel row and the job keep. It has the server's paths in it,
@@ -381,7 +384,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     ran = true; // from here the engine may be paying for AI calls
     lap('prep_ms');
     try {
-      await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent.data ?? [] }), {
+      await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent.data ?? [], shots: job.shots }), {
         cwd: engine, signal, timeout: 300_000, env: { ...process.env, RUSHES_NOTES: notesDir(engine, job.user_id), RUSHES_INGEST_CACHE: keepFrames(), ...(venc === 'h264_nvenc' && !gpu ? { RUSHES_VENC: 'libx264' } : {}) },
         onLine: l => {
           if (stages.startup_ms === undefined && stageAt(l)) stages.startup_ms = Date.now() - ts;

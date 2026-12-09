@@ -34,6 +34,7 @@ import { findHands, censorPieces, bleeps, muteNames, speakWithBleeps } from './l
 import { pickBed, stemBed, arrange, soundFile, soundCredit, chatPings, risers } from './lib/sounds.mjs';
 import { place, knobOf } from './lib/transitions.mjs';
 import { pace, onFaces } from './lib/pace.mjs';
+import * as dump from './lib/dump.mjs'; // RUSHES_DUMP=<dir>: what the decision logic took in and gave out (off unless set)
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(here, '.env')); } catch { /* the key may already be in the environment */ }
@@ -277,22 +278,31 @@ if (style.voice) {
 const { renderSteps, drawEarly } = await import('./lib/render.mjs'); // where the cut and the render spent their time, for the report
 console.log('@stage cut');
 for (const m of muted) m.item.hasAudio = false;
-const tl = timeline(plan, items, vo, style.look, bed, { cast, sfx, overload: style.sfx === 'overload', riser: has('no-riser') ? [] : risers(sfxDir), seed: `${rollSeed}|sfx` }); // the seed picks the effects (cuePicker)
+const tlOpts = { cast, sfx, overload: style.sfx === 'overload', riser: has('no-riser') ? [] : risers(sfxDir), seed: `${rollSeed}|sfx` };
+dump.inputs({ genre: styleId, name: style.name, sub: plan.sub, owner, plan, items, vo: vo.map((v, i) => v && { ...v, text: plan.beats[i].say }), look: style.look,
+  look_functions: Object.keys(style.look).filter(k => typeof style.look[k] === 'function'), style_functions: Object.keys(style).filter(k => typeof style[k] === 'function'),
+  bed, timeline_opts: tlOpts, muted: muted.map(m => ({ item: m.item.id, why: m.why })), seeds: { roll: rollSeed, sfx: tlOpts.seed, arrange: `${rollSeed}|arrange`, transitions: items.map(i => i.hash).join('|') },
+  env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('RUSHES_'))) });
+const tl = timeline(plan, items, vo, style.look, bed, tlOpts); // the seed picks the effects (cuePicker)
+dump.stage('timeline', tl);
 const planCut = { ...plan, beats: tl.beats }; // the beats as the timeline cut them (a chat that shared a beat is a beat of its own): tl's b indexes these
 for (const s of tl.shots) if (muted.some(m => m.item.id === s.item)) s.vol = 0;
 style.mix?.(tl, planCut); // a genre's own say on the sound (README, "Pacing")
+dump.stage('mix', tl);
 if (bed?.stems) bed.arrange = arrange(bed, tl, rollSeed, flag('arrange')); // --arrange <name> forces one (README, "Stem beds")
 const sprites = process.env.RUSHES_EARLY_SPRITES !== '0' ? drawEarly(tl, style.look, path.join(work, 'sprites')) : null; // the captions' and speakers' sprites, drawn from now on beside the cut (lib/render.mjs)
 // A shot censor.mjs works on keeps its piece (RUSHES_NOCUT in lib/render.mjs): every shot of an item with a hand to pixelate, or a name said in it to mute.
 const { keepsPiece } = await import('./lib/censor.mjs'), byItem = new Map(items.map(i => [i.id, i]));
 const worked = s => keepsPiece(s, byItem.get(s.item));
 const uploadBytes = await cut(tl, path.join(work, 'pieces'), worked);
+dump.stage('cut', tl);
 // A rude gesture: its hand turns to a mosaic on the piece itself (still the phone), and a bleep plays as it comes up.
 // A name said in a clip: the clip's sound goes quiet over that line, with a bleep.
 const censorAt = performance.now();
 const censored = await censorPieces(tl, items);
 tl.fx.push(...await bleeps(censored, planCut), ...await muteNames(tl, items, planCut, style.look.clipVol));
 renderSteps.censor_ms = Math.round(performance.now() - censorAt);
+dump.stage('censor', tl);
 t.mark('cut');
 console.log('@stage render');
 
@@ -313,13 +323,17 @@ if (style.dress) {
   tl.layers = tl.layers.filter(l => l.tint || ((l.image || l.frames?.length) && l.t1 > l.t0)); // a layer with nothing to show, or no time on screen, is dropped (a tint shows the footage itself)
   { const { soundTime } = await import('./lib/text.mjs'); for (const l of tl.layers) { const e = own[l.sound] ?? sfx[l.sound]; if (e) tl.fx.push({ ...e, name: l.sound, t: soundTime(l) }); } } // a layer's sound fires on the frame it lands (its entrance's contact frame)
 }
+dump.stage('dress', tl);
 
 // Each chat bubble comes in with an iOS message sound (lib/sounds.mjs), and a genre that opts in gets transitions at some cuts between
 // beats (lib/transitions.mjs; a leak's own sound joins the effects). Both before the render: its sound is mixed as it starts.
 tl.fx.push(...await chatPings(tl, new Map(items.map(i => [i.id, i])), style.look.chat, sfxDir));
+dump.stage('chatPings', tl);
 await place(tl, knobOf(styleId), { seed: items.map(i => i.hash).join('|'), dir: path.join(work, 'leaks') });
+dump.stage('transitions', tl);
 // Every effect (and the riser) at one measured level against the narrator or the bed, its vol a trim on top (levelFx in lib/render.mjs).
 await levelFx(tl, style.look).catch(e => console.log(`sound: effects left at their own levels (${String(e?.message ?? e).split('\n')[0]})`));
+dump.stage('levelFx', tl); // the timeline as render() gets it (tl.json)
 
 // Every text against its reading time, and the pacing rules the reel still breaks (lib/pace.mjs).
 const paced = pace(tl, style.look);
@@ -328,6 +342,8 @@ await mkdir(path.join(here, 'out'), { recursive: true });
 const out = path.join(here, 'out', `${name}-${styleId}-${plan.sub}.mp4`);
 await render(tl, { dir: path.join(work, 'render'), out, look: style.look, bed, early: sprites, ...(style.drawCard ? { drawCard: async (card, c) => { try { return await style.drawCard(card, { ...c, owner, plan: planCut }); } catch (e) { console.error(`the ${styleId} card failed (${String(e?.message ?? e).split('\n')[0]}): a plain card instead`); return plainCard(card); } } } : {}) });
 paced.breaks.push(...onFaces(tl)); // T11, once the render has placed every text
+dump.stage('render', tl); // what the render added: each shot's grade, still and card files, where every text was placed
+await dump.write(tl, { look: style.look, bed, out, extra: { arrange: bed?.arrange ?? null, transitions_knob: knobOf(styleId) } });
 t.mark('render');
 
 const WHERE = { ingest: 'phone', describe: 'server, AI', story: 'server, AI', voice: 'server', cut: 'phone', render: 'server' };

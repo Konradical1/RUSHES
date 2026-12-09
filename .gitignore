@@ -21,3 +21,8 @@ engine/assets/models
 docs/video-transcripts-local/
 /.claude/
 **/assets/music-local
+
+# on-device writer weights (GGUF), downloaded, never committed
+mobile/localreel/models-local
+# llama.xcframework built locally from llama.cpp source (build output, never committed)
+mobile/localreel/vendor-local

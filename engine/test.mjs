@@ -2045,6 +2045,13 @@ const ingestCache = (async () => {
   assert.ok(qs.vol > 1 && q.talk.length && q.talk.every(m => m.gain === 0.12), `${qs.vol} ${JSON.stringify(q.talk)}`);
 }
 
+{ // RUSHES_DUMP (lib/dump.mjs): plain() keeps data, describes what JSON cannot hold, and never loops on a cycle
+  const { plain } = await import('./lib/dump.mjs');
+  const loop = { a: 1 }; loop.self = loop;
+  assert.deepEqual(plain({ n: 1, f() {}, x: Infinity, c: createCanvas(4, 2), m: new Map([['k', 2]]), loop, u: undefined }),
+    { n: 1, f: '[function]', x: 'Infinity', c: { $nonserial: 'CanvasElement', w: 4, h: 2 }, m: { k: 2 }, loop: { a: 1, self: '[circular]' } });
+}
+
 await ingestCache;
 console.log('ok');
 process.exit(0);

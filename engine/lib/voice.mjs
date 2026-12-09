@@ -32,6 +32,7 @@ export const ttsKey = parts => createHash('sha256').update(JSON.stringify(parts)
 async function remember(parts, ext, make) {
   const file = path.join(TTS_CACHE, `${ttsKey(parts)}.${ext}`);
   if (await stat(file).then(s => s.size > 0, () => false)) return file;
+  if (cacheOnly()) throw Object.assign(new Error(`a spoken line is not in cache/tts and RUSHES_TTS_CACHE_ONLY=1 asks for nothing new (${parts[0]})`), { status: 404 });
   await mkdir(TTS_CACHE, { recursive: true });
   const tmp = `${file.slice(0, -ext.length - 1)}.${process.pid}.tmp.${ext}`; // renamed into place only when whole, so a failed call leaves nothing behind
   await make(tmp);
@@ -95,7 +96,10 @@ export const noCues = line => line.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, '
 export const truncated = (dur, line, speed = 1) => dur * speed < 0.22 * noCues(line).split(' ').filter(w => /[\p{L}\p{N}]/u.test(w)).length;
 
 // Fish Audio: one call per line, each line with its own voice model (a style can have several speakers).
-export const fishVoice = () => !!process.env.FISH_API_KEY && process.env.RUSHES_TTS !== 'kokoro';
+// RUSHES_TTS_CACHE_ONLY=1 (off unless 1): every line comes from cache/tts, with no key and no call; a line not there fails the voice.
+// For rendering saved plans again for free (the golden set, mobile/localreel). Fish is then the voice even with no FISH_API_KEY.
+const cacheOnly = () => process.env.RUSHES_TTS_CACHE_ONLY === '1';
+export const fishVoice = () => (!!process.env.FISH_API_KEY || cacheOnly()) && process.env.RUSHES_TTS !== 'kokoro';
 async function fish(lines, cfgs, dir, styleSpeed = 1) {
   const out = await pool(lines, FISH_AT_ONCE(), async (line, i) => {
     if (!line) return null;

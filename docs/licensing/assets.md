@@ -61,6 +61,14 @@ Fish community voices: Fish's terms put the rights on whoever uploaded the voice
 | Claude Haiku looking at week previews (`supabase/functions/judge`), 2026-12-08 | commercial API terms; users agree to it in the consent words | ok |
 | Apple Push Notification service (`supabase/functions/push`: nudges, reel ready), 2026-12-08; iOS default sound, our own words | Apple Developer Program terms | ok |
 | ffmpeg (Homebrew build) | LGPL/GPL, run as a separate program, not shipped in the app | ok |
+| On-device reel maker (`mobile/localreel`), 2026-12-09: Apple AVFoundation, Core Image, Core Text, Vision, SoundAnalysis, Speech, JavaScriptCore (runs the engine's own JS) | Apple SDK, on-device, no third-party code | ok |
+| Apple Foundation Models (on-device writer and notes in `mobile/localreel`), 2026-12-09 | Apple SDK; Apple's acceptable-use rules apply (no bullying or abusive output, no getting around its guardrails) | ok for recap; **roast lines: check against the acceptable-use rules before shipping** |
+| llama.cpp v1.1.1 (b12977) as `llama.xcframework`, built from source arm64-only, in the app (`mobile/localreel`; build output in `mobile/localreel/vendor-local/`, gitignored), 2026-12-09 | MIT, https://github.com/ggml-org/llama.cpp/blob/master/LICENSE (ggml MIT; vendored stb/miniaudio/nlohmann permissive); copyright notice in the app's acknowledgements | ok |
+| Gemma 4 E2B-it, `gemma-4-E2B-it-Q4_0.gguf` from https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF (Google's weights, converted by ggml-org), bundled on-device writer (`mobile/localreel/models-local/`, gitignored), 2026-12-09 | Apache-2.0 per the model card; gemma.ai also has a "Prohibited use" page, not confirmed whether it binds Gemma 4; ship the licence text | ok for the dev build; **confirm the prohibited-use page before shipping** |
+| Granite 4.0 1B, `granite-4.0-1b-Q4_K_M.gguf` from https://huggingface.co/ibm-granite/granite-4.0-1b-GGUF, writer for 6 GB phones (`mobile/localreel/models-local/`, gitignored) | Apache-2.0 | ok, not in use yet |
+| esbuild (bundles the engine JS for the phone, build time only, never shipped), `mobile/localreel/js` | MIT | ok |
+| fonts (app copy) | `mobile/localreel/Sources/ReelSprites/Resources/fonts/` (copied from `engine/assets/fonts/`, bundled in the iOS app): SIL OFL 1.1, licence files copied beside them | ok |
+| Dev-only shortcuts in the on-device test app (Konrad, 2026-12-09: "Sure"): Splice stems and sounds, the current roast voice and the Fish key inside builds installed from Xcode | Splice terms forbid handing out raw stems, so **never in TestFlight or the App Store**; all in gitignored `assets-local/` | dev builds only |
 
 ## not allowed, whatever the tool says
 

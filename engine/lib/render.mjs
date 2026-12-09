@@ -1004,9 +1004,10 @@ export function mixGraph(tl, look, bed, lift) {
 }
 async function mixAudio(tl, look, bed, dir) {
   const t0 = performance.now(), wav = path.join(dir, 'mix.wav'), file = path.join(dir, 'mix.m4a');
-  const { inputs, graph } = mixGraph(tl, look, bed, await levelsOf(tl));
+  const lift = await levelsOf(tl), { inputs, graph } = mixGraph(tl, look, bed, lift);
   await ffmpeg([...inputs, '-filter_complex', graph.join(';'), '-map', '[aout]', '-c:a', 'pcm_f32le', wav]);
-  await master(wav, file);
+  const got = await master(wav, file);
+  if (process.env.RUSHES_DUMP) tl.mixed = { inputs, graph, lift, master: got }; // lib/dump.mjs
   renderSteps.audio_ms = since(t0);
   return file;
 }
@@ -1332,9 +1333,12 @@ async function drawAndRun(tl, { dir, out, look, bed, drawCard, split, mix, early
 
   // 3. The picture, in one ffmpeg run with the sound (or without it, see splitEnd).
   const parts = { layers, pics, cards, tints };
+  if (process.env.RUSHES_DUMP) tl.drawn = parts; // lib/dump.mjs
   if (split) return splitEnd(tl, look, parts, { dir, out, mix });
   const { inputs, graph, last, add, audio } = pictureGraph(tl, look, parts, { sound: true });
-  soundOf(tl, look, bed, add, graph, audio, await levelsOf(tl));
+  const lift = await levelsOf(tl);
+  soundOf(tl, look, bed, add, graph, audio, lift);
+  if (process.env.RUSHES_DUMP) tl.mixed = { lift, note: 'one graph: picture and sound in one ffmpeg run, loudness set afterwards' }; // lib/dump.mjs
 
   t0 = performance.now();
   steps.encoder = encoder()[1];

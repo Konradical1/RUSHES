@@ -305,7 +305,7 @@ const links = new Map<string, { video: string; poster: string; at: number }>();
 const viewed = new Set<string>();
 
 // Rows arrive untyped (no generated database types); these turn them into the app's shapes.
-const toUser = (r: any): User => ({ id: r.id, username: r.username, color: r.color ?? defaultChannel, streak: r.streak ?? 0, clipsToday: r.clips_today ?? 0 });
+const toUser = (r: any): User => ({ id: r.id, username: r.username, color: r.color ?? defaultChannel, streak: r.streak ?? 0, clipsToday: r.clips_today ?? 0, shotsToday: r.shots_today ?? 0 });
 const toGenre = (r: any): Genre => ({
   id: r.id, name: r.name ?? r.id, line: r.line ?? null, color: r.color ?? channel[r.id] ?? defaultChannel, voiced: !!r.voiced, ...previews[r.id],
 });
@@ -983,7 +983,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setLocal((l) => ({ ...l, commentsSeenAt: newest }));
     },
     blocked: blockedIds.map(
-      (id) => people[id] ?? { id, username: blockedCards[id]?.username ?? 'someone', color: blockedCards[id]?.color ?? defaultChannel, streak: 0, clipsToday: 0 },
+      (id) => people[id] ?? { id, username: blockedCards[id]?.username ?? 'someone', color: blockedCards[id]?.color ?? defaultChannel, streak: 0, clipsToday: 0, shotsToday: 0 },
     ),
     block: (id) => {
       if (!uid || blockedIds.includes(id)) return;

@@ -1,0 +1,160 @@
+// The day's three shots on this phone: the list (the server's, the same for everyone, kept for offline), which of
+// today's clips is which shot, and what the phone's judge saw in each clip. One copy for the whole app, outside React,
+// so Home, the camera roll screen and the camera all see the same slots. The rules themselves are lib/shots.ts.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+
+import type { RollItem } from '@/data/types';
+import { isoDate } from '@/lib/rules';
+import { assign, countBits, dayIndex, fresh, hasBit, put, take, toBits, type Mine, type Rule, type Seen, type ShotDay } from '@/lib/shots';
+import { supabase } from '@/lib/supabase';
+import Photos from '../../modules/photos';
+import { useStore } from './store';
+
+const LIST = 'rushes.shots.list.v1';
+const MINE = 'rushes.shots.mine.v1';
+
+/** `ready`: what the phone kept has been read, so nothing writes over it before then. */
+type State = { ready: boolean; list: ShotDay[] | null; mine: Mine; seen: Record<string, Seen> };
+let state: State = { ready: false, list: null, mine: fresh(''), seen: {} };
+const listeners = new Set<() => void>();
+const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
+const get = () => state;
+function set(patch: Partial<State>) {
+  state = { ...state, ...patch };
+  listeners.forEach((fn) => fn());
+  if (patch.mine || patch.seen) AsyncStorage.setItem(MINE, JSON.stringify({ mine: state.mine, seen: state.seen })).catch(() => {});
+}
+
+// Read once per launch: what the phone kept, then the server's list (it may have been edited in Studio).
+let started = false;
+async function start() {
+  if (started) return;
+  started = true;
+  try {
+    const [list, mine] = await AsyncStorage.multiGet([LIST, MINE]);
+    const kept = mine[1] ? (JSON.parse(mine[1]) as Pick<State, 'mine' | 'seen'>) : null;
+    set({ ready: true, ...(list[1] ? { list: JSON.parse(list[1]) } : {}), ...(kept?.mine ? kept : {}) });
+  } catch {
+    set({ ready: true }); // unreadable: start empty
+  }
+  const { data, error } = await supabase.from('shots').select('*').order('n');
+  if (error || !data?.length) return; // offline, or a server without the list yet: what was kept stands
+  const rows: ShotDay[] = data.map((r) => ({
+    n: r.n,
+    shots: [
+      { words: r.thing, rule: r.thing_rule as Rule | null },
+      { words: r.person, rule: r.person_rule as Rule | null },
+      { words: r.moment, rule: r.moment_rule as Rule | null },
+    ],
+  }));
+  set({ list: rows });
+  AsyncStorage.setItem(LIST, JSON.stringify(rows)).catch(() => {});
+}
+
+/** The three for a date (YYYY-MM-DD), or null until the list is here. Also for the week of morning notifications. */
+export const shotsOn = (day: string, list = state.list): ShotDay | null => (list?.length ? list[dayIndex(day, list.length)] : null);
+
+/** The list as the phone last had it, for code outside React (notify.ts). */
+export async function keptList(): Promise<ShotDay[] | null> {
+  if (state.list) return state.list;
+  try {
+    return JSON.parse((await AsyncStorage.getItem(LIST)) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+// "Film shot" opens the camera for one slot: the next clip taken goes in it.
+let filming: { slot: number; since: number } | null = null;
+const FILMING_MS = 10 * 60_000;
+export const filmFor = (slot: number) => void (filming = { slot, since: Date.now() });
+
+const judging = new Set<string>(); // ids with the judge now, so two screens never ask twice
+let told = ''; // the last `day:bits` sent to the server
+
+/**
+ * Today's three and where you are with them. `clips`: the clip in each slot, or null. `got`: how many friends have
+ * each. Calling it also keeps the slots up to date: new clips go to the phone's judge, and what fits is put in.
+ */
+export function useShots() {
+  const { me, roll, friends, hasProfile } = useStore();
+  const { ready, list, mine, seen } = useSyncExternalStore(subscribe, get, get);
+  const day = roll.day;
+  const today = useMemo(() => roll.items.filter((i) => isoDate(new Date(i.at)) === day), [roll.items, day]);
+  const three = shotsOn(day, list);
+  const ids = today.map((i) => i.id).join();
+
+  useEffect(() => void start(), []);
+
+  // A new day starts empty; what the phone kept for this same day stands.
+  useEffect(() => {
+    if (ready && get().mine.day !== day) set({ mine: fresh(day), seen: {} });
+  }, [ready, day, mine.day]);
+
+  // New clips go to the judge (on the phone; nothing is sent anywhere).
+  useEffect(() => {
+    if (mine.day !== day) return;
+    const ask = today.filter((i) => !get().seen[i.id] && !judging.has(i.id)).map((i) => i.id);
+    if (!ask.length || !Photos.score) return;
+    ask.forEach((id) => judging.add(id));
+    Photos.score(ask)
+      .then((scores) => {
+        const more: Record<string, Seen> = Object.fromEntries(scores.map((s) => [s.id, { labels: s.labels ?? [], faces: s.faces, colors: s.colors ?? [] }]));
+        // One the judge gave nothing for (gone from Photos) is marked seen too, so it is not asked about again.
+        for (const id of ask) more[id] ??= {};
+        set({ seen: { ...get().seen, ...more } });
+      })
+      .catch(() => {})
+      .finally(() => ask.forEach((id) => judging.delete(id)));
+  }, [ids, mine.day, day]);
+
+  // What was filmed for a slot goes in it; then the phone fills what else it can.
+  useEffect(() => {
+    if (!three || get().mine.day !== day) return;
+    let next = get().mine;
+    if (filming && Date.now() - filming.since > FILMING_MS) filming = null;
+    const since = filming?.since ?? 0;
+    const shot = filming && today.find((i) => i.at >= since && !next.slots.includes(i.id));
+    if (filming && shot) {
+      next = put(next, filming.slot, shot.id);
+      filming = null;
+    }
+    next = assign(three.shots, today, get().seen, next);
+    if (next !== get().mine) set({ mine: next });
+  }, [three, ids, seen, day, mine]);
+
+  // Friends see how many you have (days.shots), never the clips. Only for the real today, not a dev day.
+  const bits = mine.day === day ? toBits(mine.slots) : 0;
+  useEffect(() => {
+    const key = `${day}:${bits}`;
+    if (!me.id || !hasProfile || day !== isoDate(new Date()) || mine.day !== day || told === key) return;
+    told = key;
+    supabase.from('days').upsert({ user_id: me.id, day, shots: bits }).then(({ error }) => {
+      if (error) told = ''; // a server without the column yet, or offline: tried again at the next change
+    });
+  }, [me.id, hasProfile, day, bits, mine.day]);
+
+  const byId = useMemo(() => new Map(today.map((i) => [i.id, i])), [today]);
+  const clips = mine.slots.map((id) => (id && byId.get(id)) || null) as (RollItem | null)[];
+  return {
+    three,
+    today,
+    clips,
+    bits,
+    done: countBits(bits),
+    /** Friends who have shot `i` today. */
+    got: (i: number) => friends.filter((f) => hasBit(f.shotsToday, i)).length,
+    /** You say this clip is that shot. */
+    put: useCallback((slot: number, id: string) => set({ mine: put(get().mine, slot, id) }), []),
+    /** You say the clip in this slot is not that shot. */
+    take: useCallback((slot: number) => set({ mine: take(get().mine, slot) }), []),
+  };
+}
+
+/** Which clip is which shot, for the engine: the three, each with the job item number it is (null: not got). */
+export function jobShots(day: string, n: (id: string) => number | undefined) {
+  const three = shotsOn(day);
+  if (!three || state.mine.day !== day) return null;
+  return three.shots.map((s, i) => ({ words: s.words, n: (state.mine.slots[i] && n(state.mine.slots[i]!)) ?? null }));
+}

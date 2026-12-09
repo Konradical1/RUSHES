@@ -10,7 +10,8 @@ export type Genre = {
   video?: number /* require() */; // no bundled preview: show a colour card
   poster?: number /* require() */;
 };
-export type User = { id: string; username: string; color: string; streak: number; clipsToday: number };
+/** `shotsToday`: which of today's three shots they have, as bits (lib/shots.ts); 0 from a server without them. */
+export type User = { id: string; username: string; color: string; streak: number; clipsToday: number; shotsToday: number };
 /** `key`: a list key that outlives the draft id (set on one you just sent, kept when the server's id replaces it). */
 export type Comment = { id: string; key?: string; userId: string; text: string; at: number };
 export type Reel = {

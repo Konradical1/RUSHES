@@ -252,7 +252,7 @@ if (planFile) { // a saved plan may come from another roll or be edited by hand:
 }
 // The last safety net for names, on a saved plan too: one the roll knows of (said in a clip, written in a picture) that nobody tagged
 // becomes [bleep]; a tagged name, or the owner's, over a shot that person is not in becomes "someone".
-const bleeped = bleepNames(plan, items.filter(i => i.desc && !i.desc.sensitive), { tags, owner });
+const bleeped = bleepNames(plan, items.filter(i => i.desc && !i.desc.sensitive), { tags, owner, free: style.owner === 'on screen' });
 t.mark('story');
 await writeFile(path.join(work, 'plan.json'), JSON.stringify(plan, null, 2));
 await writeFile(path.join(work, 'items.json'), JSON.stringify(items.map(({ frames, file, ...keep }) => keep), null, 2));
@@ -342,7 +342,7 @@ const report = {
   usd: +(spend.usd + voiceUsd()).toFixed(5), voice_usd: +voiceUsd().toFixed(5), spend: spend.stages, // usd is all the reel paid for, so a daily cap sees the voice too
   music: bed ? path.basename(bed.file) : null, music_credit: bed?.credit ?? null, music_bpm: bed?.bpm ?? null, music_stems: bed?.arrange ?? null, fallback: !!plan.fallback,
   sound_credits: [...new Set(tl.fx.filter(e => e.t < tl.total).map(e => soundCredit(e.file)).filter(Boolean))], // a CC BY recording the reel played, shown with the music's
-  narrator: voiceUse.by || null, narrator_credits: voiceUse.credits,
+  narrator: voiceUse.by || null, narrator_credits: voiceUse.credits, narrator_fell: voiceUse.fell, // why the style's own voice did not speak it (lib/voice.mjs), else null
   story_drafts: plan.drafts, story_effort: plan.effort ?? null, story_thought: plan.thought ?? null, rule_breaks_left: plan.issues ?? [], rule_breaks_first: plan.firstIssues ?? null, rewrite_dropped_with: plan.rewrite ?? null,
   story_calls: plan.calls ?? null, rule_breaks_first_n: plan.firstIssues?.length ?? null, rule_breaks_left_n: plan.issues?.length ?? null, // { kind: draft|rewrite|patch|aborted (a stream given up on after it began, paid in spend)|skeleton-pick|skeleton-lines|skeleton-patch, ms, first_token_ms, out_tokens, thinking_tokens, hedged } per writer call (lib/ai.mjs story)
   story_path: plan.path ?? null, // RUSHES_STORY_SKELETON set: { used: skeleton|writer, why (the writer ran though asked for), ms, notes (the layout's), lines (which of the three line calls won) }

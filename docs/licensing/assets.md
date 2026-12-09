@@ -43,6 +43,7 @@ Fish community voices: Fish's terms put the rights on whoever uploaded the voice
 
 | asset | where | licence | status |
 |---|---|---|---|
+| fight card graphics (match-up tags, VS plate, UNDERCARD label, round and result bands), 2026-12-08 rework | drawn by `engine/lib/genres/fight.mjs` with the engine's own fonts | ours; a fight announcer is an archetype, no league, show or person is named or copied; no new sound, voice, font or picture | ok |
 | Family Guy character PNGs | `engine/assets/characters-local/` | Fox / Disney | **blocked**, genre removed; delete the folder |
 | light leaks (45) | `engine/assets/leaks-local/`, from SharedCut's transitions | cut from "supplied compilation reels" | **unknown**: who made the reels and under what licence? |
 | fonts | `engine/assets/fonts/` | SIL OFL 1.1, licence files beside them (TikTok Sans is OFL too) | ok |

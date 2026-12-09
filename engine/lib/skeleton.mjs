@@ -23,17 +23,24 @@ import { hourOf } from './ai.mjs'; // a cycle (ai.mjs imports this file), safe: 
 const LAYOUTS = {
   roast: {
     angle: 'the object the payoff names: the hook says "Boy, if you don\'t get your ... ass" and the payoff finishes "off that <object>"',
-    payCap: 7, hookCap: 10,
+    payCap: 5, hookCap: 10,
     // every chain is two words: four compounds in a row could not be read at the voice's speed (2026-12-07).
     // A chat is the outline's short flat line, its words quoted whole: a line that reads the chat out plays over it, where any other line
     // waits for its bubbles to be read first (lib/render.mjs), which held one chat about 8 s.
-    job: ({ role, k, chat }) =>
+    // The kinds, as the outline has them (2026-12-08, Konrad: "be more creative and diverse", "Look at you holding a spoon, thinking you
+    // something", "wearing sandals in a basketball gym", and he liked "sitting in a car on Thursday"): thinking you, the chain (once, the
+    // second roast), the clash, the plain fact, then round again without the chain. The payoff only finishes the hook's sentence: its
+    // two-word chain was a third and fourth "-ass" word with nothing after them ("Off that pillow, tongue-out-ass lens-licking-ass").
+    job: ({ role, k, chat, b }) =>
       role === 'hook' ? '"Boy, if you don\'t get your" plus two describing words built from the hour and the action, then "ass" and a dash: "Boy, if you don\'t get your <word> <word> ass—". Only the last word is ass, and nothing comes after it'
-      : role === 'payoff' ? 'finishes the hook\'s sentence: "Off that" and the object (THE RUNNING JOKE), then exactly two describing words each ending in "-ass". Nothing after them'
+      : role === 'payoff' ? 'finishes the hook\'s sentence: "Off that" and the object (THE RUNNING JOKE), five words at most. No "-ass" word, nothing after the object'
       : chat ? 'the short flat line: one line of the chat quoted whole, word for word, in quotation marks, then at most three words of your own. No "-ass" words'
-      // one chain a reel (two from seven beats), the rest jabs: "ease up on the -ass chains, more creative jabs" (2026-12-08)
-      : k % 4 ? 'a jab: one plain sentence or fragment with no "-ass" in it and no commas, about what they seem to think they are doing in this shot against what it looks like ("thinking you sweet at drums"). It reads the moment, never lists what is in the shot'
-      : `the chain: one roast of this shot in one breath, no commas: it opens "${['Look at you', 'Out here', 'Talking about'][(k / 4) % 3]}", then exactly two describing words made from the object, the activity or the hour, each ending in "-ass", then one plain fact`,
+      : k === 1 ? `the chain: one roast of this shot in one breath, no commas: it opens "${['Out here', 'Talking about', 'Look at you'][(b.item.charCodeAt(b.item.length - 1) + Math.round(b.start ?? 0)) % 3]}", then exactly two describing words made from the object or the activity, each ending in "-ass", then one plain fact in other words: no word of the two comes back in it, and neither does the hook's day or hour`
+      : [
+        '"thinking you": what they are plainly doing in this shot, then what they seem to think it makes them ("holding a spoon thinking you something"). No "-ass" in it and no commas',
+        'the clash: two true things in this shot that do not belong together, said flat: the thing against the place, or the effort against what comes of it ("wearing sandals in a basketball gym", "a whole drum solo for one laptop"). It is about what they are doing, never a list of what is in the picture; when nothing in this shot clashes, say what they are plainly doing and what they seem to think it makes them. No "-ass" in it and no commas',
+        'the plain fact: the dullest true thing about this shot with its real day or hour on the end, said as if that were the crime ("sitting in a car on a Thursday"). No "-ass" in it and no commas',
+      ][(k > 1 ? k - 1 : k) % 3],
   },
   // Code says "But first." before the first line after the hook: the outline's frame.
   // open: the hook starts mid-thought and is not cut off.
@@ -437,8 +444,10 @@ export function slips(id, plan) {
   plan.beats.forEach((b, i) => {
     if (!b.say) return;
     if (i === 0 && !/^boy, if you don'?t get your \S+ \S+ ass\s*[—–-]$/i.test(b.say.trim())) out.push(`the hook is not "Boy, if you don't get your <word> <word> ass—"`);
-    else if (i === n - 1 && !(/^off that\b/i.test(b.say.trim()) && chain(b.say) === 2)) out.push('the payoff is not "Off that <object>" and a two-word chain');
-    else if (i && i < n - 1 && !/["“]/.test(b.say) && chain(b.say) !== 2) out.push(`beat ${i + 1}: a chain of ${chain(b.say)}`); // a quoted chat is the flat line
+    else if (i === n - 1 && !(/^off that\b/i.test(b.say.trim()) && !chain(b.say))) out.push('the payoff is not "Off that <object>" with no chain');
+    // a middle line is a plain roast (no "-ass") or the one chain of two. Until 2026-12-08 this asked every middle line for a chain of two,
+    // so once the jabs came in no answer was ever clean and all three line calls always ran to the end
+    else if (i && i < n - 1 && !/["“]/.test(b.say) && ![0, 2].includes(chain(b.say))) out.push(`beat ${i + 1}: a chain of ${chain(b.say)}`); // a quoted chat is the flat line
   });
   return out;
 }

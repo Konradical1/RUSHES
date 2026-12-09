@@ -25,6 +25,14 @@ import path from 'node:path';
   assert.deepEqual(repeats(p(['Hook here.', 'Someone turns the filter on.', 'Sadly, another filter.', 'The filter wins.'])), []);
   assert.match(repeats(p(['Boy—', 'Look at you desk-ass stick-ass drummer', 'Out here lob-ass rim-ass hooper', 'Off that crowd-ass arms-ass']))[0], /beat 3: is "-ass" chain number 2/);
   assert.deepEqual(repeats(p(['Boy—', 'Look at you desk-ass stick-ass drummer', 'Really thought that was going in', 'Off that crowd-ass arms-ass'])), []);
+  // 2026-12-08, his roast notes: a pet word in two compounds is said twice; "-hogging" is stock; the camera is the subject once at most; a worn thing wrong for the place is a clash
+  assert.match(repeats(p(['Boy—', 'Out here bench-hogging.', 'Seat-hogging too.', 'Off that bench.']))[0], /beat 3: "hogg" comes up 2 times/);
+  const d = { kind: 'photo', interest: 5, funny_score: 5, what: 'a man in a gym', people: [], said_in_chat: [], moments: [], objects: [], text_in_image: '' };
+  const three = ['c01', 'c02', 'c03'].map((id, i) => ({ id, kind: 'photo', file: `${id}.jpg`, taken: `2026-11-2${i + 1}T10:00`, epoch: i, origin: 'camera', desc: d }));
+  const L = says => lint({ title: '', end_card: '', beats: says.map((say, i) => ({ say, text: '', hold: 2, shots: [{ item: three[i % 3].id, start: 0 }] })) }, three).join('\n');
+  const cam = L(['Boy—', 'Bench-hogging at the gym again.', 'Smiling at the camera all day.', 'Posing for the lens again.']);
+  assert.ok(/"Bench-hogging" is a stock line/.test(cam) && /"lens" is a line about the camera/.test(cam) && !/"camera" is/.test(cam), cam);
+  assert.ok(!/sandals/.test(L(['Boy—', 'Wearing sandals in a basketball gym.', 'Done.'])) && /names "shirt"/.test(L(['Boy—', 'Nice red shirt.', 'Done.'])));
 }
 
 const desc = (over = {}) => ({ kind: 'photo', summary: 's', details: ['d'], people: 'none', setting: 'x', action: 'still', mood: 'm', visible_text: '', comedy: '', interest: 3, best_start: 0, sensitive: false, sensitive_why: '', ...over });
@@ -1059,11 +1067,24 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
   delete gRoll[1].taken;
 }
 {
-  // fight: both corner names at one size on the scale, no owner's name on any graphic, and the chat in the labels' face (two faces a reel)
-  const tape = { say: "And in the blue corner... a friend's doubt.", text: '', hold: 2, shots: [], card: { kind: 'tape', text: "A friend's doubt" } };
-  const tl = timeline({ title: '', end_card: '', beats: [gBeat('In the red corner...', 'g1'), tape, gBeat('Red corner wins.', 'g2', 'RED CORNER, by a mile')] }, gRoll, [gLine(1.2), gLine(2), gLine(1)], styles.fight.look, null);
-  const ls = await dressOf('fight', tl, { owner: 'Sam' }), [red, blue] = ['tape red', 'tape blue'].map(n => ls.find(l => l.name === n).image.size);
-  assert.ok(red === blue && [112, 84, 64].includes(red) && !ls.some(l => /SAM/i.test(saidBy(l) ?? '')) && styles.fight.look.chat.font === 'Barlow Condensed', `${red} ${blue}`);
+  // fight: the hook's match-up is the two sides as the line names them, the opponent's tag coming in after the fighter's (on "versus") as
+  // one graphic; an undercard label before the rounds; a round band that closes after its call; the result band's edge red when the
+  // fighter wins; never a corner on screen; the chat in the labels' face (two faces a reel)
+  const tl = timeline({ title: '', end_card: '', beats: [gBeat('Main event. Sam versus the pull-up bar.', 'g1'), gBeat('On the undercard, a dog against bath time.', 'g2'), gBeat('Round one. Sam goes for the bar, and it holds.', 'g3'), gBeat('Sam takes it on points.', 'g4', 'Sam, on points')] }, gRoll, [gLine(2.4), gLine(2), gLine(2.8), gLine(1.2)], styles.fight.look, null);
+  const ls = await dressOf('fight', tl, { owner: 'Sam' }), of = n => ls.filter(l => l.name === n), tags = of('tag name'), round = of('round band')[0], r = tl.shots.find(s => s.b === 2);
+  assert.deepEqual([tags.map(saidBy), tags[1].t0 > tags[0].t0, new Set(ls.filter(l => /^(?:tag|vs)/.test(l.name)).map(l => l.group)).size], [['SAM', 'THE PULL-UP BAR'], true, 1]);
+  assert.deepEqual([of('undercard').length, round.t1 < r.t0 + r.dur - 0.05, saidBy(of('result winner')[0]), [...of('result band')[0].image.getContext('2d').getImageData(4, 100, 1, 1).data.slice(0, 3)]], [1, true, 'SAM', [0xd7, 0x26, 0x3d]]);
+  assert.ok(!ls.some(l => /CORNER/.test(saidBy(l) ?? '')) && styles.fight.look.chat.font === 'Barlow Condensed');
+  // the result band's edge by its label: "the challenger" is the fighter (red), the opponent blue, "A draw" none, and a short name only
+  // matches a whole word ("Al" is not in "the ball")
+  const edge = async (hook, label) => { tl.vos[0].text = hook; tl.beats[3].label = label; const [r, , b] = (await dressOf('fight', tl)).find(l => l.name === 'result band').image.getContext('2d').getImageData(4, 100, 1, 1).data; return r === 0xd7 ? 'red' : b === 0xde ? 'blue' : 'none'; };
+  assert.deepEqual([await edge('Sam versus the pull-up bar.', 'The challenger, on points'), await edge('Sam versus the pull-up bar.', 'The pull-up bar, still standing'), await edge('Sam versus the pull-up bar.', 'A draw, both still standing'), await edge('Al versus the ball.', 'The ball, still standing')], ['red', 'blue', 'none', 'blue']);
+  // its lint: a hook that is no match-up, a corner, a round call with nothing after it, an opponent nobody can be seen fighting and a
+  // payoff with no label are sent back, each worded so the lines' patch fixes it (no whole rewrite); a good card passes
+  const { patchable } = await import('./lib/ai.mjs'), fl = (...bs) => styles.fight.lint({ beats: bs.map(([say, label = '']) => ({ say, label })) });
+  const bad = [...fl(['In the red corner...'], ['Round one.'], ['Sam wins.']), ...fl(['Sam versus the front camera.'], ['Sam wins.', 'Sam, by decision'])];
+  assert.ok(bad.length === 5 && patchable(bad), bad.join('\n'));
+  assert.deepEqual(fl(['Main event. Sam versus the pull-up bar.'], ['Round one. Sam goes for the bar, and it holds.'], ['Sam takes it on points.', 'Sam, on points']), []);
 }
 {
   // true crime: a long subtitle's plate stays in the safe width; the hook's time super is whole and silent on the first frame (the
@@ -1116,7 +1137,6 @@ const saidBy = l => saysOf(l.frames?.at(-1) ?? l.image);
   // P7: a payoff that starts inside the hook's footage of the same clip, or a clip too short for both, replays the hook
   const p7 = (item, s) => planPace({ beats: [b6('hook', 'In the red corner...', item, 0), b6('payoff', 'Still going.', item, s)] }, usable, {}).join('\n');
   assert.deepEqual([p7('c03', 0), p7('c02', 1), p7('c03', 12)].map(x => /replays the hook's footage/.test(x)), [true, true, false]);
-  assert.ok(!styles.fight.lint({ sub: 'exhibition', beats: [b6('hook', 'x', 'c01', 0), { ...b6('payoff', 'y', 'c02', 0), label: 'DRAW, no contest' }] }, { usable }).some(x => /beat 1 shows/.test(x)), 'a short bout gives its walkout another item');
   // lint: a roast's chained "-ass" words are not a list; "hooded" is clothes; the mission contact never talks about the picture
   const said = say => lint({ title: '', end_card: '', beats: [beat('hook', '', say, [['c03', 0]])] }, usable, { you: true }).join('\n');
   assert.deepEqual([/list of three/.test(said('Look at you, canoe-dragging-ass, lake-staring-ass dude, paddle up.')), /list of three/.test(said('A canoe, a paddle, and a lake.'))], [false, true]);
@@ -1712,7 +1732,7 @@ const ingestCache = (async () => {
   // said by code, a shake on each charge and one punch; the recap's captions on spine items only, the payoff a clip held 4 s with none;
   // one line's two captions only, the header and the payoff's three words, its clips held under 2 s; storytime's hook not cut off, "But
   // first." on the line after it and no verdict on the payoff; nature's hook not cut off and the one species name on it
-  let cases = 0, montage = 0, short = null, shortN = 0, stillRuns = 0;
+  let cases = 0, montage = 0, short = null, shortN = 0, stillRuns = 0, added = 0;
   const shortOf = {};
   for (let size = 3; size <= 24; size++) for (const id of ['roast', 'quandale', 'recap', 'oneline', 'story', 'nature']) for (let seed = 0; seed < 6; seed++) {
     const usable = fake(size), style = styles[id], b = brief(usable, style, { seed }), roll = { usable, style, limits: b.limits, payoff: payoffOf(usable, seed, id) }, ids = usable.map(i => i.id);
@@ -1720,7 +1740,9 @@ const ingestCache = (async () => {
     const sk = skeleton(a, roll, id), check = p => [...lint(p, usable, b.limits), ...(style.lint?.(p, {}) ?? [])];
     let plan = repair(assemble(roll, sk, filler(sk)), usable, b.limits), breaks = check(plan);
     if (breaks.some(x => / is a (?:hook|payoff) in the middle/.test(x))) breaks = check(plan = codeFix(plan));
-    assert.equal(plan.beats.length, sk.beats.length, 'repair keeps every beat of the layout');
+    // repair() may add the one wordless montage of good items the layout left out (MORE OF THE ROLL, lib/ai.mjs): it must pass the same check
+    assert.equal(plan.beats.length, sk.beats.length + (!sk.beats.some(x => x.kind === 'montage') && plan.beats.some(x => x.role === 'montage')), 'repair keeps every beat of the layout');
+    added += plan.beats.length > sk.beats.length;
     // P8 (lines in a row over one still) is the writer's to fix: a layout short of clips gives a still its second line, and story() sends
     // that to the writer like a beat short. ponytail: counted, not prevented, in the layout.
     stillRuns += breaks.some(x => /over the (?:still|clip) /.test(x));

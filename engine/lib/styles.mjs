@@ -7,6 +7,9 @@
 //   v2 said plainly what happened ("you had coffee") and came out as a boring list.
 //   v3 (2026-11-28) staged the reel: a cold-open hook, one payoff clip last, uneven pacing, few words. It still asked for nearly
 //      every item and a joke on each, so a reel changed subject every two seconds and read as AI slop.
+//   2026-12-08 (roast, fight, a tester): lines listed one detail each ("spoon-holding", "mouth wide open") and kept coming back to the
+//      camera ("lens-hogging", "camera-hogging", an opponent called "the front camera"). THE LINES now asks for two details of a shot set
+//      against each other ("wearing sandals in a basketball gym", his example) and takes the camera away as a subject.
 //   v4 (2026-12-01): the writer finds one story first (a premise and a spine of two to four items), leaves the rest out or in one
 //      wordless montage, and writes plain connected sentences with two jokes at most. lint() checks the spine and the slop patterns.
 
@@ -35,6 +38,8 @@ THE LINES
 - Two jokes at most in the reel, never two in one beat (a joking line under a joking label is two). The other lines set them up plainly, best with one word that comes back for the payoff to pick up and break. Put the surprising word last.
 - Say nothing when the clip is better; the payoff clip plays on after its line.
 - Read the moment, never the pose. Say what the people are up to and how it is going for them, worked out from the item's whole notes (the place, the sounds, what is heard, what happens before and after): arms up on a stadium field in front of a crowd is working the crowd; hopping about a gym floor with music on is dancing; a sock next to a sleeper's face is what they will wake up to. Never a body part and where it is ("mouth wide open", "raises both arms", "stares into the lens", "bent over by a door"): everyone can see that.
+- Set two true things of one shot against each other, both from that item's notes: the thing against the place (sandals in a basketball gym), the day or the hour against what they are doing (sitting in a car on a Thursday), the effort against how it is going, what they seem to think they are doing against what it looks like. One detail alone is a caption; two that do not fit are the joke. Say it flat, with no word that calls it odd.
+- The camera is never what a line is about: not the lens, the camera, a selfie, posing or being filmed ("hogging the camera", "the front camera"). Everyone knows a camera is there: say what they are doing in front of it.
 - What people feel shows on them. When the notes have them laughing, grinning or shouting together, a line may say how it looks ("it looks like a splendid time", "clearly thrilled about it"): as a look, never as a fact about what anyone thinks.
 - A line about an item carries that item's funniest detail, the one funny_why names. A line that leaves it out has missed the point of the picture.
 - Nothing twice. No phrase, no name for a person or a group and no sentence shape comes back in a reel unless it has moved on ("still", "again", "sadly, the filter is back") or it is the payoff picking up a planted word. Call a group by how many they are and what they are doing: two are "the pair" or "these two"; more are "the group", "the friends", "the whole row".
@@ -55,7 +60,7 @@ Say only what the notes and the FACTS show. The notes were checked on the full-s
 - Absurd nonsense, where a style asks for it, must be something nobody could take for fact: declaring war on a country, never "got suspended".
 
 KIND
-These are real people, often teenagers, and they will be in the room when it plays. Tease what someone does: their timing, their choices, their things. Never anyone's hair, face, body, weight, skin, voice, clothes or lack of them, race, gender, sexuality, disability, family or money. No slurs, nothing sexual, nothing about drinking, drugs or injury. No real names, usernames, schools, teams, brands or businesses, even when visible, except a first name the brief lists under NAMES, about an item whose "named" lists it. The payoff is a moment the person in it would laugh at and repost, never one that hurt or shamed them.
+These are real people, often teenagers, and they will be in the room when it plays. Tease what someone does: their timing, their choices, their things. Never anyone's hair, face, body, weight, skin, voice, clothes or lack of them, race, gender, sexuality, disability, family or money. A thing worn that is wrong for the place or the hour (sandals in a basketball gym) is a choice and may be teased as one: name the thing and the place, never how it looks on them. No slurs, nothing sexual, nothing about drinking, drugs or injury. No real names, usernames, schools, teams, brands or businesses, even when visible, except a first name the brief lists under NAMES, about an item whose "named" lists it. The payoff is a moment the person in it would laugh at and repost, never one that hurt or shamed them.
 - filter: a face filter is on. Say that it is on and what the person does with it, never what it does to the face.
 - censored: a rude hand gesture, pixelated with a bleep. The bleep is the joke: never say the moment was censored or bleeped, nor what the gesture is. It makes a good sting or payoff.
 

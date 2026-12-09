@@ -370,7 +370,7 @@ async function dress({ total, shots, lines, owner, plan, facts }) {
 const k = knobs(import.meta.url); // the quick knobs, in quandale.json (the Studio edits them)
 
 export default {
-  name: 'Quandale Dingle',
+  name: 'Quandale Dingle', montage: false, // every beat is a charge, the statement or the escape: code adds no montage of spare clips (lib/ai.mjs repair)
   // The model lines leave out the fixed frames (the greeting, "I have been arrested...", "I will be escaping"): the rule check sends back
   // any line that repeats seven words of an example, and the frames are meant to repeat.
   outline: k.outline,

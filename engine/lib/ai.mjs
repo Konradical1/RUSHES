@@ -612,12 +612,17 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
   // A fallback reel is one moment told well: the payoff, one or two set-ups from its hour or place, a montage only if it helps. With one
   // set-up at most, eight of 26 fallback reels on two rolls came out as the same two lines in 12 s (2026-12-07).
   const fallback = !!offered[0].fallback;
-  const [minBeats, maxBeats] = fallback ? [2, Math.min(4, style.beats[size][1])] : style.beats[size];
+  // MORE OF THE ROLL (2026-12-08, a tester whose nature reel showed 5 of his 12 clips: "It didn't show more of the clips that I had in
+  // there"). A voiced reel of a big roll (ten usable items or more) gets one more spine item, one more beat and a fifth more words; and any
+  // voiced reel whose writer left good items out gets them in one wordless montage (repair() below). A genre opts out with montage: false.
+  const big = size === 'full' && n >= 10 && !!style.voice && !fallback;
+  const [minBeats, maxBeats] = fallback ? [2, Math.min(4, style.beats[size][1])] : [style.beats[size][0], style.beats[size][1] + (big ? 1 : 0)];
   // The word budget is set per roll size in the genre and does not grow with the reel: a longer reel is more clip time, not more talk.
-  const words = style.words?.[size] ?? 0;
+  const words = Math.round((style.words?.[size] ?? 0) * (big ? 1.2 : 1));
+  const montage = !!style.voice && style.montage !== false && !fallback && !Object.keys(style.cast ?? {}).length;
   const cast = Object.keys(style.cast ?? {});
   // One story told with a few items (writing research 2026-12-01): the writer was told "about N shots", N up to every item, and used them all.
-  const spineMax = fallback ? 3 : SPINE[size];
+  const spineMax = fallback ? 3 : SPINE[size] + (big ? 1 : 0);
   const dates = [...new Set(usable.filter(i => i.taken).map(i => i.taken.slice(0, 10)))].sort();
   const span = dates.length === 0 ? 'unknown dates'
     : dates.length === 1 ? `one day (${whenOf(dates[0] + 'T12:00').slice(0, 3)} ${dateOf(dates[0] + 'T12:00')})`
@@ -661,10 +666,13 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
   const name = style.owner && /^[\p{L}][\p{L}'-]{0,19}$/u.test(owner) ? owner : '';
   // A cast list (lib/cast.mjs) that tags the owner says at last which person is the owner.
   const tagged = !!name && usable.some(i => namedIn(i, tags).some(n => n.toLowerCase() === name.toLowerCase()));
+  // owner: 'on screen' (Fight night, 2026-12-08: "just say that person's name versus whatever the opponent is"): the genre calls the person
+  // its reel is about by the owner's name. Nothing proves that person is the owner; the genre's owner chose that.
+  const onScreen = !!name && style.owner === 'on screen';
   const effects = style.effects ?? [], cards = Object.entries(style.cards ?? {});
   const extra = [
     name && `THE OWNER
-This camera roll is ${name}'s. You may say the name for the roll, the day, the week or the life, always as "${name}'s" ("previously on ${name}'s week", "${name}'s camera roll"). ${tagged ? `${name} is also tagged under NAMES: in a line about an item whose "named" lists ${name}, that person is ${name}.` : `Never for a person in a picture, and never say or hint which person in a picture is ${name}: nobody knows who is who. No other name, ever.`}`,
+This camera roll is ${name}'s. ${onScreen ? `In this style the person the reel is about (the one in the payoff clip) is called ${name}, by name, and nobody else is named.` : `You may say the name for the roll, the day, the week or the life, always as "${name}'s" ("previously on ${name}'s week", "${name}'s camera roll").`} ${onScreen ? '' : tagged ? `${name} is also tagged under NAMES: in a line about an item whose "named" lists ${name}, that person is ${name}.` : `Never for a person in a picture, and never say or hint which person in a picture is ${name}: nobody knows who is who. No other name, ever.`}`,
     castBrief(usable, tags, name),
     effects.length && `SHOT EFFECTS (the only kinds allowed in "effects")
 ${effects.map(k => `- ${k}: ${EFFECT_SAYS[k]}`).join('\n')}
@@ -699,7 +707,7 @@ ${variants}${fallback ? `\nThis is the plain variant: nothing in the roll sets u
 THIS REEL
 - The roll covers ${span}.
 - ${minBeats} to ${maxBeats} ${cast.length ? 'lines' : 'beats'}. The software holds each one long enough to watch and read.
-- The spine: ${spineMax === 2 ? '1 or 2 items' : `2 to ${spineMax} items`}. ${style.voice ? 'Leave the rest out, or flash two or three of them by in one wordless montage beat.' : 'Captions go only on spine items; other clips may play between them without words.'}${must.length ? `\n- Must use, the roll's best (each shows in at least one beat): ${must.join(', ')}.` : ''}${groups.length ? `\n- Groups, items about one thing: ${groups.map(g => g.join(' ')).join('; ')}. The items of a group that are used play back to back, as one run.` : ''}${takes.length ? `\n- Takes of one action: ${takes.map(t => t.join(' and ')).join('; ')}. Show the try in one and how it ends in the other, from different moments, or use only the better one.` : ''}${words ? `\n- Narration budget: at most ${words} words across all beats together, so most lines are short. Count them.` : ''}${used.length ? `\n- This person's earlier reels already used these titles, planted words and closing lines. Do not use any of them again: ${used.map(u => `"${String(u).slice(0, 60)}"`).join(', ')}.` : ''}${counts}
+- The spine: ${spineMax === 2 ? '1 or 2 items' : `2 to ${spineMax} items`}. ${style.voice ? (montage ? `Then the best of the rest, two to ${big ? 'four' : 'three'} items that are neither dull nor a near copy of a spine item, flash by in one wordless montage beat where the time order holds, so the reel shows more of the roll than its story needs. Leave out what is left.` : 'Leave the rest out, or flash two or three of them by in one wordless montage beat.') : 'Captions go only on spine items; other clips may play between them without words.'}${must.length ? `\n- Must use, the roll's best (each shows in at least one beat): ${must.join(', ')}.` : ''}${groups.length ? `\n- Groups, items about one thing: ${groups.map(g => g.join(' ')).join('; ')}. The items of a group that are used play back to back, as one run.` : ''}${takes.length ? `\n- Takes of one action: ${takes.map(t => t.join(' and ')).join('; ')}. Show the try in one and how it ends in the other, from different moments, or use only the better one.` : ''}${words ? `\n- Narration budget: at most ${words} words across all beats together, so most lines are short. Count them.` : ''}${used.length ? `\n- This person's earlier reels already used these titles, planted words and closing lines. Do not use any of them again: ${used.map(u => `"${String(u).slice(0, 60)}"`).join(', ')}.` : ''}${counts}
 
 FACTS (true, computed from the files; use them freely)
 - ${timed.length ? `Earliest: ${timed[0].id}, ${dateOf(timed[0].taken)}, ${whenOf(timed[0].taken)}. Latest: ${timed.at(-1).id}, ${dateOf(timed.at(-1).taken)}, ${whenOf(timed.at(-1).taken)}.` : 'No item has a time.'}${cast.length ? `\n\nSPEAKERS (the only values allowed in "who"): ${cast.join(', ')}` : ''}${style.sfx && sfx.length ? `\n\nSOUND EFFECTS (the only names allowed in "sfx")\n${sfx.map(x => `- ${x.name}: ${x.when}`).join('\n')}` : ''}${extra ? `\n\n${extra}` : ''}
@@ -715,10 +723,10 @@ ${lines.join('\n')}`;
       silent: !style.voice, target, tail: style.look?.tail ?? 2, spineMax,
       captions: style.captions ?? 'all', captionMax: style.captionMax ?? 9, payoffSilent: !!style.payoffSilent, lineMax: style.lineMax ?? 13,
       cast, sfxNames: style.sfx ? sfx.map(x => x.name) : [], sfxPerBeat: style.sfx === 'overload' ? 3 : 1, you: !!style.you,
-      effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: tagged ? '' : name, label: !!style.label, labelRead: style.look?.labelRead ?? '',
+      effects, effectsMax: style.effectsMax ?? 6, cards: cards.map(([k]) => k), cardMax: style.cardMax ?? 3, owner: tagged || onScreen ? '' : name, ownerFree: onScreen ? name : '', label: !!style.label, labelRead: style.look?.labelRead ?? '',
       examples: examplesOf([DEFAULT_WRITER, style.outline, style.label ?? '', ...style.subs.map(s => s.shape)].join('\n\n')),
-      tags, me: tagged ? name : '', // a tagged owner is checked like any tagged name (lib/cast.mjs nameIssues), not by ownerSlip
-      must, groups, takes, quotes: style.voice === null ? 2 : 0,
+      tags, me: tagged || onScreen ? name : '', // a tagged owner is checked like any tagged name (lib/cast.mjs nameIssues), not by ownerSlip
+      must, groups, takes, quotes: style.voice === null ? 2 : 0, montage: montage ? (big ? 4 : 3) : 0, frame: style.frame ?? [],
     },
   };
 }
@@ -759,7 +767,7 @@ function copies(line, examples, noted) {
 
 // Make any plan safe to render: unknown or sensitive items out, numbers clamped, clip starts on a real moment,
 // lengths capped, and for caption styles enough time to read each caption.
-export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1, effects = [], effectsMax = 6, cards = [], cardMax = 3, label = false, quotes = 0, must = [], groups = [] } = {}) {
+export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs = [], silent = false, tail = 2, captions = 'all', payoffSilent = false, lineMax = 13, cast = [], sfxNames = [], sfxPerBeat = 1, effects = [], effectsMax = 6, cards = [], cardMax = 3, label = false, quotes = 0, must = [], groups = [], montage = 0 } = {}) {
   const ok = new Map(usable.map(i => [i.id, i]));
   const tidy = s => String(s ?? '').replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[⃣‍️*_#`]/gu, '').replace(/\s+/g, ' ').trim();
   // Nothing with a link or a handle goes on screen or into the narrator's mouth, and no line is ever longer than n words.
@@ -818,6 +826,41 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
     let at = mate ? beats.findIndex(b => b.shots.some(s => s.item === mate)) + 1 : beats.findIndex((b, i) => i && (ok.get(b.shots[0]?.item)?.epoch ?? 0) > (it.epoch ?? 0));
     at = Math.max(1, Math.min(at < 1 ? Infinity : at, beats.length - 2));
     beats.splice(at, 0, { role: '', link: '', who: cast[0] ?? '', say: '', text: '', hold: it.kind === 'video' ? 1.5 : 0.8, sfx: [], ...(effects.length ? { effects: [] } : {}), shots: [{ item: id, start: startOf(it, it.desc?.moments?.[0]?.t0 ?? 0) }] });
+  }
+  // MORE OF THE ROLL (brief): the writer wrote no montage and the roll has two or more good items left over (a funny score of 5 or more, a
+  // photo or a clip; never a chat, a screenshot or an item of a group already in the reel, which would be a near copy). Code adds the one
+  // wordless montage: the best `montage` of them in time order, at the place in the middle that keeps the reel's time order as lint counts
+  // it (never before the hook's answer is set up: not first, not last, not between a wind-up on the payoff's clip and the payoff).
+  const m = beats.findIndex(b => b.role === 'montage');
+  if (m >= 0) beats[m].shots = beats[m].shots.filter((s, i, a) => a.findIndex(x => x.item === s.item) === i); // a montage flashes each clip once
+  if (montage && beats.length >= 2 && (m < 0 || (m > 0 && m < beats.length - 1 && beats[m].shots.length < montage))) {
+    const at = it => (it?.taken ? Date.parse(it.taken) : null), pay = beats.at(-1).shots[0]?.item, n = beats.length;
+    const spare = usable.filter(it => !inReel(it.id) && (it.desc?.funny_score ?? 0) >= 5 && ['photo', 'video'].includes(it.desc?.kind) && !it.desc?.said_in_chat?.length && !groups.some(g => g.includes(it.id) && g.some(inReel)))
+      .sort((a, b) => b.desc.funny_score - a.desc.funny_score).filter((it, i, all) => !all.slice(0, i).some(o => groups.some(g => g.includes(it.id) && g.includes(o.id)))); // one of a group: never both takes
+    const times = (from, to) => beats.slice(from, to).flatMap(b => b.shots).filter(x => x.item !== pay).map(x => at(ok.get(x.item))).filter(t => t != null);
+    let best = null;
+    // The writer's own montage is topped up to the allowance the same way: one roll's writer flashed one clip twice and left the roll's funniest out (2026-12-08).
+    if (m > 0 && !beats[m - 1].card) { // a card's gap is measured to the first shot after it: never reorder or prepend there
+      const lo = Math.max(-Infinity, ...times(1, m)), hi = Math.min(Infinity, ...times(m + 1, n - 1));
+      const more = spare.filter(it => at(it) == null || (at(it) >= lo && at(it) <= hi)).sort((a, b) => b.desc.funny_score - a.desc.funny_score).slice(0, montage - beats[m].shots.length);
+      beats[m].shots = [...beats[m].shots, ...more.map(it => ({ item: it.id, start: startOf(it, it.desc?.best_start ?? 0) }))].sort((a, b) => (at(ok.get(a.item)) ?? -Infinity) - (at(ok.get(b.item)) ?? -Infinity));
+      beats[m].hold = Math.max(beats[m].hold, +(0.8 * beats[m].shots.length).toFixed(1));
+    }
+    const shows = (i, ids) => beats[i].shots.some(s => ids.includes(s.item));
+    for (let k = 1; m < 0 && n > 2 && k <= n - 2 && spare.length >= 2; k++) { // never between the last set-up and the payoff: that pair is the joke
+      if (k === 1 && /[—–-]\s*$/.test(beats[0].say)) continue; // a cut-off hook needs the next voice right after it (render.mjs cutOff)
+      // never inside a group's run (lint: "belong together"), before a card (true crime's case file is second) or before a beat on the payoff's clip
+      if (beats[k].card || shows(k, [pay]) || (k > 1 && groups.some(g => shows(k - 1, g) && shows(k, g)))) continue;
+      if (/^\W*(?:final round|round\s+\w+)/i.test(beats[k - 1].say)) break; // fight night: nothing between the rounds and the payoff
+      const lo = Math.max(-Infinity, ...times(1, k)), hi = Math.min(Infinity, ...times(k, n - 1));
+      const fit = spare.filter(it => at(it) == null || (at(it) >= lo && at(it) <= hi));
+      if (fit.length >= 2 && fit.length > (best?.fit.length ?? 0)) best = { k, fit };
+    }
+    if (best) {
+      const picked = best.fit.sort((a, b) => b.desc.funny_score - a.desc.funny_score).slice(0, montage).sort((a, b) => (at(a) ?? -Infinity) - (at(b) ?? -Infinity));
+      beats.splice(best.k, 0, { role: 'montage', link: '', who: cast[0] ?? '', say: '', text: '', hold: +(0.8 * picked.length).toFixed(1), sfx: [], ...(effects.length ? { effects: [] } : {}), ...(label ? { label: '' } : {}),
+        shots: picked.map(it => ({ item: it.id, start: startOf(it, it.desc?.best_start ?? 0) })) });
+    }
   }
   // Too many effects: the payoff keeps its own, the rest go in order until the reel's allowance is used up.
   let allowance = effectsMax;
@@ -892,7 +935,7 @@ export function repair(plan, usable, { maxWords = Infinity, maxBeats = 12, subs 
 // because banned words breed substitutes). Each is [what it is, pattern, what to do instead, soft]. Words in quotation marks are
 // someone else's and never checked. A soft one is fine once a reel and sent back from the second. Grow STOCK only from lines our own
 // plans repeat; a ban on a plain phrase ("at last") hits plain speech.
-const STOCK = /\b(?:no regrets|no notes|no further questions|has seen things|did its best|would do it again|understood the assignment|main character|plot twist|core memory|vibes|iconic|in its natural habitat|the cycle continues|were harmed|bold choice|tensions? rises?|experts? (?:call|say)|little did|in this business|twenty years|seen worse|caught on camera|remains open|about to happen|guest list|audience of one|fully committed|the plot thickens|the \w+ incident|nobody (?:voted|asked|knew|knows|blinks|objects))\b/i;
+const STOCK = /\b(?:no regrets|no notes|no further questions|has seen things|did its best|would do it again|understood the assignment|main character|plot twist|core memory|vibes|iconic|in its natural habitat|the cycle continues|were harmed|bold choice|tensions? rises?|experts? (?:call|say)|little did|in this business|twenty years|seen worse|caught on camera|remains open|about to happen|guest list|audience of one|fully committed|the plot thickens|the \w+ incident|nobody (?:voted|asked|knew|knows|blinks|objects)|[\w-]*hogging)\b/i;
 // A list needs two separators ("a ladder, a dog, and a pizza"): "Peter, it's a ladder and a dog" is one. Checked after a time
 // stamp ("Monday, 10 pm,") is made one word and an opening "Peter," or "Yeah," is taken off. ponytail: misses "a, b and c".
 const LIST3 = /\b[\w'-]+(?: [\w'-]+){0,2}, [\w'-]+(?: [\w'-]+){0,2}, (?:and |or )?[\w'-]+/i;
@@ -915,10 +958,13 @@ const SLOP = [
   ['a stock line', STOCK, 'Write something only this picture could carry'],
   // 2026-12-08, Konrad: "ten days, mostly snacks" ("there weren't that many snacks") and "8 pm, bleeped" ("really corny").
   ['a claim about how much of the roll it was', /\b(?:mostly|nothing but|non-?stop|constantly|the whole (?:day|week|night|time)|all (?:day|week|night) long)\b/i, 'Say what happens in the pictures, never how much of the roll one thing was'],
+  // 2026-12-08, Konrad on the roast: "I keep saying 'hogging', like, hogging what?" It was always the camera: "lens-hogging", "camera-hogging",
+  // "lens-staring", and Fight night's opponent "the front camera". Fine once a reel (the naturalist may notice the camera), sent back from the second.
+  ['a line about the camera', /\b(?:lens(?:es)?|cameras?(?!\s+roll)|cameraman|selfies?)\b/i, 'Everyone knows a camera is there: say what they are doing in front of it', true],
   ['a word for the bleep', /(?<!\[)\b(?:bleep(?:ed|ing|s)?|censor(?:ed|ing|ship)?)\b/i, 'The bleep is the joke: never say it, say what the moment is about'],
 ];
 // What anyone wears, in any line, label or card: never teased, whatever the style (moved here from Family Guy's own check).
-const CLOTHES = /\b(hoodies?|hood|hooded|garments?|fleece|sweaters?|jumpers?|jackets?|coats?|shirts?|t-shirts?|pants|trousers|jeans|shorts|outfits?|clothes|clothing|onesies?|dress|skirts?|hats?|caps?|beanies?|shoes|socks|sleeves?)\b/i;
+const CLOTHES = /\b(hoodies?|hood|hooded|garments?|fleece|sweaters?|jackets?|coats?|shirts?|t-shirts?|pants|trousers|jeans|shorts|outfits?|clothes|clothing|onesies?|dress|skirts?|hats?|caps?|beanies?|shoes|socks|sleeves?)\b/i;
 // A caption that only names what its picture shows ("eyes shut, head tilted back"): most of its words are in that item's own notes. A time
 // stamp in front no longer lets it pass ("monday, 11 am. head tipped back" did, 2026-12-07): stamps and numbers are taken out first, size
 // words count as one ("very big tree" against "a huge tree") and the describer's few words on why it is funny count as notes too.
@@ -937,10 +983,13 @@ export function narrates(text, its) {
 // Not in a cast's argument, where speakers throw each other's words back. Two findings a plan at most: the rest follow from the fix.
 const EVERYDAY_WORD = new Set(`someone something they them their there these those that this with into from then than here have been were will would could what when where while just like over under about after before later first next last night nights morning evening afternoon today tonight days week weeks hour hours minute minutes second seconds time times thing things people person one two three four five six seven eight nine ten eleven twelve says said goes gets going getting comes came make makes made takes took still again another back same more also only even very really every each both some much many most does doing done cannot never always already almost around right left down away onto upon being having across behind between through until whole anyway okay guys what's it's that's there's don't can't won't isn't monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december`.split(' ').flatMap(w => [w, ...stems(w)]));
 const BUILDS = /\b(?:still|again|another|back|same|more|once more|this time|no longer|sadly)\b/i;
-export function repeats(plan, { cast = [] } = {}) {
+export function repeats(plan, { cast = [], frame = [] } = {}) {
   if (cast.length) return [];
   const n = plan.beats.length, lines = plan.beats.map(b => String(b.say || b.text || '').replace(/"[^"]*"|“[^”]*”/g, ' ').replace(STAMPED, ' '));
-  const words = lines.map(l => new Set(stems(l.replace(/[\p{L}'’]+(?:-[\p{L}'’]+)+/gu, ' ')).filter(w => w.length >= 4 && !EVERYDAY_WORD.has(w) && !/^\d/.test(w))));
+  // The parts of a made-up compound count too (2026-12-08: "lens-hogging", "lens-licking" and "lens-staring" in one roast), "-ass" aside.
+  // frame: the words a genre's frame is built from come back by design (the fight's "Round one." and "Final round.", the fighter's name).
+  const framed = new Set(stems(frame.join(' ')));
+  const words = lines.map(l => new Set(stems(l.replace(/-ass\b/gi, ' ').replace(/(?<=[\p{L}])-(?=[\p{L}])/gu, ' ')).filter(w => w.length >= 4 && !EVERYDAY_WORD.has(w) && !framed.has(w) && !/^\d/.test(w))));
   const where = i => (i === 0 ? 'the hook' : i === n - 1 ? 'the payoff' : `beat ${i + 1}`), out = [];
   for (let j = 1; j < n - 1 && out.length < 2; j++) { // never the payoff: it picks up a word planted earlier (WRITER's callback)
     if (BUILDS.test(lines[j])) continue;
@@ -1039,7 +1088,7 @@ function gap(where, line, its, before) {
 const BAIT = /\b(wait for it|watch (till|until|to) the end|nobody:)|^pov\b/i;
 
 // Returns a list of broken rules in plain words (empty = clean). story() asks for one rewrite when it is not empty.
-export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, owner = '', examples = [], tags = null, me = '', spineMax = 4, fallback = false, must = [], groups = [], takes = [] } = {}) {
+export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, captions = 'all', captionMax = 9, lineMax = 13, cast = [], you = false, owner = '', examples = [], tags = null, me = '', spineMax = 4, fallback = false, must = [], groups = [], takes = [], ownerFree = '', frame = [] } = {}) {
   const byId = new Map(usable.map(i => [i.id, i]));
   const itemsOf = b => (b ? b.shots.map(s => byId.get(s.item)).filter(Boolean) : []);
   const out = [];
@@ -1055,21 +1104,26 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   const aside = cast.length && on('LINT_ADDRESS') ? new RegExp(String.raw`,\s*(?:${cast.join('|')}),`, 'gi') : null;
   // Two slips of drafts written without thinking that nothing else catches (RUSHES_LINT_SLIPS, below). allowed: names the roll may say.
   const slips = on('LINT_SLIPS'), allowed = new Set([owner, me, ...Object.values(tags ?? {})].filter(Boolean).map(n => n.toLowerCase()));
-  const check = (where, line, its) => {
+  const check = (where, line, its, unit = where) => { // unit: a soft rule counts once a beat (a label repeats its line), and never in the premise, which nobody sees
     if (!line) return;
     const own = line.replace(/"[^"]*"|“[^”]*”/g, '""'); // a quote is someone else's words
     for (const [what, re, instead, once] of SLOP) {
       // A cartoon's wrong theory is meant to be absurd, an argument interrupts itself, and "nobody asked you" is a retort there.
       if (cast.length && /human job|dash/.test(what)) continue;
-      const listed = re === LIST3 && own.replace(STAMPED, 'then').replace(opener, '').replace(CHAINED, '');
+      const listed = re === LIST3 && own.replace(STAMPED, 'then').replace(opener, '').replace(CHAINED, '').replace(/, (so|but)\b,?/gi, ' $1');
       const m = re.exec(re === LIST3 ? (aside ? listed.replace(aside, ',') : listed) : own);
       if (!m || (cast.length && /^nobody asked/i.test(m[0])) || (/human job/.test(what) && noted.includes(` ${stems(m[0])[0]} `))) continue; // a ceremony the notes name is a ceremony
-      if (!(once && (soft[what] = (soft[what] ?? 0) + 1) < 2)) out.push(`${where}: "${m[0].trim()}" is ${what}. ${instead}`);
+      if (!(once && (unit === null || (soft[what] ??= new Set()).add(unit).size < 2))) out.push(`${where}: "${m[0].trim()}" is ${what}. ${instead}`);
     }
     // Staccato: three sentences in one line ("A ladder on a wall. Get it."). A "..." pause is not a full stop, and a quote is one word.
     const n = own.split(/(?<=(?<!\.\.)[.!?])\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)).length;
     if (n >= 3) out.push(`${where}: "${line}" is ${n} sentences. Say it in one or two`);
-    const worn = CLOTHES.exec(own);
+    // A thing worn that is wrong for where they are is the clash WRITER asks for ("wearing sandals in a basketball gym", Konrad 2026-12-08):
+    // "wearing <thing>" or "in a <thing>" with a place or an hour in the same sentence passes; every other worn thing is flagged.
+    const worn = own.split(/(?<=[.!?])\s+/).flatMap(s => [...s.matchAll(new RegExp(CLOTHES, 'gi'))].filter(m => {
+      const lead = /\b(?:wearing|in)\s+(?:(?:an?|the|some|their)\s+)?(?:\w+\s+)?$/i.exec(s.slice(0, m.index));
+      return !(lead && /\b(?:in|at|on|to)\s+(?:(?:an?|the|this|their)\s+)?\w+/i.test(`${s.slice(0, lead.index)} ${s.slice(m.index + m[0].length)}`));
+    }))[0];
     if (worn) out.push(`${where}: names "${worn[0]}". Never what anyone wears: say what they do`);
     const copy = copies(line, examples, noted);
     if (copy) out.push(`${where}: copies the style's example "${copy}" word for word, so every roll would get this line. Write this roll's own`);
@@ -1110,8 +1164,8 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
     const shown = chat ? { shots: [{ item: chat.id }] } : card ? plan.beats.slice(i + 1).find(x => !x.card?.kind) : b;
     check(where, b.say, itemsOf(shown));
     check(where, b.text, itemsOf(shown));
-    check(`${where} (label)`, b.label, itemsOf(shown));
-    if (card) check(`${where} (card)`, card.text, itemsOf(shown));
+    check(`${where} (label)`, b.label, itemsOf(shown), where);
+    if (card) check(`${where} (card)`, card.text, itemsOf(shown), where);
     // The hook is a flash-forward, so the picture "before" is looked for from the second beat on.
     const prev = plan.beats.slice(1, i).reverse().find(p => p.role !== 'montage' && itemsOf(p).some(x => x.taken && x.id !== itemsOf(shown)[0]?.id)); // a montage is "meanwhile", not "before"
 
@@ -1142,7 +1196,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   // 2026-12-08: a reel opened on "Then they reached up to the shelf." Nothing came before the first line.
   const opens = String(plan.beats[0]?.say || plan.beats[0]?.text || '').trim();
   if (plan.beats.length > 1 && /^(?:and )?then\b/i.test(opens)) out.push(`the hook: the line "${opens}" starts with "then", and nothing came before it. Start in the middle of the moment another way`);
-  out.push(...repeats(plan, { cast }));
+  out.push(...repeats(plan, { cast, frame: [...frame, owner, ownerFree, me] }));
   // One story (writing research 2026-12-01): words only over spine items, at most one wordless montage in a voiced style, and each
   // beat that moves to a new item joined to the one before by "but" or "therefore". A plan saved before the spine existed skips these.
   const spine = plan.spine ?? [];
@@ -1165,7 +1219,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   // The premise is the story a friend retells (the lines hang off it), so it gets every check a line gets, and 16 words (with the
   // word budget's slack of two: the writer miscounts, and a rewrite for one word of a field nobody sees is not worth paying for).
   if (plan.spine?.length) {
-    check('the premise', plan.premise, usable);
+    check('the premise', plan.premise, usable, null);
     if (wordsOf(plan.premise ?? '') > 18) out.push(`the premise is ${wordsOf(plan.premise)} words. Retell the story in 16 at most: what came first, "but" or "so", then the payoff`);
   }
   // The payoff clip is shown in the hook, the beat right before the payoff and the payoff only; the beats between keep time order.
@@ -1176,7 +1230,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   const windup = process.env.RUSHES_LINT_WINDUP !== '0';
   let latest = -Infinity;
   plan.beats.slice(1, -1).forEach((b, k) => {
-    const its = itemsOf(b), late = its.find(x => !(windup && x.id === payItem) && x.taken && Date.parse(x.taken) < latest);
+    const its = itemsOf(b), late = its.find(x => !(windup && (x.id === payItem || groups.some(g => g.includes(payItem) && g.includes(x.id)))) && x.taken && Date.parse(x.taken) < latest);
     if (k < plan.beats.length - 3 && its.some(x => x.id === payItem)) out.push(`${whereOf(k + 1)}: shows ${payItem}, the payoff's clip. Show it only in the hook, the beat right before the payoff and the payoff`);
     else if (late) out.push(`${whereOf(k + 1)}: shows ${late.id}, taken before the item of the beat before it. Keep the middle in time order`);
     for (const x of its) if (x.taken && x.id !== payItem) latest = Math.max(latest, Date.parse(x.taken));
@@ -1200,7 +1254,7 @@ export function lint(plan, usable, { words = 0, silent = false, minBeats = 0, ca
   }
   check('end card', plan.end_card, itemsOf(plan.beats.at(-1)));
   check('the title', plan.title, usable); // the app shows it with the reel
-  out.push(...nameIssues(plan, usable, { tags, owner: me || owner })); // names: only tagged ones, only about their own items
+  out.push(...nameIssues(plan, usable, { tags, owner: me || owner, free: !!ownerFree })); // names: only tagged ones, only about their own items
   if (plan.beats.length < minBeats) out.push(`the plan has ${plan.beats.length} beats and the brief asks for at least ${minBeats}`);
   const said = plan.beats.reduce((n, b) => n + wordsOf(b.say), 0);
   if (!silent && words && said > words + 2) out.push(`the narration is ${said} words and the budget is ${words}. Cut a beat or tighten lines`);
@@ -1273,7 +1327,7 @@ export function roastHook(say) {
 // without thinking rewrites just those words, and the shots, the order and every other line stay as the first draft had them. WORDING is
 // the breaks a new line fixes; anything else (time order, the spine, a slideshow, shots, beats, a card) is structure, which gets the whole
 // rewrite. A break in the premise or a card is left to the rewrite too: the patch returns only lines, the title and the end card.
-const WORDING = /" is (?:a simile|a lazy extreme|a list of what is not there|a "not this, it is that" contrast|a list of three|a dash in the middle of a line|a thing given a human job|a stock line|a claim about how much of the roll it was|a word for the bleep)\.|" is \d+ sentences\.|: (?:names|says|quotes|uses the name|says the name|quotes the name) "|: (?:copies the style's example|mentions how someone looks|no exclamation marks|has no caption|the caption is \d+ words|has no spoken line|the line is \d+ words|the montage has words|the label "|calls someone)|" is stock bait|the way people say it|" only says what is on screen|" describes a pose|" is a distance in km|" counts the roll's|^only \d+ of \d+ lines have a swear|^the narration is \d+ words|^\d+ lines say a day or an hour|^\d+ of \d+ beats have a caption|^two captions start with|^\d+ lines start with "then"|^the hook has no text|^nobody says whose roll it is|" comes up \d+ times/;
+const WORDING = /" is (?:a simile|a lazy extreme|a list of what is not there|a "not this, it is that" contrast|a list of three|a dash in the middle of a line|a thing given a human job|a stock line|a claim about how much of the roll it was|a word for the bleep|a line about the camera)\.|" is \d+ sentences\.|: (?:names|says|quotes|uses the name|says the name|quotes the name) "|: (?:copies the style's example|mentions how someone looks|no exclamation marks|has no caption|the caption is \d+ words|has no spoken line|the line is \d+ words|the montage has words|the label "|calls someone)|" is stock bait|the way people say it|" only says what is on screen|" describes a pose|" is a distance in km|" counts the roll's|^only \d+ of \d+ lines have a swear|^the narration is \d+ words|^\d+ lines say a day or an hour|^\d+ of \d+ beats have a caption|^two captions start with|^\d+ lines start with "then"|^the hook has no text|^nobody says whose roll it is|" comes up \d+ times|: is "-ass" chain number /;
 export const patchable = list => list.length > 0 && list.every(x => WORDING.test(x) && !/^the premise|\(card\)/.test(x));
 const patchSchema = label => z.object({ beats: z.array(z.object({ n: z.number(), say: z.string(), text: z.string(), ...(label ? { label: z.string() } : {}) })), title: z.string(), end_card: z.string() });
 // The beats the breaks name (the hook is 1), so a call without thinking does not forget one of them; a count over the whole plan names none.
@@ -1488,11 +1542,11 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // A hard-limit break that survived the rewrite is never rendered: he/she become "they", and a sentence about looks or "you" is cut.
     // ponytail: no grammar repair ("they waits"), and a line that was one bad sentence leaves its beat without words.
     if (hard(issues)) {
-      const spoken = spokenNames(usable);
+      const spoken = spokenNames(usable).filter(n => n.toLowerCase() !== b.limits.ownerFree.toLowerCase()); // a genre that says the owner's name keeps its match-up
       const fix = s => NEUTRAL.slice(0, 4).reduce((o, [re, to]) => o.replace(re, m => (m[0] === m[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to)), s)
         .split(/(?<=[.!?])\s+/).filter(x => !LOOKS.test(x) && (b.limits.you || !YOU.test(x)) && !ownerSlip(x, b.limits.owner) && !nameIn(x, spoken)).join(' ');
       plan = { ...plan, premise: fix(plan.premise), title: fix(plan.title), end_card: fix(plan.end_card), beats: plan.beats.map(x => ({ ...x, say: fix(x.say), text: fix(x.text), ...(x.label ? { label: fix(x.label) } : {}), ...(x.card ? { card: { ...x.card, text: fix(x.card.text) } } : {}) })) };
-      bleepNames(plan, usable, { tags, owner: b.limits.me || b.limits.owner }); // a stray name becomes [bleep], a misplaced one "someone"
+      bleepNames(plan, usable, { tags, owner: b.limits.me || b.limits.owner, free: !!b.limits.ownerFree }); // a stray name becomes [bleep], a misplaced one "someone"
       issues = check(plan);
     }
     // RUSHES_ROAST_HOOK=0: the roast's hook as the writer left it (roastHook above). It changes no word the rule check reads but "-ass".

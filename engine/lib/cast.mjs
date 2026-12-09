@@ -173,30 +173,32 @@ function linesOf(plan, usable) {
 }
 // The names in a line that are said over a shot they do not belong to: a tagged name whose person is not in it, or the owner's name
 // other than as "Sam's week" when the owner is not tagged there.
-const misplaced = (line, its, names, tags, owner) => names.filter(n => says(n, line, n.toLowerCase() === owner.toLowerCase() ? OWNED : '') && !its.some(i => namedIn(i, tags).includes(n)));
+// free: the style calls the person its reel is about by the owner's name (a genre with owner: 'on screen', Fight night's "Sam versus the
+// hoop", Konrad 2026-12-08), so the owner's name is never misplaced.
+const misplaced = (line, its, names, tags, owner, free = false) => names.filter(n => !(free && n.toLowerCase() === owner.toLowerCase() && !its.some(i => namedIn(i, tags).length)) && says(n, line, n.toLowerCase() === owner.toLowerCase() ? OWNED : '') && !its.some(i => namedIn(i, tags).includes(n)));
 
 // The rule check for names. tags: { p1: 'Sam' } from the cast file; owner: whose roll it is. A tagged name may only be said about an
 // item that person is in (the owner's also as "Sam's week"); any other name the roll knows of may not be said at all, quoted or not.
 // Both are hard breaks in story() (lib/ai.mjs), and bleepNames() fixes whatever is left.
-export function nameIssues(plan, usable, { tags = null, owner = '' } = {}) {
+export function nameIssues(plan, usable, { tags = null, owner = '', free = false } = {}) {
   const named = [...new Set(Object.values(tags ?? {}))], stray = strayNames(usable, [...named, owner].filter(Boolean)), out = [];
   for (const { where, line, its } of linesOf(plan, usable)) {
     const bad = stray.find(n => says(n, line));
     if (bad) out.push(`${where}: says the name "${bad}", which nobody tagged. Say "someone"; quote around it`);
-    for (const n of misplaced(line, its, named, tags, owner)) out.push(`${where}: calls someone ${n}, but ${n} is not in this shot. Use the name only on an item whose "named" lists it`);
+    for (const n of misplaced(line, its, named, tags, owner, free)) out.push(`${where}: calls someone ${n}, but ${n} is not in this shot. Use the name only on an item whose "named" lists it`);
   }
   return out;
 }
 
 // The last safety net, on every plan before the voice and the cut (a saved or hand-edited one too): a name nobody tagged, or a tagged name
 // or the owner's over a shot that person is not in, becomes "someone" (never a bleep since 2026-12-08: Konrad, "don't bleep out names").
-export function bleepNames(plan, usable, { tags = null, owner = '' } = {}) {
+export function bleepNames(plan, usable, { tags = null, owner = '', free = false } = {}) {
   const named = [...new Set([...Object.values(tags ?? {}), owner].filter(Boolean))], stray = strayNames(usable, named);
   const was = JSON.stringify(plan);
   for (const i of usable) if (i.desc?.said_in_chat?.length) i.desc.said_in_chat = i.desc.said_in_chat.map(l => stray.reduce((o, n) => swapName(o, n, 'a friend'), l)); // a chat is drawn from its lines: a stray name in them goes too
   for (const { line, its, set } of linesOf(plan, usable)) {
     let v = stray.reduce((o, n) => swapName(o, n, 'someone'), line);
-    for (const n of misplaced(v, its, named, tags, owner)) v = swapName(v, n, 'someone', n.toLowerCase() === owner.toLowerCase() ? OWNED : '');
+    for (const n of misplaced(v, its, named, tags, owner, free)) v = swapName(v, n, 'someone', n.toLowerCase() === owner.toLowerCase() ? OWNED : '');
     if (v !== line) set(/\p{Lu}/u.test(line) ? v.replace(/(^|[.!?]\s+)someone\b/g, '$1Someone') : v);
   }
   return JSON.stringify(plan) !== was;

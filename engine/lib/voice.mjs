@@ -19,7 +19,8 @@ const ELEVEN = {
 export const cloudVoice = () => !!process.env.ELEVENLABS_API_KEY && process.env.RUSHES_TTS !== 'kokoro';
 
 // What spoke the last reel, for the report: { by, credits } (credits = ElevenLabs characters billed).
-export const voiceUse = { by: '', credits: 0 };
+// fell: why the style's own voice did not speak this reel and the local stand-in did (null when it did).
+export const voiceUse = { by: '', credits: 0, fell: null };
 // What the voice of a reel cost in dollars (lines from cache/tts cost nothing): Fish bills $15 per million bytes of text (s2.1-pro), and
 // an ElevenLabs credit is about $0.0003. ponytail: that is the Creator plan's overage price; a bigger plan pays less, so this errs high.
 export const voiceUsd = () => voiceUse.credits * (voiceUse.by.startsWith('fish') ? 15e-6 : voiceUse.by.startsWith('elevenlabs') ? 3e-4 : 0);
@@ -112,7 +113,7 @@ async function fish(lines, cfgs, dir, styleSpeed = 1) {
       const say = async text => { // the clip's length in seconds
         let res = await call(model, text);
         if (res.status === 402) res = await call('s2.1-pro-free', text); // no API credit on the account yet
-        if (!res.ok) throw new Error(`Fish Audio said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
+        if (!res.ok) throw Object.assign(new Error(`Fish Audio said ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`), { status: res.status });
         voiceUse.credits += Buffer.byteLength(text); // Fish bills by UTF-8 byte, every call
         await writeFile(to, Buffer.from(await res.arrayBuffer()));
         return Number((await probe(to)).format.duration);
@@ -125,6 +126,7 @@ async function fish(lines, cfgs, dir, styleSpeed = 1) {
     return heard(file, 1);
   });
   voiceUse.by = `fish audio (${[...new Set(cfgs.filter(Boolean).map(c => c.fish.id.slice(0, 8)))].join(', ')})`;
+  voiceUse.fell = null; // an earlier try failed and this one spoke every line
   return out;
 }
 
@@ -184,15 +186,27 @@ async function raw(lines, { voice, speed = 1, age = 1, eleven: cloud, dir, ...st
   await mkdir(dir, { recursive: true });
   voiceUse.by = '';
   voiceUse.credits = 0;
+  voiceUse.fell = null;
   const cfgs = lines.map((_, i) => ({ fish: fishOf(cast[whos[i]]) ?? fishOf(style), voice: cast[whos[i]]?.kokoro ?? voice }));
   const wantsFish = cfgs.every(c => c.fish);
   if (wantsFish && fishVoice()) {
-    try {
-      return await fish(lines, cfgs, dir, speed);
-    } catch (e) {
-      console.error(`${String(e.message).split('\n')[0]}. Using the local voice for this reel.`);
+    // One failed line used to hand the whole reel to the local stand-in at once (2026-12-08, Konrad on a roast: "I don't like this voice.
+    // Should always do the other voice. I don't know why it's doing this voice"). Fish is asked up to three times, 1.5 then 4 s apart: the
+    // lines that came back are in cache/tts, so a second round asks only for the ones that failed. FISH_WAIT (ms, comma list) sets the waits.
+    const waits = (process.env.RUSHES_FISH_WAIT ?? '1500,4000').split(',').map(Number).filter(n => n >= 0);
+    for (let k = 0; ; k++) {
+      try {
+        return await fish(lines, cfgs, dir, speed);
+      } catch (e) {
+        voiceUse.fell = String(e.message).split('\n')[0];
+        const permanent = e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429; // a bad key or no credit is the same on the next try
+        if (k >= waits.length || permanent) { console.error(`${voiceUse.fell}. Using the local voice for this reel.`); break; }
+        console.error(`${voiceUse.fell}. Asking Fish Audio again in ${(waits[k] / 1000).toFixed(1)} s.`);
+        await new Promise(r => setTimeout(r, waits[k]));
+      }
     }
   } else if (wantsFish) {
+    voiceUse.fell = 'no FISH_API_KEY';
     console.error('No FISH_API_KEY in .env: this style is spoken by the free local stand-in voice, not its real meme voice.');
   } else if (cloudVoice() && !(safeVoices() && (style.fish || whos.some(w => cast[w]?.fish)))) {
     try {

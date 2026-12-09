@@ -53,17 +53,18 @@ export async function still(src, scale, out, q) {
   return ffmpeg(['-i', src, '-vf', vf, ...tail]);
 }
 
-// Run fn over items with at most `limit` in flight. Results keep input order. The first failure rejects and starts nothing new.
+// Run fn over items with at most `limit` in flight. Results keep input order. The first failure starts nothing new and rejects once the calls in flight are back.
 export async function pool(items, limit, fn) {
   const out = new Array(items.length);
-  let next = 0, failed = false;
+  let next = 0, failed = false, error;
   const worker = async () => {
     while (next < items.length && !failed) {
       const k = next++;
-      try { out[k] = await fn(items[k], k); } catch (e) { failed = true; throw e; } // one failure stops new work from starting
+      try { out[k] = await fn(items[k], k); } catch (e) { if (!failed) error = e; failed = true; } // one failure stops new work from starting
     }
   };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker)); // the calls in flight finish first, so a retry never races them (lib/voice.mjs asks Fish again)
+  if (failed) throw error;
   return out;
 }
 

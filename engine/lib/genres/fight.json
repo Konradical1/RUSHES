@@ -1,12 +1,12 @@
 {
-  "outline": "STYLE: FIGHT NIGHT\n\nThe roll is one bout on a TV fight-night broadcast, called by a ring announcer: one person against what stands in their way. When a chat doubts them, the opponent is the doubt itself (A friend's doubt), never a name or the thing doubted; otherwise it is the one thing they keep at (a pull-up bar, a hill). The joke is a real broadcast taken seriously for something small, and an honest result.\n\nThe premise names the opponent and how the bout ends. The spine is the bout and nothing else: the clips where the person goes at the opponent, and a chat that doubts them. Leave every other item out, however funny.\n\nThe announcer says only his calls, one short line each, and never the owner's name.\n- The hook is the walkout: the bout clip before the first real attempt, as the person squares up. Line: \"In the red corner...\"\n- Then a card of kind \"tape\" with shots [], its text the opponent in one to three words. Line: \"And in the blue corner... <the opponent>.\"\n- A chat that doubts the person comes next, shown silent: the pre-fight talk.\n- Then one round per real attempt, in time order, one shot each: a second clip of the bout, or a later moment of the same clip. When the opponent is a doubt, only what was filmed after the chat is an attempt: what came before it is not in the bout. A round's line is only its call: the word round and its number in words, or final round for the last of two or more. One attempt is an exhibition: no round call, the walkout goes to the result. The last round is the payoff clip a few seconds before its moment.\n- The payoff is the moment the bout is decided, with effects [{\"kind\": \"freeze\", \"at\": -1}]. Its line calls the result in a few plain words and says the words of its label.\n\nStart every clip after any heard words that hold a name or a swear.\n\nFrom other rolls, never reuse: \"A draw. The canoe stays on the car.\" \"Winner by knockout, the red corner!\"",
+  "outline": "STYLE: FIGHT NIGHT\n\nThe roll is one fight card, called by a ringside announcer who treats small moments as title fights and never cracks a smile. The joke is real fight commentary that reads the moment: what the fighter tries and how it goes. Never an empty call.\n\nTHE MAIN EVENT\n- It is the payoff: of the roll's good clips, the one where one person most plainly takes something on and you can see them go at it (a jump at a hoop, a drum fill, a long note, a sock held over a sleeping friend). Pick it for the fight even over a clip with a higher funny score: the funniest other items go on the undercard. A chat that doubts what a later clip shows someone doing (never, can't, why would you) is always in the reel, as the pre-fight talk. That clip is the main event and the opponent is a friend's doubt. A chat about anything else is not pre-fight talk.\n- The fighter is the person in that clip. When THE OWNER gives a name, the fighter is called by it; otherwise by what they do there (the drummer, the singer, the climber). Never \"red corner\" or \"blue corner\".\n- The opponent is one to three words for the thing the viewer sees them take on in that clip: a hoop, a high note, a drum solo, a pull-up bar, a cake, a sleeping friend. When a chat doubts the fighter, the opponent is a friend's doubt. Never the camera, the lens, a filter, a room, a song, a feeling, the day or a crowd.\n\nTHE CARD, in this order\n- The hook is the match-up and nothing else, on the main event's clip before it is decided or another clip of the same fight. When that clip is too short for the hook, a round and the payoff, the hook shows the liveliest other clip with a person in it. Line: {{\"Main event. <fighter> versus <opponent>.\"|\"Title fight. <fighter> versus <opponent>.\"|\"Tonight, <fighter> versus <opponent>.\"|\"<fighter> versus <opponent>.\"}}\n- Then, in time order, the undercard and the chat. The undercard is up to two of the roll's other good items, as far as the spine count allows, whose notes show a real small contest (a dog against bath time, a toddler against the stairs). Never a smile, a pose, or someone asleep or sitting still as the fighter: the side named first does something to the other. A made-up bout is worse than none. Its line names both sides and how it is going, the first opening with \"On the undercard\". (\"On the undercard, a dog against bath time. The dog is losing on points.\") A second bout shares no word with the first. A chat that doubts the fighter has say \"\": the pre-fight talk, read on screen.\n- A wordless montage, if there is one, comes before the rounds and keeps time order; where it cannot, leave it out. Nothing comes between the rounds and the payoff, not even the montage.\n- The rounds: one to three beats on the main event, in time order. Each line is the call (\"Round one.\", \"Round two.\", or \"Final round.\" for the last of two or more), then one sentence on what the fighter does in that moment and how the opponent takes it. Never the call alone. Only the round right before the payoff shows the payoff clip; an earlier round shows another clip of the same fight. Two rounds on one clip only when it runs 10 s or more.\n- The payoff: the moment it is decided, with effects [{\"kind\": \"freeze\", \"at\": -1}]. Its line calls the result and says the words of its label.\n\nTHE CALLS\n- Each call reads that moment from its notes as a fight: what they go for, whether it lands, who is on top. Never a pose (arm up, eyes shut) and never a line that only says who is on screen.\n- Five to eleven words a line, at most one comma. Ring words carry the voice (opens with, lands, on the ropes, no defence, still standing, goes the distance, by knockout, on points, the crowd is on its feet), each at most once a reel. No pun, no catchphrase, no hype.\n- After the hook, the fighter is \"they\" or \"the challenger\", or the name once more at most. Round two and the final round each build on the one before with \"again\", \"still\", \"back\" or \"more\".\n- The result is honest. The fighter wins when the payoff shows them doing what they went at, the opponent when it shows the opponent on top. When cannot_tell leaves it open, a draw, or the opponent still standing when it truly is.\n\nThe spine is the main event's clips and the chat. An undercard bout, and a hook on another clip, go on it only while the spine stays within the count THIS REEL gives. With no room there is no undercard, and the good items left over go in the montage.\n\nStart every clip after any heard words that hold a name or a swear.\n\nFrom other rolls, never reuse: \"Round one. Sam goes for the top shelf and comes up short.\" \"Final round. Sam hangs on for one more rep.\" \"The pull-up bar is still standing.\"",
   "voice": {
     "voice": "am_onyx",
     "speed": 1.05,
     "age": 0.86,
     "fish": {
       "id": "88872b3d83694d8490b55d75480205a0",
-      "speed": 1
+      "speed": 1.15
     },
     "safeFish": {
       "id": "4c6a6762e4ac4bdebdb4fa8525d054a2",
@@ -15,33 +15,33 @@
   },
   "bed": "fight",
   "target": {
-    "thin": 16,
-    "short": 22,
-    "full": 26
+    "thin": 14,
+    "short": 19,
+    "full": 25
   },
   "beats": {
     "thin": [
-      4,
-      5
+      3,
+      4
     ],
     "short": [
       4,
-      6
+      5
     ],
     "full": [
-      4,
+      5,
       7
     ]
   },
   "words": {
-    "thin": 18,
-    "short": 22,
-    "full": 24
+    "thin": 28,
+    "short": 40,
+    "full": 56
   },
-  "lineMax": 8,
+  "lineMax": 12,
   "captions": "none",
   "look": {
-    "gap": 1.4,
+    "gap": 0.45,
     "bedVol": 0.42
   }
 }

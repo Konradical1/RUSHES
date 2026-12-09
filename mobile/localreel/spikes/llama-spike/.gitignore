@@ -1,0 +1,4 @@
+.build/
+.swiftpm/
+# a symlink to ../../vendor-local/llama.xcframework (build output, see README.md)
+llama.xcframework

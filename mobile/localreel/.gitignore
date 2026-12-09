@@ -1,0 +1,14 @@
+# build output (every builder has its own .build-<target> scratch folder)
+.build*
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+# per-make scratch (frames, voice lines, reels: private media)
+work/
+# model weights, licensed assets, vendored binaries: never in git
+models-local/
+assets-local/
+vendor-local/
+# copied in by the js/ build script (build output)
+Sources/ReelEngineJS/Resources/engine.bundle.js

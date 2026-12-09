@@ -1,0 +1,13 @@
+# Included by project.yml only when LAB_MEMORY_ENTITLEMENT=1 (./build.sh device). A project setting plus the capability attributes, not a
+# command-line override, so automatic signing can ask for an explicit App ID with these capabilities (the wildcard profile cannot carry them).
+targets:
+  RushesLab:
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: MemoryLimit.entitlements
+    attributes:
+      SystemCapabilities:
+        com.apple.developer.kernel.increased-memory-limit:
+          enabled: 1
+        com.apple.developer.kernel.extended-virtual-addressing:
+          enabled: 1

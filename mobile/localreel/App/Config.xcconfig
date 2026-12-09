@@ -1,0 +1,3 @@
+// RUSHES Lab build settings (both configurations). Secrets.xcconfig is gitignored: build.sh writes it from engine/.env, never printing it.
+FISH_API_KEY =
+#include? "Secrets.xcconfig"

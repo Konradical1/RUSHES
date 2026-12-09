@@ -1,0 +1,88 @@
+# RUSHES Lab: the test app that makes a reel entirely on the device with the LocalReel package (..).
+# Generate with `./build.sh gen` (XcodeGen 2.49). RushesLab.xcodeproj and Info.plist are generated and gitignored: edit this file.
+name: RushesLab
+include:
+  - path: memory.yml
+    enable: ${LAB_MEMORY_ENTITLEMENT}
+options:
+  bundleIdPrefix: com.konradfischer
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: en
+packages:
+  LocalReel:
+    path: ..
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: QH96BJ4G7W
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    # the dev-assets script reads ../assets-local (outside the project)
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    GENERATE_INFOPLIST_FILE: NO
+    # llama.xcframework's simulator slice is arm64 only (Apple silicon Macs)
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+targetTemplates:
+  Lab:
+    type: application
+    platform: iOS
+    configFiles:
+      Debug: Config.xcconfig
+      Release: Config.xcconfig
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: RUSHES Lab
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+        NSPhotoLibraryUsageDescription: RUSHES Lab reads the photos and videos you pick to make a reel from them. They never leave this phone.
+        NSPhotoLibraryAddUsageDescription: RUSHES Lab saves the reel you made to your photos.
+        NSSpeechRecognitionUsageDescription: RUSHES Lab listens for words spoken in your clips, on this phone, to write the reel.
+        # BGContinuedProcessingTask: a make keeps going through a short app switch (LabApp.swift KeepAlive).
+        BGTaskSchedulerPermittedIdentifiers: [com.konradfischer.rushes.lab.make.*]
+        # Dev builds only: Secrets.xcconfig (gitignored, written by build.sh from engine/.env). Empty in a public checkout.
+        FishAPIKey: $(FISH_API_KEY)
+    postBuildScripts:
+      - name: Copy dev assets
+        basedOnDependencyAnalysis: false
+        script: |
+          # Debug builds only: the packed engine root and the owner's test roll (both gitignored in ../assets-local). The app runs without them.
+          [ "$CONFIGURATION" = "Debug" ] || exit 0
+          dst="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          for d in engine-root test-roll; do
+            src="$SRCROOT/../assets-local/$d"
+            if [ -d "$src" ]; then rsync -a -L --delete "$src/" "$dst/$d/"; else rm -rf "$dst/$d"; echo "note: dev asset missing, not bundled: $src"; fi
+          done
+targets:
+  RushesLab:
+    templates: [Lab]
+    sources:
+      - path: Sources
+        excludes: [LabStub.swift]
+    dependencies:
+      - package: LocalReel
+        product: LocalReel
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.konradfischer.rushes.lab
+    scheme: {}
+  # The same app with no package (Sources/LabStub.swift instead of Lab.swift): proves the app compiles while a module is mid-edit.
+  RushesLabStub:
+    templates: [Lab]
+    sources:
+      - path: Sources
+        excludes: [Lab.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.konradfischer.rushes.lab.stub
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) LAB_STUB
+    scheme: {}

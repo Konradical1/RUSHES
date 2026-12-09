@@ -1,0 +1,13 @@
+{
+  "name": "rushes-localreel-js",
+  "private": true,
+  "type": "module",
+  "description": "Bundles the engine's decision logic for JavaScriptCore (build-time tools only; nothing here ships but dist/engine.bundle.js)",
+  "scripts": {
+    "build": "node build.mjs",
+    "parity": "node parity.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

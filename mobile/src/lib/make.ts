@@ -16,7 +16,6 @@ import {
   clientKey, dayPlan, entry, fromInbox, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, repick, why, type Ledger, type ReportItem,
 } from './sending';
 import { call, supabase } from './supabase';
-import { jobShots } from '@/data/shots';
 
 const MAX_BYTES = 150 * 1024 * 1024; // the media function signs nothing bigger
 // All of a job's items together. Mirrors the worker's MAX_BYTES in engine/worker/lib.mjs, which only refuses a bigger
@@ -339,6 +338,10 @@ export function lookAt(items: RollItem[]): Promise<void> {
   return Promise.race([understand(items), new Promise<void>((go) => (timer = setTimeout(go, JUDGE_WAIT_MS)))]).finally(() => clearTimeout(timer));
 }
 
+/** Which clip is which of the day's three (data/shots.ts jobShots sets it: this file is also run outside the app, by tests). */
+let shotsFor: (day: string, n: (clip: string) => number | undefined) => { words: string; n: number | null }[] | null = () => null;
+export const setShotsFor = (fn: typeof shotsFor) => void (shotsFor = fn);
+
 /** The `max` best of `items` by what the judges have said so far (rules.ts pickBest), oldest first. */
 export const bestOf = (items: RollItem[], max: number) => pickBest(items, scores, max);
 
@@ -638,7 +641,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       // again with the rounds' waits. not_uploading on a later try means an earlier one got through.
       // Which clip is which of the day's three, so the script can say so. A server without it, or no network: the reel
       // is made without (the queue call below is the one that must get through).
-      const shots = kind === 'daily' ? jobShots(day, (clip) => ready.find((r) => r.item.id === clip)?.n) : null;
+      const shots = kind === 'daily' ? shotsFor(day, (clip) => ready.find((r) => r.item.id === clip)?.n) : null;
       if (shots) await Promise.resolve(supabase.rpc('set_job_shots', { job: id, shots })).then(() => {}, () => {});
       const queue = () => supabase.rpc(opened ? 'seal_job' : 'queue_job', { job: id });
       let { error: queueError } = await queue();

@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import type { RollItem } from '@/data/types';
+import { setShotsFor } from '@/lib/make';
 import { isoDate } from '@/lib/rules';
 import { assign, countBits, dayIndex, fresh, hasBit, put, take, toBits, type Mine, type Rule, type Seen, type ShotDay } from '@/lib/shots';
 import { SHOTS } from '@/lib/shots-list';
@@ -162,5 +163,6 @@ export const useShotSlots = () => useSyncExternalStore(subscribe, () => state.mi
 export function jobShots(day: string, n: (id: string) => number | undefined) {
   const three = shotsOn(day);
   if (state.mine.day !== day) return null;
-  return three.shots.map((s, i) => ({ words: s.words, n: (state.mine.slots[i] && n(state.mine.slots[i]!)) ?? null }));
+  return three.shots.map((s, i) => ({ words: s.words, n: (state.mine.slots[i] ? n(state.mine.slots[i]!) : undefined) ?? null }));
 }
+setShotsFor(jobShots);

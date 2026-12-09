@@ -5,6 +5,8 @@
 --                 A rule says how the phone recognises the shot (shots.ts Rule); null: the person says which clip it is.
 --   days.shots    which of today's three a person has, as bits (1 the thing, 2 the person, 4 the moment). Written by
 --                 the phone beside clip_count, read by friends through profile_cards.shots_today.
+--   days.shots_told  the one friendly "a friend got all three" push of the day went out to this person (functions/push,
+--                 from a Database Webhook on public.days INSERT and UPDATE, set up in the dashboard).
 --   jobs.shots    for the engine: [{"words": "something red", "n": 3}] with n the job item that is the shot (null: not got).
 
 create table public.shots (
@@ -22,6 +24,8 @@ grant select on public.shots to authenticated;
 grant select, insert, update, delete on public.shots to service_role;
 
 alter table public.days add column shots smallint not null default 0 check (shots between 0 and 7);
+-- The push "a friend got all three, you are on 1 of 3" went to this person for this day: one a day at most (functions/push).
+alter table public.days add column shots_told boolean not null default false;
 
 create or replace view public.profile_cards with (security_invoker = true) as
 select p.id, p.username, p.color, private.streak(p.id) as streak, coalesce(d.clip_count, 0) as clips_today,

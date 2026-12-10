@@ -129,8 +129,9 @@ public struct NetLogEntry: Codable, Equatable, Sendable {
     public var seconds: Double?
 }
 
-/// The only door to the network in a make. Only `allowedHosts` (Fish Audio's text-to-speech) get through; every request is recorded,
-/// refused ones too. No picture, frame, video or audio of the user's media may ever be sent: only text goes to Fish.
+/// The only door to the network in a make. Only `allowedHosts` (Fish Audio's text-to-speech, or our server's voice relay: ReelMaker picks
+/// one, or none) get through; every request is recorded, refused ones too. No picture, frame, video or audio of the user's media may ever
+/// be sent: only a line's text goes to the voice.
 public final class NetGuard: @unchecked Sendable {
     public static let defaultHosts: Set<String> = ["api.fish.audio"]
     public let allowedHosts: Set<String>
@@ -197,6 +198,16 @@ public struct ReelReport: Codable, Equatable, Sendable {
     /// The reel's words, one per beat: what is said and shown (the make's own report; the app keeps it on the device).
     public var lines: [ReportLine]?
     public var title: String?
+    /// The reel's length in seconds.
+    public var seconds: Double?
+    /// The bed's credit line (a CC BY track must show it with the reel), nil when the bed needs none or there is no music.
+    public var musicCredit: String?
+    /// The engine's git sha the JS bundle was built from (scripts/build-bundle.sh).
+    public var engine: String?
+    /// "words" | "phone" when the app made it (makeReel), nil for the CLI and the Lab.
+    public var way: String?
+    /// Why a words make's story did not come from the server (the bank wrote it instead).
+    public var storyError: String?
     /// The network log summed by host: calls, bytes out, bytes in (only Fish text-to-speech may appear).
     public var networkTotals: [NetTotal]?
     public var output: String?

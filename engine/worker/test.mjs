@@ -5,12 +5,14 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
-import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, stageAt, run, handleJob, serve, factsOf, skippedFrom, sleep, ownSwitches, inboxPass, keepSweep } from './lib.mjs';
+import { pickGenre, buildArgs, parseReport, userSafeError, stageFromLine, stageAt, run, handleJob, serve, factsOf, skippedFrom, sleep, ownSwitches, inboxPass, keepSweep, wordsProblem } from './lib.mjs';
+import { story, scriptOf, textOnly, MODELS } from '../lib/ai.mjs';
+import { styles, WRITER, WRITER_WORDS } from '../lib/styles.mjs';
 
 const REPORT = {
   out: '/Users/someone/engine/out/x-quandale-arrest.mp4', style: 'quandale', sub: 'arrest', title: ' Quandale Arrest ', seconds: 14.48, usd: 0.45307,
   music_credit: '"Spazzmatica Polka" by Kevin MacLeod (incompetech.com), CC BY 4.0', skipped: [{ name: '03.heic', why: 'not a photo or video' }],
-  undescribed: [], left_out_as_sensitive: ['05.jpg'], script: ['line one'],
+  undescribed: [], left_out_as_sensitive: ['05.jpg'], script: ['line one'], model: 'claude-sonnet-5-5', engine: '6eaff47',
 };
 
 test('pickGenre keeps a chosen genre and picks auto from liked public styles by user and day', () => {
@@ -173,7 +175,7 @@ test('handleJob makes a reel end to end', async t => {
   const { id } = fin.reel;
   assert.deepEqual(fin.reel, {
     id, genre: 'recap', variant: 'cut', title: 'Quandale Arrest', seconds: 14.48,
-    video_key: `reels/u1/${id}.mp4`, poster_key: `reels/u1/${id}.jpg`, music_credit: REPORT.music_credit,
+    video_key: `reels/u1/${id}.mp4`, poster_key: `reels/u1/${id}.jpg`, music_credit: REPORT.music_credit, engine: '6eaff47', writer: 'claude-sonnet-5-5',
   });
   assert.ok(!JSON.stringify(fin).includes(engine), 'no server paths reach the database');
   // The report keeps today's fields and adds the skip log (one row per item) and the stage times.
@@ -544,7 +546,7 @@ test('serve makes WORKER_JOBS jobs side by side, and Ctrl+C puts every running o
   const engine = await tmpEngine(t);
   const db = fakeDb({ genres: [{ id: 'recap' }] });
   const queue = [{ ...JOB, genre: 'recap' }, { ...JOB, genre: 'recap', id: JOB2 }];
-  db.rpc = async (name, args) => { db.calls.push({ rpc: name, args }); return { data: name === 'claim_job' ? queue.shift() ?? null : null, error: null }; };
+  db.rpc = async (name, args) => { db.calls.push({ rpc: name, args }); return { data: name === 'claim_next' ? queue.shift() ?? null : null, error: null }; };
   const ac = new AbortController();
   let inEngine = 0;
   const run = (cmd, args, { signal }) => new Promise((_, reject) => { // an engine that runs until it is killed
@@ -571,7 +573,7 @@ test('serve makes WORKER_JOBS jobs side by side, and Ctrl+C puts every running o
   assert.ok(Date.now() - t1 < 1000);
 });
 
-test('an idle slot asks claim_job every RUSHES_POLL_MS (1 s; 0 is the old 5 s)', async t => {
+test('an idle slot asks claim_next every RUSHES_POLL_MS (1 s; 0 is the old 5 s)', async t => {
   for (const [poll, asks] of [[undefined, 2], ['0', 1]]) { // in 1.5 s: at 0 and 1 s, or only at 0
     if (poll) withEnv(t, { RUSHES_POLL_MS: poll });
     const db = fakeDb(), ac = new AbortController();
@@ -579,7 +581,7 @@ test('an idle slot asks claim_job every RUSHES_POLL_MS (1 s; 0 is the old 5 s)',
     await sleep(1500);
     ac.abort();
     await done;
-    assert.equal(db.calls.filter(c => c.rpc === 'claim_job').length, asks, `RUSHES_POLL_MS=${poll}`);
+    assert.equal(db.calls.filter(c => c.rpc === 'claim_next').length, asks, `RUSHES_POLL_MS=${poll}`);
   }
 });
 
@@ -890,4 +892,174 @@ test('serve sweeps shared clips at the start and every minute, on or off with th
   await serve({ db, s3: fakeS3(bucket).s3, engine: path.join(os.tmpdir(), 'rushes-no-engine'), worker: 'w', jobs: 1, signal: ac.signal, log: () => {} });
   assert.equal(bucket.size, 0);
   assert.equal(keepWrites(db).length, 1);
+});
+
+// THE WORDS WAY. The engine's side first: no request of a words story carries a picture, whatever the items came in with.
+const WORDS_ITEMS = [
+  { id: 'c01', kind: 'photo', dur: 0, epoch: 1, taken: '2026-12-01T09:30', origin: 'camera', desc: { kind: 'photo', main_subject: 'a dog on a sofa', summary: 'A dog lies on a sofa.', details: ['a red cushion'], people: 'nobody', people_count: 0, setting: 'a living room', funny_score: 4, interest: 3 } },
+  { id: 'c02', kind: 'video', dur: 20, epoch: 2, taken: '2026-12-01T13:05', origin: 'camera', desc: { kind: 'video', main_subject: 'someone tries a jump at a pool', summary: 'Someone runs at the pool edge and slips.', details: ['wet tiles'], people: 'one person', people_count: 1, setting: 'a pool', moments: [{ t0: 10, t1: 12, what: 'slips on the edge' }], funny_score: 9, interest: 8, heard: [{ t0: 11, t1: 12, text: 'oh no' }] } },
+  { id: 'c03', kind: 'video', dur: 15, epoch: 3, taken: '2026-12-01T13:20', origin: 'camera', desc: { kind: 'video', main_subject: 'someone jumps into a pool', summary: 'Someone jumps and lands in the pool.', details: ['a splash'], people: 'one person', people_count: 1, setting: 'a pool', moments: [{ t0: 11, t1: 13, what: 'lands in the water' }], funny_score: 10, interest: 9 } },
+];
+const wbeat = (role, item, say, start = 0, sfx = []) => ({ role, link: role === 'hook' ? '' : 'but', who: '', sfx, say, text: '', hold: 2, shots: [{ item, start }] });
+const WORDS_DRAFT = { premise: 'Someone tries the jump all day, but it ends in the pool.', spine: ['c02', 'c03'], sub: 'chain', title: 'The jump', end_card: '',
+  beats: [wbeat('hook', 'c03', 'This is the last try of the day.', 0, ['airhorn']), wbeat('turn', 'c02', 'One slip on the wet edge.', 10, ['vine-boom']), wbeat('payoff', 'c03', 'Straight into the pool.', 12)] };
+// A stand-in writer: every request must pass textOnly and carry no image block; it answers the draft (or a patch that changes nothing).
+const fakeWriter = sent => async body => {
+  sent.push(body);
+  assert.equal(textOnly(body), null);
+  assert.ok(!JSON.stringify(body).includes('"image"'));
+  const last = body.messages[0].content.at(-1).text, data = last.startsWith('YOUR DRAFT') ? { beats: [], title: '', end_card: '' } : WORDS_DRAFT;
+  return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(data) }] };
+};
+
+test('textOnly passes text and refuses an image block or a long run of base64; WRITER_WORDS promises no picture', () => {
+  const ok = { model: 'm', max_tokens: 1, system: [{ type: 'text', text: 'rules' }], messages: [{ role: 'user', content: [{ type: 'text', text: 'notes' }] }] };
+  assert.equal(textOnly(ok), null);
+  assert.match(textOnly({ ...ok, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: '/9j/4AAQ' } }, { type: 'text', text: 'x' }] }] }), /non-text content \(image\)/);
+  assert.match(textOnly({ ...ok, messages: [{ role: 'user', content: [{ type: 'text', text: 'A'.repeat(500) }] }] }), /pattern/);
+  assert.notEqual(WRITER_WORDS, WRITER);
+  assert.doesNotMatch(WRITER_WORDS, /small picture|one small picture/);
+  assert.equal(WRITER_WORDS.match(/You get no pictures/g)?.length, 2);
+});
+
+test('a words story sends text only, frames or not, never takes the skeleton, and throws instead of the plain cut', async t => {
+  withEnv(t, { RUSHES_STORY_SKELETON: '1', RUSHES_STORY_GUARD: '0' }); // the Dell's .env names the skeleton: words ignores it
+  const shapes = [
+    WORDS_ITEMS.map(it => ({ ...it, frames: it.kind === 'video' ? [{ t: 10, file: '/nowhere/f1.jpg' }, { t: 12, file: '/nowhere/f2.jpg' }] : [{ t: 0, file: '/nowhere/p.jpg' }] })),
+    WORDS_ITEMS.map(it => ({ ...it, frames: [] })), // a video with no frame made the server's picture pick throw into the plain cut
+    WORDS_ITEMS,
+  ];
+  for (const items of shapes) {
+    const sent = [];
+    const plan = await story(items, styles.roast, { words: true, send: fakeWriter(sent), writer: WRITER_WORDS });
+    assert.ok(!plan.fallback && !plan.path && sent.length >= 1);
+    assert.ok(plan.calls.every(c => ['draft', 'patch', 'rewrite'].includes(c.kind)), plan.calls.map(c => c.kind).join());
+    assert.ok(sent.every(b => textOnly(b) === null && b.system.some(s => /You get no pictures/.test(s.text)))); // the patch and the rewrite too
+  }
+  // A request that would carry base64 (here inside a note) is refused before it is sent, and the story throws: no silent plain cut.
+  const sent = [], hidden = WORDS_ITEMS.map(it => (it.id === 'c01' ? { ...it, desc: { ...it.desc, summary: `${'Q'.repeat(450)}.` } } : it));
+  await assert.rejects(story(hidden, styles.roast, { words: true, send: fakeWriter(sent) }), /nothing was sent/);
+  assert.equal(sent.length, 0);
+  await assert.rejects(story(WORDS_ITEMS, styles.roast, { words: true, model: MODELS.haiku, send: fakeWriter([]) }), /Haiku/);
+  await assert.rejects(story(WORDS_ITEMS, styles.roast, { words: true, send: async () => { throw new Error('529 overloaded'); } }), /529/);
+});
+
+test('scriptOf keeps only the notes the writer reads, finds the day\'s shots by n, and offers only the request\'s known sound effects', async t => {
+  withEnv(t, { RUSHES_STORY_SKELETON: '1', RUSHES_STORY_GUARD: '0' });
+  const req = {
+    v: 1, engine: 'abc1234', seed: 7, owner: 'Konrad', sfx: ['vine-boom', 'not-on-server'],
+    items: WORDS_ITEMS.map((it, k) => ({ ...it, n: k + 1, frames: [{ t: 0, file: '/Users/someone/IMG_7087.MOV' }], file: '/Users/someone/IMG_7087.MOV', hash: 'deadbeefcafe', gps: [37.7, -122.4], labels: ['dog'], words: [{ t: 1, w: 'x' }],
+      desc: { ...it.desc, comedy: 'SECRET-JOKE', incidental: ['SECRET-BACKGROUND'], frames: ['/Users/someone/f.jpg'], people: 'He waves at the camera. A person sits.', heard: [...(it.desc.heard ?? []), { t0: 'x', text: 'bad timing' }] } })),
+  };
+  const sent = [];
+  const { plan, usd } = await scriptOf(req, styles.roast, { when: { 'vine-boom': 'a reveal', 'bass-drop': 'the payoff' }, shots: [{ words: 'something wet', n: 2 }], send: fakeWriter(sent) });
+  const all = JSON.stringify(sent);
+  for (const gone of ['/Users/someone', 'deadbeefcafe', '37.7', 'SECRET-JOKE', 'SECRET-BACKGROUND', 'bad timing', '"labels"', 'He waves']) assert.ok(!all.includes(gone), gone);
+  const brief = sent[0].messages[0].content.at(-1).text;
+  assert.match(brief, /"something wet": c02/);
+  assert.match(brief, /- vine-boom: a reveal/);
+  assert.doesNotMatch(brief, /not-on-server|bass-drop/);
+  assert.ok(plan.beats.every(b => b.sfx.every(n => n === 'vine-boom')), JSON.stringify(plan.beats.map(b => b.sfx)));
+  assert.ok(plan.beats.length >= 3 && Number.isFinite(usd));
+  assert.deepEqual(JSON.parse(JSON.stringify(plan)), plan); // plain data, as the phone's writeStory returns it
+});
+
+// The worker's side: a words job runs `rushes.mjs script` on the request and ends with finish_words. No storage, no push, no media.
+const WORDS_NOTES = { v: 1, engine: 'abc1234', seed: 5, owner: 'Konrad', sfx: ['vine-boom'],
+  items: WORDS_ITEMS.map((it, k) => ({ id: it.id, n: k + 1, kind: it.kind, origin: it.origin, taken: it.taken, epoch: it.epoch, place: null, dur: it.dur, hasAudio: it.kind === 'video', lens: 'back', desc: it.desc })) };
+const WORDS_JOB = { id: JOB3, user_id: 'u1', day: '2026-12-01', kind: 'daily', genre: 'roast', way: 'words', attempts: 1, items: [], shots: [{ words: 'something wet', n: 2 }], notes: WORDS_NOTES };
+const STORY = { plan: { ...WORDS_DRAFT, issues: ['x'], firstIssues: ['a', 'b'] }, usd: 0.04, engine: '6eaff47', writer: 'claude-sonnet-5-5',
+  calls: [{ kind: 'draft', ms: 15000, first_token_ms: 900, out_tokens: 2000, thinking_tokens: 1700, hedged: false, say: 'never kept' }] };
+function wordsRun({ fail, story = STORY } = {}) {
+  const ran = [];
+  const run = async (cmd, args, opts) => {
+    ran.push({ cmd, args, opts, request: JSON.parse(await readFile(args[2], 'utf8')) });
+    if (fail) throw new Error(fail);
+    await writeFile(args[args.indexOf('--out') + 1], JSON.stringify(story));
+  };
+  return { run, ran };
+}
+const wordsDeps = async (t, run, tables = { genres: [{ id: 'roast' }, { id: 'recap' }], reels: [{ variant: 'cut', title: 'Last Night' }] }, status = 'queued') => {
+  const engine = await tmpEngine(t), db = fakeDb(tables, status), pushes = [], { s3, log } = fakeS3();
+  db.functions = { invoke: (...a) => { pushes.push(a); return Promise.resolve(); } };
+  return { engine, db, pushes, log, deps: { db, s3, run, engine } };
+};
+
+test('a words job runs the script on the request, hands finish_words the plan and its stamps, and touches no storage', async t => {
+  const { run, ran } = wordsRun(), { engine, db, pushes, log, deps } = await wordsDeps(t, run);
+  const res = await handleJob(WORDS_JOB, deps);
+  assert.deepEqual({ ...res, ms: 0 }, { job: JOB3, ok: true, way: 'words', genre: 'roast', usd: 0.04, ms: 0 });
+  const dir = path.join(engine, 'worker', 'jobs', JOB3);
+  assert.deepEqual(ran[0].args, ['rushes.mjs', 'script', path.join(dir, 'words.json'), '--style', 'roast', '--name', JOB3, '--out', path.join(dir, 'story.json'),
+    '--avoid', 'cut', '--used', 'Last Night', '--shots', JSON.stringify([{ words: 'something wet', n: 2 }])]);
+  assert.deepEqual(ran[0].request, WORDS_NOTES);
+  assert.deepEqual([ran[0].cmd, ran[0].opts.cwd, ran[0].opts.timeout, ran[0].opts.env], [process.execPath, engine, 240_000, undefined]);
+  const fin = db.calls.find(c => c.rpc === 'finish_words').args;
+  assert.deepEqual(Object.keys(fin), ['job', 'ok', 'story', 'error', 'usd', 'report']);
+  assert.deepEqual([fin.job, fin.ok, fin.error, fin.usd], [JOB3, true, null, 0.04]);
+  assert.deepEqual(fin.story, { plan: STORY.plan, usd: 0.04, engine: '6eaff47', writer: 'claude-sonnet-5-5' });
+  assert.deepEqual(fin.report.story_calls, [{ kind: 'draft', ms: 15000, first_token_ms: 900, out_tokens: 2000, thinking_tokens: 1700, hedged: false }]);
+  assert.deepEqual([fin.report.rule_breaks_first_n, fin.report.rule_breaks_left_n], [2, 1]);
+  assert.deepEqual(Object.keys(fin.report.stages).sort(), ['claim_ms', 'engine_ms', 'worker_ms']);
+  assert.equal(db.calls.some(c => c.rpc === 'finish_job'), false);
+  assert.deepEqual([log.get, log.put, log.del, log.head, log.list, pushes], [[], [], [], [], [], []]);
+  await gone(dir);
+});
+
+test('a words job is recap or roast only, and a request that is not the contract\'s shape is refused before the engine starts', async t => {
+  const auto = wordsRun(), a = await wordsDeps(t, auto.run, { genres: [{ id: 'nature' }, { id: 'quandale' }, { id: 'roast' }], profile_private: [{ liked_styles: ['nature'] }] });
+  assert.equal((await handleJob({ ...WORDS_JOB, genre: 'auto' }, a.deps)).genre, 'roast');
+  const big = { ...WORDS_NOTES, items: [{ ...WORDS_NOTES.items[0], desc: { summary: 'x'.repeat(300_000) } }] };
+  for (const [job, error] of [
+    [{ ...WORDS_JOB, genre: 'nature' }, /not available/],
+    [{ ...WORDS_JOB, notes: { ...WORDS_NOTES, items: WORDS_NOTES.items.map(it => ({ ...it, frames: [] })) } }, /could not be made/],
+    [{ ...WORDS_JOB, notes: big }, /could not be made/],
+    [{ ...WORDS_JOB, notes: { ...WORDS_NOTES, files: ['IMG_7087.MOV'] } }, /could not be made/],
+    [{ ...WORDS_JOB, notes: null }, /could not be made/],
+  ]) {
+    const { run, ran } = wordsRun(), { db, deps } = await wordsDeps(t, run, undefined, 'failed');
+    const res = await handleJob(job, deps);
+    assert.match(res.error, error);
+    assert.equal(ran.length, 0);
+    const fin = db.calls.find(c => c.rpc === 'finish_words').args;
+    assert.deepEqual([fin.ok, fin.story, fin.usd], [false, null, null]); // nothing was spent
+  }
+  assert.equal(wordsProblem(WORDS_NOTES), null);
+  for (const [notes, why] of [
+    [{ ...WORDS_NOTES, v: 2 }, /version/], [{ ...WORDS_NOTES, items: [] }, /1 to 60/], [{ ...WORDS_NOTES, items: Array(61).fill(WORDS_NOTES.items[0]) }, /1 to 60/],
+    [{ ...WORDS_NOTES, sfx: ['vine boom'] }, /sound effect/], [{ ...WORDS_NOTES, items: [{ ...WORDS_NOTES.items[0], id: 'c1' }] }, /item id/],
+    [{ ...WORDS_NOTES, items: [WORDS_NOTES.items[0], WORDS_NOTES.items[0]] }, /repeated/], [{ ...WORDS_NOTES, items: [{ ...WORDS_NOTES.items[0], n: 0 }] }, /item number/],
+    [{ ...WORDS_NOTES, items: [{ ...WORDS_NOTES.items[0], kind: 'audio' }] }, /photo or a video/], [{ ...WORDS_NOTES, items: [{ ...WORDS_NOTES.items[0], hash: 'x' }] }, /item field "hash"/],
+    [{ ...WORDS_NOTES, items: [{ ...WORDS_NOTES.items[0], desc: [] }] }, /notes/], [{ ...WORDS_NOTES, owner: 3 }, /owner/],
+  ]) assert.match(wordsProblem(notes) ?? '', why);
+});
+
+test('a words job that fails ends in finish_words(ok=false) with a short error and the story\'s estimate; a stop puts it back', async t => {
+  for (const [opts, error] of [[{ fail: 'rushes: could not make this reel: 529 overloaded /Users/x' }, 'this reel could not be made. try again.'], [{ story: { plan: {}, usd: 0.01 } }, 'this reel could not be made. try again.'], [{ fail: 'timed out' }, 'that took too long. try again in a bit.']]) {
+    const { run } = wordsRun(opts), { engine, db, pushes, deps } = await wordsDeps(t, run);
+    const res = await handleJob(WORDS_JOB, deps);
+    const fin = db.calls.find(c => c.rpc === 'finish_words').args;
+    assert.deepEqual([fin.ok, fin.story, fin.error, fin.usd, res.error], [false, null, error, 0.06, error]);
+    assert.deepEqual(pushes, []);
+    await gone(path.join(engine, 'worker', 'jobs', JOB3));
+  }
+  const ac = new AbortController();
+  const run = (cmd, args, { signal }) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(new Error('killed')), { once: true }); ac.abort(); });
+  const { db, deps } = await wordsDeps(t, run);
+  assert.equal((await handleJob(WORDS_JOB, { ...deps, signal: ac.signal })).requeued, true);
+  assert.equal(db.calls.some(c => c.rpc === 'finish_words'), false);
+});
+
+test('serve claims with claim_next for both ways, and with claim_job while the database has no claim_next yet (asked again a minute later)', async t => {
+  withEnv(t, { RUSHES_INBOX: '0', RUSHES_POLL_MS: '1000' });
+  const db = fakeDb(), ac = new AbortController();
+  db.rpc = async (name, args) => {
+    db.calls.push({ rpc: name, args });
+    return name === 'claim_next' ? { data: null, error: { message: 'Could not find the function public.claim_next(ways, worker) in the schema cache', code: 'PGRST202' } } : { data: null, error: null };
+  };
+  const done = serve({ db, engine: path.join(os.tmpdir(), 'rushes-no-engine'), worker: 'w', jobs: 1, signal: ac.signal, log: () => {} });
+  await sleep(1500);
+  ac.abort();
+  await done;
+  assert.deepEqual(db.calls.filter(c => /^claim/.test(c.rpc ?? '')).map(c => [c.rpc, c.args]), [['claim_next', { worker: 'w', ways: ['server', 'words'] }], ['claim_job', { worker: 'w' }], ['claim_job', { worker: 'w' }]]);
 });

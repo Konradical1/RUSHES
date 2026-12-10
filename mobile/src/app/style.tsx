@@ -11,9 +11,11 @@ import { TESTER } from '@/components/home/ReelPage';
 import { Review } from '@/components/style/Review';
 import { Backdrop, CENTRE, Wheel } from '@/components/style/Wheel';
 import { BigWords, Button, Press, Text } from '@/components/ui';
-import { CONSENT, useStore } from '@/data/store';
+import { CONSENT, consented, consentFor, useStore, yes } from '@/data/store';
 import { fail, success } from '@/lib/feedback';
+import { whyNot } from '@/lib/localreel';
 import { dropEarly, noteNow, prepareEarly } from '@/lib/make';
+import { LOCAL_STYLES } from '@/lib/rules';
 import { supabase } from '@/lib/supabase';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 
@@ -29,6 +31,8 @@ const STYLES_RETRY_MS = 5000; // no styles: how often to ask for them again
  * wheel settle up to size. Through the dissolve this screen's button sits exactly on Home's "Make my reel", so the
  * two read as one button whose words change; when the dissolve is done it springs down and out to its full width.
  * Params: kind 'daily' (default) or 'remake'; from "x,y,width,height", the button on Home that opened it.
+ * Made on the phone (words only, on phone), only recap and roast can be picked: the rest say they need best. A saved
+ * way this phone can't make reels by sends the button to the way picker instead of making one.
  */
 export default function StyleScreen() {
   const params = useLocalSearchParams<{ kind?: string; from?: string }>();
@@ -92,14 +96,18 @@ export default function StyleScreen() {
   }, []);
 
   const picked = at > 0 ? genres[at - 1] : undefined;
+  const way = me.way ?? 'server';
+  const onPhone = way !== 'server';
+  const needsBest = onPhone && !!picked && !LOCAL_STYLES.includes(picked.id);
   // Remaking the weekly reel takes the best of the week, so it needs no clips today, and there is no pick to review.
   const weekly = kind === 'remake' && remakesWeek;
   const clips = weekly ? roll.weekCount : roll.picked.length;
 
   // How many remakes are left today, as the server counts them; null while asking, with no answer, or with no limit (dev).
+  // On phone has no job to count, so no limit: nothing is asked.
   const [remakes, setRemakes] = useState<number | null>(null);
   useEffect(() => {
-    if (kind !== 'remake') return;
+    if (kind !== 'remake' || way === 'phone') return;
     Promise.resolve(supabase.rpc('remakes_left', { day: roll.day })).then(({ data }) => typeof data === 'number' && setRemakes(data), () => {});
   }, []);
 
@@ -125,13 +133,13 @@ export default function StyleScreen() {
   useEffect(() => dropEarly, []);
   // Sending as you go (PREPARE_DAY): the tap is near, so the worker writes notes for what went ahead first.
   useEffect(() => {
-    if (me.prepareAt) noteNow();
+    if (me.prepareAt && !onPhone) noteNow();
   }, []);
 
   const go = () => {
     if (gone.current || left.current) return; // one make per visit, however fast the button is pressed again
     gone.current = true;
-    makeReel(kind, picked?.id ?? 'auto', share); // not awaited: the making screen follows the job from here
+    makeReel(kind, picked?.id ?? 'auto', share && !onPhone); // not awaited: the making screen follows the job from here
     success();
     // The hand-off from Home's countdown only when that is where this came from.
     router.replace({ pathname: '/making', params: { handoff: kind === 'daily' && params.from ? '1' : '' } });
@@ -141,7 +149,7 @@ export default function StyleScreen() {
   const ask = () => {
     if (asking.current) return;
     asking.current = true;
-    Alert.alert('One thing first', CONSENT, [
+    Alert.alert('One thing first', consentFor(way) ?? CONSENT, [
       {
         text: 'Not now',
         style: 'cancel',
@@ -152,7 +160,7 @@ export default function StyleScreen() {
       {
         text: 'I agree',
         onPress: async () => {
-          const saved = await setMe({ aiConsentAt: new Date().toISOString() }).catch(() => false); // a throw must not leave the button dead
+          const saved = await setMe(yes(way)).catch(() => false); // a throw must not leave the button dead
           asking.current = false;
           if (saved) return go();
           if (left.current) return;
@@ -187,7 +195,7 @@ export default function StyleScreen() {
           )}
         </View>
         <BigWords words={['pick', 'a', 'style.']} variant="displaySmall" style={s.title} />
-        {kind === 'remake' && (
+        {kind === 'remake' && way !== 'phone' && (
           <Text variant="caption" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>
             {remakes === null ? 'you can remake it twice a day.' : remakes ? `${remakes} ${remakes === 1 ? 'remake' : 'remakes'} left today.` : 'no remakes left today.'}
           </Text>
@@ -199,7 +207,7 @@ export default function StyleScreen() {
             setArea((a) => (a?.y === y && a.height === height ? a : { y, height }));
           }}
         >
-          {area && <Wheel genres={genres} pos={pos} height={area.height} at={at} onCentre={setAt} />}
+          {area && <Wheel genres={genres} pos={pos} height={area.height} at={at} onCentre={setAt} only={onPhone ? LOCAL_STYLES : undefined} />}
         </View>
         {none && (
           <Text variant="caption" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>
@@ -207,7 +215,8 @@ export default function StyleScreen() {
           </Text>
         )}
         </Animated.View>
-        {TESTER && (
+        {/* Best only: on the phone no clip leaves it to be kept. */}
+        {TESTER && !onPhone && (
           <Animated.View style={[s.share, settle]}>
             <View style={s.grow}>
               <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE}>let RUSHES keep these clips to improve the app</Text>
@@ -224,12 +233,16 @@ export default function StyleScreen() {
         )}
         <Animated.View style={[s.foot, { paddingBottom: foot }, grow]}>
           {/* Nothing going in: the way to put something in, not a dead button. */}
-          {!clips && !weekly ? (
+          {whyNot(way) ? (
+            <Button title="Pick where it's made" onPress={() => router.push('/way')} accessibilityHint="This phone can't make reels the way you picked" />
+          ) : !clips && !weekly ? (
             <Button title="Add clips" onPress={addFromRoll} accessibilityHint="Picks photos and videos from your camera roll for this reel" />
+          ) : needsBest ? (
+            <Button title={`${picked!.name} needs best`} disabled onPress={() => {}} accessibilityHint="Made on your phone, only Recap and Roast can be picked" />
           ) : (
             <Button
               title={picked ? `Go with ${picked.name}` : 'Surprise me'}
-              onPress={me.aiConsentAt ? go : ask}
+              onPress={consented(me, way) ? go : ask}
               // A remake sends today's clips again too (the weekly reel's, the week's), so it needs them as much as the daily one.
               disabled={!clips || remakes === 0}
               accessibilityHint={picked ? 'Starts making your reel in this style' : 'RUSHES picks the style and starts making your reel'}

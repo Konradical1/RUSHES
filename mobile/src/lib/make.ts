@@ -13,7 +13,8 @@ import Photos, { type Score } from '../../modules/photos';
 import type { Job, RollItem } from '@/data/types';
 import { DAY_ITEMS, LONG_CLIP_KBPS, LONG_CLIP_S, LONG_CLIP_SIZE, pickBest, pickItems, PIPELINE_UPLOADS, PREPARE_DAY, PREPARE_EARLY, QUICK_FIRST, withoutJunk, type Judged } from './rules';
 import {
-  clientKey, dayPlan, entry, fromInbox, handed, phoneReport, planned, presetsFor, quickFirst, refused, rejected, repick, why, type Ledger, type ReportItem,
+  clientKey, dayPlan, entry, FOR_TODAY, fromInbox, handed, phoneReport, planned, presetsFor, quickFirst, REFUSED, refused, rejected, repick, why, type Ledger,
+  type ReportItem,
 } from './sending';
 import { call, supabase } from './supabase';
 
@@ -32,11 +33,6 @@ const POLL_MAX_MS = 32 * 60_000;
 const RETRY_MS = [2000, 5000, 10_000, 20_000];
 /** How long to wait before try `n` + 1 after `n` that came to nothing (1 is the first); null: give up. */
 export const retryWait = (n: number): number | null => RETRY_MS[n - 1] ?? null;
-// What open_job refuses for every way this make could go (create_job asks the same): failed at the tap, not after
-// every clip has been got ready.
-const REFUSED = ['user_limit', 'daily_cap', 'no_consent', 'bad_genre', 'bad_day', 'nothing_to_remake', 'too_many_items'];
-// Of those, what trying again today can't change: the screens offer no Try again.
-const FOR_TODAY = ['user_limit', 'daily_cap', 'nothing_to_remake', 'bad_day'];
 // Items got ready at once. ponytail: three, a guess that keeps the phone's video encoder and an iCloud download busy
 // without starving either; the phone's report has each export's ms to tune it by.
 const PREPARING = 3;
@@ -153,6 +149,62 @@ export function dropEarly() {
   if (!early) return;
   for (const p of early.got.values()) p.then(discard, () => {});
   early = null;
+}
+
+/**
+ * A make on the phone (local.ts): gets `items` ready in the cache as make() does, taking over what the style screen got
+ * ready, and sends nothing. Call it before anything is awaited, so the style screen closing behind the make finds
+ * nothing to throw away. `files` are the ready ones, oldest first; what was left out is counted into the job through
+ * `set` as make() counts it. Until `release()` nothing else empties the folder (no early start, no day-inbox pass), so
+ * the phone can read them; release() deletes them.
+ */
+export function gather(items: RollItem[], set: (patch: Partial<Job>) => void) {
+  const pre = early?.got ?? null;
+  early = null;
+  making = true;
+  if (!pre) wipe();
+  const ready: Ready[] = [];
+  const skipped = { cloud: 0, big: 0, failed: 0 };
+  let away = 0; // as in make(): an export iOS stopped in the background is tried once more when the user is back
+  const leaving = AppState.addEventListener('change', (s) => {
+    if (s !== 'active') away++;
+  });
+  const files = (async () => {
+    let network = true; // as in make(): one item stuck in iCloud keeps the rest off the network
+    const line = QUICK_FIRST ? quickFirst(items) : [...items];
+    set({ ready: { done: 0, of: items.length } });
+    await Promise.all(Array.from({ length: PREPARING }, async () => {
+      for (let item = line.shift(); item; item = line.shift()) {
+        let got = (await pre?.get(item.id)?.catch(() => null)) ?? null;
+        pre?.delete(item.id);
+        if (got?.entry.outcome === 'failed' || got?.entry.outcome === 'cloud') got = null;
+        const before = away;
+        got ??= await prepare(item, MAX_JOB_BYTES, network);
+        if (!got.ready && away !== before && (got.entry.outcome === 'failed' || got.entry.outcome === 'cloud')) {
+          await active();
+          got = await prepare(item, MAX_JOB_BYTES, network);
+        }
+        const { outcome } = got.entry;
+        if (outcome === 'cloud') network = false;
+        if (outcome === 'cloud' || outcome === 'big' || outcome === 'failed') {
+          skipped[outcome]++;
+          set({ skipped: { ...skipped } });
+        }
+        if (got.ready) {
+          ready.push(got.ready);
+          set({ ready: { done: ready.length, of: items.length } });
+        }
+      }
+    }));
+    return ready.sort((a, b) => a.item.at - b.item.at).map((r) => ({ id: r.item.id, uri: r.file.uri, taken: r.item.at }));
+  })();
+  const release = () => {
+    leaving.remove();
+    for (const r of ready) discard({ entry: r.entry, ready: r }); // only our cache copies; the originals stay in Photos
+    for (const p of pre?.values() ?? []) p.then(discard, () => {}); // got ready early but no longer picked
+    making = false;
+  };
+  return { files, release };
 }
 
 // PREPARE_DAY: the day inbox. What this phone sent before the tap (sending.ts Ledger), kept in AsyncStorage; null until
@@ -341,6 +393,8 @@ export function lookAt(items: RollItem[]): Promise<void> {
 /** Which clip is which of the day's three (data/shots.ts jobShots sets it: this file is also run outside the app, by tests). */
 let shotsFor: (day: string, n: (clip: string) => number | undefined) => { words: string; n: number | null }[] | null = () => null;
 export const setShotsFor = (fn: typeof shotsFor) => void (shotsFor = fn);
+/** The day's three for a job whose items `n` numbers (by roll id), as set_job_shots takes them; null without them. */
+export const dayShots = (day: string, n: (clip: string) => number | undefined) => shotsFor(day, n);
 
 /** The `max` best of `items` by what the judges have said so far (rules.ts pickBest), oldest first. */
 export const bestOf = (items: RollItem[], max: number) => pickBest(items, scores, max);

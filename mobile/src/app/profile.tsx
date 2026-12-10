@@ -12,7 +12,7 @@ import { Caps, Grain, Poster, Shade } from '@/components/film';
 import { Chip, ErrorLine, Heading, NameAndStreak, ReelsWall, useStackedRows } from '@/components/friends/pieces';
 import { Avatar, BigWords, Press, Text } from '@/components/ui';
 import { WAYS } from '@/components/onboarding/Way';
-import { CONSENT, DEV_TOOLS, usePhoto, useReels, useStore, type DevRun } from '@/data/store';
+import { CONSENT, consented, consentFor, DEV_TOOLS, usePhoto, useReels, useStore, yes, type DevRun } from '@/data/store';
 import type { Me } from '@/data/types';
 import * as feedback from '@/lib/feedback';
 import { stopDay } from '@/lib/make';
@@ -136,18 +136,22 @@ export default function Profile() {
   };
 
   // The yes from onboarding ("one thing first.") can be taken back: nothing more goes to AI, and what was sent ahead is
-  // dropped (Send as you go goes with it). On again asks the same question onboarding did.
+  // dropped (Send as you go goes with it). On again asks the same question onboarding did, in the words of the way
+  // reels are made: words only's for words only, best's otherwise (on phone needs none, so a yes there is for best).
+  const way = me.way ?? 'server';
   const photosToAi = (on: boolean) => {
     if (!on) {
       if (PREPARE_DAY) stopDay();
       setMe(PREPARE_DAY ? { aiConsentAt: null, prepareAt: null } : { aiConsentAt: null });
       return;
     }
-    Alert.alert('One thing first', CONSENT, [
+    Alert.alert('One thing first', consentFor(way) ?? CONSENT, [
       { text: 'Not now', style: 'cancel' },
-      { text: 'I agree', onPress: () => void setMe({ aiConsentAt: new Date().toISOString() }) },
+      { text: 'I agree', onPress: () => void setMe(yes(way)) },
     ]);
   };
+  // Words only sends words about the photos, not the photos: the row says so.
+  const toAi = way === 'words' ? 'Words to AI' : 'Photos to AI';
 
   const pretend = (run: DevRun) =>
     devMake(run) ? router.push('/making') : Alert.alert('A reel is being made', 'Try again once it is done.');
@@ -291,15 +295,19 @@ export default function Profile() {
           <Row label="Where it's made" chevron onPress={() => router.push('/way')} hint="On our computer, from words only, or on your phone">
             <Text color="textMuted">{WAYS[me.way ?? 'server'].name}</Text>
           </Row>
-          <Row label="Photos to AI">
+          <Row label={toAi}>
             <Switch
-              value={!!me.aiConsentAt}
+              value={way === 'phone' ? !!me.aiConsentAt : consented(me, way)}
               onValueChange={photosToAi}
-              accessibilityLabel="Photos to AI"
-              accessibilityHint="Lets rushes send previews of your photos and videos to AI to make your reels"
+              accessibilityLabel={toAi}
+              accessibilityHint={
+                way === 'words' ? 'Lets rushes send words about your photos and videos to AI to write your reels'
+                : way === 'phone' ? 'Not needed while your phone makes your reels. Lets rushes send your photos and videos to AI when our computer makes them'
+                : 'Lets rushes send previews of your photos and videos to AI to make your reels'
+              }
             />
           </Row>
-          {PREPARE_DAY && !!me.aiConsentAt && (
+          {PREPARE_DAY && way === 'server' && !!me.aiConsentAt && (
             <Row label="Send as you go">
               <Switch value={!!me.prepareAt} onValueChange={sendAhead} accessibilityLabel="Send as you go" accessibilityHint="Sends today's photos and short clips ahead, so your reel is ready sooner" />
             </Row>

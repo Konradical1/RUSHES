@@ -1,7 +1,7 @@
 <!-- The app shows this same text in mobile/src/app/terms.tsx: change both together (mobile/src/lib/legal.test.ts checks). -->
 # terms of use.
 
-Last updated 8 December 2026.
+Last updated 9 December 2026.
 
 ## the deal
 
@@ -39,7 +39,7 @@ Every reel, comment and profile has Report and Block. Blocking someone hides you
 
 ## reels made by AI
 
-Your reel is written and voiced by AI from your photos and videos. It can get things wrong or say something odd, so watch it before you post it: you decide whether your friends see it.
+Your reel is made with AI. With best, AI writes and voices it from your photos and videos. With words only, AI writes it from a few words your phone wrote about them, and voices it. On phone, your phone picks its lines from ones written ahead of time, and AI voices them. It can get things wrong or say something odd, so watch it before you post it: you decide whether your friends see it.
 
 ## limits
 

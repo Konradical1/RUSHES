@@ -15,6 +15,7 @@ public final class AppleWriter: LineDrafting, PhraseModel, NotesMaking {
     /// Whether the model can run here (Apple Intelligence on, model downloaded), and why not.
     public static var availability: String {
         #if canImport(FoundationModels)
+        guard #available(iOS 26, macOS 26, *) else { return "unavailable: needs iOS 26" }
         switch SystemLanguageModel.default.availability {
         case .available: return "available"
         case .unavailable(let why): return "unavailable: \(why)"
@@ -31,6 +32,7 @@ public final class AppleWriter: LineDrafting, PhraseModel, NotesMaking {
 
     public func complete(system: String, examples: [(String, String)], user: String, maxTokens: Int, seed: UInt64) async throws -> Draft {
         #if canImport(FoundationModels)
+        guard #available(iOS 26, macOS 26, *) else { throw ReelError.unavailable("Apple's model: needs iOS 26") }
         let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
         guard case .available = model.availability else { throw ReelError.unavailable("Apple's model: \(Self.availability)") }
         // the examples as earlier turns of the conversation
@@ -151,6 +153,7 @@ public struct AppleNotes: NotesMaking {
 
 #if canImport(FoundationModels)
 // What only eyes can say (Desc v7 fields), small enough for one call well inside 4,096 tokens.
+@available(iOS 26, macOS 26, *)
 @Generable struct SeenShot {
     @Guide(description: "What happens, in order: a few moments, each with its start and end second and one short plain sentence of what someone does")
     var moments: [SeenMoment]
@@ -173,6 +176,7 @@ public struct AppleNotes: NotesMaking {
     var cannotTell: [String]
 }
 
+@available(iOS 26, macOS 26, *)
 @Generable struct SeenMoment {
     var t0: Double
     var t1: Double
@@ -181,6 +185,7 @@ public struct AppleNotes: NotesMaking {
 }
 
 // The engine's FUNNY anchors (lib/ai.mjs), 0 to 3 each; most items 0 or 1.
+@available(iOS 26, macOS 26, *)
 @Generable struct SeenFunny {
     @Guide(description: "0 no face or an ordinary one; 1 a small grin; 2 a clear pulled face or a face screwed up with effort; 3 the face alone would make a viewer laugh", .range(0 ... 3))
     var face: Int

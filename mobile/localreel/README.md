@@ -22,13 +22,16 @@ Several builders work in this package at once. These rules keep them from breaki
    (`shot.dur`, `shot.edges = [...]`), unknown keys ride along in `.extra`, a key that was `null` stays `null`. Build one with
    `Shot(.init(kind: "video", t0: 0, dur: 2, b: 0))`. Never drop `.extra` when you hand an object back to the JS engine.
 6. **Privacy and money.** No picture, frame, video or audio of the user's media leaves the device; the only network call in a make is Fish
-   text-to-speech, and only through `NetGuard`. Never call Anthropic, ElevenLabs or Fish while building or testing. Private media, licensed
+   text-to-speech (straight with a key in the CLI and the Lab, through our server's voice relay in the app), and only through `NetGuard`.
+   A 'words' make also hands the words request (below) to the app, which sends it; it is built from an allowlist. Never call Anthropic, ElevenLabs or Fish while building or testing. Private media, licensed
    files (Splice stems, sounds, leaks, the roast voice), model weights, keys and build output stay in gitignored paths: `.build*`, `work/`,
    `models-local/`, `assets-local/`, `vendor-local/` here; `engine/work`, `engine/cache`, `engine/assets/*-local` in the engine.
 7. **Goldens.** `engine/work/golden/<name>/` (gitignored) holds five reels the server engine made at $0: `tl.json` (what the renderer draws),
    `inputs.json`, `stages.json`, `overlays.json` (every sprite and its PNG frames), `mix.json` (every sound and the loudness), `reel.mp4`.
    The contract is `docs/tl-schema.md`. `LOCALREEL_GOLDEN=<golden folder or engine/work/golden>` turns on tests that read them.
-8. Swift language mode 5 everywhere (no strict-concurrency fights). Platforms iOS 26, macOS 26. No new package dependencies without the owner.
+8. Swift language mode 5 everywhere (no strict-concurrency fights). Platforms iOS 16.4 (the RUSHES app's minimum), macOS 26: anything newer
+   (SpeechTranscriber, Foundation Models, Vision's compute devices, AVAudioFile.close) behind `#available`, and the iOS build proves it
+   (`xcodebuild ... 'generic/platform=iOS'`). Makes run on iOS 26 only (`reelSupport()`). No new package dependencies without the owner.
 
 | target | folder | job | depends on |
 |---|---|---|---|
@@ -53,6 +56,10 @@ without them. Every stage is timed with its peak phys_footprint and
 sent to `onStage` (start, progress, end); the make is cancellable between stages. `report.json` (`ReelReport`) holds the genre, the
 writer, notes maker and voice actually used, every fallback with its reason, the lines, stage seconds, peak MB, the NetGuard log and its
 totals per host, and the reel's facts. Fish TTS through NetGuard is the only network call a make can make.
+
+Beside the reel: `reel.jpg`, the poster (the frame at 1 s, as the server's worker takes it). The report also has `seconds`, `musicCredit`
+(the bed's credit line: a CC BY track must show it with the reel), `engine` (the sha scripts/build-bundle.sh stamped on the bundle) and,
+from the app, `way` and `storyError`.
 
 `replay(golden:sense:...)` runs a golden's own items, notes and plan (its voice from the engine's tts cache, no key) through prepare ->
 render; with `sense: true` the media are sensed again and the golden's notes and plan kept.
@@ -80,6 +87,17 @@ $B probe                                          # what runs here (DeviceProbe)
 | `--seed`, `--owner`, `--name` | the roll's seed, the owner's name for captions, the make name (seeds music and transitions) | 0, "", `localreel-<genre>` | |
 | `--out` | the folder for `reel.mp4`, `report.json`, `tl.json`; scratch in `<out>/work` (deleted unless `--keep`) | (required) | |
 | `--cache`, `--tts-cache`, `--root` | shared cache (`work/cache`), voice cache (replay: `engine/cache/tts`), engine root (packed if present, else `engine/`) | | |
+
+| `--words-out <file>` | writes the words request a 'words' make would send up (Sources/LocalReel/Words.swift) and stops after the story stage | | |
+| `--story <file>` | finishes the reel from the server's answer, `{"plan": ..., "writer", "engine", "usd"}` (`jobs.story`, or `node rushes.mjs script`'s output): the plan is used as it is; no plan, or one naming items the roll does not have, and the bank writes (`report.storyError`) | | |
+
+The words way without the app (same roll, same options, so the item ids match):
+
+```
+$B make work/phone/rolls/dec1 --genre roast --root assets-local/engine-root-store --voice standin --words-out work/mac/words.json --out work/mac/w
+node ../../engine/rushes.mjs script work/mac/words.json --style roast --name test --out work/mac/story.json    # the server's writer (Claude: costs)
+$B make work/phone/rolls/dec1 --genre roast --root assets-local/engine-root-store --voice standin --story work/mac/story.json --out work/mac/w
+```
 
 A writer or notes maker that is not available falls back (writer -> bank, notes -> labels, fish -> standin) and `report.json`
 `fallbacks` says why. The app (App/, `./build.sh sim`) makes the same reel through `App/Sources/Lab.swift` with the same options.
@@ -123,6 +141,7 @@ the notes differ from the Mac's (a different funniest clip, so different lines),
 
 ```
 LOCALREEL_GOLDEN=$PWD/../../engine/work/golden swift test -c release --scratch-path .build-fix   # debug is too slow for the render tests
+LOCALREEL_ROLL=$PWD/work/phone/rolls/dec1 swift test -c release --scratch-path .build-fix --filter "WordsRequestTests|MakeReelTests"  # the app's entry
 xcodebuild -scheme LocalReel -destination 'generic/platform=iOS Simulator' -derivedDataPath .build-xcode-fix build
 xcodebuild -scheme LocalReel -destination 'generic/platform=iOS' -derivedDataPath .build-xcode-fix build
 (cd App && LAB_DERIVED=$PWD/../.build-xcode-fix-app ./build.sh sim)
@@ -130,9 +149,23 @@ scripts/sim-make.sh work/sim recap -roll roll -genre recap      # one make in th
 ```
 
 Resources use `.process` (flattened into the bundle): a bundle whose top folder is named `Resources` fails codesign on iOS.
-`scripts/build-bundle.sh` builds the engine bundle into ReelEngineJS's resources; `scripts/pack-engine-root.sh` packs
-`assets-local/engine-root` (297 MB on 2026-12-09). `Package.swift` adds the `llama` binary target only when
-`vendor-local/b12977-arm64/llama.xcframework` exists (then ReelWriters links it and `LLAMA` is defined); without it the package builds.
+`scripts/build-bundle.sh` builds the engine bundle into ReelEngineJS's resources, its first line `// rushes engine <sha>` (EngineJS.engineVersion);
+`scripts/pack-engine-root.sh` packs `assets-local/engine-root` (297 MB on 2026-12-09), and with `STORE=1` the App Store set
+`assets-local/engine-root-store` (16 MB: beds.json, CREDITS.md, the ten CC0 / CC BY tracks recap and roast pick, the bleep; no `*-local`).
+`Package.swift` adds the `llama` binary target only when the build sets `LOCALREEL_LLAMA=1` and `vendor-local/b12977-arm64/llama.xcframework`
+exists (then ReelWriters links it); App/build.sh sets it, so the Lab has llama and an app that embeds the package does not. On the Mac:
+`LOCALREEL_LLAMA=1 swift build ...` for `--writer llama` / `--notes gemma`.
+
+### The app's entry (`Sources/LocalReel/Entry.swift`)
+
+`makeReel(ReelRequest, progress:) -> ReelResult {reel, poster, report}` and `reelSupport() -> String?` (nil, or why not: "needs iOS 26", no
+engine bundle, no engine root; `appEngineRoot` finds `engine-root-store` or `engine-root` in the app). `way` "phone": the bank writes.
+"words": after the notes, `story` gets the words request once (`{v, engine, seed, owner, sfx, items: [{id, n, kind, origin, taken, epoch,
+place, dur, hasAudio, lens, desc}]}`, `n` the file's place in `files` from 1, `desc` only the notes the engine's writer reads; never a
+path, file name, gps, hash, frame, box, word timing, curve or label array: Tests/LocalReelTests/WordsRequestTests) and its `{"plan"}` is
+used for the rest of the make. `voice` set: each spoken line is POSTed to it as `{"text", "genre"}` with its headers and NetGuard lets only
+that host through; nil: the offline stand-in. Speech: with no English SpeechTranscriber model installed, the system is asked once a launch,
+in the background, to download one (AssetInventory); that make has no transcripts, the next one does.
 
 ## Contracts
 
@@ -186,7 +219,8 @@ of its draw list's root canvas (= the engine's PNG; captions `cw x ch`). `Golden
 the goldens read are all in the packed root). Mac: `EngineRoot.checkout()` (engine/). Phone: `assets-local/engine-root` copied into the app:
 assets/music (beds.json, .m4a), assets/sfx, assets/music-local, assets/sfx-local, assets/leaks-local, assets/genres/<g>/ (16 synth sounds),
 cache/bleep-3.wav, cache/sfx-levels.json (53 effects), cache/stack-levels.json (16 stacks; gains equal the 5 goldens' `stackGain`).
-Nothing is written under the root; pieces and leak sounds go under the make's work folder.
+Nothing is written under the root; pieces and leak sounds go under the make's work folder. The store root has single-file beds only: the
+mixer cuts the track from its `start` and brings it to -16 LUFS with one measured gain (the engine's loudnorm, without its moving gain).
 
 ### Host exec kinds (`HostExec.Kind`, js/dump-renderplan.mjs `execKind`: the same rules, checked on all 62 recorded host exec calls and 120 ff.log lines)
 

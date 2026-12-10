@@ -20,10 +20,12 @@ import { Making, Picks, Roll, Wall } from '@/components/onboarding/Roll';
 import { WayPicture, WAYS } from '@/components/onboarding/Way';
 import { Avatar, BigWords, Button, Press, Text, type Mascot } from '@/components/ui';
 import { previews } from '@/data/previews';
-import { CONSENT, useReels, useStore, type Relation } from '@/data/store';
+import { CONSENT, consented, consentFor, useReels, useStore, yes, type Relation } from '@/data/store';
 import type { Job, RollItem, Style, User, Way } from '@/data/types';
 import { success } from '@/lib/feedback';
+import { capital, whyNot } from '@/lib/localreel';
 import { askNotifications } from '@/lib/notify';
+import { STAGE_FLOOR, words as said } from '@/lib/pace';
 import { DAY_ITEMS, isoDate, isUnder13, MAX_ITEMS, usernameProblem } from '@/lib/rules';
 import { configured } from '@/lib/supabase';
 import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, fonts, motion, radius, space, statusBar, type, useTheme } from '@/theme';
@@ -50,8 +52,9 @@ const NEXT: Record<string, string> = {
 
 const PUSH_ASK = "want a nudge to film each day, and one at 9 when your reel's ready?";
 
-/** The making of the first reel, in plain words. */
+/** The making of the first reel, in plain words. One made on the phone says what it is doing now, as the making screen does. */
 function progress(job: Job | null): string {
+  if (job?.local) return `${said(job.status === 'uploading' ? 'sending' : (STAGE_FLOOR[job.stage ?? ''] ?? 'looking'), job)} keep RUSHES open.`;
   if (!job || job.status === 'uploading') return job?.total ? `sending ${job.sent} of ${job.total}.` : 'getting your photos ready.';
   if (job.status === 'queued') return 'waiting its turn. this takes a few minutes.';
   return NEXT[job.stage ?? ''] ?? 'making your reel.';
@@ -104,10 +107,11 @@ export default function Onboarding() {
   const canRead = roll.access === 'all' || roll.access === 'limited';
   const first = reels.find((r) => r.userId === me.id && r.kind === 'first');
   // Without photos there is nothing to agree to yet: 'empty' says how to let rushes see them.
-  // Where it's made comes first: what there is to agree to depends on it.
+  // Where it's made comes first: what there is to agree to depends on it (on phone asks nothing). A saved way this
+  // phone can't make reels by is asked again, never made best instead.
   const consent =
-    !me.way && !job ? 'way'
-    : !me.aiConsentAt && canRead ? (why ? 'why' : 'ask')
+    (!me.way || !!whyNot(me.way)) && !job ? 'way'
+    : !consented(me, me.way ?? 'server') && canRead ? (why ? 'why' : 'ask')
     : job?.status === 'failed' || job?.status === 'canceled' ? 'failed'
     : job ? 'making'
     : canRead && (roll.weekCount || roll.first?.length) ? 'ready' : 'empty';
@@ -235,7 +239,7 @@ export default function Onboarding() {
   };
 
   // Saved, the page turns to the picks (roll.first, once the week is looked at) to review before "Make my reel".
-  const agree = () => setMe({ aiConsentAt: new Date().toISOString() });
+  const agree = () => setMe(yes(me.way));
 
   const allowNotifications = async () => {
     await askNotifications().catch(() => false);
@@ -389,7 +393,7 @@ export default function Onboarding() {
                   line={
                     why
                       ? "rushes can't make reels without this. nothing leaves your phone unless you agree."
-                      : CONSENT
+                      : (consentFor(me.way) ?? CONSENT)
                   }
                 />
                 {canRead && <Stage>{(w, h) => <Roll w={w} h={h} photos="allowed" />}</Stage>}
@@ -433,7 +437,10 @@ export default function Onboarding() {
             // The reason is in the error line above the buttons.
             return (
               <>
-                <Words words={["that didn't", 'work.']} line="your reel couldn't be made this time. you can make one from Home later." />
+                <Words
+                  words={["that didn't", 'work.']}
+                  line={job?.kept ? "your reel is on your phone. it shows on Home once you're online." : "your reel couldn't be made this time. you can make one from Home later."}
+                />
                 <Stage>{(w, h) => <Roll w={w} h={h} photos="allowed" />}</Stage>
               </>
             );
@@ -563,8 +570,8 @@ export default function Onboarding() {
       case 6:
         switch (consent) {
           case 'way':
-            // A way the app cannot make a reel by yet can be looked at, not chosen.
-            return <Button title={WAYS[way].ready ? 'Use this' : 'Coming soon'} disabled={!WAYS[way].ready} onPress={settled(() => setMe({ way }))} />;
+            // A way this phone cannot make a reel by can be looked at, not chosen: the button says why.
+            return <Button title={whyNot(way) ? capital(whyNot(way)!) : 'Use this'} disabled={!!whyNot(way)} onPress={settled(() => setMe({ way }))} />;
           case 'ask':
           case 'why':
             return (
@@ -615,7 +622,8 @@ export default function Onboarding() {
             return (
               <>
                 <Button title="Keep going" onPress={() => go(7)} />
-                <Button variant="quiet" title="Try again" onPress={() => store.makeReel('first')} />
+                {/* A reel kept on the phone to be saved once online is not made again. */}
+                {!job?.kept && <Button variant="quiet" title="Try again" onPress={() => store.makeReel('first')} />}
               </>
             );
           default:

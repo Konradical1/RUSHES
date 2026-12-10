@@ -78,6 +78,12 @@ THE PLAN
   - shots: each {item, start}: 0 for a photo, and for a clip the t0 of the moment the line is about (a few seconds play from there). The payoff starts on the wind-up, never on a moment that only shows the result.
 Place labels such as "place A" only say which items share a location: never put them in a line. A distance in a place label is from where the roll starts: say it in miles, as miles out or from where the day started, never from another item's thing and never in km.`;
 
+// The words way (lib/ai.mjs scriptOf): the phone sends its notes and no picture, so the writer is told it gets none. Without this it was
+// promised a picture it never got and could write about something it "saw". The test checks both sentences were found.
+export const WRITER_WORDS = WRITER
+  .replace(', one small picture of each and notes on each', ' and notes on each, written on the phone. You get no pictures')
+  .replace('The notes were checked on the full-size pictures; your small picture only shows what the shot looks like.', 'You get no pictures: never say or hint that you saw anything the notes do not say.');
+
 // The shared looks and pill, for anything that imported them from here (genre files import them from looks.mjs).
 export * from './looks.mjs';
 

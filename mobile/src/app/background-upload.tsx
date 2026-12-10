@@ -39,11 +39,12 @@ function Spike() {
   const { me, setMe } = useStore();
   const [status, setStatus] = useState(() => Photos.syncStatus?.() ?? null);
   const [note, setNote] = useState('');
+  const best = (me.way ?? 'server') === 'server'; // it sends photos: never in words only or on phone (the store turns it off there)
 
   // Keeps the unspent, unexpired slots and adds the server's new ones (it tops each person up to settings.inbox_slots).
   const refill = useCallback(async () => {
     const was = Photos.syncStatus?.();
-    if (!was) return;
+    if (!was || !best) return;
     try {
       const got = await call<{ slots: { id: string; url: string; until: string }[] }>('media/inbox-slots', {});
       const used = new Set(parse<string[]>(was.used, []));
@@ -55,7 +56,7 @@ function Spike() {
       setNote(`none new: ${(e as Error).message}`);
     }
     setStatus(Photos.syncStatus());
-  }, []);
+  }, [best]);
 
   useEffect(() => {
     refill();
@@ -64,6 +65,7 @@ function Spike() {
   }, [refill]);
 
   const flip = async (on: boolean, cellular: boolean) => {
+    if (on && !best) return Alert.alert("It didn't switch", "Your reels are made on your phone: no photo is sent. Pick best in Profile, Where it's made.");
     // The server hands out slots only to someone who said yes to send as you go (profile_private.prepare_at).
     if (on && !me.prepareAt) await setMe({ prepareAt: new Date().toISOString() });
     const why = Photos.syncSet(on, cellular);

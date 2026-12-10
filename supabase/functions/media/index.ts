@@ -14,7 +14,13 @@
 //                                        background upload extension. Nothing but the key is signed (it sends whatever the
 //                                        asset is), so the worker's check of the stored size is what holds it to 150 MB.
 //                                        Bind each used one with inbox_bind.
-//   POST /media/urls {reel_ids}       -> {[reel_id]: {video, poster}}: GETs for the reels the caller can read.
+//   POST /media/urls {reel_ids}       -> {[reel_id]: {video, poster}}: GETs for the reels the caller can read, but a local
+//                                        one (its video is only on the author's phone, 20261210000100_three_ways.sql).
+//   POST /media/reel-upload {reel_id, video_bytes, poster_bytes} -> {video: {url, headers}, poster: {url, headers}}: PUTs
+//                                        of one of the caller's own reels made on the phone (way 'words' or 'phone') to its
+//                                        keys, the mp4 at most 100 MB and the poster JPEG at most 1 MB. Send exactly
+//                                        `headers`, then call reel_stored(reel) before posting it. 404 not_found, 400 bad_size
+//                                        or too_big.
 //   POST /media/reel-delete {reel_id} -> {deleted: true}: one of the caller's own reels, for good: its video and poster
 //                                        leave the bucket first, then the row (20261209000400_own_reel.sql lets the author
 //                                        delete it; likes, comments and views go with it). 404 not_found otherwise.
@@ -118,13 +124,31 @@ Deno.serve(async (req) => {
     if (route === 'urls') {
       const ids = Array.isArray(body.reel_ids) ? body.reel_ids.filter(isId).slice(0, 100) : [];
       if (!ids.length) return json({});
-      const { data: reels, error } = await db.from('reels').select('id, video_key, poster_key').in('id', ids);
+      const { data: reels, error } = await db.from('reels').select('id, video_key, poster_key, local').in('id', ids);
       if (error) throw error;
       const out: Record<string, { video: string; poster: string }> = {};
-      await Promise.all(reels.map(async (r) => {
+      // A local reel's keys name nothing yet: the author plays it from the phone.
+      await Promise.all(reels.filter((r) => !r.local).map(async (r) => {
         out[r.id] = { video: await presign('GET', r.video_key, 3600), poster: await presign('GET', r.poster_key, 3600) };
       }));
       return json(out);
+    }
+
+    if (route === 'reel-upload') {
+      if (!isId(body.reel_id)) return json({ error: 'not_found' }, 404);
+      const { data: reel, error } = await db.from('reels').select('id, user_id, way, video_key, poster_key').eq('id', body.reel_id).maybeSingle();
+      if (error) throw error;
+      // The author's own, and only one the phone made: a server reel's files are the worker's to write.
+      if (!reel || reel.user_id !== user.id || !['words', 'phone'].includes(reel.way)) return json({ error: 'not_found' }, 404);
+      // The sizes are signed, so a PUT of anything bigger (or smaller) than declared is refused by the bucket.
+      const { video_bytes, poster_bytes } = body;
+      if (!Number.isInteger(video_bytes) || video_bytes < 1 || !Number.isInteger(poster_bytes) || poster_bytes < 1) return json({ error: 'bad_size' }, 400);
+      if (video_bytes > 104_857_600 || poster_bytes > 1_048_576) return json({ error: 'too_big' }, 400);
+      const put = async (key: string, bytes: number, type: string) => {
+        const headers = { 'content-length': String(bytes), 'content-type': type };
+        return { url: await presign('PUT', key, 600, headers), headers };
+      };
+      return json({ video: await put(reel.video_key, video_bytes, 'video/mp4'), poster: await put(reel.poster_key, poster_bytes, 'image/jpeg') });
     }
 
     if (route === 'reel-delete') {

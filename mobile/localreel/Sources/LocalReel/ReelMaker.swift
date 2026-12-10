@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import ImageIO
 import ReelAudio
 import ReelCore
 import ReelEngineJS
@@ -17,7 +18,8 @@ public struct MakeOptions: Sendable {
     /// "labels" (Vision scene labels, faces, sounds, words: no model) | "apple" (labels + Apple's grounded rephrasing; its own eyes on
     /// iOS/macOS 27) | "llama" (labels + the GGUF's grounded rephrasing).
     public var notes = "labels"
-    /// "fish" (Fish Audio, the only network call) | "standin" (AVSpeechSynthesizer, offline) | "none" (no narration). Recap never speaks.
+    /// "fish" (Fish Audio with `fishKey`, the only network call) | "relay" (Fish through our server, `relay`) | "standin" (AVSpeechSynthesizer,
+    /// offline) | "none" (no narration). Recap never speaks.
     public var voice = "standin"
     /// The day's seed (payoff rotation, wordings).
     public var seed = 0
@@ -32,6 +34,12 @@ public struct MakeOptions: Sendable {
     public var ttsCache: URL?
     /// The default set-up the fields were filled from (fillDefaults), for the report.
     public var setUp: SetUp?
+    /// "words" | "phone" when the app makes the reel (makeReel); nil for the CLI and the Lab. words: `story` writes it.
+    public var way: String?
+    /// words: gets the words request (Words.swift), answers {"plan": ...} or nil; nil, a throw or a plan that does not fit: the bank writes.
+    public var story: (@Sendable (Data) async throws -> Data?)?
+    /// Our server's voice (voice "relay"). Set: NetGuard lets that host through and nothing else.
+    public var relay: VoiceRelay?
     public init() {}
 
     public static var defaultRoot: EngineRoot {
@@ -53,8 +61,12 @@ public typealias StageCallback = @Sendable (StageEvent) -> Void
 /// stage is timed with its peak memory; the report lists every fallback. Cancel the task to stop between (and inside most) stages.
 public final class ReelMaker: @unchecked Sendable {
     public let options: MakeOptions
-    public let net = NetGuard()
-    public init(_ options: MakeOptions) { self.options = options }
+    public let net: NetGuard
+    public init(_ options: MakeOptions) {
+        self.options = options
+        // the one host a make may talk to: the relay's, else Fish's when a key is given, else none
+        net = NetGuard(allowedHosts: options.relay.map { Set([$0.url.host].compactMap { $0 }) } ?? ((options.fishKey ?? "").isEmpty ? [] : NetGuard.defaultHosts))
+    }
 
     var genre: Genre { options.genre }
     var name: String { options.name ?? "localreel-\(options.genre.rawValue)" }
@@ -81,7 +93,10 @@ public final class ReelMaker: @unchecked Sendable {
             }
             await closeEyes()
             let finished = try await run.stage("finishNotes") { try await engine.finishNotes(described) }
-            let plan = try await run.stage("story") { try await story(engine, items: finished.items, run: run) }
+            let plan = try await run.stage("story") {
+                if options.way == "words", let p = try await wordsStory(engine, items: finished.items, files: files, run: run) { return p }
+                return try await story(engine, items: finished.items, run: run)
+            }
             await unloadModels() // nothing asks a model after the story: its memory goes back before the mix and the render
             run.report.lines = plan.beats.enumerated().map { ReportLine(beat: $0 + 1, item: $1.shots.first?.item, say: $1.say, text: $1.text) }
             run.report.title = plan.title
@@ -161,12 +176,20 @@ public final class ReelMaker: @unchecked Sendable {
         let mixed = try await run.stage("mix") { try await ReelMixer(progress: run.progress("mix")).mix(job, to: ws.root.appendingPathComponent("mix.m4a")) }
         job.audio = mixed.file
         run.report.extra["loudness"] = try mixed.loudness.map { try JSONValue(encoding: $0) } ?? .null
-        let reel = try await run.stage("render") { try await ReelRenderer().render(job) }
+        let poster = output.deletingPathExtension().appendingPathExtension("jpg")
+        let reel = try await run.stage("render") {
+            let r = try await ReelRenderer().render(job)
+            try await Self.poster(r, to: poster)
+            return r
+        }
         run.report.output = reel.path
-        run.report.extra["reel"] = await Self.facts(reel)
+        let facts = await Self.facts(reel)
+        run.report.extra["reel"] = facts
+        run.report.seconds = facts["seconds"]?.double
+        run.report.musicCredit = cut.bed?["credit"]?.string
         run.report.extra["spritesHeldMB"] = .number((Double(sprites.heldBytes) / 1_048_576 * 10).rounded() / 10)
         run.report.extra["shots"] = .number(Double(rp.tl.shots.count))
-        return MakeResult(reel: reel, report: run.finish(nil), plan: plan, renderPlan: rp, inputs: inputs)
+        return MakeResult(reel: reel, poster: poster, report: run.finish(nil), plan: plan, renderPlan: rp, inputs: inputs)
     }
 
     /// The notes maker asked for, or the labels alone when its model is not here (said in the report).
@@ -260,27 +283,76 @@ public final class ReelMaker: @unchecked Sendable {
         return p
     }
 
+    /// words: the notes as words (WordsRequest: an allowlist, never a path, a picture or a box) to `options.story`, once; the plan it answers
+    /// is used as it comes (the server ran the engine's checks on it). nil when there is none to use (no answer, an error, not a plan, a plan
+    /// naming an item this roll does not have): the bank writes it, and the report says why (`storyError`).
+    func wordsStory(_ engine: EngineJS, items: [SensedItem], files: [URL], run: Run) async throws -> Plan? {
+        let request = try WordsRequest.build(items: items, files: files, engine: EngineJS.engineVersion ?? "unknown", seed: options.seed,
+                                             owner: options.owner, sfx: try await engine.effects(genre))
+        run.report.extra["wordsBytes"] = .number(Double(request.count))
+        func fail(_ why: String) -> Plan? {
+            run.report.storyError = why
+            run.report.fallbacks.append("writer words: \(why): bank lines")
+            return nil
+        }
+        guard let ask = options.story else { return fail("no story service given") }
+        let answer: Data?
+        do { answer = try await ask(request) } catch is CancellationError { throw CancellationError() } catch { return fail(String("\(error)".prefix(200))) }
+        try Task.checkCancellation()
+        guard let answer else { return fail("no story came back") }
+        guard let story = try? ReelJSON.decoder().decode(JSONValue.self, from: answer), let p = story["plan"], let plan: Plan = try? p.decode() else {
+            return fail("the answer was not a plan")
+        }
+        let ids = Set(items.map(\.id)), unknown = Set(plan.beats.flatMap(\.shots).map(\.item)).subtracting(ids)
+        guard !plan.beats.isEmpty, unknown.isEmpty else { return fail(plan.beats.isEmpty ? "the plan has no beats" : "the plan names items this roll does not have (\(unknown.sorted().joined(separator: ", ")))") }
+        run.report.writer = story["writer"]?.string.map { "words (\($0))" } ?? "words"
+        if let e = story["engine"]?.string { run.report.extra["storyEngine"] = .string(e) }
+        if let usd = story["usd"]?.double { run.report.extra["storyUSD"] = .number(usd) }
+        return plan
+    }
+
     /// The narrator, one reel at a time (bleeps joined, Fish 5 lines at once, the stand-in for every line if any Fish line fails).
     func speak(_ plan: Plan, ws: Workspace, run: Run) async throws -> [VoiceLine?] {
         let none = plan.beats.map { _ in VoiceLine?.none }
         guard genre.isVoiced else { return none }
         var asked = options.voice
         if asked == "fish", (options.fishKey ?? "").isEmpty { run.report.fallbacks.append("voice fish: no FISH_API_KEY: the stand-in"); asked = "standin" }
+        if asked == "relay", options.relay == nil { run.report.fallbacks.append("voice relay: no relay given: the stand-in"); asked = "standin" }
         let preset = FishPreset.byGenre[genre] ?? .roast
         let voice: VoiceSpeaking
         switch asked {
         case "fish": voice = FishVoice(apiKey: options.fishKey!, guardian: net, preset: preset, cache: try options.ttsCache ?? ws.cacheDir("tts"))
+        case "relay":
+            var fish = FishVoice(apiKey: "", guardian: net, preset: preset, cache: try options.ttsCache ?? ws.cacheDir("tts"))
+            fish.relay = options.relay
+            fish.relay?.genre = genre.rawValue
+            voice = fish
         case "standin": voice = StandInVoice()
         default:
             run.report.fallbacks.append("voice \(asked): no narration")
             run.report.voice = "none"
             return none
         }
-        let spoken = try await voice.speak(lines: plan.beats.map(\.say), voice: preset.id, into: try ws.dir("vo"), fallback: asked == "fish" ? StandInVoice() : nil)
+        let spoken = try await voice.speak(lines: plan.beats.map(\.say), voice: preset.id, into: try ws.dir("vo"), fallback: voice is FishVoice ? StandInVoice() : nil)
         run.report.voice = spoken.use.by
         run.report.extra["voiceUse"] = try JSONValue(encoding: spoken.use)
         if let fell = spoken.use.fell { run.report.fallbacks.append("voice \(asked): \(fell): the stand-in for every line") }
         return spoken.vo
+    }
+
+    /// The reel's poster, as the server makes it (worker lib.mjs: ffmpeg -ss 1 -frames:v 1): the frame at 1 s (a shorter reel: its middle), JPEG.
+    static func poster(_ reel: URL, to jpg: URL) async throws {
+        let a = AVURLAsset(url: reel)
+        let g = AVAssetImageGenerator(asset: a)
+        g.appliesPreferredTrackTransform = true
+        g.requestedTimeToleranceBefore = .zero
+        g.requestedTimeToleranceAfter = .zero
+        let at = min(1, (try await a.load(.duration).seconds) / 2)
+        let image = try await g.image(at: CMTime(seconds: at, preferredTimescale: 600)).image
+        try? FileManager.default.removeItem(at: jpg)
+        guard let out = CGImageDestinationCreateWithURL(jpg as CFURL, "public.jpeg" as CFString, 1, nil) else { throw ReelError.failed("poster: cannot write \(jpg.lastPathComponent)") }
+        CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(out) else { throw ReelError.failed("poster: the JPEG was not written") }
     }
 
     /// What the reel file is: ffprobe's facts from AVFoundation.
@@ -314,6 +386,8 @@ public final class ReelMaker: @unchecked Sendable {
             report.extra["name"] = .string(maker.name)
             report.extra["seed"] = .number(Double(maker.options.seed))
             report.extra["root"] = .string(maker.options.root.path)
+            report.way = maker.options.way
+            report.engine = EngineJS.engineVersion
             if let s = maker.options.setUp { report.extra["setUp"] = (try? JSONValue(encoding: s)) ?? .null }
         }
 
@@ -360,6 +434,8 @@ struct EngineCheck: PlanChecking {
 
 public struct MakeResult {
     public var reel: URL
+    /// The poster beside it (`<reel>.jpg`): the frame at 1 s.
+    public var poster: URL
     public var report: ReelReport
     /// The finished plan (the writer's words).
     public var plan: Plan

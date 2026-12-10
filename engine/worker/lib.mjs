@@ -37,7 +37,7 @@ export async function retry(fn, tries = Infinity) {
 
 export async function rpc(db, name, args) {
   const { data, error } = await db.rpc(name, args);
-  if (error) throw new Error(error.message);
+  if (error) throw Object.assign(new Error(error.message), { code: error.code }); // code: serve tells a missing claim_next by it
   return data;
 }
 
@@ -59,12 +59,13 @@ export function pickGenre({ job, likedStyles, publicGenres }) {
 // characters, and no leading dashes, so a title can never read as another flag.
 const clean = s => String(s ?? '').replace(/[|\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '').slice(0, 80);
 
-export function buildArgs({ mediaDir, genre, jobId, recentReels = [], shots = null }) {
+// out: a words job's story file, for `rushes.mjs script` with the request's file in mediaDir's place (no media, nothing to clean up).
+export function buildArgs({ mediaDir, genre, jobId, recentReels = [], shots = null, out = null }) {
   const avoid = [...new Set(recentReels.map(r => r.variant).filter(v => /^\w[\w-]{0,39}$/.test(v ?? '')))];
   const used = [...new Set(recentReels.map(r => clean(r.title)).filter(Boolean))];
   // jobs.shots is written by the phone: only its words (cleaned) and item numbers go on.
   const day3 = (Array.isArray(shots) ? shots : []).slice(0, 3).map(x => ({ words: clean(x?.words), n: Number.isInteger(x?.n) ? x.n : null })).filter(x => x.words);
-  return ['rushes.mjs', 'make', mediaDir, '--style', genre, '--name', jobId, '--clean',
+  return ['rushes.mjs', out ? 'script' : 'make', mediaDir, '--style', genre, '--name', jobId, ...(out ? ['--out', out] : ['--clean']),
     ...(avoid.length ? ['--avoid', avoid.join(',')] : []), ...(used.length ? ['--used', used.join('|')] : []),
     ...(day3.length ? ['--shots', JSON.stringify(day3)] : [])];
 }
@@ -242,9 +243,27 @@ const inboxCopy = async (engine, user, id, ext, bytes) => {
 };
 const place = (from, to) => link(from, to).catch(() => copyFile(from, to));
 
+// The job's genre (pickGenre among the public ones `allowed` takes) and the person's last reels, for --avoid and --used.
+async function genreOf(db, job, allowed = id => Object.hasOwn(styles, id)) {
+  const [priv, recent, pub] = await Promise.all([
+    db.from('profile_private').select('liked_styles').eq('id', job.user_id).maybeSingle(),
+    db.from('reels').select('variant, title').eq('user_id', job.user_id).order('created_at', { ascending: false }).limit(10),
+    db.from('genres').select('id').eq('public', true),
+  ]);
+  for (const r of [priv, recent, pub]) if (r.error) throw new Error(r.error.message);
+  const genre = pickGenre({ job, likedStyles: priv.data?.liked_styles, publicGenres: (pub.data ?? []).map(g => g.id).filter(allowed) });
+  if (!allowed(genre)) throw new Error('unknown style');
+  return { genre, recent: recent.data ?? [] };
+}
+
+// The reel's stamps (reels.engine, reels.writer): the engine's commit and the writer model's id as the engine reported them, or null.
+export const shaOf = s => (/^[0-9a-f]{7,40}$/.test(s ?? '') ? s : null);
+export const modelOf = s => (/^[\w.:-]{1,80}$/.test(s ?? '') ? s : null);
+
 // One job, start to end. deps: { db (service-role supabase client), s3 { get, put, del }, run, engine (folder), signal, venc (RUSHES_VENC) }.
 // Returns the job's log line. Throws only when Supabase cannot be told the outcome; the 10-minute reclaim covers that.
 export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
+  if (job.way === 'words') return handleWords(job, { db, run, engine, signal });
   const t0 = Date.now();
   const dir = path.join(engine, 'worker', 'jobs', job.id), media = path.join(dir, 'media'), outDir = path.join(engine, 'out');
   const items = Array.isArray(job.items) ? job.items : [], valid = items.filter(validItem);
@@ -325,14 +344,8 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     if (valid.length < items.length) throw new Error('bad items');
     if (items.reduce((a, it) => a + it.bytes, 0) > MAX_BYTES) throw new Error('too big');
 
-    const [priv, recent, pub] = await Promise.all([
-      db.from('profile_private').select('liked_styles').eq('id', job.user_id).maybeSingle(),
-      db.from('reels').select('variant, title').eq('user_id', job.user_id).order('created_at', { ascending: false }).limit(10),
-      db.from('genres').select('id').eq('public', true),
-    ]);
-    for (const r of [priv, recent, pub]) if (r.error) throw new Error(r.error.message);
-    genre = pickGenre({ job, likedStyles: priv.data?.liked_styles, publicGenres: (pub.data ?? []).map(g => g.id).filter(id => Object.hasOwn(styles, id)) });
-    if (!Object.hasOwn(styles, genre)) throw new Error('unknown style');
+    let recent;
+    ({ genre, recent } = await genreOf(db, job));
 
     await stageTo('download');
     lap('claim_ms');
@@ -384,7 +397,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     ran = true; // from here the engine may be paying for AI calls
     lap('prep_ms');
     try {
-      await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent.data ?? [], shots: job.shots }), {
+      await run(process.execPath, buildArgs({ mediaDir: media, genre, jobId: job.id, recentReels: recent, shots: job.shots }), {
         cwd: engine, signal, timeout: 300_000, env: { ...process.env, RUSHES_NOTES: notesDir(engine, job.user_id), RUSHES_INGEST_CACHE: keepFrames(), ...(venc === 'h264_nvenc' && !gpu ? { RUSHES_VENC: 'libx264' } : {}) },
         onLine: l => {
           if (stages.startup_ms === undefined && stageAt(l)) stages.startup_ms = Date.now() - ts;
@@ -413,6 +426,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
     const reel = {
       id, genre, variant: report.variant, title: report.title, seconds: report.seconds,
       video_key: `reels/${job.user_id}/${id}.mp4`, poster_key: `reels/${job.user_id}/${id}.jpg`, music_credit: report.music_credit,
+      engine: shaOf(eng.engine), writer: eng.fallback ? null : modelOf(eng.model), // a plain cut had no writer
     };
     if (speed('RUSHES_PUT_POOL', 2) <= 1) {
       await s3.put(reel.video_key, mp4, 'video/mp4');
@@ -466,6 +480,82 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
       readdir(outDir).then(fs => Promise.all(fs.filter(f => f.startsWith(`${job.id}-`)).map(f => rm(path.join(outDir, f), { force: true })))),
       cleaning, dropNotes(engine),
     ]);
+  }
+}
+
+// THE WORDS WAY (contract section 2; supabase/migrations/20261210000100_three_ways.sql). The job carries the phone's notes on each pick
+// (jobs.notes) and no file. The engine writes the plan from them (`rushes.mjs script`, text only) and finish_words hands it to the phone,
+// which cuts and renders the reel itself. Nothing is downloaded, rendered, uploaded or pushed; the request and the plan written here go in
+// finally. Only the genres the phone renders.
+export const WORDS_GENRES = ['recap', 'roast'];
+const WORDS_TOP = new Set(['v', 'engine', 'seed', 'owner', 'sfx', 'items']);
+const WORDS_ITEM = new Set(['id', 'n', 'kind', 'origin', 'taken', 'epoch', 'place', 'dur', 'hasAudio', 'lens', 'desc']);
+const EST_USD_STORY = 0.06; // ponytail: mirrors settings.est_usd_story, as handleJob's failure estimate does
+// The request checked before anything runs: what is wrong with it, or null. Its shape only: the engine keeps just the notes it reads
+// (lib/ai.mjs wordsItem), but a request with a field the contract does not have (a path, frames, a hash) is refused, so a phone that sends
+// more than it promised is found out instead of quietly trimmed.
+export function wordsProblem(notes) {
+  if (!notes || typeof notes !== 'object' || Array.isArray(notes)) return 'is not an object';
+  if (Buffer.byteLength(JSON.stringify(notes)) > 256_000) return 'is over 256 kB';
+  const extra = Object.keys(notes).find(k => !WORDS_TOP.has(k));
+  if (extra) return `has a field "${extra.slice(0, 40)}"`;
+  if (notes.v !== 1) return 'is not version 1';
+  if (!Array.isArray(notes.items) || !notes.items.length || notes.items.length > 60) return 'needs 1 to 60 items';
+  if (notes.sfx != null && !(Array.isArray(notes.sfx) && notes.sfx.length <= 100 && notes.sfx.every(s => /^[\w-]{1,40}$/.test(s ?? '')))) return 'has a bad sound effect name';
+  if (notes.owner != null && typeof notes.owner !== 'string') return 'has a bad owner';
+  const ids = new Set();
+  for (const it of notes.items) {
+    if (!it || typeof it !== 'object' || Array.isArray(it)) return 'has an item that is not an object';
+    const bad = Object.keys(it).find(k => !WORDS_ITEM.has(k));
+    if (bad) return `has an item field "${bad.slice(0, 40)}"`;
+    if (!/^c\d{2,3}$/.test(it.id ?? '') || ids.has(it.id)) return 'has a bad or repeated item id';
+    ids.add(it.id);
+    if (!Number.isInteger(it.n) || it.n < 1 || it.n > 999) return 'has a bad item number';
+    if (!['photo', 'video'].includes(it.kind)) return 'has an item that is not a photo or a video';
+    if (it.desc != null && (typeof it.desc !== 'object' || Array.isArray(it.desc))) return 'has notes that are not an object';
+  }
+  return null;
+}
+
+async function handleWords(job, { db, run, engine, signal }) {
+  const t0 = Date.now(), dir = path.join(engine, 'worker', 'jobs', job.id), stages = {};
+  let genre = job.genre, ran = false, why = null; // why: what was wrong with the request, for this machine's log only
+  const finish = args => retry(() => rpc(db, 'finish_words', { job: job.id, ...args }).catch(e => { if (!/not_running/.test(e.message)) throw e; }), 5); // as handleJob's finish
+  const reportOf = (story = null) => ({
+    ...callsOf(story && { story_calls: story.calls, rule_breaks_first_n: story.plan.firstIssues?.length, rule_breaks_left_n: story.plan.issues?.length }),
+    claimed_at: new Date(t0).toISOString(), stages: { ...stages, worker_ms: Date.now() - t0 },
+  });
+  try {
+    signal?.throwIfAborted();
+    why = wordsProblem(job.notes);
+    if (why) throw new Error(`could not make this reel: the words request ${why}`);
+    let recent;
+    ({ genre, recent } = await genreOf(db, job, id => WORDS_GENRES.includes(id) && Object.hasOwn(styles, id)));
+    stages.claim_ms = Date.now() - t0;
+    await mkdir(dir, { recursive: true });
+    const input = path.join(dir, 'words.json'), out = path.join(dir, 'story.json'), t = Date.now();
+    await writeFile(input, JSON.stringify(job.notes));
+    ran = true; // from here the engine may be paying for the writer
+    try {
+      await run(process.execPath, buildArgs({ mediaDir: input, genre, jobId: job.id, recentReels: recent, shots: job.shots, out }), { cwd: engine, signal, timeout: 240_000 });
+    } finally { stages.engine_ms = Date.now() - t; }
+    const got = JSON.parse(await readFile(out, 'utf8'));
+    if (!Array.isArray(got?.plan?.beats) || !(Number.isFinite(got.usd) && got.usd >= 0)) throw new Error('could not make this reel: bad story');
+    // jobs.story, what the phone gets: the plan as the phone's own writeStory returns it, and the stamps its reel row keeps
+    const story = { plan: got.plan, usd: got.usd, engine: shaOf(got.engine), writer: modelOf(got.writer) };
+    await finish({ ok: true, story, error: null, usd: got.usd, report: reportOf(got) });
+    return { job: job.id, ok: true, way: 'words', genre, usd: got.usd, ms: Date.now() - t0 };
+  } catch (e) {
+    if (signal?.aborted) { // as handleJob: back in the queue, the try not counted
+      const { error } = await db.from('jobs').update({ status: 'queued', stage: null, attempts: Math.max(0, (job.attempts ?? 1) - 1) }).eq('id', job.id).eq('status', 'running');
+      if (error) throw new Error(error.message);
+      return { job: job.id, ok: false, way: 'words', genre, requeued: true, ms: Date.now() - t0 };
+    }
+    const error = userSafeError(e), usd = ran ? EST_USD_STORY : null;
+    await finish({ ok: false, story: null, error, usd, report: reportOf() });
+    return { job: job.id, ok: false, way: 'words', genre, error, usd, ms: Date.now() - t0, ...(why && { why }) };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {}); // the person's notes and the plan
   }
 }
 
@@ -604,7 +694,7 @@ export async function keepSweep({ db, s3 }) {
   }
 }
 
-// The worker loop: `jobs` slots side by side, each asking claim_job for a job, making it and asking again at once. With nothing queued a
+// The worker loop: `jobs` slots side by side, each asking claim_next (or claim_job, below) for a job, making it and asking again at once. With nothing queued a
 // slot asks again in RUSHES_POLL_MS (1 s; 0 is the old 5 s, which left a queued job waiting 2.5 s on average); while Supabase cannot be
 // reached it waits 10, 20, 40, then 60 s. Once signal aborts (Ctrl+C) every running job goes back in the queue (handleJob), waiting slots
 // stop waiting, and serve returns when all of them are done.
@@ -617,11 +707,24 @@ export async function serve({ jobs = 1, worker, signal, log = console.log, ...de
   await Promise.allSettled([rm(path.join(deps.engine, 'cache', 'inbox-round'), { recursive: true, force: true }),
     ...(await readdir(work).catch(() => [])).filter(d => /^inbox-[0-9a-f-]{36}-notes$/i.test(d)).map(d => rm(path.join(work, d), { recursive: true, force: true }))]);
   const mine = new Set(); // claim_job hands a job out again after 10 minutes: one still being made here is not made twice side by side
+  // claim_next (the three ways migration) hands out words jobs too; claim_job then only server ones. A database without claim_next yet says
+  // the function is missing (PostgREST's PGRST202): claim_job instead, and claim_next is asked again a minute later, so a worker shipped
+  // before the migration takes words jobs within a minute of it.
+  let noNext = -Infinity;
+  const claim = async () => {
+    if (Date.now() - noNext >= 60_000) {
+      try { return await rpc(deps.db, 'claim_next', { worker, ways: ['server', 'words'] }); } catch (e) {
+        if (e.code !== 'PGRST202' && !/could not find the function/i.test(e.message)) throw e;
+        noNext = Date.now();
+      }
+    }
+    return rpc(deps.db, 'claim_job', { worker });
+  };
   const slot = async () => {
     let fails = 0;
     while (!signal?.aborted) {
       try {
-        const got = await rpc(deps.db, 'claim_job', { worker });
+        const got = await claim();
         fails = 0;
         const job = Array.isArray(got) ? got[0] : got; // nothing queued comes back as null or as a row of nulls
         if (job?.id && !mine.has(job.id)) {

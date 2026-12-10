@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { isoDate, isUnder13, pickBest, pickItems, pickReel, reelFrom, reelGenre, shiftDay, usernameProblem } from './rules.ts';
+import { isoDate, isUnder13, localGenre, LOCAL_STYLES, pickBest, pickItems, pickReel, reelFrom, reelGenre, shiftDay, usernameProblem } from './rules.ts';
 
 test('under 13 until the 13th birthday, then not', () => {
   const born = new Date(2013, 5, 15);
@@ -137,4 +137,11 @@ test('pickBest: the server\'s interest beats a sharper dull shot and leaves out 
   // No interest (no consent, offline): a lively label edges out a dull one of the same score.
   const labelled = new Map([['wall', { aesthetic: 0.2, labels: ['furniture'] }], ['party', { aesthetic: 0.1, labels: ['people', 'celebration'] }]]);
   assert.deepEqual(pickBest(week.slice(0, 2), labelled, 1).map((i) => i.id), ['party']);
+});
+
+test('localGenre: made on the phone, recap and roast stay; any other style (auto too) becomes one of them', () => {
+  assert.equal(localGenre('roast'), 'roast');
+  assert.equal(localGenre('recap'), 'recap');
+  assert.equal(localGenre('auto', () => 0), LOCAL_STYLES[0]);
+  assert.equal(localGenre('trailer', () => 0.99), LOCAL_STYLES[1]);
 });

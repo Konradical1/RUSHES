@@ -232,7 +232,7 @@ export function Ghost({ held, drag }: { held: Held | null; drag: Drag }) {
 export function RollPanel({ mode, shots, top, height, bottom }: { mode: RollMode; shots: Shots; top: number; height: number; bottom: number }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
-  const { roll } = useStore();
+  const { roll, me } = useStore();
   const { open, shown, picking, held, t, drag } = mode;
   const h = height - top;
   const rise = useAnimatedStyle(() => ({ opacity: Math.min(1, t.get() * 1.6), transform: [{ translateY: (1 - t.get()) * h }] }));
@@ -262,7 +262,7 @@ export function RollPanel({ mode, shots, top, height, bottom }: { mode: RollMode
           <View style={s.empty}>
             <Text variant="body" color="textMuted" style={s.centre}>
               {roll.access === 'none' ? "RUSHES can't see your photos."
-                : roll.access === 'undetermined' ? "today's photos and videos show here. they stay on your phone until you make a reel."
+                : roll.access === 'undetermined' ? `today's photos and videos show here. they stay on your phone${(me.way ?? 'server') === 'server' ? ' until you make a reel' : ''}.`
                 : 'nothing from today yet.'}
             </Text>
           </View>

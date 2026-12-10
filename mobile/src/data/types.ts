@@ -30,6 +30,8 @@ export type Reel = {
   likedByMe: boolean;
   comments: Comment[]; // oldest first
   seenBy?: string[]; // your own reels: the friends who watched it, newest first; absent on others' and where the server can't say
+  way?: Way; // where it was made; absent from a server without the three ways ('server')
+  local?: boolean; // made on a phone and not uploaded: the video is only there (videoUrl is this phone's file), and Post uploads it first
 };
 /** A photo or video from the camera roll. `uri` is `ph://<id>`, which expo-image and expo-video both play. */
 export type RollItem = {
@@ -63,15 +65,18 @@ export type Me = {
   likedStyles: Style[];
   termsAt: string | null; // ISO; set at sign in
   aiConsentAt: string | null; // ISO; set on the consent page
+  // phone; the words that yes was given to: 'words' (words only's), else best's ('photos'; absent: given before words
+  // only existed). A yes to words only does not cover sending photos (store.tsx consented)
+  consentWords?: 'photos' | 'words';
   prepareAt: string | null; // ISO; the yes to send as you go (rules.ts PREPARE_DAY), in Profile
   // server; the pushes turned off in Profile ('request', 'comment', 'nudge', 'reel'); null or absent until read, or on
   // a server without the column (its switches hide)
   pushOff?: string[] | null;
 };
 
-/** A reel being made: gathered and uploaded by the phone, then rendered by the Dell worker. */
+/** A reel being made: gathered and uploaded by the phone, then rendered by the Dell worker; or, `local`, made on the phone. */
 export type Job = {
-  id: string | null; // null while the items are being read, before create_job answers
+  id: string | null; // null while the items are being read, before create_job answers; a made-up id for a local one
   kind: 'daily' | 'first' | 'remake';
   status: 'uploading' | 'queued' | 'running' | 'done' | 'failed' | 'canceled';
   stage: string | null; // what the engine is doing, while running
@@ -86,5 +91,11 @@ export type Job = {
   error: string | null; // a plain reason when it failed
   noRetry?: boolean; // failed for a reason trying again today can't change (a daily limit): no Try again
   reelId: string | null; // when done
-  expectMs?: number; // dev tools only: how long a scripted make (devMake) says the server's part takes
+  // How long the part after the clips should take, said by the make itself: a scripted one (devMake) or a local one. Such
+  // a run is not counted in the server's times.
+  expectMs?: number;
+  // Made on this phone (words only, on phone): it stops if the app leaves the screen, so the screens say keep RUSHES open.
+  // 'uploading' is the picks being got ready, 'running' the phone making it, with the stages mapped onto the server's.
+  local?: boolean;
+  kept?: boolean; // local, failed only in saving (offline): the reel is kept on this phone and saves on a later refresh
 };

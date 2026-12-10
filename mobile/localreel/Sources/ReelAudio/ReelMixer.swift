@@ -77,7 +77,7 @@ public struct ReelMixer: ReelMixing {
         let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: ReelMixer.rate, AVNumberOfChannelsKey: 2,
                                        AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false]
         let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
-        defer { file.close() }
+        defer { if #available(iOS 18, macOS 15, *) { file.close() } } // before iOS 18 it closes when it goes (deinit), before this returns
         var at = 0
         while at < total {
             try Task.checkCancellation()
@@ -262,7 +262,8 @@ public struct ReelMixer: ReelMixing {
 
     /// A stem bed, streamed: each stem looped (`-stream_loop -1`), cut at the reel's end, faded in over 20 ms up to its entry, summed,
     /// times the stack's gain, resampled to 48 kHz; faded in (look.bedFade) and out over the last 1.2 s, times the look's bedVol; down in
-    /// its windows (later windows first) and under talk in a clip (per frame, as volume=eval=frame).
+    /// its windows (later windows first) and under talk in a clip (per frame, as volume=eval=frame). A track bed (no stems: the store
+    /// build's CC0 / CC BY beds) is one looped file cut from its `start` and brought to -16 LUFS (trackGain), then the same.
     final class BedStream {
         private var stems: [LoopedStem] = []
         private let swr: SwrResampler?
@@ -276,10 +277,12 @@ public struct ReelMixer: ReelMixing {
         private let endIn: Int
 
         init(_ s: MixSource, job: RenderJob, total: Double) async throws {
-            guard let list = s.stems, !list.isEmpty else {
-                throw ReelError.notImplemented("ReelAudio: a track bed (loudnorm); only stem beds are mixed on the device")
+            let track = s.stems?.isEmpty ?? true, start = s.extra["start"]?.double ?? 0 // a track bed's first beat (not a declared field)
+            if track {
+                guard let f = s.file else { throw ReelError.failed("a music bed with neither stems nor a file") }
+                stems = [try await LoopedStem(url: job.url(f), entry: 0)]
             }
-            for st in list {
+            for st in s.stems ?? [] {
                 guard let f = st["file"]?.string else { continue }
                 let entry = st["entry"]?.double ?? 0
                 stems.append(try await LoopedStem(url: job.url(f), entry: entry))
@@ -287,7 +290,8 @@ public struct ReelMixer: ReelMixing {
             guard let r0 = stems.first?.rate, stems.allSatisfy({ $0.rate == r0 }) else { throw ReelError.failed("bed stems at different rates") }
             rate = r0
             swr = rate == ReelMixer.rate ? nil : SwrResampler(from: rate, to: ReelMixer.rate, channels: 2)
-            stackGain = Float(s.stackGain ?? 1); bedVol = Float(s.gain ?? 1)
+            stackGain = track ? try await BedStream.trackGain(stems[0].url, from: start, seconds: total) : Float(s.stackGain ?? 1)
+            bedVol = Float(s.gain ?? 1)
             endIn = FFNum.samples(FFNum.sec(total), rate: rate)
             fin = Fade(out: false, duration: s.fadeIn ?? 0.4)
             let fo = s.fadeOut?["at"]?.double ?? max(0, total - 1.2), fd = s.fadeOut?["dur"]?.double ?? 1.2
@@ -302,6 +306,25 @@ public struct ReelMixer: ReelMixing {
                 g = FrameGrid(merging: g, o)
             }
             grid = g
+            // atrim=start: a track plays from its first beat
+            if track, start > 0 { _ = try await stems[0].next(Int((start * Double(rate)).rounded()), at: 0) }
+        }
+
+        /// loudnorm=I=-16 as one gain: the integrated loudness of the part that plays (`seconds` from `start`, looped as -stream_loop
+        /// does) brought to -16 LUFS. ponytail: loudnorm's own moving gain and its -2 dBTP limiter are not copied (the tracks come
+        /// levelled, so one gain lands close; the master's limiter still holds the peaks); copy them if a phone reel's music sounds off
+        /// next to the same bed from the server.
+        static func trackGain(_ url: URL, from start: Double, seconds: Double) async throws -> Float {
+            let st = try await LoopedStem(url: url, entry: 0)
+            let m = R128Meter(channels: 2, rate: st.rate, truePeak: false)
+            if start > 0 { _ = try await st.next(Int((start * Double(st.rate)).rounded()), at: 0) }
+            var left = Int((seconds * Double(st.rate)).rounded())
+            while left > 0 {
+                let k = min(ReelMixer.block, left)
+                m.add(try await st.next(k, at: 0))
+                left -= k
+            }
+            return m.integrated > R128Meter.absThres ? Float(pow(10, (-16 - m.integrated) / 20)) : 1
         }
 
         func next(_ n: Int) async throws -> [[Float]] {
@@ -419,7 +442,7 @@ public struct ReelMixer: ReelMixing {
                AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false]
         let src = try AVAudioFile(forReading: pre, commonFormat: .pcmFormatFloat32, interleaved: false)
         let dst = try AVAudioFile(forWriting: output, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
-        defer { dst.close() }
+        defer { if #available(iOS 18, macOS 15, *) { dst.close() } } // before iOS 18 it closes when it goes (deinit), before this returns
         let g = Float(pow(10, gainDB / 20))
         // Apple's AAC encoder overshoots the limiter's ceiling by up to 0.12 dB more than ffmpeg's (measured on the goldens), so an AAC
         // master is limited that much lower to keep its true peak at or under the engine's.

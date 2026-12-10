@@ -93,6 +93,15 @@ export function reelGenre(style: string, ids: string[]): string {
   return style === 'surprise' || (ids.length > 0 && !ids.includes(style)) ? 'auto' : style;
 }
 
+/** The styles a reel made on the phone (words only, on phone) can take: the phone renders only these. */
+export const LOCAL_STYLES = ['recap', 'roast'];
+
+/** The genre for a make on the phone: the one asked for when the phone makes it, else one of LOCAL_STYLES by chance
+ * (surprise me, 'auto', or a saved style only best makes). */
+export function localGenre(genre: string, rnd = Math.random): string {
+  return LOCAL_STYLES.includes(genre) ? genre : LOCAL_STYLES[Math.floor(rnd() * LOCAL_STYLES.length)];
+}
+
 /**
  * Up to `max` items for a reel: videos first, then photos, each spread evenly across the day rather than bunched at
  * one end. Takes items oldest first and keeps that order.

@@ -50,7 +50,8 @@ function Making() {
   const words = handoff ? 'making your reel.' : m.words;
   const step = handoff ? 0 : m.ready ? m.of + 1 : m.failed ? reached.current : m.step;
   // You can leave now (the uploads and the server go on without the app): if no notification can say it's ready, offer one.
-  const canLeave = !m.ready && !m.failed && !!job && (job.status !== 'uploading' || !!job.total);
+  // Never for a reel made on the phone: it stops when the app is left.
+  const canLeave = !m.ready && !m.failed && !!job && !job.local && (job.status !== 'uploading' || !!job.total);
   const notify = useNotifyOffer(canLeave && focused);
 
   useEffect(() => {
@@ -127,6 +128,7 @@ function Making() {
             accessibilityLabel={m.ready || m.failed ? 'Back to Home' : 'Keep making it in the background'}
             accessibilityHint={
               m.ready || m.failed ? undefined
+              : job?.local ? 'Goes back to Home. Keep RUSHES open until your reel is made'
               : job?.status === 'uploading' && !job.total ? 'Goes back to Home. Keep RUSHES open until your clips are sent'
               : 'Your reel keeps being made while you do something else'
             }

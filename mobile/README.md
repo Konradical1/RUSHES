@@ -48,6 +48,30 @@ xcrun simctl launch booted com.konradfischer.rushes
 on the sign-in page with a test account from `../supabase/seed-test-users.mjs`. `ios/` is generated and not
 committed. Change `.env` and the native project needs a new prebuild (the Google URL scheme comes from it).
 
+## The reel maker on the phone (words only, on phone)
+
+The LocalReel Swift package (`localreel/`, its own README) is linked straight to the app target, as RUSHES Lab links
+it, and `native/LocalReelModule.swift` is the Expo module over it (`LocalReel`, used by `src/lib/localreel.ts`). It
+is an inline module: `experiments.inlineModules.watchedDirectories: ['native']` in app.config.js compiles `native/`
+into the app target, so there is no pod for it. `plugins/with-local-reel.js` does the rest at prebuild:
+
+- runs `localreel/scripts/build-bundle.sh` (the engine's JS bundle, needs node) and `STORE=1
+  localreel/scripts/pack-engine-root.sh` (the App Store engine root, needs node and ffmpeg), and stops the prebuild
+  when either output is missing;
+- adds `localreel` as a local Swift package and its `LocalReel` library to the app target (Xcode embeds the package's
+  resource bundles: the engine bundle and the fonts);
+- copies `localreel/assets-local/engine-root-store` into the app as a folder (about 16 MB: the CC0 / CC BY recap
+  and roast tracks and the bleep). Never `engine-root` (Splice stems, risers, leaks: dev builds only);
+- adds `BGTaskSchedulerPermittedIdentifiers` (`<bundle id>.make.*`, the make's continued-processing task) and
+  `NSSpeechRecognitionUsageDescription` to Info.plist.
+
+No key is in the app: the voice goes through `supabase/functions/voice` with the user's token. llama is never linked
+(Package.swift adds it only when the build's environment has `LOCALREEL_LLAMA=1`: do not export it in a shell that
+builds the app). The minimum stays iOS 16.4; a phone below iOS 26 gets `supported()` = "needs iOS 26". Prebuild,
+`--clean` or not, gives the same project, so the build steps under "Run it" are unchanged. On 2026-12-09 a clean
+Debug simulator build took 160 s and a Release device build 156 s; the Release app went from 68 MB to 93 MB (the
+16 MB root, 2.7 MB of package bundles, about 6 MB more code).
+
 ## Check it
 
 ```sh

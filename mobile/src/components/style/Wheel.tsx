@@ -101,15 +101,17 @@ type WheelProps = {
   height: number; // of the area it fills
   at: number; // the centred line, as last told through onCentre
   onCentre: (i: number) => void;
+  only?: string[]; // the styles that can be made where reels are made now (rules.ts LOCAL_STYLES); the rest say they need best
 };
 
 /**
  * The wheel, filling its parent. It always opens on "surprise me." (line 0). The centred line is full cream with its
  * full stop in the style's colour; lines further off fade and shrink. Tapping a line centres it, with a selection
- * haptic each time the centred line changes. Under the centre: the style's one line and whether it is voiced. For
+ * haptic each time the centred line changes. Under the centre: the style's one line and whether it is voiced (or that it
+ * needs best, when `only` leaves it out). For
  * VoiceOver it is one adjustable control whose value is the centred style.
  */
-export function Wheel({ genres, pos, height, at, onCentre }: WheelProps) {
+export function Wheel({ genres, pos, height, at, onCentre, only }: WheelProps) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const reduced = useReducedMotion();
@@ -208,7 +210,7 @@ export function Wheel({ genres, pos, height, at, onCentre }: WheelProps) {
 
   const genre = at > 0 ? genres[at - 1] : undefined;
   const line = at === 0 ? NOTHING : (genre?.line ?? '');
-  const tag = genre ? (genre.voiced ? 'voiced' : 'music only') : null;
+  const tag = genre ? (only && !only.includes(genre.id) ? 'needs best' : genre.voiced ? 'voiced' : 'music only') : null;
   const name = genre?.name ?? 'surprise me';
 
   return (

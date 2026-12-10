@@ -14,16 +14,19 @@
 //                                      { notes (items with notes now), cached (of those, read from the cache), usd, skipped }
 //   node rushes.mjs cast <folder>      finds who is who (on this Mac only) and writes one face crop per person and a cast.json to fill in
 //   --cast cast.json: the filled cast list. A tagged person may be called by that first name in lines about the items they are in.
+//   node rushes.mjs script <words.json> --style recap|roast --out story.json [--avoid] [--used] [--shots]   the words way: the phone's notes
+//                                      (jobs.notes) in, the plan out as { plan, usd, engine, writer, calls }. Text only, no file, no picture.
 //
 // Stages, and where each one runs in the real app:
 //   ingest (phone) -> describe (server, AI) -> story (server, AI) -> voice (server) -> cut (phone) -> render (server)
 import path from 'node:path';
 import { mkdir, writeFile, readFile, rm, access, rename } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { timer, ffmpeg } from './lib/ff.mjs';
 import { ingest } from './lib/ingest.mjs';
-import { describe, shortlist, SHORTLIST, SHORTLIST_OVER, notesWanted, story, spend, facts, MODELS, noteFile, warmDescribe, WARM, describeCalls } from './lib/ai.mjs';
+import { describe, shortlist, SHORTLIST, SHORTLIST_OVER, notesWanted, story, spend, facts, MODELS, noteFile, warmDescribe, WARM, describeCalls, scriptOf } from './lib/ai.mjs';
 import { beatOf } from './lib/beat.mjs';
 import { loadVoice, speak, unloadVoice, cloudVoice, fishVoice, fishOf, voiceUse, voiceUsd } from './lib/voice.mjs';
 import { timeline, cut, render, levelFx } from './lib/render.mjs';
@@ -51,10 +54,16 @@ process.setUncaughtExceptionCaptureCallback(async e => {
 const [cmd, folderArg, ...rest] = process.argv.slice(2);
 const flag = (name, dflt) => { const i = rest.indexOf(`--${name}`); return i < 0 ? dflt : rest[i + 1]; };
 const has = name => rest.includes(`--${name}`);
-if (!['make', 'plan', 'cast', 'notes'].includes(cmd) || !folderArg) {
-  console.error('usage: node rushes.mjs make|plan|cast|notes <folder> --style <id> [--owner Name] [--cast cast.json] [--plan saved.plan.json] [--music song.mp3] [--caps pill] [--no-riser] [--fresh]');
+if (!['make', 'plan', 'cast', 'notes', 'script'].includes(cmd) || !folderArg || (cmd === 'script' && !flag('out'))) {
+  console.error('usage: node rushes.mjs make|plan|cast|notes <folder> --style <id> [--owner Name] [--cast cast.json] [--plan saved.plan.json] [--music song.mp3] [--caps pill] [--no-riser] [--fresh]\n       node rushes.mjs script <words.json> --style recap|roast --out story.json [--avoid a,b] [--used "x|y"] [--shots json]');
   process.exit(1);
 }
+// Which engine this is, for the reel's row (reels.engine): the commit engine/deploy/ship-dell.sh wrote into shipped.txt beside this file, or
+// on a Mac the checkout's commit (uncommitted edits are not in it). null when neither says.
+const engineSha = () => {
+  try { return /\b([0-9a-f]{7,40})\b/.exec(readFileSync(path.join(here, 'shipped.txt'), 'utf8').replace(/\0/g, ''))?.[1] ?? null; } catch { /* not shipped: a checkout */ }
+  try { return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: here, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch { return null; }
+};
 
 const folder = path.resolve(folderArg);
 const styleId = flag('style', 'recap');
@@ -65,6 +74,25 @@ if (!style) { console.error(`no style "${styleId}" in ${packFile}. Styles: ${Obj
 const subFlag = flag('sub', 'auto');
 if (subFlag !== 'auto' && !style.subs.some(s => s.id === subFlag)) { console.error(`no variant "${subFlag}" in style "${styleId}". Variants: ${style.subs.map(s => s.id).join(', ')}`); process.exit(1); }
 if (flag('caps') === 'pill') for (const role of ['hook', 'caption', 'end']) style.look[role] = pack.pill(style.look[role]);
+
+// THE WORDS WAY (lib/ai.mjs scriptOf): the phone's notes in, the plan out, and nothing else: no media, no work folder, no sound files made.
+// The sound effects are told to the writer by what this server's catalog says each is for (as below, without the files: the phone has them).
+if (cmd === 'script') {
+  const t0 = Date.now(), when = {};
+  if (style.sfx) {
+    try { for (const [n, e] of Object.entries(JSON.parse(await readFile(path.join(here, 'assets', 'sfx-local', 'sfx.json'), 'utf8')))) if (!e.only || e.only.includes(styleId)) when[n] = e.when ?? ''; } catch { /* no catalog here */ }
+  }
+  for (const [n, e] of Object.entries(style.sounds ?? {})) if (e.when) when[n] = e.when;
+  const model = MODELS[flag('model', 'sonnet')] ?? flag('model');
+  const { plan, usd } = await scriptOf(JSON.parse(await readFile(folder, 'utf8')), style, {
+    when, model, effort: flag('effort', 'medium'),
+    avoid: flag('avoid', '').split(',').filter(Boolean), used: flag('used', '').split('|').filter(Boolean),
+    shots: (() => { try { return JSON.parse(flag('shots', 'null')); } catch { return null; } })(),
+  });
+  await writeFile(path.resolve(flag('out')), JSON.stringify({ plan, usd, engine: engineSha(), writer: model, calls: plan.calls ?? [] }));
+  console.log(JSON.stringify({ usd, ms: Date.now() - t0, beats: plan.beats.length, drafts: plan.drafts, rule_breaks_left: plan.issues?.length ?? 0 })); // numbers only
+  process.exit(0);
+}
 
 // Your own sound effects and speaker pictures live in folders that are never committed (see .gitignore).
 //   assets/sfx-local/sfx.json   { "vine-boom": { "file": "vine-boom.mp3", "when": "something lands", "only": ["quandale"] } }
@@ -350,7 +378,7 @@ t.mark('render');
 const WHERE = { ingest: 'phone', describe: 'server, AI', story: 'server, AI', voice: 'server', cut: 'phone', render: 'server' };
 const total = Object.values(t.ms).reduce((a, b) => a + b, 0);
 const report = {
-  out, style: styleId, sub: plan.sub, title: plan.title, premise: plan.premise, spine: plan.spine ?? null, seconds: tl.total, model,
+  out, style: styleId, sub: plan.sub, title: plan.title, premise: plan.premise, spine: plan.spine ?? null, seconds: tl.total, model, engine: engineSha(), // the worker stamps the reel with both
   fits: fit, // null when the genre has no fits(); else { ok, why, sub }
   items: items.length, items_in_roll: inRoll, ingested_from_cache: ingestCached, described_from_cache: cached, skipped, undescribed: undescribed.map(i => i.name), left_out_as_sensitive: sensitive.map(i => i.name),
   shown: [...new Set(tl.shots.map(s => items.find(i => i.id === s.item)?.name).filter(Boolean))], // the files on screen: the worker's skip log marks them used

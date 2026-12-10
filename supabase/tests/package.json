@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test rls.test.mjs inbox-contract.test.mjs"
+    "test": "node --test rls.test.mjs inbox-contract.test.mjs three-ways.test.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.16"

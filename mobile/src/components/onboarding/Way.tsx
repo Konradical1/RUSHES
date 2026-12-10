@@ -10,14 +10,15 @@ import Animated from 'react-native-reanimated';
 import { CLIPS } from '@/components/onboarding/Pictures';
 import { Press, Text } from '@/components/ui';
 import type { Way } from '@/data/types';
+import { capital, whyNot } from '@/lib/localreel';
 import { FIXED_MAX_SCALE, motion, radius, space, useTheme } from '@/theme';
 
-type Copy = { name: string; line: string; steps: [string, string, string, string]; facts: [string, string, string]; ready: boolean };
+type Copy = { name: string; line: string; steps: [string, string, string, string]; facts: [string, string, string] };
 
 /**
- * The three ways, in the order of the switch. `ready` is false until the app can really make a reel that way: the
- * page shows it, but it cannot be chosen (choosing it must never send photos anyway). Every sentence here is a
- * promise: keep it true to docs/legal/privacy.md and to what the maker does.
+ * The three ways, in the order of the switch. One this phone can't make a reel by (localreel.ts whyNot: not in this
+ * build, or not on this phone) shows, but can't be chosen, and says why. Every sentence here is a promise: keep it true
+ * to docs/legal/privacy.md and to what the maker does.
  */
 export const WAYS: Record<Way, Copy> = {
   server: {
@@ -25,21 +26,18 @@ export const WAYS: Record<Way, Copy> = {
     line: 'your picks go up to our computer and the AI that writes your reel. the best looking, and the slowest.',
     steps: ['your picks go up.', 'our computer watches them and writes your reel.', 'your reel comes back.', 'our copies are deleted.'],
     facts: ['your picks', 'best', 'a few minutes'],
-    ready: true,
   },
   words: {
     name: 'words only',
     line: 'your phone describes each pick in a few words. only the words go up. your photos and videos stay.',
     steps: ['your phone looks at each one.', 'only a few words go up.', 'the story comes back.', 'your phone makes the reel.'],
     facts: ['a few words', 'good', 'about a minute'],
-    ready: false,
   },
   phone: {
     name: 'on phone',
     line: 'your phone does all of it. no photo or video ever leaves it. the quickest, and the plainest.',
     steps: ['your phone looks at each one.', 'it picks the moments and writes the story.', 'it makes the reel right here.', 'no photo or video left your phone.'],
     facts: ['no photos', 'plain', 'half a minute'],
-    ready: false,
   },
 };
 const ORDER: Way[] = ['server', 'words', 'phone'];
@@ -263,7 +261,7 @@ export function WayPicture({ w, h, way, onPick }: Props) {
             onPress={() => onPick(id)}
             accessibilityRole="radio"
             accessibilityLabel={WAYS[id].name}
-            accessibilityHint={WAYS[id].ready ? WAYS[id].line : `Coming soon. ${WAYS[id].line}`}
+            accessibilityHint={whyNot(id) ? `${capital(whyNot(id)!)}. ${WAYS[id].line}` : WAYS[id].line}
             accessibilityState={{ selected: id === way }}
             style={[s.segment, { width: seg }]}
           >

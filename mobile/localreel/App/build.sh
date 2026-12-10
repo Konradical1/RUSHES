@@ -17,6 +17,8 @@
 #   scripts/sim-make.sh <out> <name> <launch args> runs one make from a cold launch and pulls the reel, report and tile sheet
 #   It prints "[lab] RUSHES_LAB_DONE ok=<bool> <folder>"; Documents/autorun/latest.json says done/ok/path.
 set -euo pipefail
+# The Lab links llama.cpp (Package.swift reads this when Xcode resolves the package); an app that embeds the package gets none.
+export LOCALREEL_LLAMA=1
 here="$(cd "$(dirname "$0")" && pwd)"
 pkg="$(cd "$here/.." && pwd)"
 derived="${LAB_DERIVED:-$pkg/.build-xcode-app}"

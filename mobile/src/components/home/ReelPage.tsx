@@ -93,7 +93,11 @@ export function useOwnReel(reel: Reel, post: () => void, note?: () => void, gone
     setBusy(what);
     try {
       // Named for its day, which the share sheet shows. Overwritten each time: a remake keeps the reel and changes the video.
-      const file = await File.downloadFileAsync(reel.videoUrl, new File(Paths.cache, `${REEL_FILE}${reel.day}.mp4`), { idempotent: true });
+      // A reel made on this phone is copied, never handed on itself: the copy is the one deleted after sharing.
+      const named = new File(Paths.cache, `${REEL_FILE}${reel.day}.mp4`);
+      const file = reel.videoUrl.startsWith('file:')
+        ? (new File(reel.videoUrl).copySync(named, { overwrite: true }), named)
+        : await File.downloadFileAsync(reel.videoUrl, named, { idempotent: true });
       await then(file);
       return true;
     } catch {

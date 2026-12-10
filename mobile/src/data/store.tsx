@@ -61,12 +61,16 @@
  *                            taken; resolves to how many were added (0: all already in), null when cancelled, false
  *                            when it failed or none could be read (`error` says why)
  *   job                      the reel being made (Job in types.ts), or null; stays after it ends until the next make
- *   makeReel(kind, genre?, keep?)   keep: share the clips (set_keep); 'first' uses roll.first as reviewed, else the best 12 of the last 7 days (make.ts lookAt, rules.ts pickBest), 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
+ *   makeReel(kind, genre?, keep?)   where me.way says: best (make.ts make) or on the phone (local.ts makeLocal, words only
+ *                            and on phone, recap and roast only); a saved way this build can't make fails, never best
+ *                            instead. keep: share the clips (set_keep, best only); 'first' uses roll.first as reviewed, else the best 12 of the last 7 days (make.ts lookAt, rules.ts pickBest; on the phone its judge alone), 'daily' and 'remake' roll.picked for roll.day; genre defaults to me.style ('surprise' or a style no longer offered = 'auto')
  *   devMake(run)             dev tools: a pretend make on timers, no network ('normal', 'instant', 'slow', 'fail'); false while a real one runs
- *   postReel(id)             shows your reel to your friends
+ *   postReel(id, sent?)      shows your reel to your friends; one made on the phone is uploaded first (local.ts
+ *                            sendReel, its progress in uploadOf), then sent() right before it shows as posted; false
+ *                            (and says why) when it did not go
  *   unpostReel(id)           only you see it again; put back (and says why) if the server refuses
- *   deleteReel(id)           your reel, for good (media/reel-delete), then gone from here; not shown before the server
- *                            agrees; false when it failed
+ *   deleteReel(id)           your reel, for good (media/reel-delete), then gone from here with its files on this phone;
+ *                            not shown before the server agrees; false when it failed
  *   setCaption(id, text)     your reel's caption (its title): tidied, CAPTION_MAX at most, empty for none; put back if refused
  *   markSeen(reelId)         a friend's reel watched: once per reel, quietly (reel_views); your reels' Reel.seenBy say who
  *   reloadReel(id)           forgets the reel's video link and loads everything again (a link that ran out, a failed load)
@@ -80,7 +84,9 @@
  *   loadGenres()             the styles alone, for a screen that has none (that load failed); false when they still didn't come
  *
  * useReels(): your reels and your friends' posted ones from the last 14 days, newest day first, minus blocked users'
- * and reported ones, and muted friends' (useReels(true) keeps those). reelTime(now): the next 21:00 in epoch ms. COMMENT_MAX: 300. CONSENT: the AI consent words.
+ * and reported ones, and muted friends' (useReels(true) keeps those). A reel made on a phone plays from this phone's
+ * file (local.ts onPhone); one only on another phone is left out. reelTime(now): the next 21:00 in epoch ms. COMMENT_MAX: 300.
+ * CONSENT, CONSENT_WORDS, consentFor(way), consented(me), yes(way): the AI consent words for each way and the yes to them.
  * Notifications are not in the store: askNotifications() from '@/lib/notify' asks and schedules (onboarding page 7);
  * the store reschedules the week on every launch and return to the front.
  * Reel, like, comment and friend actions show at once and are put back if the server refuses; every failure lands in
@@ -95,16 +101,19 @@ import { addListener } from 'expo-media-library';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
+import { dropAll, dropFiles, makeLocal, onPhone, savePending, sendReel } from '@/lib/local';
+import { capital, whyNot } from '@/lib/localreel';
 import { bestOf, forget, judge, lookAt, make, poll, sendDay } from '@/lib/make';
 import { cancelWeek, dropPush, scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
 import { useShotSlots } from './shots';
-import { DAY_ITEMS, dayStart, isoDate, MAX_ITEMS, pickReel, PREPARE_DAY, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
+import { DAY_ITEMS, dayStart, isoDate, localGenre, MAX_ITEMS, pickReel, PREPARE_DAY, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
 import { call, configured, google, hasGoogle, supabase } from '@/lib/supabase';
 import { channel, defaultChannel } from '@/theme';
+import Photos from '../../modules/photos';
 import { previews } from './previews';
-import type { Comment, Genre, Job, Me, Reel, RollItem, Style, User } from './types';
+import type { Comment, Genre, Job, Me, Reel, RollItem, Style, User, Way } from './types';
 
 const KEY = 'rushes.me.v2';
 export const COMMENT_MAX = 300;
@@ -112,6 +121,17 @@ export const CAPTION_MAX = 100; // the server's cap too (20261209000400_own_reel
 /** What saying yes to AI consent agrees to: onboarding page 7, and Home for anyone who skipped it there. */
 export const CONSENT =
   "to make your reel, small previews of this week's photos go to Anthropic to find your best moments, and the ones picked go to our server and to the AI services that write and voice it: Anthropic, ElevenLabs and Fish Audio. your clips are deleted once the reel is made.";
+/** The same for words only: what the phone writes about each pick goes; the photos and videos stay. */
+export const CONSENT_WORDS =
+  "to make your reel, your phone writes a few words about each pick: what's in it, any words in it, what is said, and when and roughly where it was taken. those words go to our server and to Anthropic, which writes the story, and are deleted once your reel is saved. your photos and videos stay on your phone.";
+/** The consent words for a reel made `way`; null for on phone, which asks for none (only the words the reel says go out, to be voiced). */
+export const consentFor = (way: Way = 'server') => (way === 'phone' ? null : way === 'words' ? CONSENT_WORDS : CONSENT);
+/** Whether your yes covers making a reel `way`: on phone needs none, words only takes either yes, and best only a yes
+ * to its own words (one to words only says nothing about sending photos). */
+export const consented = (me: Pick<Me, 'aiConsentAt' | 'consentWords'>, way: Way) =>
+  way === 'phone' || (!!me.aiConsentAt && (way === 'words' || me.consentWords !== 'words'));
+/** setMe's patch for a yes to consentFor(way) (on phone asks with best's words: a yes there is for best later). */
+export const yes = (way: Way = 'server'): Partial<Me> => ({ aiConsentAt: new Date().toISOString(), consentWords: way === 'words' ? 'words' : 'photos' });
 const REEL_DAYS = 14;
 const URL_MAX_AGE = 50 * 60_000; // presigned links last an hour; ask again ten minutes early
 const AGE_PAGE = 1; // onboarding page 2, "how old are you": where a signed-out phone starts again
@@ -193,7 +213,7 @@ export type Store = {
   /** A remake now would remake the weekly (first) reel from the week, not today's clips. */
   remakesWeek: boolean;
   devMake: (run: DevRun) => boolean;
-  postReel: (reelId: string) => Promise<boolean>;
+  postReel: (reelId: string, sent?: () => void) => Promise<boolean>;
   unpostReel: (reelId: string) => Promise<boolean>;
   deleteReel: (reelId: string) => Promise<boolean>;
   setCaption: (reelId: string, text: string) => Promise<boolean>;
@@ -258,7 +278,7 @@ const PLAIN: Record<string, string> = {
   daily_cap: 'RUSHES is too busy today. Try again tomorrow.', // nothing is queued for tomorrow: say so
   user_limit: "That's all the reels for today. More tomorrow.",
   too_many_items: 'Too many clips for one reel.',
-  no_consent: 'Say yes to sending your photos first.',
+  no_consent: 'Say yes to sending to AI first.', // your photos, or with words only the words about them
   nothing_to_remake: 'There is no reel today to remake yet.',
   bad_day: 'That day is too far back to make a reel of.',
   username_taken: 'Someone has that username. Try another.',
@@ -302,6 +322,8 @@ function plain(e: unknown): string {
 
 // Presigned links by reel id, kept until they are 50 minutes old, so a reel's video URL (and its player) stays the same.
 const links = new Map<string, { video: string; poster: string; at: number }>();
+// Reels made on this phone, by id: their files (local.ts onPhone), played in place of a link. Read again on every load.
+let here = new Map<string, { video: string; poster: string | null }>();
 // Friends' reels already marked seen this session ("you:reel"), so watching one again sends nothing.
 const viewed = new Set<string>();
 
@@ -310,12 +332,16 @@ const toUser = (r: any): User => ({ id: r.id, username: r.username, color: r.col
 const toGenre = (r: any): Genre => ({
   id: r.id, name: r.name ?? r.id, line: r.line ?? null, color: r.color ?? channel[r.id] ?? defaultChannel, voiced: !!r.voiced, ...previews[r.id],
 });
-const withLinks = (r: Reel): Reel => ({ ...r, videoUrl: links.get(r.id)?.video ?? null, posterUrl: links.get(r.id)?.poster ?? null });
+const withLinks = (r: Reel): Reel => {
+  const file = here.get(r.id);
+  if (file) return { ...r, videoUrl: file.video, posterUrl: file.poster };
+  return { ...r, videoUrl: links.get(r.id)?.video ?? null, posterUrl: links.get(r.id)?.poster ?? null };
+};
 const toReel = (r: any, comments: Comment[]): Reel =>
   withLinks({
     id: r.id, userId: r.user_id, day: r.day, kind: r.kind, style: r.genre, title: r.title ?? null, seconds: r.seconds ?? null,
     videoUrl: null, posterUrl: null, postedAt: r.posted_at ? Date.parse(r.posted_at) : null, musicCredit: r.music_credit ?? null,
-    likes: r.like_count ?? 0, likedByMe: !!r.liked_by_me, comments,
+    likes: r.like_count ?? 0, likedByMe: !!r.liked_by_me, comments, way: r.way ?? 'server', local: !!r.local,
   });
 
 /** A profile picture: a link (presigned, or the local file just picked) and when it went up, which is its cache key. */
@@ -440,12 +466,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...l, username: card.data.username, birthday: p.birthday, style: p.style ?? 'surprise', likedStyles: p.liked_styles ?? [],
       termsAt: p.terms_at, aiConsentAt: p.ai_consent_at, prepareAt: p.prepare_at ?? null,
       pushOff: off.error ? null : (off.data?.push_off ?? []),
+      // Which words a yes was to is kept on this phone only. A yes not given here (another phone, a reinstall) is taken
+      // as words only's, the narrower: best then asks again before it sends a photo.
+      consentWords: !p.ai_consent_at ? undefined : Date.parse(l.aiConsentAt ?? '') === Date.parse(p.ai_consent_at) ? l.consentWords : 'words',
     }));
   }
 
   /** Everything after the profile, gathered first and applied together, so a failure leaves the screen as it was. */
   async function loadRest(id: string) {
     const since = isoDate(new Date(Date.now() - (REEL_DAYS - 1) * 86_400_000));
+    await savePending(id); // a reel made on this phone that didn't save (offline), first, so it is in this load
     const all = await Promise.all([
       supabase.from('genres').select('id, name, line, color, voiced').eq('public', true).order('sort'),
       supabase.from('friendships').select('user_a, user_b, status, requested_by'),
@@ -457,7 +487,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // RLS decides what is readable: your own reels, and friends' posted, unhidden, unblocked ones.
       supabase.from('reel_cards').select('*').gte('day', since).is('hidden_at', null)
         .order('day', { ascending: false }).order('created_at', { ascending: false }),
-      supabase.from('jobs').select('id, kind, status, stage, error, reel_id').in('status', ['queued', 'running'])
+      // '*': a server without the three ways has no `way` column to name.
+      supabase.from('jobs').select('*').in('status', ['queued', 'running'])
         .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
     const refused = all.find((r) => r.error)?.error;
@@ -468,7 +499,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const other = (x: Pair) => (x.user_a === id ? x.user_b : x.user_a);
     const friends: string[] = (f ?? []).filter((x: Pair) => x.status === 'accepted').map(other);
     const sent: string[] = (f ?? []).filter((x: Pair) => x.status === 'pending' && x.requested_by === id).map(other);
-    const reelRows: { id: string; user_id: string }[] = rc ?? [];
+    // The files of reels made on this phone. One remade on our computer since has its video there: its old files go.
+    const files = onPhone(id);
+    for (const r of rc ?? []) {
+      if (r.way === 'server' && files.has(r.id)) {
+        dropFiles(id, r.id);
+        files.delete(r.id);
+      }
+    }
+    here = files;
+    // A reel whose video is only on the phone that made it, which is not this one, can't be played here: left out.
+    const reelRows: { id: string; user_id: string; local?: boolean }[] = (rc ?? []).filter((r: { id: string; local?: boolean }) => !r.local || files.has(r.id));
     const mine = reelRows.filter((r) => r.user_id === id).map((r) => r.id);
     const [cards, comments, views] = await Promise.all([
       friends.length ? supabase.from('profile_cards').select('*').in('id', friends) : { data: [], error: null },
@@ -513,11 +554,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }));
     setReels(reelRows.map((r) => ({ ...toReel(r, byReel.get(r.id) ?? []), seenBy: seenBy?.get(r.id) })));
     setLoaded(true);
-    if (running) follow(running);
+    // A words job is the phone's, which follows it while it makes the reel: never one to watch as if the Dell made it.
+    if (running && running.way !== 'words') follow(running);
     loadPhotos([id, ...friends, ...(inc ?? []).map((u: User) => u.id), ...strangers, ...(sug ?? []).map((u: Person) => u.id)]);
 
-    // Then the video links, in one batch, for reels without a fresh one.
-    const stale = reelRows.map((r) => r.id).filter((r) => !(Date.now() - (links.get(r)?.at ?? 0) < URL_MAX_AGE));
+    // Then the video links, in one batch, for reels without a fresh one (or a file here).
+    const stale = reelRows.filter((r) => !r.local && !files.has(r.id)).map((r) => r.id).filter((r) => !(Date.now() - (links.get(r)?.at ?? 0) < URL_MAX_AGE));
     if (stale.length) {
       const got = await call<Record<string, { video: string; poster: string }>>('media/urls', { reel_ids: stale });
       for (const [reelId, l] of Object.entries(got ?? {})) links.set(reelId, { ...l, at: Date.now() });
@@ -678,18 +720,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => photos.remove();
   }, [canRead]);
 
-  // In onboarding, the week is judged on the phone (make.ts judge) as soon as it is read; once you said yes to AI
-  // consent the server looks at it too (lookAt), and the best of it become the first reel's picks, to review before
-  // the make. Only what is new is judged again; picks already made stay.
+  // In onboarding, the week is judged on the phone (make.ts judge) as soon as it is read; made best, once you said yes
+  // to AI consent the server looks at it too (lookAt), and the best of it become the first reel's picks, to review
+  // before the make. Words only and on phone never send it to be looked at: the phone's judge picks alone. Only what is
+  // new is judged again; picks already made stay.
+  const way: Way = local.way ?? 'server';
   useEffect(() => {
     if (local.onboarded || !week.length) return;
-    if (!local.aiConsentAt) return void judge(week);
+    if (way === 'server' && !consented(local, 'server')) return void judge(week);
     let live = true;
-    lookAt(week).then(() => live && setFirst((p) => p ?? bestOf(week.filter((i) => !leftOut.current.has(i.id)), DAY_ITEMS)));
+    (way === 'server' ? lookAt(week) : judge(week)).then(() => live && setFirst((p) => p ?? bestOf(week.filter((i) => !leftOut.current.has(i.id)), DAY_ITEMS)));
     return () => {
       live = false;
     };
-  }, [local.onboarded, local.aiConsentAt, week]);
+  }, [local.onboarded, local.aiConsentAt, local.consentWords, way, week]);
+
+  // The background upload spike (dev builds with its extension, background-upload.tsx) sends photos: never in words
+  // only or on phone.
+  useEffect(() => {
+    if (way !== 'server' && Photos.syncStatus?.()?.on) Photos.syncSet(false, false);
+  }, [way]);
 
   // Friends see "filming today" from your day's count.
   const startOfToday = new Date().setHours(0, 0, 0, 0);
@@ -730,7 +780,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // and when the app comes back; what left the roll or was edited is dropped on the server. Not for a dev's past day, and
   // not before the reels are read: until then the stack is today's alone, and a missed day's items would be dropped. Not
   // during onboarding either (someone back on a new phone with the yes on the server), which says you see them first.
-  const sendAhead = PREPARE_DAY && !!uid && !!hasProfile && loaded && local.onboarded && !!local.prepareAt && !!local.aiConsentAt && !devDay;
+  // Best only: words only and on phone send no photo.
+  const sendAhead = PREPARE_DAY && way === 'server' && !!uid && !!hasProfile && loaded && local.onboarded && !!local.prepareAt && consented(local, 'server') && !devDay;
   const rollKey = stack.map((i) => `${i.id}@${i.mod}`).join();
   useEffect(() => {
     if (sendAhead) sendDay(uid, stack, picked, startOfToday);
@@ -846,6 +897,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return false;
       }
       await cancelWeek(); // no reminders for an account that is gone
+      await dropAll(uid).catch(() => {}); // nor reels made on this phone
+      here.clear();
       await supabase.auth.signOut({ scope: 'local' }); // the user is gone on the server; this only clears the phone
       setLocal((l) => ({ ...fresh, under13Lock: l.under13Lock }));
       return true;
@@ -1095,15 +1148,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     remakesWeek,
     makeReel: async (kind, genre, keep = false) => {
       if (!uid || making.current) return; // one at a time
+      // A way this build or phone can't make (saved by another build, say) fails here, and never goes to best instead:
+      // that would send the photos the user chose to keep.
+      const cannot = whyNot(way);
+      if (cannot) {
+        const error = `${capital(cannot)}. Pick where it's made in Profile.`;
+        setJob({ id: null, kind, status: 'failed', stage: null, sent: 0, total: 0, skipped: { cloud: 0, big: 0 }, error, noRetry: true, reelId: null });
+        return fail(error);
+      }
       making.current = true;
       const mine = uid;
+      const stopped = () => uidRef.current !== mine;
       try {
         const style = reelGenre(me.style, genres.map((g) => g.id)); // a saved style that went private: 'auto', not bad_genre
         const reviewed = kind === 'first' && !!first?.length;
         // A remake of the weekly (first) reel, with no daily one that day to remake instead, is made from the week again.
         const weekly = kind === 'first' || (kind === 'remake' && remakesWeek);
         const items = kind === 'first' ? (reviewed ? first! : week) : weekly ? week : picked;
-        const end = await make(kind, genre ?? style, items, weekly ? todayIso : reelDay, setJob, () => uidRef.current !== mine, keep, reviewed, weekly);
+        const day = weekly ? todayIso : reelDay;
+        // On the phone, called before anything is awaited (it takes what the style screen got ready), except for the
+        // week's best, which the style screen does not get ready: those are picked by the phone's judge alone.
+        const end = way === 'server'
+          ? await make(kind, genre ?? style, items, day, setJob, stopped, keep, reviewed, weekly)
+          : await makeLocal({
+              way, kind, genre: localGenre(genre ?? style), day, owner: me.username, uid,
+              items: weekly && !reviewed ? await judge(items).then(() => bestOf(items, DAY_ITEMS)) : items,
+            }, setJob, stopped);
         await finish(end);
       } catch (e) {
         setJob((j) => j && { ...j, status: 'failed', error: plain(e) });
@@ -1122,7 +1192,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       devTimers.current = devScript(run).map(([at, patch]) => setTimeout(() => dev(patch), at));
       return true;
     },
-    postReel: (id) => {
+    postReel: async (id, sent) => {
+      // Made on this phone: the finished reel goes up first, and it is posted only once it all went.
+      if (reels.find((r) => r.id === id)?.local) {
+        try {
+          const files = here.get(id);
+          if (!files) throw new Error("This reel's video isn't on this phone.");
+          await sendReel(id, files);
+        } catch (e) {
+          fail(e);
+          return false;
+        }
+        updateReel(id, (r) => ({ ...r, local: false }));
+      }
+      sent?.();
       const at = Date.now();
       updateReel(id, (r) => ({ ...r, postedAt: at }));
       return send(supabase.from('reels').update({ posted_at: new Date(at).toISOString() }).eq('id', id), () => updateReel(id, (r) => ({ ...r, postedAt: null })));
@@ -1141,11 +1224,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return false;
       }
       links.delete(id);
+      if (uid) dropFiles(uid, id);
+      here.delete(id);
       setReels((rs) => rs.filter((r) => r.id !== id));
       // The job that made it would otherwise keep Home and the reel screen waiting for it to arrive.
       setJob((j) => (j?.reelId === id ? null : j));
-      // create_job still counts the day's done job: Home says so instead of offering a make it would refuse.
-      if (was?.kind === 'daily') setLocal((l) => ({ ...l, spentDay: was.day }));
+      // create_job still counts the day's done job: Home says so instead of offering a make it would refuse. A reel made
+      // on phone had no job: another can be made.
+      if (was?.kind === 'daily' && was.way !== 'phone') setLocal((l) => ({ ...l, spentDay: was.day }));
       return true;
     },
     setCaption: (id, text) => {

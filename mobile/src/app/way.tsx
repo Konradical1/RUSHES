@@ -9,6 +9,9 @@ import { WayPicture, WAYS } from '@/components/onboarding/Way';
 import { Button, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { Way } from '@/data/types';
+import { capital, whyNot } from '@/lib/localreel';
+import { stopDay } from '@/lib/make';
+import { PREPARE_DAY } from '@/lib/rules';
 import { FIXED_MAX_SCALE, space, useTheme } from '@/theme';
 
 export default function WayScreen() {
@@ -17,17 +20,21 @@ export default function WayScreen() {
   const insets = useSafeAreaInsets();
   const top = insets.top + 44; // the header lies over the screen: the status bar and a navigation bar
   const [way, setWay] = useState<Way>(me.way ?? 'server');
-  const ready = WAYS[way].ready;
+  const cannot = whyNot(way); // a way this phone can't make reels by says why, on the button
   return (
     <View style={[s.fill, { backgroundColor: colors.bg, paddingTop: top }]}>
       <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{WAYS[way].line}</Text>
       <Stage>{(w, h) => <WayPicture w={w} h={h} way={way} onPick={setWay} />}</Stage>
       <View style={[s.controls, { paddingBottom: insets.bottom + space.s }]}>
         <Button
-          title={ready ? 'Use this' : 'Coming soon'}
-          disabled={!ready}
+          title={cannot ? capital(cannot) : 'Use this'}
+          disabled={!!cannot}
           onPress={() => {
-            setMe({ way });
+            // Send as you go sends photos ahead of the make: it ends with best, and what it sent is dropped.
+            if (way !== 'server' && PREPARE_DAY && me.prepareAt) {
+              stopDay();
+              setMe({ way, prepareAt: null });
+            } else setMe({ way });
             router.back();
           }}
         />

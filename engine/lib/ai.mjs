@@ -11,7 +11,7 @@ import path from 'node:path';
 import { pool, still } from './ff.mjs';
 import { blurRects, nameParts } from './ingest.mjs';
 import { nameIssues, castBrief, namedIn, bleepNames } from './cast.mjs';
-import { WRITER as DEFAULT_WRITER } from './styles.mjs';
+import { WRITER as DEFAULT_WRITER, WRITER_WORDS } from './styles.mjs';
 import { planPace, REEL } from './pace.mjs';
 import { STILL_MIN, FLASH_MIN } from './text.mjs';
 import { sung, spoken, vary } from './looks.mjs';
@@ -1412,9 +1412,21 @@ export async function guarded(body, opts, info = {}, { open = (b, o) => api().be
   }
 }
 
+// THE WORDS WAY's promise in code: no picture leaves. A request passes only when every block is text and nothing in it looks like an image or
+// base64 data (a long run of its letters). From the text-only trial (2026-12-09, scratchpad modeb/run.mjs). null, or what was found.
+export function textOnly(body) {
+  const s = JSON.stringify(body);
+  const blocks = [...[body.system].flat().filter(x => x && typeof x === 'object'), ...body.messages.flatMap(m => (Array.isArray(m.content) ? m.content : [{ type: 'text' }]))];
+  const bad = blocks.find(b => b.type !== 'text') ?? (/"type"\s*:\s*"(?:image|document)"|"media_type"|base64|\/9j\/4|iVBORw0KGgo|[A-Za-z0-9+/]{400,}/.test(s) ? { type: 'pattern' } : null);
+  return bad ? `non-text content (${bad.type})` : null;
+}
+
 // effort: how long the writer may think. Medium is the default: on two real rolls (2026-12-01) it took 16 s and 4 cents against
 // 37 to 70 s and 7 to 14 cents at high, which blind judges once ranked a little better on a full roll. The rewrite below thinks as long.
-export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'medium', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null, shots = null, writer = DEFAULT_WRITER, send = null } = {}) {
+// words (scriptOf below): no pictures, every request checked by textOnly before it is sent, never the skeleton (the full writer did far better
+// on text-only notes in the trial), and a failure throws instead of giving the plain cut, so the phone falls back to its own line bank.
+export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'medium', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null, shots = null, writer = DEFAULT_WRITER, send = null, words = false } = {}) {
+  if (words && model === MODELS.haiku) throw new Error('the words way cannot write with Haiku: its calls skip the text-only check'); // ask() sends Haiku itself
   let usable = items.filter(i => i.desc && !i.desc.sensitive);
   if (!usable.length) throw new Error('nothing usable in this roll');
   const calls = [];
@@ -1431,7 +1443,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // The writer looks at one frame of each item (a clip's best moment), so it writes about what is there and not about a description of it.
     // It gets a small copy (the describer's frames are full size to read signs; the writer only needs to see what the shot is): about 300 input tokens each.
     const pictures = [];
-    for (const it of usable) {
+    if (!words) for (const it of usable) {
       const fr = it.kind === 'video' ? it.frames?.reduce((a, f) => (Math.abs(f.t - (it.desc.best_start ?? 0)) < Math.abs(a.t - (it.desc.best_start ?? 0)) ? f : a)) : it.frames?.[0];
       if (!fr) continue;
       const small = fr.file.replace(/\.jpg$/, '.s.jpg');
@@ -1443,6 +1455,8 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // RUSHES_STORY_GUARD streams every writer call (guarded). Each call that answers is written down for the report (story_calls): numbers only, never the words.
     // A streamed attempt given up on after its answer began (info.wasted, guarded) was billed for what it read: it is paid here and listed as 'aborted'.
     const via = kind => async (body, opts) => {
+      const why = words && textOnly(body); // every writer call comes through here, whoever sends it
+      if (why) throw new Error(`words: a request would carry ${why}, so nothing was sent`);
       const t0 = Date.now(), info = {};
       let res;
       try { res = await (send ?? (on('STORY_GUARD') ? guarded : (x, o) => api().beta.messages.create(x, o)))(body, opts, info); } finally {
@@ -1491,7 +1505,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     // meet the counts (checked on stand-in lines before any line is paid for), a hard or structural break left, a beat still without its
     // line (the patch failed or left it: a voiced reel with no narration), or any failure: the writer below, as before. `path` says which ran
     // and why, for the report (story_path).
-    const sid = asked(base);
+    const sid = words ? null : asked(base);
     if (sid != null) {
       // P8 (lines in a row over one still) is left to the reel's report here: the layout gives a still a second line only when the roll is
       // short of clips. ponytail: the writer fixes it, the skeleton does not.
@@ -1568,7 +1582,48 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
     if (on('ROAST_HOOK') && plan.beats[0]?.say) plan = { ...plan, beats: plan.beats.map((x, i) => (i ? x : { ...x, say: roastHook(x.say) })) };
     return { ...plan, issues, firstIssues, rewrite, drafts, thought: first?.thought ?? false, effort, calls, ...(path ? { path } : {}) };
   } catch (e) {
+    if (words) throw e;
     console.error(`story failed (${String(e.message).split('\n')[0]}), using the plain cut`);
     return { ...fallbackPlan(usable, style), issues: [], drafts: 0, fallback: true, calls, ...(path ? { path } : {}) };
   }
+}
+
+// ---------- the words way ----------
+
+// THE WORDS WAY (2026-12-09, contract section 3): the phone describes each pick itself and sends only that text (jobs.notes); the plan comes
+// back as the phone's own writeStory (mobile/localreel/js/entry.mjs) returns it, bleepNames included, and the phone cuts and renders it.
+// Every item is rebuilt from the fields the brief and the rule check read, each of its own type (a wrong one is left out), so nothing else a
+// phone might send (a path, a frame, a box, a hash) can reach a prompt; then the notes go through enforce() as the server's own do.
+// name: the item's n as the worker names a server job's files, so shotsBrief finds the day's shots by n the same way.
+const str = s => (typeof s === 'string' ? s.slice(0, 600) : undefined);
+const num = x => (Number.isFinite(x) ? x : undefined);
+const texts = a => (Array.isArray(a) ? a.filter(s => typeof s === 'string').slice(0, 40).map(str) : undefined);
+const spans = (say, score) => a => (Array.isArray(a) ? a.filter(x => Number.isFinite(x?.t0) && Number.isFinite(x?.t1) && typeof x[say] === 'string').slice(0, 40)
+  .map(x => ({ t0: x.t0, t1: x.t1, [say]: str(x[say]), ...(score && Number.isFinite(x[score]) ? { [score]: x[score] } : {}) })) : undefined);
+const NOTE = {
+  kind: str, main_subject: str, summary: str, people: str, filming: str, setting: str, visible_text: str, funny_why: str, mirrored: str,
+  setting_sure: x => (typeof x === 'boolean' ? x : undefined), filter: x => (typeof x === 'boolean' ? x : undefined), sensitive: x => (typeof x === 'boolean' ? x : undefined),
+  funny_score: num, interest: num, people_count: num, best_start: num,
+  details: texts, cannot_tell: texts, said_in_chat: texts, redact: texts, heard_names: texts,
+  moments: spans('what'), faces: spans('what', 'funny'), heard: spans('text'), sounds: spans('label'), censor: spans('what'),
+};
+export const wordsItem = it => {
+  const desc = it.desc && typeof it.desc === 'object' ? Object.fromEntries(Object.entries(NOTE).map(([k, f]) => [k, f(it.desc[k])]).filter(([, v]) => v !== undefined)) : null;
+  return {
+    id: it.id, kind: it.kind === 'video' ? 'video' : 'photo', dur: num(it.dur) ?? 0, epoch: num(it.epoch) ?? 0,
+    taken: /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(it.taken ?? '') ? it.taken.slice(0, 16) : null, // the server's form: local time, no zone
+    origin: str(it.origin) ?? 'camera', place: str(it.place) ?? null, name: String(it.n).padStart(2, '0'),
+    ...(desc ? { desc: enforce(desc) } : {}),
+  };
+};
+// req: the words request; when: what each sound effect is for ({ name: when }, the server's catalog): only the request's names it knows are
+// offered, so the plan names no sound the phone does not have. Returns { plan, usd } (usd: what this call paid).
+export async function scriptOf(req, style, { when = {}, avoid = [], used = [], shots = null, model = MODELS.sonnet, effort = 'medium', send = null } = {}) {
+  const items = (req.items ?? []).map(wordsItem), before = spend.usd;
+  const owner = [String(req.owner ?? '').replace(/[^\p{L}'-]/gu, '').slice(0, 20)].find(o => /^[\p{L}][\p{L}'-]{0,19}$/u.test(o)) ?? ''; // as rushes.mjs takes --owner
+  const sfx = [...new Set(Array.isArray(req.sfx) ? req.sfx : [])].filter(n => Object.hasOwn(when, n)).map(name => ({ name, when: when[name] }));
+  const seed = Number.isSafeInteger(req.seed) ? req.seed : Math.floor(Date.now() / 864e5);
+  const plan = await story(items, style, { sub: 'auto', seed, owner, tags: null, used, avoid, sfx, shots, model, effort, writer: WRITER_WORDS, words: true, send });
+  bleepNames(plan, items.filter(i => i.desc && !i.desc.sensitive), { tags: null, owner, free: style.owner === 'on screen' });
+  return { plan: JSON.parse(JSON.stringify(plan)), usd: +(spend.usd - before).toFixed(5) };
 }

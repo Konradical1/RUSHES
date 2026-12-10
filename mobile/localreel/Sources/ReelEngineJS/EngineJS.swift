@@ -75,6 +75,20 @@ public final class EngineJS: EngineLogic, @unchecked Sendable {
         Bundle.module.url(forResource: "engine.bundle", withExtension: "js")
     }
 
+    /// The engine's git sha scripts/build-bundle.sh stamped on the bundle's first line (`// rushes engine <sha>`; "-dirty" when engine/lib
+    /// had changes not committed), nil for a bundle built without the script.
+    public static let engineVersion: String? = {
+        guard let url = bundledScript, let h = try? FileHandle(forReadingFrom: url), let head = try? h.read(upToCount: 200) else { return nil }
+        try? h.close()
+        let line = String(decoding: head, as: UTF8.self).split(separator: "\n").first ?? ""
+        return line.hasPrefix("// rushes engine ") ? String(line.dropFirst("// rushes engine ".count)).trimmingCharacters(in: .whitespaces) : nil
+    }()
+
+    /// The names of the sound effects a genre can use with this root (what rushes.mjs offers the writer): the words request's `sfx`.
+    public func effects(_ genre: Genre) async throws -> [String] {
+        try await call("effects", [["genre": genre.rawValue]])
+    }
+
     // MARK: - EngineLogic
 
     public func finishNotes(_ items: [SensedItem]) async throws -> FinishedNotes {
@@ -395,6 +409,8 @@ public final class EngineJS: EngineLogic, @unchecked Sendable {
             bed: I.bed ?? null, roll: I.seeds.roll, muted: I.muted ?? [], work, owner: I.owner ?? '', sfx: order(o.sfx ?? s.sfx, Object.keys(s.sfx)),
             cast: order(o.cast ?? s.cast, Object.keys(s.cast)), riser: o.riser ?? s.riser, own: s.own, stages });
         },
+        // The effects this root has for a genre, by name (the words request tells the server's writer only these).
+        effects({ genre }) { return Object.keys(sounds(genre).sfx); },
         // writeStory with the genre's effects offered to the writer (rushes.mjs 260: every effect that says when it fits).
         story(o) { return E().writeStory({ ...o, sfx: o.sfx ?? Object.entries(sounds(o.genre).sfx).map(([name, x]) => ({ name, when: x.when ?? '' })) }); },
       };

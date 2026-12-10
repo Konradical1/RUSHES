@@ -114,8 +114,18 @@ func truncated(_ dur: Double, _ line: String, speed: Double = 1) -> Bool {
 /// voice.mjs cutOff: a line the writer ended on a dash is an interruption.
 func cutOff(_ line: String) -> Bool { line.range(of: #"[—–-]\s*$"#, options: .regularExpression) != nil }
 
-/// Fish Audio text-to-speech: the one network call a make may make, text only, through NetGuard. The key is injected (the CLI reads
-/// FISH_API_KEY, the app a gitignored build setting); the library never reads it from disk.
+/// Our server's voice (supabase/functions/voice): each line is POSTed as {"text", "genre"} with these headers (the user's token) and the
+/// answer is the line's audio. The server picks the Fish voice, model and speed for the genre and holds the Fish key: an app never does.
+public struct VoiceRelay: Sendable, Equatable {
+    public var url: URL
+    public var headers: [String: String]
+    /// The reel's genre (set by the maker): what the server picks the voice by.
+    public var genre = ""
+    public init(url: URL, headers: [String: String] = [:]) { self.url = url; self.headers = headers }
+}
+
+/// Fish Audio text-to-speech: the one network call a make may make, text only, through NetGuard. Straight to Fish with an injected key (the
+/// CLI reads FISH_API_KEY, the Lab a gitignored build setting; the library never reads it from disk), or through `relay` (the app: no key).
 public struct FishVoice: VoiceSpeaking {
     public static let endpoint = URL(string: "https://api.fish.audio/v1/tts")!
     public let name = "fish"
@@ -135,6 +145,8 @@ public struct FishVoice: VoiceSpeaking {
     /// Waits before asking again for a line that failed (RUSHES_FISH_WAIT 1500,4000 ms); 4xx but 408/429 is not asked again.
     public var waits: [Double] = [1.5, 4]
     public let meter: VoiceMeter
+    /// Set: every line goes to our server instead of Fish (no key, no model header; the server answers a 402 itself).
+    public var relay: VoiceRelay?
 
     public static let freeModel = "s2.1-pro-free"
     private static let lock = NSLock()
@@ -153,12 +165,13 @@ public struct FishVoice: VoiceSpeaking {
     /// `voice`: a Fish id ("" = the preset's); its speed comes from the genre tables, else the preset's.
     public func speak(_ text: String, voice: String, into dir: URL) async throws -> VoiceLine {
         let p = voice.isEmpty ? preset : FishPreset.known(voice) ?? FishPreset(id: voice, speed: preset.speed)
-        let key = ttsKey(["fish", model, p.id, p.speed, text])
+        // the relay's voice is the server's choice for the genre: its lines never share a key with Fish's own
+        let key = relay.map { ttsKey(["relay", $0.genre, text]) } ?? ttsKey(["fish", model, p.id, p.speed, text])
         var k = 0
         while true { // voice.mjs raw(): a failed line is asked again after 1.5 then 4 s; the lines that came back are in the cache already
             do {
                 let mp3 = try await remember(key: key, text: text, preset: p, dir: dir)
-                meter.update { $0.by = "fish audio (\(p.id.prefix(8)))" }
+                meter.update { $0.by = relay.map { "fish audio via our server (\($0.genre))" } ?? "fish audio (\(p.id.prefix(8)))" }
                 return try heard(mp3, text: text, name: "line-\(key)", into: dir)
             } catch {
                 // asked again: network errors and Fish's own (5xx, 408, 429 past its waits, an empty or cut-short clip)
@@ -171,8 +184,16 @@ public struct FishVoice: VoiceSpeaking {
         }
     }
 
-    /// The request, and all it sends: the line and the voice settings (voice.mjs fish() call).
+    /// The request, and all it sends: the line and the voice settings (voice.mjs fish() call), or to the relay the line and the genre.
     public func request(_ text: String, preset p: FishPreset, model: String) -> URLRequest {
+        if let relay {
+            var r = URLRequest(url: relay.url, timeoutInterval: 60)
+            r.httpMethod = "POST"
+            for (k, v) in relay.headers { r.setValue(v, forHTTPHeaderField: k) }
+            r.setValue("application/json", forHTTPHeaderField: "content-type")
+            r.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text, "genre": relay.genre], options: [.sortedKeys])
+            return r
+        }
         var r = URLRequest(url: Self.endpoint, timeoutInterval: 60)
         r.httpMethod = "POST"
         r.setValue("Bearer \(apiKey)", forHTTPHeaderField: "authorization")
@@ -195,7 +216,8 @@ public struct FishVoice: VoiceSpeaking {
             try meter.spend(text.utf8.count)
             let (data, response) = try await guardian.data(for: request(text, preset: p, model: model))
             let http = response as? HTTPURLResponse, status = http?.statusCode ?? 0
-            if status != 429 || k >= 3 { return (data, status) }
+            // the relay's 429 is the day's voice cap: waiting does not help
+            if status != 429 || k >= 3 || relay != nil { return (data, status) }
             let wait = min(10, Double(http?.value(forHTTPHeaderField: "retry-after") ?? "").flatMap { $0 > 0 ? $0 : nil } ?? pow(2, Double(k)))
             Log.info("voice: too many lines at once (429), asked again in \(wait) s")
             try await Task.sleep(for: .seconds(wait))
@@ -216,16 +238,17 @@ public struct FishVoice: VoiceSpeaking {
         defer { try? FileManager.default.removeItem(at: tmp) }
         func say(_ t: String) async throws -> Double { // the clip's length in seconds
             // No API credit (402): the free model, and for the rest of this process the free model straight away.
-            let asked = FishVoice.noCredit ? FishVoice.freeModel : model
+            let asked = FishVoice.noCredit && relay == nil ? FishVoice.freeModel : model
             var (data, status) = try await call(t, preset: p, model: asked)
-            if status == 402 && asked != FishVoice.freeModel {
+            if status == 402 && asked != FishVoice.freeModel && relay == nil {
                 FishVoice.noCredit = true
                 Log.warn("voice: Fish Audio has no API credit (402 on \(asked)): \(FishVoice.freeModel) from now on")
                 (data, status) = try await call(t, preset: p, model: FishVoice.freeModel)
             }
             guard (200..<300).contains(status) else {
                 let said = String(decoding: data.prefix(400), as: UTF8.self).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-                throw FishError(status, "Fish Audio said \(status): \(said.prefix(160))")
+                throw FishError(status, "\(relay == nil ? "Fish Audio" : "the voice relay") said \(status): \(said.prefix(160))",
+                                permanent: relay != nil && status == 429 ? true : nil)
             }
             try data.write(to: tmp)
             let f = try AVAudioFile(forReading: tmp)

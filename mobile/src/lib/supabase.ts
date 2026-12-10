@@ -24,6 +24,12 @@ export const google = { ios: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID, web: 
 /** The build only has the Google plugin (its URL scheme) when the iOS client id is set; without it the button hides. */
 export const hasGoogle = !!google.ios;
 
+/** The voice relay (supabase/functions/voice) as the on-phone maker calls it: its URL, your token and the public key. */
+export async function voiceRelay() {
+  const { data } = await supabase.auth.getSession();
+  return { voiceUrl: `${url}/functions/v1/voice`, token: data.session?.access_token ?? '', apikey: key ?? '' };
+}
+
 /**
  * POSTs to an Edge Function route ('media/urls', 'account/delete') with the user's token. Throws on any failure,
  * with the function's own `{ error }` text when it sent one (an HTTP error otherwise only says "non-2xx").

@@ -98,10 +98,14 @@ module.exports = {
       // iOS's alerts, sheets and pickers in the logo's orange, not system blue: theme.ts light accentText (#FF6A13 is
       // under 3:1 on a light alert) and dark accent.
       ['./plugins/with-accent-color', { color: '#B8430A', dark: '#FF6A13' }],
+      // The on-phone reel maker (words only, on phone): the LocalReel package and the store engine root.
+      './plugins/with-local-reel',
     ],
     experiments: {
       typedRoutes: true,
       reactCompiler: true,
+      // native/: Swift compiled into the app target; LocalReelModule.swift is the LocalReel module (src/lib/localreel.ts).
+      inlineModules: { watchedDirectories: ['native'] },
     },
   },
 };

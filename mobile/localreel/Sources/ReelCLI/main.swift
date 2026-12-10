@@ -14,13 +14,15 @@ import ReelWriters
 let usage = """
 usage: localreel make <folder or files...> --genre recap|roast [--writer auto|bank|apple|llama] [--notes auto|labels|apple|llama|gemma] [--voice auto|fish|standin|none]
                       --out <dir> [--model <gguf>] [--seed N] [--owner Name] [--name makeName] [--root <engine root>] [--cache <dir>]
-                      [--fish-free] [--keep]
+                      [--fish-free] [--keep] [--words-out <file> | --story <file>]
        localreel make --replay <golden dir> [--sense] --out <dir> [--tts-cache <dir>] [--keep]
        localreel compare <ours.mp4> <golden.mp4>     (macOS: ffmpeg/ffprobe as instruments)
        localreel probe [--model <gguf>]     (what runs here and the default set-up)
        localreel sense <file>
        localreel render <golden dir> [--out reel.mp4] [--work dir]   (the golden's renderplan.json and the engine's own sprite PNGs)
 FISH_API_KEY in the environment for --voice fish (only text goes to api.fish.audio; nothing else leaves the machine).
+The words way without the app: --words-out <file> writes the words request (what a 'words' make sends up) and stops; --story <file> takes
+the server's answer ({"plan": ...}, e.g. from `node rushes.mjs script`) and finishes the reel from that plan (no plan: the bank writes).
 """
 
 /// `--key value` options, `--flag` switches and the plain arguments.
@@ -131,6 +133,16 @@ do {
         if replay == nil { say("set-up: notes \(o.notes), writer \(o.writer), voice \(o.voice) (default: \(setUp.notes), \(setUp.writer), \(setUp.voice))") }
         if let r = args.options["root"] { o.root = EngineRoot(path(r)) }
         if args.flags.contains("fish-free") { FishVoice.noCredit = true }
+        let wordsOut = args.options["words-out"].map(path)
+        if let wordsOut {
+            try? FileManager.default.removeItem(at: wordsOut)
+            // the make stops right after the request is written: CancellationError is the one error the words step does not fall back on
+            o.way = "words"
+            o.story = { request in try request.write(to: wordsOut); throw CancellationError() }
+        } else if let story = args.options["story"].map(path) {
+            o.way = "words"
+            o.story = { _ in try Data(contentsOf: story) }
+        }
         let ws = Workspace(root: out.appendingPathComponent("work", isDirectory: true), cache: path(args.options["cache"] ?? "work/cache"))
         try? FileManager.default.removeItem(at: ws.root)
         try FileManager.default.createDirectory(at: ws.root, withIntermediateDirectories: true)
@@ -167,8 +179,14 @@ do {
             say("writer \(result.report.writer) (\(result.report.modelVariant ?? "-")), notes \(result.report.notesMaker ?? "-"), voice \(result.report.voice ?? "-"), \(result.report.totalSeconds) s, peak \(result.report.memoryPeakMB ?? 0) MB")
             for f in result.report.fallbacks { say("  fallback: \(f)") }
             for l in result.report.lines ?? [] { say("  \(l.beat). [\(l.item ?? "-")] \(l.say.isEmpty ? "" : "say: \(l.say)  ")\(l.text.isEmpty ? "" : "text: \(l.text)")") }
+            say("music: \(result.report.musicCredit ?? "no credit needed"), engine \(result.report.engine ?? "unstamped"), poster \(result.poster.lastPathComponent)")
             print(reel.path)
         } catch let f as MakeFailure {
+            if let wordsOut, f.error is CancellationError, FileManager.default.fileExists(atPath: wordsOut.path) {
+                say("words request written (the make stops here): \(wordsOut.path)")
+                print(wordsOut.path)
+                exit(0)
+            }
             try ReelJSON.write(f.report, to: reportURL)
             fail("\(f.error) (report: \(reportURL.path))")
         }

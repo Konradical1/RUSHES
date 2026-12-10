@@ -113,7 +113,8 @@ enum See {
         let req = VNClassifyImageRequest()
         do { try pic.handler().perform([req]) } catch {
             // the simulator has no Neural Engine ("Failed to create espresso context"): the same request pinned to the CPU works there
-            guard let cpu = (try? req.supportedComputeStageDevices)?[.main]?.first(where: { if case .cpu = $0 { return true }; return false }) else { return nil }
+            guard #available(iOS 17, *),
+                  let cpu = (try? req.supportedComputeStageDevices)?[.main]?.first(where: { if case .cpu = $0 { return true }; return false }) else { return nil }
             req.setComputeDevice(cpu, for: .main)
             do { try pic.handler().perform([req]) } catch { return nil }
         }

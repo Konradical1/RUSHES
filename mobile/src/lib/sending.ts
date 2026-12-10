@@ -104,6 +104,12 @@ export const refused = (e: unknown) => {
   return (typeof message === 'string' && /^[a-z_]+$/.test(message)) || (typeof code === 'string' && code.startsWith('PGRST'));
 };
 
+// What open_job refuses for every way this make could go (create_job and create_words_job ask the same): failed at the
+// tap, not after every clip has been got ready.
+export const REFUSED = ['user_limit', 'daily_cap', 'no_consent', 'bad_genre', 'bad_day', 'nothing_to_remake', 'too_many_items'];
+// Of those, what trying again today can't change: the screens offer no Try again.
+export const FOR_TODAY = ['user_limit', 'daily_cap', 'nothing_to_remake', 'bad_day'];
+
 /** A short code for why a make stopped sending item by item, for the phone's report: the server's own, else 'error'. */
 export const why = (e: unknown) => {
   const { message, code } = (e ?? {}) as { message?: unknown; code?: unknown };

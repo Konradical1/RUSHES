@@ -254,3 +254,13 @@ test('expect: the median of the last five runs, within bounds; a dev job says it
   assert.equal(expect([3_600_000]), EXPECT_MAX);
   assert.equal(expect([60_000], { ...fresh, expectMs: 40_000 }), 40_000);
 });
+
+test('note: a reel made on the phone says to keep RUSHES open all the way through, never that you can leave', () => {
+  const local: Job = { ...fresh, total: 0, local: true };
+  for (const job of [local, { ...local, status: 'running', stage: 'story' } as Job]) {
+    const line = note('writing', job);
+    assert.match(line, /keep RUSHES open/);
+    assert.doesNotMatch(line, /leave\./);
+  }
+  assert.equal(note('ready', { ...local, status: 'done' }), '');
+});

@@ -1,7 +1,8 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { AccessibilityInfo, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
+import { AccessibilityInfo, Alert, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { Easing, FadeIn, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 
 import { Caps } from '@/components/film';
@@ -9,6 +10,7 @@ import { Button, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
 import { stamp } from '@/lib/feedback';
+import { uploadOf, watchUploads } from '@/lib/local';
 import { FIXED_MAX_SCALE, motion, radius, space, videoChrome } from '@/theme';
 
 // The post moment, the same on Home, on a reel opened full screen and on the first reel in onboarding. Post squeezes
@@ -17,6 +19,8 @@ import { FIXED_MAX_SCALE, motion, radius, space, videoChrome } from '@/theme';
 // "posted. your friends can see it." (ALONE_LINE with no friends yet) takes the button's place. About a second, and
 // nothing in it holds a tap up.
 // With Reduce Motion there is no flight and no burst: the stamp fades in.
+// A reel made on the phone goes up first: the button counts it up, and the moment plays once it all went. If it didn't,
+// Post is there again and the store says why. The first time, a line says what posting sends.
 
 const BUTTON = 56;
 const FLY_MS = 460;
@@ -30,6 +34,7 @@ const FLY_EASE = Easing.bezier(0.45, 0, 0.2, 1);
 const SPARKS = 8;
 export const POSTED_LINE = 'posted. your friends can see it.';
 const ALONE_LINE = 'posted. only you can see it until you add friends.';
+const TOLD = 'rushes.postTold.v1'; // what posting a reel made on the phone sends was said once
 
 type Rect = { x: number; y: number; width: number; height: number } | undefined;
 const centre = (r: NonNullable<Rect>) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
@@ -46,6 +51,8 @@ export function usePost(reel: Reel) {
   const posted = reel.postedAt !== null;
   const alone = loaded && !friends.length; // posted, nobody sees it yet
   const [flying, setFlying] = useState(false);
+  const [sending, setSending] = useState(false); // a reel made on the phone, going up
+  const sent = useSyncExternalStore(watchUploads, () => uploadOf(reel.id)); // how much of it, 0 to 1
   const [fresh, setFresh] = useState(false); // posted from here, this visit
   const from = useRef<ComponentRef<typeof View>>(null);
   const to = useRef<ComponentRef<typeof View>>(null);
@@ -81,9 +88,31 @@ export function usePost(reel: Reel) {
   };
 
   const post = () => {
-    if (posted || trip.current) return;
-    setFresh(true);
+    if (posted || trip.current || sending) return;
+    if (reel.local) return void upload();
     postReel(reel.id); // shows at once; the store puts it back and says why if the server refuses
+    launch();
+  };
+
+  // Not returned to the button: its own spinner would stand in for the count.
+  const upload = async () => {
+    if (!(await AsyncStorage.getItem(TOLD).catch(() => '1'))) {
+      const go = await new Promise<boolean>((resolve) =>
+        Alert.alert('Post this reel?', 'Posting sends the finished reel to our computer so your friends can watch it.', [
+          { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Post', onPress: () => resolve(true) },
+        ], { onDismiss: () => resolve(false) }),
+      );
+      if (!go) return;
+      AsyncStorage.setItem(TOLD, '1').catch(() => {});
+    }
+    setSending(true);
+    await postReel(reel.id, launch); // the moment plays once it all went, as it shows as posted
+    setSending(false);
+  };
+
+  const launch = () => {
+    setFresh(true);
     const a: Rect = from.current?.getBoundingClientRect();
     const b: Rect = to.current?.getBoundingClientRect();
     if (reduced || !a || !b) return arrive();
@@ -97,7 +126,8 @@ export function usePost(reel: Reel) {
     trip.current = setTimeout(arrive, FLY_MS);
   };
 
-  return { posted, alone, done: posted && !flying, fresh, offer: !posted || fresh, flying, post, from, to, fly, dx, dy, land, burst, reduced };
+  const progress = sending ? (sent === null ? 'Posting' : `Posting ${Math.round(sent * 100)}%`) : null;
+  return { posted, alone, done: posted && !flying, fresh, offer: !posted || fresh, flying, post, progress, from, to, fly, dx, dy, land, burst, reduced };
 }
 
 type ButtonProps = {
@@ -140,7 +170,7 @@ export function PostButton({ p, ended, line = p.alone ? ALONE_LINE : POSTED_LINE
     <View ref={p.from} style={style}>
       {ended && !reduced && !p.flying && <Animated.View pointerEvents="none" style={[s.ring, pulse]} />}
       <Animated.View style={pill}>
-        <Button title="Post" onPress={p.post} accessibilityHint="Shows it to your friends" />
+        <Button title={p.progress ?? 'Post'} onPress={p.post} accessibilityHint="Shows it to your friends" />
       </Animated.View>
       <Animated.View pointerEvents="none" style={[s.dot, dot]} />
     </View>

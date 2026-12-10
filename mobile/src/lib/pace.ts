@@ -161,10 +161,12 @@ export function words(scene: Scene, job: Job | null): string {
 /**
  * The small line under it. iOS stops a clip's export when the app is left (it carries on when you are back), but the
  * uploads go on without the app, and so does the server. While the reel waits its turn, how many are ahead of it;
- * once it has waited too long (`late`, from slow()), only that it is taking longer.
+ * once it has waited too long (`late`, from slow()), only that it is taking longer. A reel made on the phone stops when
+ * the app leaves the screen, all the way through.
  */
 export function note(scene: Scene, job: Job | null, late = false): string {
   if (scene === 'ready' || scene === 'failed' || !job) return '';
+  if (job.local) return 'keep RUSHES open. your phone is making it.';
   if (job.status === 'uploading') return job.total ? 'you can leave. your clips keep sending.' : 'long videos take a while. keep RUSHES open.';
   if (late) return 'taking longer than usual.';
   const ahead = job.position ?? 0; // poll() fills it only while queued

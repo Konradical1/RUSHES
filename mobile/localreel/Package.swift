@@ -4,15 +4,18 @@ import Foundation
 import PackageDescription
 
 // llama.cpp b12977 (ios-arm64, ios-arm64-simulator, macos-arm64), unpacked by hand into gitignored vendor-local/ (README.md "Contracts").
-// Present: ReelWriters links it and compiles LlamaWriter (`#if canImport(llama)`, also `#if LLAMA`). Absent: the package builds without it.
+// Linked only when the build asks for it with LOCALREEL_LLAMA=1 (the Lab's build.sh, `LOCALREEL_LLAMA=1 swift build`) and the framework is
+// on disk: an app that embeds the package (the RUSHES app) never gets its 14 MB. Linked: ReelWriters compiles LlamaWriter (`#if canImport(llama)`).
 let llamaPath = "vendor-local/b12977-arm64/llama.xcframework"
-let hasLlama = FileManager.default.fileExists(atPath: Context.packageDirectory + "/" + llamaPath)
+let hasLlama = Context.environment["LOCALREEL_LLAMA"] == "1" && FileManager.default.fileExists(atPath: Context.packageDirectory + "/" + llamaPath)
 
 let core: Target.Dependency = "ReelCore"
 
 let package = Package(
     name: "LocalReel",
-    platforms: [.iOS(.v26), .macOS(.v26)],
+    // iOS 16.4: the RUSHES app's own minimum (ExpoModulesCore). What needs newer (SpeechTranscriber, Foundation Models...) is behind
+    // @available, and reelSupport() says when a phone cannot make reels at all. The Mac CLI stays on macOS 26.
+    platforms: [.iOS("16.4"), .macOS(.v26)],
     products: [
         .library(name: "LocalReel", targets: ["LocalReel"]),
         .executable(name: "localreel", targets: ["ReelCLI"]),

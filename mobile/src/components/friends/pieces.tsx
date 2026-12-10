@@ -1,16 +1,18 @@
 // Pieces shared by the Friends tab, a friend's page, Profile, Privacy and Terms.
 import { Stack, useIsFocused, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useState } from 'react';
+import { Image } from 'expo-image';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Alert, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Poster, Shade } from '@/components/film';
 import { Press, Text } from '@/components/ui';
+import type { Trophies } from '@/data/contest';
 import { useReels, useStore, type Relation, type Store } from '@/data/store';
 import type { Reel, User } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { isoDate } from '@/lib/rules';
-import { control, radius, space, type, useTheme } from '@/theme';
+import { control, radius, space, type, useTheme, videoChrome } from '@/theme';
 
 /** True at the accessibility text sizes, where rows stack their controls under the label instead of squeezing it. */
 export const useStackedRows = () => useWindowDimensions().fontScale >= 1.5;
@@ -186,35 +188,104 @@ export function HouseMark({ size = 17, color }: { size?: number; color?: string 
 }
 
 /**
- * A name, then two plain stats side by side: the streak (days in a row) and the lifetime points from the closed contest
- * days. A house player says so under its name, with its mark beside it, and has no streak.
+ * The top of a profile (layout B, 2026-12-10): the picture, the name and where they stand among your friends, and the
+ * streak as a number in a flame, all in one row; then points, best photo and wins in a row of three. A house player
+ * says so under its name, with its mark beside it, and has no streak or rank.
  */
-export function NameAndStreak({ name, streak, points = 0, house = false }: { name: string; streak: number; points?: number; house?: boolean }) {
-  const days = `${streak} ${streak === 1 ? 'day' : 'days'}`;
-  const total = `${points.toLocaleString('en-US')} ${points === 1 ? 'point' : 'points'}`;
-  const said = [name, house ? 'house player' : streak ? `${days} in a row` : null, total].filter(Boolean).join(', ');
+export function ProfileTop({ photo, user, name, streak, points = 0, house = false, trophies }: {
+  photo: ReactNode; user: string; name: string; streak: number; points?: number; house?: boolean; trophies: Trophies | null;
+}) {
+  const { colors } = useTheme();
+  const { me, friends, user: card } = useStore();
+  // Where they stand among your friends and you, by points: only for you and your friends, whose points this phone has.
+  const circle = [...friends.filter((f) => !f.house).map((f) => ({ id: f.id, points: f.points })), { id: me.id, points: card(me.id)?.points ?? 0 }];
+  const known = !house && friends.length > 0 && circle.some((f) => f.id === user);
+  const place = 1 + circle.filter((f) => f.id !== user && f.points > points).length;
+  const best = trophies?.shots[0]?.score;
+  const wins = trophies?.wins ?? 0;
+  const days = `${streak} ${streak === 1 ? 'day' : 'days'} in a row`;
+  const said = [name, house ? 'house player' : days, known ? `number ${place} of ${circle.length} among friends` : null].filter(Boolean).join(', ');
+  const lit = streak > 0;
   return (
-    <View accessible accessibilityRole="header" accessibilityLabel={said} style={s.name}>
-      <View style={s.nameRow}>
-        <Text variant="hero" numberOfLines={1} adjustsFontSizeToFit style={s.shrink}>{name}</Text>
-        {house && <HouseMark size={22} />}
+    <View style={s.top}>
+      <View style={s.topRow}>
+        {photo}
+        <View accessible accessibilityRole="header" accessibilityLabel={said} style={s.topName}>
+          <View style={s.nameRow}>
+            <Text variant="title" numberOfLines={1} adjustsFontSizeToFit style={s.shrink}>{name}</Text>
+            {house && <HouseMark size={18} />}
+          </View>
+          {house ? (
+            <Text variant="subhead" color="textMuted">House player</Text>
+          ) : known ? (
+            <Text variant="label" color="textMuted">{`#${place} OF ${circle.length} FRIENDS`}</Text>
+          ) : null}
+        </View>
+        {!house && (
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={s.flame}>
+            <SymbolView name="flame.fill" size={FLAME} weight="semibold" tintColor={lit ? colors.accent : colors.fill} />
+            {/* A disc in the flame's colour over the symbol's inner flame, so the number sits on solid colour. */}
+            <View style={[s.flameDisc, { backgroundColor: lit ? colors.accent : colors.fill }]}>
+              <Text variant="displaySmall" maxFontSizeMultiplier={1} numberOfLines={1} adjustsFontSizeToFit color={lit ? 'onAccent' : 'textMuted'} style={s.flameNumber}>
+                {streak > 99 ? '99+' : String(streak)}
+              </Text>
+            </View>
+          </View>
+        )}
       </View>
-      {house && <Text variant="subhead" color="textMuted">House player</Text>}
-      <View style={s.stats}>
-        {!house && <Stat value={String(streak)} label={streak === 1 ? 'DAY IN A ROW' : 'DAYS IN A ROW'} />}
+      <View style={[s.statRow, { borderColor: colors.line }]}>
         <Stat value={points.toLocaleString('en-US')} label={points === 1 ? 'POINT' : 'POINTS'} />
+        <View style={[s.statLine, { backgroundColor: colors.line }]} />
+        <Stat value={best === undefined ? '–' : best.toLocaleString('en-US')} label="BEST PHOTO" said={best === undefined ? 'no photo yet' : undefined} />
+        <View style={[s.statLine, { backgroundColor: colors.line }]} />
+        <Stat value={String(wins)} label={wins === 1 ? 'WIN' : 'WINS'} />
       </View>
     </View>
   );
 }
 
-/** A number in the display face with a caps label under it. */
-function Stat({ value, label }: { value: string; label: string }) {
+const FLAME = 64; // pt
+
+/** A number in the display face with a caps label under it, centred in its third of the row. */
+function Stat({ value, label, said }: { value: string; label: string; said?: string }) {
   return (
-    <View>
-      <Text variant="displaySmall" style={s.statNumber}>{value}</Text>
-      <Text variant="label" color="textMuted">{label}</Text>
+    <View accessible accessibilityLabel={`${said ?? value} ${label.toLowerCase()}`} style={s.stat}>
+      <Text variant="displaySmall" numberOfLines={1} adjustsFontSizeToFit style={s.statNumber}>{value}</Text>
+      <Text variant="label" color="textMuted" numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
     </View>
+  );
+}
+
+/**
+ * Best Photos: someone's six best judged photos, best first, three across, each with its score. Nothing while it
+ * loads; with none yet, one line on your own page and nothing on anyone else's.
+ */
+export function BestPhotos({ trophies, mine }: { trophies: Trophies | null; mine: boolean }) {
+  const { colors } = useTheme();
+  if (!trophies || (!trophies.shots.length && !mine)) return null;
+  return (
+    <>
+      <Heading>best photos</Heading>
+      {trophies.shots.length ? (
+        <View style={s.trophies}>
+          {trophies.shots.map((x) => (
+            <View
+              key={x.id}
+              accessible
+              accessibilityRole="image"
+              accessibilityLabel={`${dayLabel(x.day)}, ${x.score.toLocaleString('en-US')} points`}
+              style={[s.trophy, { backgroundColor: colors.fill }]}
+            >
+              {x.uri && <Image source={{ uri: x.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />}
+              <Shade height="45%" />
+              <Text variant="label" style={[s.trophyScore, { color: videoChrome.text }]}>{x.score.toLocaleString('en-US')}</Text>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <Text color="textMuted">Your best photos from the daily three land here.</Text>
+      )}
+    </>
   );
 }
 
@@ -399,11 +470,24 @@ const s = StyleSheet.create({
   },
   // Only the size: a line height on a one-line TextInput pushes its words off centre on iOS.
   searchInput: { flex: 1, fontSize: type.body.fontSize, paddingVertical: space.s },
-  name: { alignItems: 'flex-start', gap: space.xs, paddingTop: space.l },
+  top: { paddingTop: space.l },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: space.m },
+  topName: { flex: 1, gap: space.xs },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.s, maxWidth: '100%' },
   shrink: { flexShrink: 1 },
-  stats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.xxl, rowGap: space.m, marginTop: space.m },
+  flame: { width: FLAME, height: FLAME, alignItems: 'center', justifyContent: 'center' },
+  flameDisc: {
+    position: 'absolute', top: FLAME * 0.42, width: FLAME * 0.5, height: FLAME * 0.5, borderRadius: FLAME * 0.25,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  flameNumber: { fontSize: 24, lineHeight: 30 },
+  statRow: { flexDirection: 'row', marginTop: space.l, paddingVertical: space.m, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
+  stat: { flex: 1, alignItems: 'center', paddingHorizontal: space.xs },
+  statLine: { width: StyleSheet.hairlineWidth },
   statNumber: { fontSize: type.heading.fontSize },
+  trophies: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+  trophy: { width: '32.4%', aspectRatio: 1, borderRadius: radius.tile, overflow: 'hidden' },
+  trophyScore: { position: 'absolute', left: space.s, bottom: space.xs },
   error: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s, borderRadius: radius.card, paddingLeft: space.l, paddingVertical: space.s },
   errorText: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
   dismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

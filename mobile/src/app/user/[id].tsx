@@ -4,11 +4,12 @@ import { ActionSheetIOS, Alert, ScrollView, StyleSheet, View } from 'react-nativ
 import Animated from 'react-native-reanimated';
 
 import { Grain } from '@/components/film';
-import { cancelRequest, ErrorLine, NameAndStreak, ReelsWall } from '@/components/friends/pieces';
+import { BestPhotos, cancelRequest, ErrorLine, ProfileTop, ReelsWall } from '@/components/friends/pieces';
 import { reportOrBlock } from '@/components/home/moderation';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Ringed } from '@/components/home/Shots';
 import { Button, Text } from '@/components/ui';
+import { useBestShots } from '@/data/contest';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
 import { dark, space, useTheme } from '@/theme';
@@ -53,6 +54,7 @@ export default function UserPage() {
   }
 
   const isMe = id === me.id;
+  const trophies = useBestShots(id);
   const isFriend = friends.some((f) => f.id === id);
   const asksYou = requests.some((r) => r.id === id);
   const theirs = reels.filter((r) => r.userId === id); // the server only sends what you may see
@@ -132,11 +134,17 @@ export default function UserPage() {
             <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel={isFriend ? 'More' : 'Report or block'} onPress={more} />
           </Stack.Toolbar>
         )}
-        <View style={s.photo}>
-          <Ringed user={{ id, username: name, color: u?.color ?? dark.textMuted }} bits={u?.shotsToday ?? 0} size={88} />
-        </View>
-        <NameAndStreak name={name} streak={u?.streak ?? 0} points={u?.points ?? 0} house={!!u?.house} />
+        <ProfileTop
+          photo={<Ringed user={{ id, username: name, color: u?.color ?? dark.textMuted }} bits={u?.shotsToday ?? 0} size={72} />}
+          user={id}
+          name={name}
+          streak={u?.streak ?? 0}
+          points={u?.points ?? 0}
+          house={!!u?.house}
+          trophies={trophies}
+        />
         <ErrorLine style={s.error} />
+        <BestPhotos trophies={trophies} mine={isMe} />
         {action && <View style={s.action}>{action}</View>}
         <View style={s.wall}>
           {theirs.length ? (

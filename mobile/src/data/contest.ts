@@ -6,7 +6,7 @@
 // in the simulator. A release build never pretends: a server without the contest says "the contest opens soon.".
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
 import { closesAt, contestDay, isOpen, voteScore, type AiParts } from '@/lib/contest';
@@ -594,4 +594,39 @@ export async function reportEntry(entryId: string, reason: string): Promise<bool
     if (__DEV__) console.warn('contest report', e);
     return false;
   }
+}
+
+// ---------- best shots ----------
+
+export type BestShot = { id: string; day: string; slot: Slot; score: number; uri: string | null };
+export type Trophies = { shots: BestShot[]; wins: number };
+type BestRpcRow = { entry_id: string; day: string; slot: Slot; score: number; wins: number };
+
+/**
+ * Someone's six best judged photos, best first, and how many shots they won (best_shots, migration 20261210000800).
+ * null while it loads; empty in pretend mode or when it fails, so the profile leaves the wall out. Loads again with
+ * the contest's front (21:00, midnight, back to the app, an entry).
+ */
+export function useBestShots(userId: string): Trophies | null {
+  const { s } = useLive();
+  const [got, setGot] = useState<Trophies | null>(null);
+  useEffect(() => {
+    if (!userId || s.pretend) return setGot({ shots: [], wins: 0 });
+    let live = true;
+    (async () => {
+      const { data, error } = await supabase.rpc('best_shots', { who: userId });
+      const rows = (error ? [] : (data ?? [])) as BestRpcRow[];
+      if (error && __DEV__) console.warn('best shots', error.message);
+      await loadLinks(rows.map((r) => r.entry_id));
+      if (!live) return;
+      setGot({
+        shots: rows.map((r) => ({ id: r.entry_id, day: r.day, slot: r.slot, score: r.score, uri: uriOf(r.entry_id) })),
+        wins: rows[0]?.wins ?? 0,
+      });
+    })();
+    return () => {
+      live = false;
+    };
+  }, [userId, s.pretend, s.front]);
+  return got;
 }

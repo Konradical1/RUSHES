@@ -5,25 +5,23 @@ import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Children, useEffect, useState, type ReactNode } from 'react';
-import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
-import { ClipPoster } from '@/components/camera/Clips';
-import { Grain, Poster, Shade } from '@/components/film';
-import { Chip, ErrorLine, Heading, NameAndStreak, ReelsWall, useStackedRows } from '@/components/friends/pieces';
+import { Grain } from '@/components/film';
+import { BestPhotos, Chip, ErrorLine, Heading, ProfileTop, ReelsWall, useStackedRows } from '@/components/friends/pieces';
 import { Ringed, ringedSize, useMyBits } from '@/components/home/Shots';
 import { Avatar, Press, Text } from '@/components/ui';
 import { WAYS } from '@/components/onboarding/Way';
-import { useVotingStyle, type VotingStyle } from '@/data/contest';
+import { useBestShots, useVotingStyle, type VotingStyle } from '@/data/contest';
 import { CONSENT, consented, consentFor, DEV_TOOLS, usePhoto, useReels, useStore, yes, type DevRun } from '@/data/store';
 import type { Me } from '@/data/types';
 import * as feedback from '@/lib/feedback';
 import { stopDay } from '@/lib/make';
 import { askNotifications, remindersOn, setReminders } from '@/lib/notify';
 import { dayStart, isoDate, PREPARE_DAY, shiftDay, usernameProblem } from '@/lib/rules';
-import { dark, DISPLAY_MAX_SCALE, radius, space, useTheme, videoChrome } from '@/theme';
+import { dark, radius, space, useTheme, videoChrome } from '@/theme';
 
-const FRAME_GAP = space.s;
-const PHOTO = 88; // your picture at the top, in pt
+const PHOTO = 72; // your picture at the top, in pt
 const PICK: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 };
 const CONTACT = 'konrad@konradfischer.com'; // as in the Privacy Policy and Terms
 const PAGES = ['Why shoot', 'Three shots', 'The judge', 'The board', 'Age', 'Sign in', 'Username', "Where it's made", 'Permissions'];
@@ -42,10 +40,10 @@ const PUSHES = [
 export default function Profile() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
-  const { width } = useWindowDimensions();
   const { me, setMe, setUsername, user, clips, genres, loaded, error, blocked, unblock, signOut, deleteAccount, devMake, refresh } = useStore();
   const reels = useReels();
   const [voting, setVoting] = useVotingStyle();
+  const trophies = useBestShots(me.id);
   const [notif, setNotif] = useState<Notifications.NotificationPermissionsStatus | null>(null);
   const [reminders, setRemindersShown] = useState(true);
   const [deleting, setDeleting] = useState(false);
@@ -69,17 +67,6 @@ export default function Profile() {
   const mine = reels.filter((r) => r.userId === me.id);
   const loading = !loaded && !error;
 
-  // Monday to Sunday: the day, and its reel if there was one. A day counts once it has a reel, or (today) a clip.
-  const now = new Date();
-  const today = isoDate(now);
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
-  const week = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
-    const iso = isoDate(d);
-    return { iso, name: d.toLocaleDateString(undefined, { weekday: 'short' }), reel: mine.find((r) => r.day === iso) };
-  });
-  const weekDays = week.filter((d) => d.reel || (d.iso === today && clips.length)).length;
-  const frameW = (width - space.side * 2 - FRAME_GAP * 6) / 7;
 
   const notifValue = !notif ? '' : notif.granted ? 'On' : notif.status === 'denied' ? 'Off' : 'Not set';
   const openNotifications = async () => {
@@ -208,9 +195,17 @@ export default function Profile() {
       contentContainerStyle={s.content}
     >
       <View style={s.pad}>
-        <PhotoButton />
-        <NameAndStreak name={me.username} streak={user(me.id)?.streak ?? 0} points={user(me.id)?.points ?? 0} house={!!user(me.id)?.house} />
+        <ProfileTop
+          photo={<PhotoButton />}
+          user={me.id}
+          name={me.username}
+          streak={user(me.id)?.streak ?? 0}
+          points={user(me.id)?.points ?? 0}
+          house={!!user(me.id)?.house}
+          trophies={trophies}
+        />
         <ErrorLine style={s.error} />
+        <BestPhotos trophies={trophies} mine />
 
         <Heading count={mine.length || undefined}>your reels</Heading>
         {mine.length ? (
@@ -219,54 +214,6 @@ export default function Profile() {
           <Text color="textMuted">{loading ? 'Getting your reels…' : 'No reels yet. Make one on Home and it lands here.'}</Text>
         )}
 
-        <Heading count={`${weekDays} of 7`}>this week</Heading>
-        {/* Seven frames from Monday to Sunday. A day with a reel holds its poster, today holds its newest clip until
-            then, and the rest are empty outlines on the page. Today's name is orange: it is now. */}
-        <View
-          accessible
-          accessibilityRole="progressbar"
-          accessibilityLabel="This week"
-          accessibilityValue={{ min: 0, max: 7, now: weekDays, text: `${weekDays} of 7 days` }}
-          style={s.week}
-        >
-          {week.map((d) => {
-            const isToday = d.iso === today;
-            const clip = isToday && !d.reel ? clips.at(-1) : undefined;
-            // On a poster the name is in its dark colours (Poster's own OnVideo); on an empty frame, the page's.
-            const name = (
-              <Text
-                variant="label"
-                color={isToday ? 'accentText' : clip || d.reel ? 'text' : 'textMuted'}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                maxFontSizeMultiplier={DISPLAY_MAX_SCALE}
-                style={s.dayName}
-              >
-                {d.name.toUpperCase()}
-              </Text>
-            );
-            if (clip) {
-              return (
-                <ClipPoster key={d.iso} clip={clip} style={{ width: frameW }}>
-                  <Shade />
-                  {name}
-                </ClipPoster>
-              );
-            }
-            if (d.reel) {
-              return (
-                <Poster key={d.iso} source={d.reel.posterUrl} shade style={{ width: frameW }}>
-                  {name}
-                </Poster>
-              );
-            }
-            return (
-              <View key={d.iso} style={[s.frame, { width: frameW, borderColor: colors.line }]}>
-                {name}
-              </View>
-            );
-          })}
-        </View>
       </View>
 
       <View style={s.below}>
@@ -544,7 +491,6 @@ function PhotoButton() {
       disabled={busy}
       accessibilityLabel={has ? 'Profile picture' : 'Add a profile picture'}
       accessibilityHint={has ? 'Change or remove your picture' : 'Choose one from Photos or take one'}
-      style={s.photo}
     >
       <Ringed user={{ id: me.id, username: me.username, color: user(me.id)?.color ?? dark.textMuted }} bits={bits} size={PHOTO} />
       {busy && <ActivityIndicator color={videoChrome.text} style={[StyleSheet.absoluteFill, s.photoBusy]} />}
@@ -624,16 +570,12 @@ function Row({ label, lead, chevron, destructive, onPress, hint, children }: Row
 const s = StyleSheet.create({
   content: { paddingBottom: space.xxl },
   pad: { paddingHorizontal: space.side },
-  photo: { alignSelf: 'flex-start', marginTop: space.l },
   photoBusy: { borderRadius: ringedSize(PHOTO) / 2, backgroundColor: `${videoChrome.bg}59` },
   badge: {
     position: 'absolute', right: -2, bottom: -2, width: 30, height: 30, borderRadius: 15, borderWidth: 3,
     alignItems: 'center', justifyContent: 'center',
   },
   error: { marginTop: space.l },
-  week: { flexDirection: 'row', gap: FRAME_GAP },
-  dayName: { position: 'absolute', left: space.xs, right: space.xs, bottom: space.xs },
-  frame: { aspectRatio: 9 / 16, borderRadius: radius.poster, borderWidth: 1 },
   below: { paddingHorizontal: space.side },
   group: { marginTop: space.xl },
   groupTitle: { paddingHorizontal: space.l, marginBottom: space.s },

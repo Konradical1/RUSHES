@@ -101,7 +101,7 @@ test('the four tables are closed to the app, the functions open to whom the cont
   }
   const app = ['public.enter(integer,timestamp with time zone)', 'public.vote_stars(uuid,integer,integer)',
     'public.vote_duel(uuid,uuid,integer)', 'public.next_votes(text,integer)', 'public.board(integer)', 'public.my_day()',
-    'public.entry_keys(uuid[])', 'public.report(uuid,uuid,uuid,text,uuid)', 'public.reupload(uuid)'];
+    'public.entry_keys(uuid[])', 'public.report(uuid,uuid,uuid,text,uuid)', 'public.reupload(uuid)', 'public.best_shots(uuid)'];
   const worker = ['public.score_entry(uuid,integer,integer,integer,integer,text,text,text)', 'public.claim_judge(uuid)',
     'public.shot_words(date,integer)'];
   const nobody = ['private.contest_now()', 'private.contest_day()', 'private.contest_closes(date)', 'private.contest_open()',
@@ -578,4 +578,20 @@ test('the next day starts empty, and what build 7 reads is as it was', async () 
   assert.deepEqual(cols.map((x) => x.column_name), ['id', 'username', 'color', 'streak', 'clips_today', 'shots_today', 'points', 'house']);
   await q(U.a, 'select * from incoming_requests()');
   assert.deepEqual((await q(U.b, 'select id, username, points from profile_cards where id = $1', [U.a]))[0].id, U.a);
+});
+
+test('best shots: six best judged photos, best first; wins are closed-day shots topped; a closed day is on show', async () => {
+  const want = await sql(`select id, score from entries where user_id = $1 and status = 'scored' and hidden_at is null
+    order by score desc, day desc limit 6`, [U.a]);
+  const got = await q(U.c, 'select * from best_shots($1)', [U.a]);
+  assert.deepEqual(got.map((r) => r.entry_id), want.map((r) => r.id));
+  const [{ n }] = await sql(`select count(*)::int as n from entries m where user_id = $1 and day = $2 and status = 'scored'
+    and hidden_at is null and not exists (select 1 from entries o where o.day = m.day and o.slot = m.slot
+    and o.status = 'scored' and o.hidden_at is null and o.score > m.score)`, [U.a, D1]);
+  assert.ok(got.every((r) => r.wins === n));
+  assert.deepEqual(await keys('c', [got[0].entry_id]), [got[0].entry_id]); // c never entered D1, but D1 is closed
+  await q(U.a, 'select block_user($1)', [U.c]).catch(() => sql('insert into blocks (blocker, blocked) values ($1, $2)', [U.a, U.c]));
+  assert.deepEqual(await q(U.c, 'select * from best_shots($1)', [U.a]), []);
+  assert.deepEqual(await keys('c', [got[0].entry_id]), []);
+  await assert.rejects(q('', 'select * from best_shots($1)', [U.a]), /not_signed_in/);
 });

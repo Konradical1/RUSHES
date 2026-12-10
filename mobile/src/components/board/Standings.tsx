@@ -194,7 +194,10 @@ function Step({ row, w, onOpen }: { row: BoardRow; w: number; onOpen: Open }) {
     <Press onPress={opener(frame, row, onOpen)} accessibilityLabel={said(row)} accessibilityHint="Shows the photo">
       <Card style={{ width: w, height: Math.round(w * ASPECT) }}>
         <View ref={frame} collapsable={false} style={s.frame}>
-          <Thumb id={seen ? row.entryId : null} uri={seen ? row.uri : null} color={row.color} style={StyleSheet.absoluteFill} />
+          {/* Dark whatever the mode: the rank and name over it are cream, so a locked card must not be a pale block. */}
+          <OnVideo>
+            <Thumb id={seen ? row.entryId : null} uri={seen ? row.uri : null} color={row.color} style={StyleSheet.absoluteFill} />
+          </OnVideo>
           <Shade from="top" height="35%" />
           <Shade height="45%" />
           <OnVideo>

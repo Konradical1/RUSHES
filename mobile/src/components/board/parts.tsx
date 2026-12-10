@@ -1,5 +1,6 @@
 // Pieces the board, the photo viewer and both voting screens share: a contest photo drawn whole, its thumbnail, the
 // locked stand-in for one you can't see yet, and the house players' mark.
+import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, type ReactNode } from 'react';
@@ -7,6 +8,7 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { Press } from '@/components/ui';
+import { HouseMark as Mark } from '@/components/friends/pieces';
 import { motion, radius, useTheme, videoChrome } from '@/theme';
 
 // ---------- the voting cards ----------
@@ -97,25 +99,26 @@ export function Thumb({ id, uri, style }: { id: string | null; uri: string | nul
         <Image source={source(id, uri)} contentFit="cover" transition={motion.swapMs} style={StyleSheet.absoluteFill} />
       ) : (
         <>
-          {/* Grey, not the owner's colour: the page has one hue. */}
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.fill }]} />
-          <SymbolView name="lock.fill" size={14} weight="semibold" tintColor={colors.textMuted} />
+          {/* Grey, not the owner's colour (the page has one hue): a soft fall of light, and the lock on a small disc. */}
+          <LinearGradient colors={[colors.surface, colors.fill]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+          <View style={[s.lock, { backgroundColor: colors.surface }]}>
+            <SymbolView name="lock.fill" size={12} weight="semibold" tintColor={colors.textMuted} />
+          </View>
         </>
       )}
     </View>
   );
 }
 
-/** The small house by a house player's name: one of RUSHES's own characters, there so the board is never empty. */
+/** The two masks by a house player's name, the same mark as on their profile: one of RUSHES's own characters, there so the board is never empty. */
 export function HouseMark({ color }: { color?: string }) {
-  const { colors } = useTheme();
-  return <SymbolView name="house.fill" size={12} weight="semibold" tintColor={color ?? colors.textMuted} accessibilityLabel="house player" />;
+  return <Mark size={13} color={color} />;
 }
 
 const s = StyleSheet.create({
   photo: { overflow: 'hidden', backgroundColor: videoChrome.surface },
   dim: { ...StyleSheet.absoluteFill, backgroundColor: `${videoChrome.bg}66` },
   thumb: { overflow: 'hidden', borderRadius: radius.tile, alignItems: 'center', justifyContent: 'center' },
-  wash: { opacity: 0.35 },
+  lock: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   more: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: `${videoChrome.bg}99` },
 });

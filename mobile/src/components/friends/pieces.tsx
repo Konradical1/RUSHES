@@ -180,9 +180,9 @@ export function Chip({ title, onPress, disabled, haptic, accessibilityLabel }: C
 }
 
 /** The small mark of a house player (an account RUSHES runs so the board is never empty): two masks, a character. */
-export function HouseMark({ size = 17 }: { size?: number }) {
+export function HouseMark({ size = 17, color }: { size?: number; color?: string }) {
   const { colors } = useTheme();
-  return <SymbolView name="theatermasks.fill" size={size} weight="semibold" tintColor={colors.textMuted} accessibilityLabel="House player" />;
+  return <SymbolView name="theatermasks.fill" size={size} weight="semibold" tintColor={color ?? colors.textMuted} accessibilityLabel="House player" />;
 }
 
 /**

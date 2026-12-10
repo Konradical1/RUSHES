@@ -1,7 +1,7 @@
 // Pull to refresh, done by the logo. Pull down and the dot grows while the wink is drawn; at the mark it pops and
 // the phone knocks. Let go there and the page holds open while the dot and the wink play leapfrog (the dot hops over
 // the wink, the wink ducks and slides under) until the new things are in; then they land as the logo and the page closes.
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing, Extrapolation, interpolate, useAnimatedProps, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue,
@@ -109,14 +109,47 @@ export function usePull(refresh: () => Promise<unknown>) {
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
+/** Where a logo sits on the page at rest, in window points. */
+type Place = { x: number; y: number; w: number; h: number };
+
+/**
+ * One logo, not two: the page's own logo (a Header's) is the one that drops into the gap a pull opens and goes back
+ * when it closes. Give `logo` to the Header and `from` to the PullMascot. The Header's copy hides while the page is
+ * pulled, and the mascot starts exactly over it.
+ */
+export function usePullLogo({ pull, hold }: Pulling) {
+  const [from, setFrom] = useState<Place | null>(null);
+  const style = useAnimatedStyle(() => ({ opacity: pull.get() + hold.get() > 0 ? 0 : 1 }));
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  const onLayout = useCallback(() => ref.current?.measureInWindow((x, y, w, h) => setFrom({ x, y, w, h })), []);
+  return { from, logo: { ref, style, onLayout } };
+}
+export type PullLogo = ReturnType<typeof usePullLogo>['logo'];
+
 /**
  * The logo in the gap a pull opens, `top` pt down the screen (the scroll view's top, or the safe area's where the
  * page runs under the status bar). Nothing shows until the page is pulled. `ink` is the wink's colour.
  */
-export function PullMascot({ pull, hold, busy, hop, pop, top, ink }: Pulling & { top: number; ink?: string }) {
+export function PullMascot({ pull, hold, busy, hop, pop, top, ink, from }: Pulling & { top: number; ink?: string; from?: Place | null }) {
   const { colors } = useTheme();
+  // The row's own place in the window, so `from` (window points) can be turned into the row's.
+  const row = useRef<ComponentRef<typeof View>>(null);
+  const [at, setAt] = useState<{ x: number; y: number; w: number } | null>(null);
+  const home = from && at ? { dx: from.x + from.w / 2 - at.x - at.w / 2, dy: from.y + from.h / 2 - at.y, k: from.h / SIZE } : null;
   const logo = useAnimatedStyle(() => {
     const gap = pull.get() + hold.get();
+    if (home) {
+      // From the page's logo (riding down with the page) to the middle of the gap, there by the time it holds open.
+      const p = Math.min(1, gap / HOLD);
+      return {
+        opacity: gap > 0 ? 1 : 0,
+        transform: [
+          { translateX: home.dx * (1 - p) },
+          { translateY: (home.dy + gap) * (1 - p) + (gap / 2) * p - SIZE / 2 },
+          { scale: (home.k + (1 - home.k) * p) * pop.get() },
+        ],
+      };
+    }
     return {
       opacity: interpolate(gap, [12, 40], [0, 1], Extrapolation.CLAMP),
       transform: [{ translateY: gap / 2 - SIZE / 2 }, { scale: (0.55 + 0.45 * Math.min(1, gap / MARK)) * pop.get() }],
@@ -142,11 +175,14 @@ export function PullMascot({ pull, hold, busy, hop, pop, top, ink }: Pulling & {
     transform: [{ translateX: -WINK_GO * hop.get() }, { scaleY: 1 - 0.4 * Math.sin(Math.PI * hop.get()) }],
   }));
   const drawn = useAnimatedProps(() => ({
-    strokeDashoffset: WINK.length * (1 - (busy.get() ? 1 : Math.min(1, (pull.get() + hold.get()) / MARK))),
+    strokeDashoffset: home ? 0 : WINK.length * (1 - (busy.get() ? 1 : Math.min(1, (pull.get() + hold.get()) / MARK))),
   }));
 
   return (
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[s.row, { top }]}>
+    <View
+      ref={row} onLayout={() => row.current?.measureInWindow((x, y, w) => setAt({ x, y, w }))}
+      pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[s.row, { top }]}
+    >
       <Animated.View style={[s.logo, logo]}>
         <Animated.View style={[s.wink, wink]}>
           <Svg width={WINK.w * K} height={SIZE} viewBox={`${WINK.x} 0 ${WINK.w} ${LOGO.h}`}>

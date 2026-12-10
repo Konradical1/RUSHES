@@ -1,8 +1,10 @@
 import { SymbolView } from 'expo-symbols';
 import type { ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { Logo, Wordmark } from '@/components/brand';
+import type { PullLogo } from '@/components/Pull';
 import { Press, Text } from '@/components/ui';
 import { FIXED_MAX_SCALE, radius, shadow, space, useTheme } from '@/theme';
 
@@ -12,15 +14,18 @@ const BAR = 44; // the top bar's row, and its back button
 /**
  * The top of every tab: RUSHES in orange with the dot and the wink beside it, something on the right (your picture),
  * and a small caps line under it saying where you are. Put it under the safe area; it brings its own side margins.
- * `launch` on the one that the launch animation lands on (Home's).
+ * `launch` on the one that the launch animation lands on (Home's). `logo` (usePullLogo) lends the logo to the page's pull
+ * to refresh.
  */
-export function Header({ label, right, launch, style }: { label?: string; right?: ReactNode; launch?: boolean; style?: StyleProp<ViewStyle> }) {
+export function Header({ label, right, launch, logo, style }: { label?: string; right?: ReactNode; launch?: boolean; logo?: PullLogo; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[s.header, style]}>
       <View style={s.headerRow}>
         <View style={s.brand}>
           <Wordmark width={WORDMARK} launch={launch} />
-          <Logo height={WORDMARK / 4.8} />
+          <Animated.View ref={logo?.ref} onLayout={logo?.onLayout} style={logo?.style}>
+            <Logo height={WORDMARK / 4.8} />
+          </Animated.View>
         </View>
         {right}
       </View>

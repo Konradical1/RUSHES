@@ -10,6 +10,7 @@ import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Pressable,
 import { ClipPoster } from '@/components/camera/Clips';
 import { Grain, Poster, Shade } from '@/components/film';
 import { Chip, ErrorLine, Heading, NameAndStreak, ReelsWall, useStackedRows } from '@/components/friends/pieces';
+import { Ringed, ringedSize, useMyBits } from '@/components/home/Shots';
 import { Avatar, Press, Text } from '@/components/ui';
 import { WAYS } from '@/components/onboarding/Way';
 import { useVotingStyle, type VotingStyle } from '@/data/contest';
@@ -497,6 +498,7 @@ function PhotoButton() {
   const { colors } = useTheme();
   const has = !!usePhoto(me.id);
   const [busy, setBusy] = useState(false);
+  const bits = useMyBits();
 
   const use = async (pick: () => Promise<ImagePicker.ImagePickerResult | null>) => {
     try {
@@ -544,7 +546,7 @@ function PhotoButton() {
       accessibilityHint={has ? 'Change or remove your picture' : 'Choose one from Photos or take one'}
       style={s.photo}
     >
-      <Avatar user={{ id: me.id, username: me.username, color: user(me.id)?.color ?? dark.textMuted }} size={PHOTO} />
+      <Ringed user={{ id: me.id, username: me.username, color: user(me.id)?.color ?? dark.textMuted }} bits={bits} size={PHOTO} />
       {busy && <ActivityIndicator color={videoChrome.text} style={[StyleSheet.absoluteFill, s.photoBusy]} />}
       <View style={[s.badge, { backgroundColor: colors.accent, borderColor: colors.bg }]}>
         <SymbolView name={has ? 'pencil' : 'plus'} size={14} weight="semibold" tintColor={colors.onAccent} />
@@ -623,7 +625,7 @@ const s = StyleSheet.create({
   content: { paddingBottom: space.xxl },
   pad: { paddingHorizontal: space.side },
   photo: { alignSelf: 'flex-start', marginTop: space.l },
-  photoBusy: { borderRadius: PHOTO / 2, backgroundColor: `${videoChrome.bg}59` },
+  photoBusy: { borderRadius: ringedSize(PHOTO) / 2, backgroundColor: `${videoChrome.bg}59` },
   badge: {
     position: 'absolute', right: -2, bottom: -2, width: 30, height: 30, borderRadius: 15, borderWidth: 3,
     alignItems: 'center', justifyContent: 'center',

@@ -18,12 +18,12 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { Shade } from '@/components/film';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
 import { GAP, kindOf, type Drag } from './Roll';
-import { FINAL, type Entered } from './still';
-import { codeWords, refusedWords, type Entry } from '@/data/contest';
+import { FINAL, useEntered, type Entered } from './still';
+import { codeWords, refusedWords, useContest, type Entry } from '@/data/contest';
 import { useStore } from '@/data/store';
 import type { User } from '@/data/types';
 import { fail, land, select, success } from '@/lib/feedback';
-import { countAt, phase, type Phase } from '@/lib/frames';
+import { countAt, entryBits, phase, type Phase } from '@/lib/frames';
 import { countBits, hasBit } from '@/lib/shots';
 import {
   control, defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, shadow, space, type, useTheme, videoChrome,
@@ -419,30 +419,44 @@ const FACE = 40;
 const RING = 3;
 const RING_GAP = 3;
 const RINGED = FACE + 2 * (RING + RING_GAP);
-const ARC_GAP = 7; // pt of ring left open between two parts
 const COLUMN = RINGED + space.m; // a face and its name
 
-/** A ring in three parts round a face: one part lit for each of today's shots they entered. */
-export function Ringed({ user, bits }: { user: Pick<User, 'id' | 'username' | 'color'>; bits: number }) {
+/** How wide a face of `size` is in its ring. */
+export const ringedSize = (size: number) => size + 4 * Math.max(RING, Math.round(size / 16));
+
+/**
+ * A ring in three parts round a face: one part lit for each of today's shots they entered. `size` is the face's; the
+ * ring and its gap grow with it, so the whole is ringedSize(size) wide.
+ */
+export function Ringed({ user, bits, size = FACE }: { user: Pick<User, 'id' | 'username' | 'color'>; bits: number; size?: number }) {
   const { colors } = useTheme();
-  const r = (RINGED - RING) / 2;
+  const ring = Math.max(RING, Math.round(size / 16));
+  const box = ringedSize(size);
+  const r = (box - ring) / 2;
   const c = 2 * Math.PI * r;
   const part = c / 3;
+  const gap = ring * 2.3; // pt of ring left open between two parts
   return (
-    <View style={s.ringed}>
-      <Svg width={RINGED} height={RINGED} style={s.ringSvg}>
+    <View style={[s.ringed, { width: box, height: box }]}>
+      <Svg width={box} height={box} style={s.ringSvg}>
         {[0, 1, 2].map((i) => (
           <Circle
-            key={i} cx={RINGED / 2} cy={RINGED / 2} r={r} fill="none" strokeWidth={RING} strokeLinecap="round"
+            key={i} cx={box / 2} cy={box / 2} r={r} fill="none" strokeWidth={ring} strokeLinecap="round"
             stroke={hasBit(bits, i) ? colors.accent : colors.textMuted} strokeOpacity={hasBit(bits, i) ? 1 : 0.35}
-            strokeDasharray={[part - ARC_GAP, c - part + ARC_GAP]}
-            strokeDashoffset={-(i * part + ARC_GAP / 2)}
+            strokeDasharray={[part - gap, c - part + gap]}
+            strokeDashoffset={-(i * part + gap / 2)}
           />
         ))}
       </Svg>
-      <Avatar user={user} size={FACE} />
+      <Avatar user={user} size={size} />
     </View>
   );
+}
+
+/** Your shots in today, as Home's own ring counts them: one on its way counts, a refused one doesn't. */
+export function useMyBits() {
+  const cards = useEntered(useContest().mine);
+  return entryBits(cards.map((c) => (c.pending?.state === 'sending' ? { status: 'scoring' } : c.entry)));
 }
 
 /** A face (or Add) with its name under it. */

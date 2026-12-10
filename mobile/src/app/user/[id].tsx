@@ -7,7 +7,8 @@ import { Grain } from '@/components/film';
 import { cancelRequest, ErrorLine, NameAndStreak, ReelsWall } from '@/components/friends/pieces';
 import { reportOrBlock } from '@/components/home/moderation';
 import { PullMascot, usePull } from '@/components/Pull';
-import { Avatar, Button, Text } from '@/components/ui';
+import { Ringed } from '@/components/home/Shots';
+import { Button, Text } from '@/components/ui';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
 import { dark, space, useTheme } from '@/theme';
@@ -132,7 +133,7 @@ export default function UserPage() {
           </Stack.Toolbar>
         )}
         <View style={s.photo}>
-          <Avatar user={{ id, username: name, color: u?.color ?? dark.textMuted }} size={88} />
+          <Ringed user={{ id, username: name, color: u?.color ?? dark.textMuted }} bits={u?.shotsToday ?? 0} size={88} />
         </View>
         <NameAndStreak name={name} streak={u?.streak ?? 0} points={u?.points ?? 0} house={!!u?.house} />
         <ErrorLine style={s.error} />

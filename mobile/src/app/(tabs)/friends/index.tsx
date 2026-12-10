@@ -9,11 +9,11 @@ import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { Header } from '@/components/chrome';
 import { Grain } from '@/components/film';
-import { Ringed } from '@/components/home/Shots';
+import { Ringed, useMyBits } from '@/components/home/Shots';
 import {
   Chip, ErrorLine, Heading, INVITE_URL, invite, RelationAction, SearchField, Status, useNewComments, useRelation, useSearch, useStackedRows,
 } from '@/components/friends/pieces';
-import { PullMascot, usePull } from '@/components/Pull';
+import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
 import { Avatar, Button, Press, Text } from '@/components/ui';
 import { useStore, type Relation } from '@/data/store';
 import type { User } from '@/data/types';
@@ -38,6 +38,8 @@ export default function Friends() {
   const { me, user, error, loaded, genres, friends, requests, suggestions, acceptRequest, ignoreRequest, nudge: push, refresh, seeComments } =
     useStore();
   const pulling = usePull(refresh);
+  const myBits = useMyBits();
+  const pullLogo = usePullLogo(pulling);
   const safe = useSafeAreaInsets();
   const relationOf = useRelation();
   const news = useNewComments();
@@ -73,9 +75,10 @@ export default function Friends() {
         >
           <Header
             label="Friends"
+            logo={pullLogo.logo}
             right={
               <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
-                <Avatar user={user(me.id) ?? { id: me.id, username: me.username, color: NO_COLOUR }} size={36} />
+                <Ringed user={user(me.id) ?? { id: me.id, username: me.username, color: NO_COLOUR }} bits={myBits} size={32} />
               </Press>
             }
           />
@@ -195,7 +198,7 @@ export default function Friends() {
       </SafeAreaView>
       <Grain />
       {/* Pull down to refresh: the logo, in the gap the pull opens under the status bar. */}
-      <PullMascot {...pulling} top={safe.top} />
+      <PullMascot {...pulling} top={safe.top} from={pullLogo.from} />
     </View>
   );
 }

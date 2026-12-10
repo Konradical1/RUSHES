@@ -9,17 +9,18 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { Header } from '@/components/chrome';
+import type { PullLogo } from '@/components/Pull';
 import { Shade } from '@/components/film';
 import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
 import { GAP, Ghost, RollPanel, useRoll, type Entering } from '@/components/home/Roll';
 import { EnterPanel } from '@/components/home/Scrubber';
-import { castHeight, FriendRings, Pips, rowOf, ShotDeck, type CardAct } from '@/components/home/Shots';
+import { castHeight, FriendRings, Pips, Ringed, rowOf, ShotDeck, useMyBits, type CardAct } from '@/components/home/Shots';
 import { aimAt, aimed, drop, retry, send, unaim, useEntered, type Still } from '@/components/home/still';
 import {
   Action, FirstComment, MusicCredit, NOT_LOADED, Pill, Reactions, SeenBy, useLoad, useNote, useOwnReel, type Insets,
 } from '@/components/home/ReelPage';
 import { ReelVideo } from '@/components/ReelVideo';
-import { Avatar, BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
+import { BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
 import { codeWords, troubleWords, useContest, type Slot } from '@/data/contest';
 import { filmFor, useShots } from '@/data/shots';
 import { DEV_TOOLS, reelTime, useReels, useStore } from '@/data/store';
@@ -40,6 +41,8 @@ type Props = {
   friendsBelow: boolean;
   /** Today's camera roll opened or closed on your day's page: the pager holds still while it is open. */
   onRoll?: (open: boolean) => void;
+  /** Home's pull to refresh borrows the header's logo (usePullLogo). */
+  logo?: PullLogo;
 };
 
 const MAKING: Job['status'][] = ['uploading', 'queued', 'running'];
@@ -102,7 +105,7 @@ const underHeight = (scale: number) => Math.max(44, Math.ceil(type.subhead.lineH
  * worked out from the window, and the deck takes what the rest leaves, so the page fits an iPhone SE and the cards
  * grow with a taller phone.
  */
-function Day({ height, insets, active, making, onRoll, onSeeReel }: Props & { making: boolean; onSeeReel?: () => void }) {
+function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props & { making: boolean; onSeeReel?: () => void }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const { me, roll, friends, addFromRoll, loaded, error } = useStore();
@@ -236,7 +239,7 @@ function Day({ height, insets, active, making, onRoll, onSeeReel }: Props & { ma
   return (
     <View style={[s.page, { height, backgroundColor: colors.bg, paddingTop: insets.top }]}>
       <View onLayout={(e) => setHead(Math.round(e.nativeEvent.layout.height))} style={s.head}>
-        <Header launch label={`Today's three · ${date}`} right={<Me />} />
+        <Header launch logo={logo} label={`Today's three · ${date}`} right={<Me />} />
       </View>
       <ShotDeck
         h={viewer} words={contest.words} cards={cards} got={shots.got} friends={friends.length} awake={awake} live={live} front={front} onFront={setFront}
@@ -377,11 +380,12 @@ const paused = { animationPlayState: 'paused' } as const;
 /** Your picture, which opens Profile. */
 function Me() {
   const { me, user } = useStore();
+  const bits = useMyBits();
   // Your card arrives with your profile; until then your name and the default colour stand in.
   const you = user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel };
   return (
     <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
-      <Avatar user={you} size={36} />
+      <Ringed user={you} bits={bits} size={32} />
     </Press>
   );
 }

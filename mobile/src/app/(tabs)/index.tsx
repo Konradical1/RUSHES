@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { Glass } from '@/components/Glass';
 import { DayPage, useDay } from '@/components/home/DayPage';
-import { PullMascot, usePull } from '@/components/Pull';
+import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
 import { Problem, ReelPage } from '@/components/home/ReelPage';
 import { Countdown, Text } from '@/components/ui';
 import { useContest } from '@/data/contest';
@@ -31,6 +31,7 @@ export default function Home() {
   const { me, user, refresh } = useStore();
   const { colors } = useTheme();
   const pulling = usePull(refresh);
+  const pullLogo = usePullLogo(pulling);
   const reels = useReels();
   const { reel: mine, making } = useDay();
   const { open } = useContest();
@@ -106,7 +107,7 @@ export default function Home() {
           const near = Math.abs(i - index) <= 1;
           return typeof item === 'string' ? (
             <DayPage
-              height={height} insets={insets} near={near} active={i === index} muted={muted} onToggleMute={toggleMute} friendsBelow={pages.length > i + 1} onRoll={setRolling}
+              height={height} insets={insets} near={near} active={i === index} muted={muted} onToggleMute={toggleMute} friendsBelow={pages.length > i + 1} onRoll={setRolling} logo={pullLogo.logo}
               only={split ? item : undefined} onSeeReel={() => list.current?.scrollToOffset({ offset: height, animated: !reduced })}
             />
           ) : (
@@ -129,7 +130,7 @@ export default function Home() {
         windowSize={3}
         style={[{ height }, pulling.held]}
       />
-      <PullMascot {...pulling} top={insets.top} ink={reelOnTop ? videoChrome.text : colors.text} />
+      <PullMascot {...pulling} top={insets.top} ink={reelOnTop ? videoChrome.text : colors.text} from={reelOnTop ? null : pullLogo.from} />
       {index > 0 && pages[index] !== 'reel' && (
         <Animated.View entering={reduced ? undefined : pillIn} exiting={reduced ? undefined : pillOut} pointerEvents="box-none" style={[s.pillRow, { top: insets.top + space.xs }]}>
           <DayPill streak={user(me.id)?.streak ?? 0} onPress={() => list.current?.scrollToOffset({ offset: 0, animated: !reduced })} />

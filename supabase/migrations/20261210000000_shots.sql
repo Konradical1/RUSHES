@@ -66,9 +66,9 @@ insert into public.shots (n, thing, thing_rule, person, person_rule, moment, mom
 (12, 'something growing', '{"labels":["plant","tree","grass","flower","foliage","shrub","decorative_plant","garden","moss","ferns","cactus"]}', 'yourself, no posing', '{"faces":1}', 'the first thing you see outside', '{"labels":["outdoor","sky","street","sidewalk","road","driveway","garden","parking_lot"]}'),
 -- 13 to 19: the first week out, Thu 2026-12-10 to Wed 2026-12-16.
 (13, 'something red', '{"color":"red"}', 'whoever''s next to you', '{"faces":1}', 'your 3 pm', '{"from":15,"to":16}'),
-(14, 'your fridge, door open', null, 'someone who''s done', '{"faces":1}', 'the weekend starting', '{"from":12,"to":24}'),
+(14, 'something taped together', null, 'someone who''s done', '{"faces":1}', 'the weekend starting', '{"from":12,"to":24}'),
 (15, 'your shoes', '{"labels":["shoes","footwear","sneaker","boot","sandal","loafer","high_heel","sock"]}', 'someone losing', '{"faces":1}', 'something loud', null),
-(16, 'your messiest spot', null, 'someone doing nothing', '{"faces":1}', 'the last light', '{"from":16,"to":19}'),
+(16, 'the oldest thing here', null, 'someone doing nothing', '{"faces":1}', 'the last light', '{"from":16,"to":19}'),
 (17, 'what''s on your desk', null, 'someone half asleep', '{"faces":1,"to":12}', 'your first step outside', '{"to":12,"labels":["outdoor","sky","street","sidewalk","road","driveway","garden","parking_lot"]}'),
 (18, 'something out of place', null, 'someone too serious', '{"faces":1}', 'a boring minute', null),
 (19, 'a lazy holiday decoration', '{"labels":["christmas_decoration","candle","lantern"]}', 'two people plotting', '{"faces":2}', 'the sky', '{"labels":["sky","blue_sky","cloudy","sunset_sunrise","night_sky","moon","sun"]}'),

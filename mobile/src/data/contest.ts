@@ -89,6 +89,7 @@ type State = {
   who: string; // the signed-in user all this is of; '' signed out
   pretend: boolean;
   late: boolean; // settings.contest_late: everyone may enter and vote after 21:00 (contest_late(), asked with my_day)
+  everyone: boolean; // settings.board_open: everyone sees the boards and votes without entering first (board_open(), asked with my_day)
   now: number; // the clock, moved at 21:00 and midnight New York and on return to the front, not every second
   front: number; // bumped with it: everything loads again
   day: string; // the day `mine` is of; '' until my_day first answers
@@ -101,7 +102,7 @@ type State = {
 const NONE: Three = [null, null, null];
 const NO_ROWS: BoardRow[] = [];
 const blank = () => ({ day: '', mine: NONE, boards: {}, votes: { style: 'stars', cards: [], loaded: false, blocked: null } as Votes, busy: {}, failed: {} });
-let state: State = { who: '', pretend: !configured, late: false, now: Date.now(), front: 0, ...blank() };
+let state: State = { who: '', pretend: !configured, late: false, everyone: false, now: Date.now(), front: 0, ...blank() };
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
 const get = () => state;
@@ -271,7 +272,7 @@ function useLive() {
   return { s, self };
 }
 
-const unlockedIn = (mine: Three) => mine.some((e) => e?.status === 'scored' && !e.hidden);
+const unlockedIn = (mine: Three) => state.everyone || mine.some((e) => e?.status === 'scored' && !e.hidden);
 /** Open for entries and votes. A dev build is held open after 21:00 as the server holds a dev account (Konrad tests in
  * the SF evening); anyone else on a dev build gets "today's closed." from the server then. */
 const openAt = (s: State) => s.pretend || DEV_TOOLS || s.late || isOpen(s.now);
@@ -296,12 +297,16 @@ function loadMine(): Promise<void> {
   if (!state.who) return Promise.resolve();
   return once('mine', async (g) => {
     try {
-      const [rows0, late] = await Promise.all([rpc<DayRow[]>('my_day'), rpc<boolean>('contest_late').catch(() => state.late)]);
+      const [rows0, late, everyone] = await Promise.all([
+        rpc<DayRow[]>('my_day'),
+        rpc<boolean>('contest_late').catch(() => state.late),
+        rpc<boolean>('board_open').catch(() => state.everyone),
+      ]);
       const rows = rows0 ?? [];
       if (g !== gen) return;
       const mine = [...NONE] as Three;
       for (const r of rows) mine[r.slot] = toEntry(r);
-      set({ day: rows[0]?.day ?? contestDay(Date.now()), mine, late: !!late });
+      set({ day: rows[0]?.day ?? contestDay(Date.now()), mine, late: !!late, everyone: !!everyone });
       failed('mine', null);
       await loadLinks(mine.map((e) => e?.id ?? null));
     } catch (e) {

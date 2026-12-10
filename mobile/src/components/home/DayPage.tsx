@@ -243,7 +243,7 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
       </View>
       <ShotDeck
         h={viewer} words={contest.words} cards={cards} got={shots.got} friends={friends.length} awake={awake} live={live} front={front} onFront={setFront}
-        onOpen={onOpen} onAct={onAct} t={mode.t} open={mode.open} picking={mode.picking} drag={mode.drag}
+        onOpen={onOpen} onShoot={film} onAct={onAct} t={mode.t} open={mode.open} picking={mode.picking} drag={mode.drag}
       />
       <View style={[s.under, { height: under }]}>
         <View style={s.grow}>

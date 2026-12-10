@@ -306,7 +306,8 @@ export function RollPanel({ mode, today, words, top, height, bottom }: { mode: R
           <SymbolView name="xmark" size={20} weight="semibold" tintColor={colors.text} />
         </Press>
       </View>
-      <ScrollView scrollEnabled={!held} contentContainerStyle={[s.grid, { paddingBottom: bottom + space.xl }]} showsVerticalScrollIndicator={false}>
+      {/* Scrolls only once the clips run past the panel: a short roll stays still, so a drag is a drag. */}
+      <ScrollView scrollEnabled={!held} alwaysBounceVertical={false} contentContainerStyle={[s.grid, { paddingBottom: bottom + space.xl }]} showsVerticalScrollIndicator={false}>
         {clips.map((c) => (
           <Cell key={c.id} item={c} w={cell} slot={mode.slotOf(c.id)} out={!!refusal(c)} lifted={held?.item.id === c.id} drag={drag} onPress={() => mode.choose(c)} />
         ))}

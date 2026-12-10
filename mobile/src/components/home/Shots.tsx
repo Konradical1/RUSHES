@@ -62,6 +62,8 @@ type DeckProps = {
   onFront: (i: number) => void;
   /** A tap on the card in front, or on any card while the camera roll is open. */
   onOpen: (i: number) => void;
+  /** Shoot or pick: straight to the camera for this shot. */
+  onShoot: (i: number) => void;
   onAct: (i: number, act: CardAct) => void;
   /** 0 the deck, 1 the row over the camera roll. */
   t: SharedValue<number>;
@@ -72,7 +74,7 @@ type DeckProps = {
 };
 
 /** The three shots as a deck. Opens on the first you have nothing in for. */
-export function ShotDeck({ h, words, cards, got, friends, awake, live, front, onFront, onOpen, onAct, t, open, picking, drag }: DeckProps) {
+export function ShotDeck({ h, words, cards, got, friends, awake, live, front, onFront, onOpen, onShoot, onAct, t, open, picking, drag }: DeckProps) {
   const { width } = useWindowDimensions();
   const reduced = useReducedMotion();
   const deck = useRef<ScrollViewInstance>(null);
@@ -156,7 +158,7 @@ export function ShotDeck({ h, words, cards, got, friends, awake, live, front, on
           {words.map((wd, i) => (
             <ShotCard
               key={i} index={i} words={wd} card={cards[i]} got={got(i)} x={x} step={step} w={card} h={h}
-              awake={awake && !open && i === front} live={live} onPick={pick} onAct={onAct}
+              awake={awake && !open && i === front} live={live} onPick={pick} onShoot={onShoot} onAct={onAct}
               width={width} t={t} k={row.k} target={space.side + row.w / 2 + i * (row.w + GAP)} open={open} picked={open && picking === i} drag={drag}
             />
           ))}
@@ -175,7 +177,7 @@ function said(ph: Phase, entry: Entry | null) {
 type CardProps = {
   index: number; words: string; card: Entered; got: number; x: SharedValue<number>; step: number; w: number; h: number;
   /** In front and on screen: a score counts up now. */
-  awake: boolean; live: boolean; onPick: (i: number) => void; onAct: (i: number, act: CardAct) => void;
+  awake: boolean; live: boolean; onPick: (i: number) => void; onShoot: (i: number) => void; onAct: (i: number, act: CardAct) => void;
   /** The window's width; the roll's `t`; the card's scale and centre in the row; and the roll's own state. */
   width: number; t: SharedValue<number>; k: number; target: number; open: boolean; picked: boolean; drag: Drag;
 };
@@ -185,7 +187,7 @@ type CardProps = {
  * in: the photo fills the card, "sending." and "judging." over it (the dot hops) until its score counts up, with the
  * judge's line under it.
  */
-const ShotCard = memo(function ShotCard({ index, words, card, got, x, step, w, h, awake, live, onPick, onAct, width, t, k, target, open, picked, drag }: CardProps) {
+const ShotCard = memo(function ShotCard({ index, words, card, got, x, step, w, h, awake, live, onPick, onShoot, onAct, width, t, k, target, open, picked, drag }: CardProps) {
   const { colors, isDark } = useTheme(); // the page's: the card itself sits on the page
   const ph = phase(card.entry, card.pending);
   const place = useAnimatedStyle(() => {
@@ -245,7 +247,7 @@ const ShotCard = memo(function ShotCard({ index, words, card, got, x, step, w, h
         <Animated.View style={[s.card, bg, pop]}>
           {empty ? (
             <Wanted
-              index={index} words={words} got={got} h={h} t={t} live={live} open={open} onPick={onPick}
+              index={index} words={words} got={got} h={h} t={t} live={live} open={open} onShoot={onShoot}
               canPick={live && (ph !== 'refused' || !!card.entry?.swapsLeft)}
               note={ph === 'refused' ? refusedWords(card.entry?.refused ?? '', !!card.entry?.swapsLeft) : null}
             />
@@ -264,11 +266,11 @@ const ShotCard = memo(function ShotCard({ index, words, card, got, x, step, w, h
 type WantedProps = {
   index: number; words: string; got: number; h: number; t: SharedValue<number>; live: boolean; open: boolean;
   /** A photo can go in now: Shoot or pick shows. */
-  canPick: boolean; note: string | null; onPick: (i: number) => void;
+  canPick: boolean; note: string | null; onShoot: (i: number) => void;
 };
 
-/** A shot with nothing in: its kind, its words as big as the card takes, and the way in. */
-function Wanted({ index, words, got, h, t, live, open, canPick, note, onPick }: WantedProps) {
+/** A shot with nothing in: its kind, its words as big as the card takes, and the way in (the button films; the card opens today's roll). */
+function Wanted({ index, words, got, h, t, live, open, canPick, note, onShoot }: WantedProps) {
   const { colors } = useTheme();
   const line = note ?? (!live ? 'Closed for today.' : got ? `${got} ${got === 1 ? 'friend is' : 'friends are'} in.` : null);
   // The small print is too small to read in the row: it goes as the card shrinks.
@@ -290,7 +292,7 @@ function Wanted({ index, words, got, h, t, live, open, canPick, note, onPick }: 
       <Animated.View pointerEvents={open ? 'none' : 'box-none'} style={[s.wantedFoot, fine]}>
         {!!line && <Text variant="subhead" color="textMuted" numberOfLines={3} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{line}</Text>}
         {canPick && (
-          <Press haptic={false} onPress={() => onPick(index)} accessibilityLabel="Shoot or pick" style={[s.pick, { backgroundColor: colors.fill }]}>
+          <Press haptic={false} onPress={() => onShoot(index)} accessibilityLabel="Shoot or pick" accessibilityHint="Opens the camera" style={[s.pick, { backgroundColor: colors.fill }]}>
             <SymbolView name="camera" size={20} weight="semibold" tintColor={colors.text} />
             <Text variant="button" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={FIXED_MAX_SCALE}>Shoot or pick</Text>
           </Press>

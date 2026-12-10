@@ -60,6 +60,7 @@ Fish community voices: Fish's terms put the rights on whoever uploaded the voice
 | Apple Vision on the phone (scene labels, aesthetics, faces: `mobile/modules/photos`) | Apple SDK, on-device | ok |
 | Claude Haiku looking at week previews (`supabase/functions/judge`), 2026-12-08 | commercial API terms; users agree to it in the consent words | ok |
 | Apple Push Notification service (`supabase/functions/push`: nudges, reel ready), 2026-12-08; iOS default sound, our own words | Apple Developer Program terms | ok |
+| The day's three shots, 2026-12-09 (`supabase/migrations/20261210000000_shots.sql`, `mobile/src/lib/shots.ts`): the shot list is our own words; clips are recognised on the phone by Apple Vision's scene labels and faces and our own colour count; no third-party asset, character or voice | our own; Apple SDK, on-device | ok |
 | ffmpeg (Homebrew build) | LGPL/GPL, run as a separate program, not shipped in the app | ok |
 | On-device reel maker (`mobile/localreel`), 2026-12-09: Apple AVFoundation, Core Image, Core Text, Vision, SoundAnalysis, Speech, JavaScriptCore (runs the engine's own JS) | Apple SDK, on-device, no third-party code | ok |
 | Apple Foundation Models (on-device writer and notes in `mobile/localreel`), 2026-12-09 | Apple SDK; Apple's acceptable-use rules apply (no bullying or abusive output, no getting around its guardrails) | ok for recap; **roast lines: check against the acceptable-use rules before shipping** |

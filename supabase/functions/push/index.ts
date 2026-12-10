@@ -10,6 +10,9 @@
 //   POST /push/event {type, table, record}  the service role only (Database Webhooks on friendships INSERT and comments
 //                              INSERT, set up in the dashboard): a new friend request tells the person asked, a comment
 //                              tells the reel's owner (not on their own reel). Nothing between blocked people.
+//                              A days row that reaches all three of the day's shots tells each friend who has fewer, once
+//                              a day each at most (days.shots_told): "{name} got all three." with how many they have.
+//                              Needs a Database Webhook on public.days INSERT and UPDATE. Turned off with nudges.
 // Each push but the moderator's has a kind the person can turn off in Profile (profile_private.push_off): 'request',
 // 'comment', 'nudge', 'reel' (ready or failed). No pushes for likes.
 // Without the APNS_KEY_ID and APNS_P8 secrets (an APNs auth key from the Apple developer site) it sends nothing.
@@ -109,6 +112,32 @@ Deno.serve(async (req) => {
       // A friendship row is inserted only for a new request (one the other side had sent already is updated instead).
       // ponytail: asking, taking it back and asking again pushes each time; the one asked can block. A per-pair gap if
       // anyone does it.
+      if (body.table === 'days') {
+        // Only the write that completes the three, and only for today (a phone's own date: a day either side of UTC's).
+        if (r.shots !== 7 || body.old_record?.shots === 7 || Math.abs(Date.parse(r.day) - Date.now()) > 36 * 3600_000) return json({ sent: 0 });
+        const [who, links, blocks] = await Promise.all([
+          admin.from('profiles').select('username').eq('id', r.user_id).maybeSingle(),
+          admin.from('friendships').select('user_a, user_b').eq('status', 'accepted').or(`user_a.eq.${r.user_id},user_b.eq.${r.user_id}`),
+          admin.from('blocks').select('blocker, blocked').or(`blocker.eq.${r.user_id},blocked.eq.${r.user_id}`),
+        ]);
+        if (who.error ?? links.error ?? blocks.error) throw who.error ?? links.error ?? blocks.error;
+        const out = new Set((blocks.data ?? []).flatMap((b) => [b.blocker, b.blocked]));
+        const friends = (links.data ?? []).map((f) => (f.user_a === r.user_id ? f.user_b : f.user_a)).filter((id) => !out.has(id));
+        if (!who.data || !friends.length) return json({ sent: 0 });
+        const { data: theirs, error } = await admin.from('days').select('user_id, shots, shots_told').eq('day', r.day).in('user_id', friends);
+        if (error) throw error;
+        let sent = 0;
+        for (const id of friends) {
+          const row = theirs?.find((d) => d.user_id === id);
+          const have = [1, 2, 4].filter((b) => (row?.shots ?? 0) & b).length;
+          if (have === 3 || row?.shots_told) continue;
+          // Marked first: a second friend finishing in the same moment must not tell them twice.
+          const mark = await admin.from('days').upsert({ user_id: id, day: r.day, shots_told: true });
+          if (mark.error) throw mark.error;
+          sent += await send(admin, id, 'nudge', `${who.data.username} got all three.`, `you're on ${have} of 3. there's still time today.`, { type: 'nudge' });
+        }
+        return json({ sent });
+      }
       const request = body.type === 'INSERT' && body.table === 'friendships' && r.status === 'pending';
       const comment = body.type === 'INSERT' && body.table === 'comments';
       if (!request && !comment) return json({ sent: 0 });

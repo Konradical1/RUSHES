@@ -34,6 +34,8 @@ test('buildArgs passes recent variants and titles as safe flag values', () => {
   ] });
   assert.deepEqual(args, [...base, '--avoid', 'arrest,rush', '--used', 'Quandale Arrest|a b c|clean']);
   assert.deepEqual(buildArgs({ mediaDir: '/m', genre: 'recap', jobId: 'j1' }), base);
+  assert.deepEqual(buildArgs({ mediaDir: '/m', genre: 'recap', jobId: 'j1', shots: [{ words: 'something\nred | now', n: 3, extra: 1 }, { words: '', n: 1 }, { words: 'a door', n: 'x' }] }).slice(-2),
+    ['--shots', JSON.stringify([{ words: 'something red now', n: 3 }, { words: 'a door', n: null }])]);
 });
 
 test('parseReport keeps only what the reel and the job need', () => {

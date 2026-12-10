@@ -16,6 +16,7 @@ import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as testers from './testers.mjs';
 import { rowOf } from './speed.mjs';
+import * as growth from './growth.mjs';
 
 const ENGINE = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // STUDIO_LOCAL: another data folder, to try the page's writes on a copy of the runs while the real Studio keeps running on 4747.
@@ -26,6 +27,18 @@ const OUT = path.join(ENGINE, 'out'), GENRES = path.join(ENGINE, 'lib', 'genres'
 const PORT = Number(process.env.STUDIO_PORT) || 4747, AT_ONCE = 2, CONFIRM_OVER = 2; // two makes at a time; a regenerate estimated over $2 needs a confirm
 
 // ---- the pure parts (studio/test.mjs) ----
+
+// Which of `count` days of shots a date is: the phone's own sum (mobile/src/lib/shots.ts dayIndex). Today's is live and locked.
+// ponytail: this Mac's date; a phone far east is on tomorrow's row a few hours early, so lock tomorrow too if that ever matters.
+export const shotToday = (count, now = new Date()) => { const d = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(2026, 0, 1)) / 864e5); return ((d % count) + count) % count; };
+// The list on the server, else (no `shots` table yet) the one the app ships with, shown but not changeable.
+async function shotRows(db) {
+  try { return { live: true, rows: await db('shots', 'select=*&order=n') }; } catch (e) {
+    if (!/\b404\b/.test(e.message)) throw e;
+    const { SHOTS } = await import(pathToFileURL(path.join(ENGINE, '..', 'mobile', 'src', 'lib', 'shots-list.ts')).href);
+    return { live: false, rows: SHOTS.map(d => ({ n: d.n, ...Object.fromEntries(['thing', 'person', 'moment'].flatMap((k, i) => [[k, d.shots[i].words], [`${k}_rule`, d.shots[i].rule]])) })) };
+  }
+}
 
 // The engine's files for one make: out/<name>-<genre>-<sub>.mp4 beside its .json report, .plan.json and .timeline.json.
 export function matchOutputs(files, prefix) {
@@ -341,6 +354,22 @@ async function route(req, res) {
     const jobs = await tc.db('jobs', 'select=id,status,genre,user_id,created_at,finished_at,phone,stages:report->stages,wclaimed:report->>claimed_at&order=created_at.desc&limit=2000');
     return send(res, 200, { rows: jobs.map(rowOf) });
   }
+  // The day's three shots (public.shots): read them all, change one day's words. A shot whose words change loses its rule, so the
+  // phone no longer ticks it off by itself (the person picks the clip) until a new rule is written for it.
+  if (req.method === 'GET' && p === '/shots') return send(res, 200, await readFile(path.join(ENGINE, 'studio', 'shots.html')), 'text/html; charset=utf-8');
+  if (req.method === 'GET' && p === '/api/shots') { const s = await shotRows(tc.db); return send(res, 200, { ...s, today: shotToday(s.rows.length) }); }
+  if (req.method === 'POST' && p === '/api/shots') {
+    const b = await bodyOf(req) ?? {}, KINDS = ['thing', 'person', 'moment'];
+    const words = Object.fromEntries(KINDS.map(k => [k, String(b[k] ?? '').replace(/\s+/g, ' ').trim()]));
+    if (!Number.isInteger(b.n) || KINDS.some(k => !words[k] || words[k].length > 40)) return send(res, 400, { error: 'each shot needs 1 to 40 characters' });
+    const rows = await tc.db('shots', 'select=*&order=n'), was = rows.find(r => r.n === b.n);
+    if (!was) return send(res, 404, { error: 'no such day' });
+    if (b.n === shotToday(rows.length)) return send(res, 409, { error: 'today is live: it can no longer be changed' });
+    const [row] = await tc.db('shots', `n=eq.${b.n}`, Object.fromEntries(KINDS.flatMap(k => words[k] === was[k] ? [] : [[k, words[k]], [`${k}_rule`, null]])));
+    return send(res, 200, { row: row ?? was });
+  }
+  if (req.method === 'GET' && p === '/growth') return send(res, 200, await readFile(path.join(ENGINE, 'studio', 'growth.html')), 'text/html; charset=utf-8');
+  if (req.method === 'GET' && p === '/api/growth') return send(res, 200, await growth.load(tc)); // sign-ups, active people, makes (studio/growth.mjs)
   if (req.method === 'PUT' && p === '/api/rolls') {
     return send(res, ...await setRolls(await bodyOf(req)));
   }

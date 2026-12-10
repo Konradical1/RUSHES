@@ -111,6 +111,7 @@ function App({ fontsReady }: { fontsReady: boolean }) {
                   name="style"
                   options={{ ...onDark, animation: 'fade', animationDuration: 180, gestureEnabled: false }}
                 />
+                {/* Today's camera roll and the three shots, up over Home. Closed by its own button: a clip is dragged in it. */}
                 <Stack.Screen name="making" options={{ ...onDark, animation: 'fade', gestureEnabled: true }} />
                 <Stack.Screen name="game" options={{ ...onDark, animation: 'slide_from_bottom', gestureEnabled: false }} />
                 <Stack.Screen

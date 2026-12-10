@@ -338,6 +338,10 @@ export function lookAt(items: RollItem[]): Promise<void> {
   return Promise.race([understand(items), new Promise<void>((go) => (timer = setTimeout(go, JUDGE_WAIT_MS)))]).finally(() => clearTimeout(timer));
 }
 
+/** Which clip is which of the day's three (data/shots.ts jobShots sets it: this file is also run outside the app, by tests). */
+let shotsFor: (day: string, n: (clip: string) => number | undefined) => { words: string; n: number | null }[] | null = () => null;
+export const setShotsFor = (fn: typeof shotsFor) => void (shotsFor = fn);
+
 /** The `max` best of `items` by what the judges have said so far (rules.ts pickBest), oldest first. */
 export const bestOf = (items: RollItem[], max: number) => pickBest(items, scores, max);
 
@@ -635,6 +639,10 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
       // The last upload may finish while the app is away, and iOS can suspend it again mid-call: then try once more
       // when the user is back. Every clip is up by now, so a call that did not get through (no connection) is tried
       // again with the rounds' waits. not_uploading on a later try means an earlier one got through.
+      // Which clip is which of the day's three, so the script can say so. A server without it, or no network: the reel
+      // is made without (the queue call below is the one that must get through).
+      const shots = kind === 'daily' ? shotsFor(day, (clip) => ready.find((r) => r.item.id === clip)?.n) : null;
+      if (shots) await Promise.resolve(supabase.rpc('set_job_shots', { job: id, shots })).then(() => {}, () => {});
       const queue = () => supabase.rpc(opened ? 'seal_job' : 'queue_job', { job: id });
       let { error: queueError } = await queue();
       for (let n = 1; queueError && (n === 1 || !refused(queueError)); n++) {

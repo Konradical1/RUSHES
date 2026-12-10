@@ -1,6 +1,6 @@
 // Two local notifications a day, scheduled a week ahead every time the app opens: "your day is ready" at 9 pm, and
-// "film what you're doing right now" at a daytime moment worked out from the date. Clearing everything first and
-// scheduling again makes it safe to call any number of times.
+// the day's three shots at 9 am (the list as the phone last had it; one edited in Studio since shows the old words
+// until the app is next opened). Clearing everything first and scheduling again makes it safe to call any number of times.
 // The Daily reminders switch in Profile turns both off, on this phone only.
 // Pushes from the server (supabase/functions/push): a friend's nudge, a friend request, a comment on your reel, and a
 // reel made or failed while the app was away; each can be turned off in Profile (profile_private.push_off).
@@ -10,7 +10,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
 import { supabase } from './supabase';
-import { nudgeTime, REEL_HOUR } from './time';
+import { REEL_HOUR } from './time';
+import { keptList, shotsOn } from '@/data/shots';
+import { isoDate } from './rules';
+import { listed } from './shots';
 
 /** What a notification carries: a nudge, a friend request, a comment (on reelId), a reel ready (its id), a make that
  *  failed for good (server pushes, in the payload's "body"), or the daily "film what you're doing" reminder (local).
@@ -49,6 +52,7 @@ export async function dropPush() {
 }
 
 const DAYS = 7;
+const THREE_HOUR = 9; // the morning's three shots
 const REMINDERS_OFF = 'rushes.remindersOff';
 
 /** The Daily reminders switch: on unless turned off on this phone. */
@@ -74,10 +78,11 @@ export async function scheduleWeek(now = new Date()): Promise<void> {
   registerPush().catch(() => {}); // the token can change, and the account too: saved again on every open
   await Notifications.cancelAllScheduledNotificationsAsync();
   if (!(await remindersOn())) return;
+  const list = await keptList();
   for (let d = 0; d < DAYS; d++) {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
     const plan: [Date, string, string, PushData][] = [
-      [nudgeTime(day), "film what you're doing right now.", "it goes in tonight's reel.", { type: 'film' }],
+      [new Date(day.getFullYear(), day.getMonth(), day.getDate(), THREE_HOUR), "today's three.", listed(shotsOn(isoDate(day), list)), {}],
       [new Date(day.getFullYear(), day.getMonth(), day.getDate(), REEL_HOUR), 'your day is ready.', "open RUSHES and make tonight's reel.", {}],
     ];
     for (const [date, title, body, data] of plan) {

@@ -24,6 +24,8 @@ export type Score = {
   screen: boolean; live: boolean; slomo: boolean; seconds: number;
   /** Vision's scene labels (VNClassifyImageRequest identifiers) at 30% or more, surest first. Absent from an older build. */
   labels?: string[];
+  /** The strong colours that fill a fair share of the picture ('red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink'), most first. Absent from an older build. */
+  colors?: string[];
 };
 /** A small JPEG of one item, base64, for the server's look at the week. */
 export type Preview = { id: string; jpeg: string };

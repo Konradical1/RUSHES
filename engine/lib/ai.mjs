@@ -597,7 +597,21 @@ export function related(usable) {
 // Everything the writer is told about this particular roll. Pure, so it can be tested and inspected.
 // `avoid`: variant ids this person had recently. `used`: titles, planted words and closing lines of their earlier reels.
 // `seed`: which of the fitting variants this reel gets (the caller moves it on each day, so two nights running differ).
-export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null } = {}) {
+// `shots`: the day's three shots everyone on the app was asked for, [{ words, n }], n the job's item number this person got it with (their
+// file is "<n>.<ext>") or null. The reel knows what the day asked for (Konrad, 2026-12-09: "We can see here that you took a picture of
+// this for red... have funny spins on it").
+export function shotsBrief(usable, shots) {
+  const list = (Array.isArray(shots) ? shots : []).filter(x => x && typeof x.words === 'string' && x.words.trim()).slice(0, 3);
+  if (!list.length) return '';
+  const of = x => Number.isInteger(x.n) ? usable.find(it => parseInt(it.name, 10) === x.n)?.id : null;
+  const got = list.filter(of);
+  return `TODAY'S THREE SHOTS
+Everyone on the app was asked to film the same three things today. This person's answers:
+${list.map(x => `- "${x.words.trim().slice(0, 80)}": ${of(x) ?? 'not filmed'}`).join('\n')}
+${got.length ? `Every item listed here shows in the reel, as early as this style's shape allows, and its line knows what it was meant to be: judge how well the picture really answers the ask, in this style's own voice (proud, suspicious, mocking, whatever the style is). A lazy or cheeky answer is the joke; say so.` : 'None of them was filmed.'}${got.length < list.length ? ' A shot that was not filmed may get one teasing mention in the whole reel, never more.' : ''} Never read the three out as a list, and never explain the app.`;
+}
+
+export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null, shots = null } = {}) {
   const f = facts(usable), n = f.items;
   // Length follows the footage: three items make a short reel, and a roll of stills should not run as long as one with clips.
   const size = n <= 3 ? 'thin' : n <= 6 || !f.clips ? 'short' : 'full';
@@ -671,6 +685,7 @@ export function brief(usable, style, { sub = 'auto', avoid = [], used = [], sfx 
   const onScreen = !!name && style.owner === 'on screen';
   const effects = style.effects ?? [], cards = Object.entries(style.cards ?? {});
   const extra = [
+    shotsBrief(usable, shots),
     name && `THE OWNER
 This camera roll is ${name}'s. ${onScreen ? `In this style the person the reel is about (the one in the payoff clip) is called ${name}, by name, and nobody else is named.` : `You may say the name for the roll, the day, the week or the life, always as "${name}'s" ("previously on ${name}'s week", "${name}'s camera roll").`} ${onScreen ? '' : tagged ? `${name} is also tagged under NAMES: in a line about an item whose "named" lists ${name}, that person is ${name}.` : `Never for a person in a picture, and never say or hint which person in a picture is ${name}: nobody knows who is who. No other name, ever.`}`,
     castBrief(usable, tags, name),
@@ -1399,7 +1414,7 @@ export async function guarded(body, opts, info = {}, { open = (b, o) => api().be
 
 // effort: how long the writer may think. Medium is the default: on two real rolls (2026-12-01) it took 16 s and 4 cents against
 // 37 to 70 s and 7 to 14 cents at high, which blind judges once ranked a little better on a full roll. The rewrite below thinks as long.
-export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'medium', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null, writer = DEFAULT_WRITER, send = null } = {}) {
+export async function story(items, style, { sub = 'auto', model = MODELS.sonnet, effort = 'medium', avoid = [], used = [], sfx = [], seed = 0, owner = '', tags = null, shots = null, writer = DEFAULT_WRITER, send = null } = {}) {
   let usable = items.filter(i => i.desc && !i.desc.sensitive);
   if (!usable.length) throw new Error('nothing usable in this roll');
   const calls = [];
@@ -1411,7 +1426,7 @@ export async function story(items, style, { sub = 'auto', model = MODELS.sonnet,
   const pick = `${seed}|${usable.map(i => i.hash ?? i.id).join('|')}`, base = style; // base: the skeleton knows a style by the object itself
   style = { ...style, outline: vary(style.outline, pick), subs: style.subs.map(x => ({ ...x, shape: vary(x.shape, pick) })) };
   try {
-    const b = brief(usable, style, { sub, avoid, used, sfx, seed, owner, tags });
+    const b = brief(usable, style, { sub, avoid, used, sfx, seed, owner, tags, shots });
     // The limit includes the model's thinking. One-voice drafts used up to 4,700; a three-speaker argument has used 15,900, so the writer gets 32,000.
     // The writer looks at one frame of each item (a clip's best moment), so it writes about what is there and not about a description of it.
     // It gets a small copy (the describer's frames are full size to read signs; the writer only needs to see what the shot is): about 300 input tokens each.

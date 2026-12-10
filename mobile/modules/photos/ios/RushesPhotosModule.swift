@@ -50,6 +50,7 @@ struct Score: Record {
   @Field var slomo: Bool = false
   @Field var seconds: Double = 0
   @Field var labels: [String] = [] // Vision's scene labels at 30% or more, surest first (VNClassifyImageRequest)
+  @Field var colors: [String] = [] // the strong colours that fill 6% of the picture or more, most first (`colors`)
 }
 
 /// A small JPEG of one item (`previews`), for the server's look at the week (supabase/functions/judge).
@@ -329,6 +330,7 @@ private func judge(_ id: String, _ asset: PHAsset) -> Score? {
   try? VNImageRequestHandler(cgImage: image, options: [:]).perform(requests)
   s.faces = faces.results?.filter { $0.boundingBox.height >= 0.08 }.count
   s.labels = (scene.results ?? []).filter { $0.confidence >= 0.3 }.sorted { $0.confidence > $1.confidence }.prefix(8).map(\.identifier)
+  s.colors = colors(image)
   if #available(iOS 18, *), let o = (requests.last as? VNCalculateImageAestheticsScoresRequest)?.results?.first {
     s.aesthetic = Double(o.overallScore)
     s.utility = o.isUtility
@@ -377,6 +379,34 @@ private func middle(_ asset: PHAsset, _ px: CGFloat) -> CGImage? {
   frames.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
   frames.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
   return try? frames.copyCGImage(at: CMTime(seconds: asset.duration / 2, preferredTimescale: 600), actualTime: nil)
+}
+
+/// The strong colours in a picture, for the day's shots ("something red"): each named colour that fills COLOR_SHARE of
+/// a 32x32 copy or more with pixels saturated and bright enough to be called that colour, most first.
+/// ponytail: fixed hue bands and thresholds, set by eye on a few photos; tune COLOR_SHARE if shots check too easily.
+private let COLOR_SHARE = 0.06
+private func colors(_ image: CGImage) -> [String] {
+  let n = 32
+  var px = [UInt8](repeating: 0, count: n * n * 4)
+  let drawn = px.withUnsafeMutableBytes { buf -> Bool in
+    guard let ctx = CGContext(data: buf.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+    ctx.interpolationQuality = .medium
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
+    return true
+  }
+  guard drawn else { return [] }
+  var counts: [String: Int] = [:]
+  for i in 0..<(n * n) {
+    let r = Double(px[i * 4]) / 255, g = Double(px[i * 4 + 1]) / 255, b = Double(px[i * 4 + 2]) / 255
+    let hi = max(r, g, b), lo = min(r, g, b), d = hi - lo
+    guard hi >= 0.3, d / hi >= 0.45 else { continue } // too dark or too grey to name
+    var h = hi == r ? (g - b) / d : hi == g ? 2 + (b - r) / d : 4 + (r - g) / d
+    h = (h * 60 + 360).truncatingRemainder(dividingBy: 360)
+    let name = h < 15 || h >= 345 ? "red" : h < 40 ? "orange" : h < 70 ? "yellow" : h < 165 ? "green" : h < 260 ? "blue" : h < 300 ? "purple" : "pink"
+    counts[name, default: 0] += 1
+  }
+  let need = Int(Double(n * n) * COLOR_SHARE)
+  return counts.filter { $0.value >= need }.sorted { $0.value > $1.value }.map(\.key)
 }
 
 /// Before iOS 18 Vision has no aesthetics score: a stand-in from a 64x64 grey copy, sharp and well exposed near 1,

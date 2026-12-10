@@ -108,6 +108,12 @@ const thin = brief(usable.slice(0, 2).map(i => ({ ...i, desc: { ...i.desc, comed
 assert.match(thin.text, /- 2 to 3 beats\.[\s\S]*The spine: 1 or 2 items[\s\S]*at most 20 words/);
 assert.doesNotMatch(thin.text, /seconds:|shots in total|lamp/);
 assert.match(brief(usable, styles.recap).text, /The spine: 1 or 2 items\. Captions go only on spine items/);
+{ // the day's three: a got shot is named by its item id, a missing one says so, and no shots means no section
+  const named = usable.map((it, i) => ({ ...it, name: `0${i + 1}.jpg` }));
+  const t = brief(named, styles.recap, { shots: [{ words: 'something red', n: 2 }, { words: 'someone laughing', n: null }] }).text;
+  assert.match(t, new RegExp(`"something red": ${named[1].id}\\n- "someone laughing": not filmed`));
+  assert.doesNotMatch(brief(usable, styles.recap).text, /THREE SHOTS/);
+}
 assert.doesNotMatch(thin.text, /a\.jpg|"file"|gps/);
 assert.doesNotMatch(thin.text, /"The Pack"|"The Ritual"/, 'no group shots and no three items from one day');
 assert.doesNotMatch(brief(usable, styles.nature, { sub: 'traces' }).text, /"The Specimen"/, 'a forced variant is the only one offered');

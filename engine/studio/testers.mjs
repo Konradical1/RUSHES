@@ -23,10 +23,12 @@ export async function loadEnv(engine) {
 // (engine/worker/node_modules; `npm ci` there). An error says which table or call and the status, never a key.
 export function clients(env, { fetch: f = fetch, s3fetch } = {}) {
   const need = names => { const miss = names.filter(k => !env[k]); if (miss.length) throw new Error(`${miss.join(', ')} not set in engine/.env`); };
-  const db = async (table, query) => {
+  // `patch`: the rows the query names are changed to it (the shots page); without it, a read.
+  const db = async (table, query, patch) => {
     need(['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']);
     const key = env.SUPABASE_SERVICE_ROLE_KEY;
-    const res = await f(`${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/${table}?${query}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+    const res = await f(`${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/${table}?${query}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, ...(patch && { 'content-type': 'application/json', Prefer: 'return=representation' }) },
+      ...(patch && { method: 'PATCH', body: JSON.stringify(patch) }) });
     if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(`${table}: ${res.status}${b?.message ? ` ${String(b.message).slice(0, 200)}` : ''}`); }
     return res.json();
   };
@@ -55,7 +57,19 @@ export function clients(env, { fetch: f = fetch, s3fetch } = {}) {
       await rename(`${file}.part`, file);
     },
   };
-  return { db, s3 };
+  // Every sign-up (auth.users), for the growth tab. ponytail: pages of 1000 until a short page.
+  const users = async () => {
+    need(['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']);
+    const key = env.SUPABASE_SERVICE_ROLE_KEY, out = [];
+    for (let page = 1; ; page++) {
+      const res = await f(`${env.SUPABASE_URL.replace(/\/+$/, '')}/auth/v1/admin/users?page=${page}&per_page=1000`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+      if (!res.ok) throw new Error(`auth users: ${res.status}`);
+      const list = (await res.json()).users ?? [];
+      out.push(...list);
+      if (list.length < 1000) return out;
+    }
+  };
+  return { db, s3, users };
 }
 
 // jobs.report (worker/lib.mjs reportOf): items is the skip log, one row per upload with used and why.

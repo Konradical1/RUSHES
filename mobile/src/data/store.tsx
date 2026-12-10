@@ -209,6 +209,8 @@ export type Store = {
     askAccess: () => Promise<roll.Access>;
     pickMore: () => Promise<void>;
     removeFromRoll: (id: string) => void;
+    /** In or out of today's reel, by hand: over the app's own pick, until the day is over. */
+    choose: (id: string, inReel: boolean) => void;
     saveReel: (uri: string) => Promise<void>;
     first: RollItem[] | null;
     leaveOutOfFirst: (id: string) => void;
@@ -390,6 +392,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [first, setFirst] = useState<RollItem[] | null>(null); // the first reel's reviewed picks (roll.first)
   const leftOut = useRef(new Set<string>()); // left out of them by a tap
   const [added, setAdded] = useState<RollItem[]>([]); // picked by hand from any day for today's reel (roll.pickFromRoll)
+  const [chosen, setChosen] = useState<Record<string, boolean>>({}); // tapped in or out on the style pick's choose sheet (roll.choose)
   const [access, setAccess] = useState<roll.Access>('undetermined');
   const [job, setJob] = useState<Job | null>(null);
   const [photos, setPhotos] = useState<Record<string, Photo>>({});
@@ -459,6 +462,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setAccess(a);
     if (a === 'all' || a === 'limited') setWeek(await roll.load(7));
     setAdded(await roll.loadAdded(isoDate(new Date())));
+    setChosen(await roll.loadChosen(isoDate(new Date())));
   }
 
   async function loadProfile(id: string) {
@@ -782,8 +786,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const shot = stack.filter((i) => slots.includes(i.id));
   const rest = base.filter((i) => !shot.includes(i));
   const room = Math.max(0, Math.min(base.length, MAX_ITEMS - extra.length) - shot.length);
-  const picked = [...extra, ...shot, ...rest.slice(rest.length - Math.min(rest.length, room))].sort((a, b) => a.at - b.at);
+  const auto = [...extra, ...shot, ...rest.slice(rest.length - Math.min(rest.length, room))];
   const items = [...stack, ...extra].sort((a, b) => a.at - b.at);
+  // Chosen by hand wins over the spread: tapped in goes in first, tapped out stays out, MAX_ITEMS in all.
+  const picked = [...items.filter((i) => chosen[i.id]), ...auto.filter((i) => chosen[i.id] === undefined)]
+    .slice(0, MAX_ITEMS)
+    .sort((a, b) => a.at - b.at);
 
   // PREPARE_DAY, with both yeses: today's picked items go ahead of the tap (make.ts sendDay) whenever the roll changes
   // and when the app comes back; what left the roll or was edited is dropped on the server. Not for a dev's past day, and
@@ -1101,6 +1109,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       pickMore: () => roll.pickMore().catch(fail),
       removeFromRoll,
+      choose: (id, inReel) => {
+        const next = { ...chosen, [id]: inReel };
+        setChosen(next);
+        roll.saveChosen(todayIso, next).catch(fail);
+      },
       // Photos' own change listener may reload the roll before the reel is marked left out: so once more after.
       saveReel: (uri) => roll.saveReel(uri).then(() => void loadRoll().catch(fail)),
       first,

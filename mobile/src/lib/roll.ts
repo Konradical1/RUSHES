@@ -126,6 +126,23 @@ export async function loadAdded(day: string): Promise<RollItem[]> {
 
 export const saveAdded = (day: string, items: RollItem[]) => AsyncStorage.setItem(ADDED, JSON.stringify({ day, items }));
 
+// ---------- chosen by hand ----------
+// The style pick's "choose" sheet: an item of the day tapped in (true) or out (false), over the even spread's own pick.
+// Kept for the day it was chosen on only, like the added ones.
+
+const CHOSEN = 'rushes.chosen.v1';
+
+export async function loadChosen(day: string): Promise<Record<string, boolean>> {
+  try {
+    const saved = JSON.parse((await AsyncStorage.getItem(CHOSEN)) ?? 'null') as { day: string; ids: Record<string, boolean> } | null;
+    return saved?.day === day ? saved.ids : {};
+  } catch {
+    return {};
+  }
+}
+
+export const saveChosen = (day: string, ids: Record<string, boolean>) => AsyncStorage.setItem(CHOSEN, JSON.stringify({ day, ids }));
+
 /**
  * iOS's photo picker, any day, several at once. Null when cancelled. Items Photos cannot name (no asset id: the picker
  * was given no library access) are left out, since the make reads every item straight from Photos.

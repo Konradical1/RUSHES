@@ -1,5 +1,4 @@
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Modal, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -8,43 +7,21 @@ import { Poster } from '@/components/film';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
-import { PREPARE_DAY } from '@/lib/rules';
+import { MAX_ITEMS, PREPARE_DAY } from '@/lib/rules';
 import { radius, space, useTheme, videoChrome } from '@/theme';
 
-const UNDO_MS = 5000; // how long a leave-out can be taken back
-
 /**
- * What goes into the reel, from the style pick's "review": roll.picked, which is what make.ts sends, each
- * removable, and how many were left out and why. Done only closes it; the style pick's button starts the make.
- * A leave-out waits UNDO_MS (or the next one, or the sheet closing) before it is for good, with Undo meanwhile.
+ * What goes into the reel, from the style pick's "choose": every photo and video of the day (roll.items), the ones
+ * going in (roll.picked, which is what make.ts sends) ticked. A tap puts one in or leaves it out (roll.choose); nothing
+ * is deleted. Done only closes it; the style pick's button starts the make.
  */
 export function Review({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { roll, me, addFromRoll } = useStore();
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
-  const [out, setOut] = useState<string | null>(null); // left out a moment ago: hidden here, still in the roll
-  // The latest store's remove: one leave-out runs after a render, and it must see the roll as it is by then.
-  const remove = useRef(roll.removeFromRoll);
-  remove.current = roll.removeFromRoll;
-  const pending = useRef(out);
-  pending.current = out;
-  const settle = () => {
-    if (pending.current) remove.current(pending.current);
-    setOut(null);
-  };
-  useEffect(() => {
-    if (!out) return;
-    const wait = setTimeout(settle, UNDO_MS);
-    return () => clearTimeout(wait);
-  }, [out]);
-  useEffect(() => {
-    if (!open) settle();
-  }, [open]);
-  useEffect(() => () => void (pending.current && remove.current(pending.current)), []);
-
-  const picked = roll.picked.filter((i) => i.id !== out);
-  const over = roll.items.length - roll.picked.length;
+  const inIds = new Set(roll.picked.map((i) => i.id));
+  const full = inIds.size >= MAX_ITEMS;
   const w = (width - 2 * space.side - 2 * space.s) / 3;
   return (
     <Modal visible={open} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={onClose}>
@@ -52,8 +29,8 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
         <ScrollView contentContainerStyle={s.sheet}>
           <BigWords words={['what', 'goes', 'in.']} variant="displayMedium" />
           <Text color="textMuted">
-            {picked.length
-              ? `${picked.length} ${picked.length === 1 ? 'goes' : 'go'} into your reel, oldest first. tap × to leave one out. ${
+            {roll.items.length
+              ? `${inIds.size} of ${roll.items.length} going in, oldest first. tap one to put it in or leave it out${full ? ` (${MAX_ITEMS} at most)` : ''}. ${
                   // PREPARE_DAY: with send as you go on, today's photos and short clips may have gone already. Made on the
                   // phone, the photos never go (words only sends a few words about each, once you start).
                   me.way === 'phone' ? 'Your photos and videos stay on your phone.'
@@ -62,21 +39,13 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
                 }`
               : 'nothing in it yet. add photos and videos from your camera roll.'}
           </Text>
-          {!picked.length && <Button title="Add clips" onPress={addFromRoll} accessibilityHint="Picks photos and videos from your camera roll" />}
           <View style={s.grid}>
-            {picked.map((item) => (
-              <Thumb
-                key={item.id}
-                item={item}
-                w={w}
-                onRemove={() => {
-                  if (pending.current) remove.current(pending.current); // the one before is for good now
-                  setOut(item.id);
-                }}
-              />
-            ))}
+            {roll.items.map((item) => {
+              const on = inIds.has(item.id);
+              return <Thumb key={item.id} item={item} w={w} on={on} disabled={!on && full} onPress={() => roll.choose(item.id, !on)} />;
+            })}
           </View>
-          {over > 0 && <Text color="textMuted">{`${over} more left out: this reel takes ${roll.picked.length}, spread across your ${roll.days > 1 ? `${roll.days} days` : 'day'}.`}</Text>}
+          <Button variant="quiet" title="Add from camera roll" onPress={addFromRoll} accessibilityHint="Picks photos and videos from any day" style={s.quietStart} />
           <Text color="textMuted">clips that won't download from iCloud are left out, and long videos may be shortened to fit.</Text>
           {roll.access === 'limited' && (
             <View style={s.limited}>
@@ -86,12 +55,6 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
           )}
         </ScrollView>
         <View style={[s.foot, { paddingBottom: bottom + space.s }]}>
-          {out && (
-            <View style={s.undo}>
-              <Text color="textMuted">left out.</Text>
-              <Button variant="quiet" title="Undo" onPress={() => setOut(null)} accessibilityHint="Puts it back in your reel" />
-            </View>
-          )}
           <Button variant="quiet" title="Done" onPress={onClose} style={[s.done, { borderColor: colors.line }]} />
         </View>
       </View>
@@ -101,27 +64,29 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
 
 const timeOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
-/** One item in the sheet, with its × in the corner. */
-function Thumb({ item, w, onRemove }: { item: RollItem; w: number; onRemove: () => void }) {
+/** One item in the sheet: ticked when it goes in, dimmed when it is left out. */
+function Thumb({ item, w, on, disabled, onPress }: { item: RollItem; w: number; on: boolean; disabled: boolean; onPress: () => void }) {
+  const { colors } = useTheme();
   const what = `${item.kind} from ${timeOf(item.at)}`;
   return (
-    <View style={{ width: w }}>
-      <Poster style={{ width: w }} accessibilityLabel={what}>
+    <Press
+      onPress={() => {
+        onPress();
+        AccessibilityInfo.announceForAccessibility(on ? `${what} left out.` : `${what} goes in.`);
+      }}
+      disabled={disabled}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: on, disabled }}
+      accessibilityLabel={what}
+      style={{ width: w, opacity: on ? 1 : 0.4 }}
+    >
+      <Poster style={{ width: w }}>
         <ClipImage item={item} style={StyleSheet.absoluteFill} />
       </Poster>
-      <Press
-        onPress={() => {
-          onRemove();
-          AccessibilityInfo.announceForAccessibility(`${what} left out. Undo is at the bottom.`); // the thumbnail just vanished from under VoiceOver
-        }}
-        accessibilityLabel={`Leave out the ${what}`}
-        style={s.remove}
-      >
-        <View style={s.removeDot}>
-          <SymbolView name="xmark" size={12} weight="bold" tintColor={videoChrome.text} />
-        </View>
-      </Press>
-    </View>
+      <View style={[s.mark, on ? { backgroundColor: colors.accent } : s.markOff]}>
+        {on && <SymbolView name="checkmark" size={12} weight="bold" tintColor={colors.onAccent} />}
+      </View>
+    </Press>
   );
 }
 
@@ -129,12 +94,11 @@ const s = StyleSheet.create({
   grow: { flex: 1 },
   sheet: { paddingHorizontal: space.side, paddingTop: space.xxl, paddingBottom: space.l, gap: space.m },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
-  remove: { position: 'absolute', top: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  removeDot: { width: 26, height: 26, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: `${videoChrome.bg}B3` },
+  mark: { position: 'absolute', top: space.s, right: space.s, width: 26, height: 26, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  markOff: { borderWidth: 2, borderColor: videoChrome.text, backgroundColor: `${videoChrome.bg}66` },
   limited: { gap: space.xs },
   quietStart: { alignSelf: 'flex-start', marginLeft: -space.m },
   foot: { paddingHorizontal: space.side, paddingTop: space.s, gap: space.xs },
-  undo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   // A quiet button with a hairline round it, so it reads as the sheet's way out without competing with the orange one behind.
   done: { alignSelf: 'stretch', minHeight: 44, borderWidth: 1, borderRadius: radius.pill },
 });

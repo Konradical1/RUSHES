@@ -185,12 +185,12 @@ export default function StyleScreen() {
           {!weekly && (
             <Press
               onPress={() => setReviewing(true)}
-              accessibilityLabel={`${count(clips)} going in. Review`}
-              accessibilityHint="Shows what goes into your reel"
+              accessibilityLabel={`${count(clips)} going in. Choose`}
+              accessibilityHint="Choose which photos and videos go into your reel"
               style={s.review}
             >
               <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.strong}>{count(clips)}</Text>
-              <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.underline}>review</Text>
+              <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.underline}>choose</Text>
             </Press>
           )}
         </View>

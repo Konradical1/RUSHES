@@ -490,6 +490,19 @@ export function useBoard(slot: Slot | null) {
   };
 }
 
+/**
+ * Someone's three today, by shot: 'none' (not shot yet), 'locked' (in, but you have not entered one) or the photo.
+ * ponytail: read off the three shot boards, which list the top 100 per shot; someone below that shows blank. A
+ * day_shots(who) function if the boards ever outgrow it.
+ */
+export function useDayShots(userId: string): ('none' | 'locked' | { uri: string | null })[] {
+  const boards = [useBoard(0), useBoard(1), useBoard(2)];
+  return boards.map((b) => {
+    const row = b.rows.find((r) => r.userId === userId);
+    return !row ? 'none' : row.entryId ? { uri: row.uri } : 'locked';
+  });
+}
+
 // ---------- voting ----------
 
 const sent = new Set<string>(); // entries voted on (or being) this session: a queue top-up never brings them back

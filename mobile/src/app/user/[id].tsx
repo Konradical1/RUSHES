@@ -4,12 +4,12 @@ import { ActionSheetIOS, Alert, ScrollView, StyleSheet, View } from 'react-nativ
 import Animated from 'react-native-reanimated';
 
 import { Grain } from '@/components/film';
-import { BestPhotos, cancelRequest, ErrorLine, ProfileTop, ReelsWall } from '@/components/friends/pieces';
+import { BestPhotos, cancelRequest, ErrorLine, ProfileTop, ReelsWall, TodayShots } from '@/components/friends/pieces';
 import { reportOrBlock } from '@/components/home/moderation';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Ringed } from '@/components/home/Shots';
 import { Button, Text } from '@/components/ui';
-import { useBestShots } from '@/data/contest';
+import { useBestShots, useContest, useDayShots } from '@/data/contest';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
 import { dark, space, useTheme } from '@/theme';
@@ -30,6 +30,8 @@ export default function UserPage() {
   const u = user(id);
   const name = u?.username ?? username;
   const pulling = usePull(() => Promise.all([refresh(), loadUser(id)]));
+  const today = useDayShots(id); // their three today
+  const { words } = useContest();
 
   // Someone met in search or suggestions, or opened from a link: their card, streak and all, once the app has loaded.
   const known = !!u;
@@ -144,6 +146,7 @@ export default function UserPage() {
           trophies={trophies}
         />
         <ErrorLine style={s.error} />
+        {!isMe && <TodayShots shots={today} words={words} />}
         <BestPhotos trophies={trophies} mine={isMe} />
         {action && <View style={s.action}>{action}</View>}
         <View style={s.wall}>

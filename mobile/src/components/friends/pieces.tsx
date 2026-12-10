@@ -289,6 +289,31 @@ export function BestPhotos({ trophies, mine }: { trophies: Trophies | null; mine
   );
 }
 
+/** Their three today, one card per shot: the photo, a lock until you enter one, or a blank card with the shot's words. */
+export function TodayShots({ shots, words }: { shots: ('none' | 'locked' | { uri: string | null })[]; words: readonly string[] }) {
+  const { colors } = useTheme();
+  return (
+    <>
+      <Heading>today's three</Heading>
+      <View style={s.todayRow}>
+        {shots.map((x, i) => (
+          <View
+            key={i}
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel={`${words[i]}, ${x === 'none' ? 'not shot yet' : x === 'locked' ? 'enter one to see it' : 'shot'}`}
+            style={[s.today, { backgroundColor: colors.fill }]}
+          >
+            {typeof x === 'object' && x.uri && <Image source={{ uri: x.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />}
+            {x === 'locked' && <SymbolView name="lock.fill" size={18} weight="semibold" tintColor={colors.textMuted} />}
+            {x === 'none' && <Text variant="subhead" color="textMuted" numberOfLines={3} style={s.todayWords}>{words[i]}</Text>}
+          </View>
+        ))}
+      </View>
+    </>
+  );
+}
+
 /**
  * The store's last failure in plain words and a way to put it away; Try again (reloads everything) only when the words
  * say a retry can help. VoiceOver hears it on the screen in front. Nothing when all is well.
@@ -488,6 +513,9 @@ const s = StyleSheet.create({
   trophies: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   trophy: { width: '32.4%', aspectRatio: 1, borderRadius: radius.tile, overflow: 'hidden' },
   trophyScore: { position: 'absolute', left: space.s, bottom: space.xs },
+  todayRow: { flexDirection: 'row', gap: space.xs },
+  today: { flex: 1, aspectRatio: 3 / 4, borderRadius: radius.tile, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  todayWords: { textAlign: 'center', paddingHorizontal: space.s },
   error: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s, borderRadius: radius.card, paddingLeft: space.l, paddingVertical: space.s },
   errorText: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
   dismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

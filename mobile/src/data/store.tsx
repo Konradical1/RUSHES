@@ -109,7 +109,7 @@ import { dropAll, dropFiles, dropGone, makeLocal, onPhone, savePending, sendReel
 import { capital, whyNot } from '@/lib/localreel';
 import { bestOf, forget, judge, make, poll, sendDay } from '@/lib/make';
 import { cancelWeek, dropPush, scheduleWeek } from '@/lib/notify';
-import { nextReelTime } from '@/lib/time';
+import { closesAt, contestDay } from '@/lib/contest';
 import * as roll from '@/lib/roll';
 import { useShotSlots } from './shots';
 import { DAY_ITEMS, dayStart, isoDate, localGenre, MAX_ITEMS, pickReel, PREPARE_DAY, reelFrom, reelGenre, shiftDay } from '@/lib/rules';
@@ -266,9 +266,10 @@ function devScript(run: DevRun): [at: number, patch: Partial<Job>][] {
   ];
 }
 
-/** Tonight's 21:00 if it is still ahead, otherwise tomorrow's, in epoch ms. Every countdown runs to it. */
+/** The next 21:00 New York (the contest's close), in epoch ms: today's if still ahead, else tomorrow's. Every countdown runs to it. */
 export function reelTime(now: number): number {
-  return nextReelTime(new Date(now)).getTime();
+  const today = closesAt(contestDay(now));
+  return now < today ? today : closesAt(contestDay(today + 4 * 3_600_000)); // 21:00 + 4 h is past midnight New York
 }
 
 // What this phone keeps: the onboarding state, a copy of your profile (so it shows offline), what you reported, and

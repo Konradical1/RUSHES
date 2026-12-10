@@ -25,6 +25,7 @@ import { codeWords, troubleWords, useContest, type Slot } from '@/data/contest';
 import { filmFor, useShots } from '@/data/shots';
 import { DEV_TOOLS, reelTime, useReels, useStore } from '@/data/store';
 import type { Job, Reel } from '@/data/types';
+import { closesAt, contestDay } from '@/lib/contest';
 import { success, tap } from '@/lib/feedback';
 import { entryBits } from '@/lib/frames';
 import { countBits, hasBit } from '@/lib/shots';
@@ -86,8 +87,8 @@ const TOP = 56;
 const HEADER_ROW = 44; // the Header's row (chrome.tsx)
 const BUTTON = control.main;
 const FEW_CLIPS = 6; // fewer going in, and Make my reel first offers clips from other days
-/** Before 9 pm: the 9 pm being counted to is today's. */
-const isEarly = (to: number) => new Date(to).getDate() === new Date(clockNow()).getDate();
+/** Before 9 pm New York: the 9 pm being counted to is today's contest day's. */
+const isEarly = (to: number) => to === closesAt(contestDay(clockNow()));
 
 const DIGITS = 28;
 /** The countdown's column: 28 pt digits with the hours showing, and a little air. */
@@ -414,7 +415,7 @@ function Hero({ spent, empty, primed, onClock }: { spent: boolean; empty: boolea
   const now = useNow();
   const to = reelTime(now);
   useEffect(() => onClock(to), [to]);
-  const after = new Date(to).getDate() !== new Date(now).getDate();
+  const after = to !== closesAt(contestDay(now));
   // From its own clock, not the page's `ready`, which hears of 9 pm a render later: no other line flashes between.
   const mode = primed && after ? 'ready' : spent || after ? 'note' : 'count';
   return (

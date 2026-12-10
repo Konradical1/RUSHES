@@ -369,7 +369,7 @@ function Shown({ index, words, card, ph, t, live, open, awake, onAct, onCheer, c
         </View>
         {swap && (
           <Press onPress={() => onAct(index, 'swap')} accessibilityLabel="Swap" accessibilityHint="Pick another photo for this shot. Its votes start over" hitSlop={6} style={s.swap}>
-            <SymbolView name="arrow.triangle.2.circlepath" size={16} weight="semibold" tintColor={videoChrome.text} />
+            <SymbolView name="pencil" size={16} weight="semibold" tintColor={videoChrome.text} />
           </Press>
         )}
       </Animated.View>

@@ -32,7 +32,7 @@
  *   sent                     ids of people you asked, still waiting
  *   acceptRequest(id)        becomes friends
  *   ignoreRequest(id)        turns it down
- *   suggestions              people you may know, friends of friends only: { id, username, color, mutuals } (mutuals >= 1);
+ *   suggestions              suggested friends, friends of friends first, then others: { id, username, color, mutuals };
  *                            someone you ask stays in it (sent says so) until the next load
  *   searchUsers(q)           usernames with q anywhere or a near miss (20 at most), likeliest-known first, each with how
  *                            they relate to you and mutual friends; null when the search failed
@@ -1000,8 +1000,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setRequestIds((ids) => ids.filter((x) => x !== id));
       send(supabase.rpc('respond_friend', { other: id, accept: false }), () => setRequestIds((ids) => [...ids, id]));
     },
-    // Friends of friends only, also on a server still running the old suggest_friends (newest strangers, 0 mutuals).
-    suggestions: suggestions.filter((s) => s.mutuals > 0 && !blockedIds.includes(s.id)),
+    // Friends of friends first, then others on RUSHES (0 mutuals) to fill the list.
+    suggestions: suggestions.filter((s) => !blockedIds.includes(s.id)),
     searchUsers: async (q) => {
       const text = q.trim().toLowerCase();
       if (!text) return [];

@@ -423,7 +423,7 @@ const ARC_GAP = 7; // pt of ring left open between two parts
 const COLUMN = RINGED + space.m; // a face and its name
 
 /** A ring in three parts round a face: one part lit for each of today's shots they entered. */
-function Ringed({ user, bits }: { user: Pick<User, 'id' | 'username' | 'color'>; bits: number }) {
+export function Ringed({ user, bits }: { user: Pick<User, 'id' | 'username' | 'color'>; bits: number }) {
   const { colors } = useTheme();
   const r = (RINGED - RING) / 2;
   const c = 2 * Math.PI * r;

@@ -2,21 +2,23 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useState, type ReactNode } from 'react';
-import { ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Share, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { Header } from '@/components/chrome';
-import { Grain, Poster } from '@/components/film';
+import { Grain } from '@/components/film';
+import { Ringed } from '@/components/home/Shots';
 import {
   Chip, ErrorLine, Heading, INVITE_URL, invite, RelationAction, SearchField, Status, useNewComments, useRelation, useSearch, useStackedRows,
 } from '@/components/friends/pieces';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Avatar, Button, Press, Text } from '@/components/ui';
-import { useReels, useStore, type Relation } from '@/data/store';
+import { useStore, type Relation } from '@/data/store';
 import type { User } from '@/data/types';
 import { success } from '@/lib/feedback';
+import { countBits } from '@/lib/shots';
 import { dark, space, useTheme } from '@/theme';
 
 type Person = Pick<User, 'id' | 'username' | 'color'>;
@@ -27,19 +29,16 @@ const NO_COLOUR = dark.textMuted;
 /** For a friend who gets no pushes: the same nudge from your share sheet, with the link in case they lost the app. */
 const nudge = (username: string) => `hey ${username}, film a bit of your day? it goes in your reel tonight at 9.\n${INVITE_URL}`;
 
-const GAP = space.m;
 const FADE = space.xxl;
 const NEWS_MAX = 5; // rows of new comments; the heading counts them all
 const AVATAR = 40; // a row's picture, and how far stacked actions are indented to clear it
 
 export default function Friends() {
   const { colors } = useTheme();
-  const { width, height } = useWindowDimensions();
   const { me, user, error, loaded, genres, friends, requests, suggestions, acceptRequest, ignoreRequest, nudge: push, refresh, seeComments } =
     useStore();
   const pulling = usePull(refresh);
   const safe = useSafeAreaInsets();
-  const reels = useReels();
   const relationOf = useRelation();
   const news = useNewComments();
   const [query, setQuery] = useState('');
@@ -57,13 +56,10 @@ export default function Friends() {
   };
 
   const loading = !loaded && !error;
-  const filming = friends.filter((f) => f.clipsToday > 0);
-  const notYet = friends.filter((f) => f.clipsToday === 0);
+  // Friends by today's three, most first: the ring says how many each has, the row says it in words.
+  const byShots = [...friends].sort((a, b) => countBits(b.shotsToday) - countBits(a.shotsToday));
+  const all3 = friends.filter((f) => countBits(f.shotsToday) === 3).length;
   const nobody = !loading && !error && !friends.length && !requests.length;
-  const covers = genres.filter((g) => g.poster); // a friend with no reel yet borrows a style's poster
-
-  // Two and a half posters across, so the shelf plainly goes on; a little smaller on a short phone, to fit above the button.
-  const posterW = Math.round(Math.min((width - space.side - GAP * 2) / 2.5, height * 0.18));
 
   return (
     <View style={[s.root, { backgroundColor: colors.bg }]}>
@@ -111,7 +107,7 @@ export default function Friends() {
                     <Text variant="title" accessibilityRole="header">No Friends Yet</Text>
                     <Text color="textMuted">
                       {suggestions.length
-                        ? 'Add people you may know, just below, search for a username above, or invite a few friends.'
+                        ? 'Add suggested friends just below, search for a username above, or invite a few friends.'
                         : "Search for a friend's username above, or invite a few friends to get started."}
                     </Text>
                   </View>
@@ -154,67 +150,36 @@ export default function Friends() {
                   </PersonRow>
                 ))}
 
-                {filming.length > 0 && <Heading count={filming.length}>filming today</Heading>}
               </>
             )}
           </View>
 
-          {!q && filming.length > 0 && (
-            <View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                snapToInterval={posterW + GAP}
-                decelerationRate="fast"
-                style={s.shelfView}
-                contentContainerStyle={s.shelf}
-              >
-                {filming.map((u, i) => {
-                  const reel = reels.find((r) => r.userId === u.id); // their newest
-                  const clips = `${u.clipsToday} ${u.clipsToday === 1 ? 'clip' : 'clips'}`;
-                  const streak = u.streak ? `${u.streak} ${u.streak === 1 ? 'day' : 'days'} in a row` : '';
-                  return (
-                    <ShelfPoster key={u.id} person={u} label={`${u.username}, ${clips} today${streak ? `, ${streak}` : ''}`}>
-                      <Poster source={reel?.posterUrl ?? covers[i % covers.length]?.poster} shade tilt={i % 2 ? 1 : -1} still style={{ width: posterW }}>
-                        <View style={s.credits}>
-                          <Text variant="title" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.4}>
-                            {u.username}
-                          </Text>
-                          <Text variant="subhead" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.4}>{clips}</Text>
-                          {!!streak && (
-                            <Text variant="subhead" color="textMuted" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.4}>{streak}</Text>
-                          )}
-                        </View>
-                      </Poster>
-                    </ShelfPoster>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          )}
-
           {!q && (
             <View style={s.pad}>
-              {notYet.length > 0 && <Heading count={notYet.length}>not yet today</Heading>}
-              {notYet.map((u, i) => (
-                <PersonRow
-                  key={u.id}
-                  person={u}
-                  relation="friend"
-                  line={u.streak ? `${u.streak} ${u.streak === 1 ? 'day' : 'days'} in a row` : 'No clips yet today'}
-                  divided={i > 0}
-                >
-                  {nudged[u.id] ? (
-                    <Status label={`${u.username} was nudged`}>Nudged</Status>
-                  ) : (
-                    <Chip title="Nudge" accessibilityLabel={`Nudge ${u.username}`} onPress={() => nudgeFriend(u)} />
-                  )}
-                </PersonRow>
-              ))}
+              {friends.length > 0 && <Heading count={`${all3} of ${friends.length} done`}>today's three</Heading>}
+              {byShots.map((u, i) => {
+                const n = countBits(u.shotsToday);
+                return (
+                  <PersonRow
+                    key={u.id}
+                    person={u}
+                    bits={u.shotsToday}
+                    relation="friend"
+                    line={n === 3 ? 'all three today' : n ? `${n} of 3 today` : 'none yet today'}
+                    divided={i > 0}
+                  >
+                    {n === 3 ? null : nudged[u.id] ? (
+                      <Status label={`${u.username} was nudged`}>Nudged</Status>
+                    ) : (
+                      <Chip title="Nudge" accessibilityLabel={`Nudge ${u.username}`} onPress={() => nudgeFriend(u)} />
+                    )}
+                  </PersonRow>
+                );
+              })}
 
-              {suggestions.length > 0 && <Heading count={suggestions.length}>people you may know</Heading>}
+              {suggestions.length > 0 && <Heading count={suggestions.length}>suggested friends</Heading>}
               {suggestions.map((p, i) => (
-                <PersonRow key={p.id} person={p} relation={relationOf(p.id)} line={mutualLine(p.mutuals)} divided={i > 0}>
+                <PersonRow key={p.id} person={p} relation={relationOf(p.id)} line={mutualLine(p.mutuals) ?? 'on rushes'} divided={i > 0}>
                   <RelationAction person={p} />
                 </PersonRow>
               ))}
@@ -242,20 +207,12 @@ function useOpen() {
     router.push({ pathname: '/user/[id]', params: { id: p.id, username: p.username, color: p.color, relation } });
 }
 
-function ShelfPoster({ person, label, children }: { person: User; label: string; children: ReactNode }) {
-  const open = useOpen();
-  return (
-    <Press onPress={() => open(person, 'friend')} accessibilityLabel={label} accessibilityHint="Opens their page">
-      {children}
-    </Press>
-  );
-}
-
 const mutualLine = (n: number) => (n ? `${n} mutual ${n === 1 ? 'friend' : 'friends'}` : undefined);
 
 type PersonRowProps = {
   person: Person; relation: Relation; line?: string; onPress?: () => void; hint?: string;
   divided?: boolean; // a hairline above: every row of a list but its first
+  bits?: number; // a friend's shots today: their face in the three-part ring
   children?: ReactNode;
 };
 
@@ -263,7 +220,7 @@ type PersonRowProps = {
  * A person: avatar, name and a quiet line (two lines at most), opening their page unless `onPress` says otherwise;
  * their actions on the right (under it at large text sizes).
  */
-function PersonRow({ person, relation, line, onPress, hint = 'Opens their page', divided, children }: PersonRowProps) {
+function PersonRow({ person, relation, line, onPress, hint = 'Opens their page', divided, bits, children }: PersonRowProps) {
   const { colors } = useTheme();
   const open = useOpen();
   const stacked = useStackedRows();
@@ -275,7 +232,7 @@ function PersonRow({ person, relation, line, onPress, hint = 'Opens their page',
         accessibilityHint={hint}
         style={s.who}
       >
-        <Avatar user={person} size={AVATAR} />
+        {bits === undefined ? <Avatar user={person} size={AVATAR} /> : <Ringed user={person} bits={bits} />}
         <View style={s.shrink}>
           <Text style={s.bold}>{person.username}</Text>
           {line && <Text variant="subhead" color="textMuted" numberOfLines={2}>{line}</Text>}
@@ -300,10 +257,6 @@ const s = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center' },
   actionsStacked: { paddingLeft: AVATAR + space.m },
   dismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -space.m },
-  // Not clipped: a scroll view that cuts at its edge draws a hard line through the posters' soft shadows.
-  shelfView: { overflow: 'visible' },
-  shelf: { gap: GAP, paddingHorizontal: space.side, paddingBottom: space.l },
-  credits: { position: 'absolute', left: space.m, right: space.m, bottom: space.m },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 60 },
   rowStacked: { paddingBottom: space.s },
   bar: { paddingHorizontal: space.side, paddingVertical: space.s },

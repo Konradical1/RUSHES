@@ -99,6 +99,7 @@ function App({ fontsReady }: { fontsReady: boolean }) {
                 {/* Dev tools only (the page sends anyone else Home); declared here so a link can't open it signed out. */}
                 <Stack.Screen name="background-upload" />
                 <Stack.Screen name="profile" options={{ headerShown: true, title: 'Profile' }} />
+                <Stack.Screen name="way" options={{ headerShown: true, title: "Where it's made" }} />
                 <Stack.Screen name="user/[id]" options={{ headerShown: true, title: '' }} />
                 <Stack.Screen
                   name="reel/[id]"

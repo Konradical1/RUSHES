@@ -11,6 +11,7 @@ import { ClipPoster } from '@/components/camera/Clips';
 import { Caps, Grain, Poster, Shade } from '@/components/film';
 import { Chip, ErrorLine, Heading, NameAndStreak, ReelsWall, useStackedRows } from '@/components/friends/pieces';
 import { Avatar, BigWords, Press, Text } from '@/components/ui';
+import { WAYS } from '@/components/onboarding/Way';
 import { useVotingStyle, type VotingStyle } from '@/data/contest';
 import { CONSENT, DEV_TOOLS, usePhoto, useReels, useStore, type DevRun } from '@/data/store';
 import type { Me } from '@/data/types';
@@ -302,6 +303,9 @@ export default function Profile() {
             <Text color="textMuted" maxFontSizeMultiplier={2.5}>
               {notifValue}
             </Text>
+          </Row>
+          <Row label="Where it's made" chevron onPress={() => router.push('/way')} hint="On our computer, from words only, or on your phone">
+            <Text color="textMuted">{WAYS[me.way ?? 'server'].name}</Text>
           </Row>
           <Row label="Photos to AI">
             <Switch

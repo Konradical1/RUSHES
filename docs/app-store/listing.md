@@ -1,36 +1,36 @@
 # App Store listing: RUSHES 1.0
 
-Started 2026-12-10. Record: https://appstoreconnect.apple.com/apps/6842667731 (status "1.0 Prepare for Submission", everything below is still blank unless ticked).
+Started 2026-12-10. Filled 2026-12-10 afternoon: name **RUSHES: Three shots. Every day** (Konrad's tagline; Apple's 30-character limit dropped the last period), subtitle "Your day, cut into a reel". Record: https://appstoreconnect.apple.com/apps/6842667731 (status "1.0 Prepare for Submission", everything below is still blank unless ticked).
 Target: submit by ~2026-12-15 so one rejection round still lands before 2026-12-20. Release: **manual**.
 
 ## Version page (Distribution → iOS App 1.0)
 
-- [ ] **Version number**: App Store Connect says `1.0`, the builds are `1.0.0`. Change the store version to `1.0.0` so the build can be picked.
+- [x] **Version number**: App Store Connect says `1.0`, the builds are `1.0.0`. Change the store version to `1.0.0` so the build can be picked.
 - [ ] **Screenshots, 6.9" iPhone (1320 × 2868)**: 3–10, headed. iPhone only (`supportsTablet: false`), so no iPad set. Plan below.
 - [ ] App preview video (optional, 15–30 s). Skip for 1.0 unless a reel of his own day is cleared to show.
-- [ ] **Promotional text** (170, can change any time without review)
-- [ ] **Description** (4,000)
-- [ ] **Keywords** (100, commas, no spaces, don't repeat words in the name)
-- [ ] **Support URL**: his pick: the public repo, or a one-page site
+- [x] **Promotional text** (170, can change any time without review)
+- [x] **Description** (4,000)
+- [x] **Keywords** (100, commas, no spaces, don't repeat words in the name)
+- [x] **Support URL**: his pick: the public repo, or a one-page site
 - [ ] Marketing URL (optional)
-- [ ] **Copyright**: `2026 Konrad Fischer` (or the seller name, which shows Kyle Fischer)
-- [ ] **Build**: pick build 9 (or a newer one)
-- [ ] **App Review info**: contact (same as TestFlight's review contact), sign-in unticked (Apple/Google only), notes: how to sign in, that a reel needs a few clips in the roll, where the daily three and the Board are, how to report/block and delete the account
-- [ ] **Release**: Manually release this version
+- [x] **Copyright**: `2026 Konrad Fischer` (or the seller name, which shows Kyle Fischer)
+- [x] **Build**: pick build 9 (or a newer one)
+- [x] **App Review info**: contact (same as TestFlight's review contact), sign-in unticked (Apple/Google only), notes: how to sign in, that a reel needs a few clips in the roll, where the daily three and the Board are, how to report/block and delete the account
+- [x] **Release**: Manually release this version
 
 ## App Information
 
-- [ ] **Subtitle** (30)
-- [ ] **Category**: Photo & Video, secondary Social Networking
-- [ ] **Content Rights**: says whether the app shows third-party content (music in reels, so yes; see docs/licensing)
-- [ ] **Age Rating** questionnaire: user-generated content, social media, messaging (comments), contests (photo contest), profanity/crude humour (roast style) → likely 13+ or 16+
+- [x] **Subtitle** (30)
+- [x] **Category**: Photo & Video, secondary Social Networking
+- [x] **Content Rights**: says whether the app shows third-party content (music in reels, so yes; see docs/licensing)
+- [x] **Age Rating** questionnaire: user-generated content, social media, messaging (comments), contests (photo contest), profanity/crude humour (roast style) → came out 13+ (crude humour infrequent, cartoon violence infrequent for the fight card, contests frequent)
 - [x] Encryption: `ITSAppUsesNonExemptEncryption: false` already in the build
 
 ## Other pages
 
-- [ ] **App Privacy**: privacy policy URL (docs/legal/privacy.md) + data labels matching the real flow: photos/videos sent to our server, name/email from Apple/Google sign-in, user id, usernames and friends, AI processing (Claude for scripts and the photo judge), push token; nothing used for tracking
-- [ ] **Pricing and Availability**: Free, all countries (or US only first)
-- [ ] **App Compliance**: EU trader status (DSA): non-trader, or the app is pulled from EU stores
+- [ ] **App Privacy** (9 data types filled, all App Functionality, linked, no tracking; Konrad presses Publish, it's an attestation): privacy policy URL (docs/legal/privacy.md) + data labels matching the real flow: photos/videos sent to our server, name/email from Apple/Google sign-in, user id, usernames and friends, AI processing (Claude for scripts and the photo judge), push token; nothing used for tracking
+- [x] **Pricing and Availability**: Free, 174 countries (all but China mainland), Mac and Vision Pro off
+- [x] **App Compliance**: DSA trader status was already set on the account; China mainland taken out of availability (needs an ICP filing and an AI-content permit)
 - [ ] App Accessibility (new, optional)
 
 ## Before pressing Submit (his button)

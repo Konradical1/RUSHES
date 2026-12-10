@@ -1,30 +1,29 @@
 // One page of the Board: the top three as photo cards (first in the middle, larger), the Vote button, everyone else in
-// plain rows, and your own row floating over the bottom of the list. Global: everyone who entered today. Before you
+// plain rows; your own row floats over the bottom of the screen (Pinned). Global: everyone who entered today. Before you
 // have entered, names and scores show but the photos stay locked.
 import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
 import { router, useIsFocused } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AccessibilityInfo, StyleSheet, View, type HostInstance } from 'react-native';
-import Animated from 'react-native-reanimated';
 
 import { Card } from '@/components/chrome';
 import { Shade } from '@/components/film';
-import { PullMascot, usePull } from '@/components/Pull';
 import { Avatar, Button, Press, Text } from '@/components/ui';
-import { KINDS, troubleWords, useBoard, type BoardRow, type Slot } from '@/data/contest';
+import { KINDS, troubleWords, type BoardRow, type Slot, type useBoard } from '@/data/contest';
 import { success } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, OnVideo, radius, shadow, space, useTheme } from '@/theme';
 import { ordinal } from './maths';
 import { HouseMark, Thumb } from './parts';
 import type { Rect } from './Viewer';
 
+type Board = ReturnType<typeof useBoard>;
 type Open = (row: BoardRow, from: Rect | null) => void;
 type Props = {
   slot: Slot | null; // null: overall
   words: string; // the shot's, today
   width: number;
-  height: number;
+  board: Board; // useBoard(slot), held by the Board tab
   /** The page in view: it reloads when it comes into view, when the tab does, and when `stamp` changes. */
   active: boolean;
   stamp: number;
@@ -38,16 +37,12 @@ type Props = {
 const THUMB = { width: 40, height: 50 };
 const ASPECT = 1.5; // a top-three card's height to its width
 
-export function Standings({ slot, words, width, height, active, stamp, open, action, onOpen }: Props) {
+export function Standings({ slot, words, width, board, active, stamp, open, action, onOpen }: Props) {
   const { colors } = useTheme();
-  const board = useBoard(slot);
-  const pulling = usePull(board.refresh);
   const focused = useIsFocused();
-  const [pinned, setPinned] = useState(0);
   const cheered = useRef(false);
-  const { rows, mine, locked, final, loading } = board;
-  const label = slot === null ? 'their best shot today' : words ? `${KINDS[slot]}: ${words}` : KINDS[slot];
-  const show: Open = (row, from) => onOpen(row, from, label);
+  const { rows, locked, final, loading } = board;
+  const show: Open = (row, from) => onOpen(row, from, labelOf(slot, words));
   const won = final && !!rows[0]?.isMe;
 
   useEffect(() => {
@@ -61,32 +56,33 @@ export function Standings({ slot, words, width, height, active, stamp, open, act
   }, [won, active]);
 
   return (
-    <View style={{ width, height }}>
-      <Animated.ScrollView
-        onScroll={pulling.onScroll}
-        style={pulling.held}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[s.content, { paddingBottom: pinned + space.xl }]}
-      >
-        {final && rows[0] && (
-          <Text color="textMuted" style={s.said}>{won ? 'You won this one. Take a bow.' : `${rows[0].username} takes it.`}</Text>
-        )}
-        {locked && open && <LockedLine />}
-        {!rows.length && <Text color="textMuted" style={s.said}>{loading ? 'Getting the board…' : board.failed ? troubleWords(board.failed) : 'Nobody yet. Be the first.'}</Text>}
-        {rows.length > 0 && <Podium rows={rows.slice(0, 3)} width={width} onOpen={show} />}
-        {!!action && <View style={s.action}>{action}</View>}
-        {rows.slice(3).map((r, i) => (
-          <Fragment key={r.userId}>
-            {i > 0 && <View style={[s.hairline, { backgroundColor: colors.line }]} />}
-            <Row row={r} onOpen={show} />
-          </Fragment>
-        ))}
-      </Animated.ScrollView>
-      <PullMascot {...pulling} top={0} />
-      {/* Your own row floats over the list, which scrolls under it. */}
-      <View pointerEvents="box-none" onLayout={(e) => setPinned(e.nativeEvent.layout.height)} style={s.pinned}>
-        <Floating>{mine ? <Row row={mine} onOpen={show} /> : <NotOn slot={slot} open={open} />}</Floating>
-      </View>
+    <View style={[s.content, { width }]}>
+      {final && rows[0] && (
+        <Text color="textMuted" style={s.said}>{won ? 'You won this one. Take a bow.' : `${rows[0].username} takes it.`}</Text>
+      )}
+      {locked && open && <LockedLine />}
+      {!rows.length && <Text color="textMuted" style={s.said}>{loading ? 'Getting the board…' : board.failed ? troubleWords(board.failed) : 'Nobody yet. Be the first.'}</Text>}
+      {rows.length > 0 && <Podium rows={rows.slice(0, 3)} width={width} onOpen={show} />}
+      {!!action && <View style={s.action}>{action}</View>}
+      {rows.slice(3).map((r, i) => (
+        <Fragment key={r.userId}>
+          {i > 0 && <View style={[s.hairline, { backgroundColor: colors.line }]} />}
+          <Row row={r} onOpen={show} />
+        </Fragment>
+      ))}
+    </View>
+  );
+}
+
+/** What a page's photos are of, for the viewer. */
+const labelOf = (slot: Slot | null, words: string) => (slot === null ? 'their best shot today' : words ? `${KINDS[slot]}: ${words}` : KINDS[slot]);
+
+/** Your own row for the page in view, floating over the bottom of the screen while the board scrolls under it. */
+export function Pinned({ slot, words, board, open, onOpen, onHeight }: Pick<Props, 'slot' | 'words' | 'board' | 'open' | 'onOpen'> & { onHeight: (h: number) => void }) {
+  const show: Open = (row, from) => onOpen(row, from, labelOf(slot, words));
+  return (
+    <View pointerEvents="box-none" onLayout={(e) => onHeight(e.nativeEvent.layout.height)} style={s.pinned}>
+      <Floating>{board.mine ? <Row row={board.mine} onOpen={show} /> : <NotOn slot={slot} open={open} />}</Floating>
     </View>
   );
 }

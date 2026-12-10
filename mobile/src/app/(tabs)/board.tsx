@@ -7,17 +7,20 @@ import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import Animated, { useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { timeLeft } from '@/components/board/maths';
-import { Standings } from '@/components/board/Standings';
+import { Pinned, Standings } from '@/components/board/Standings';
 import { Viewer, type Opened } from '@/components/board/Viewer';
 import { Voting } from '@/components/board/Voting';
 import { Header } from '@/components/chrome';
 import { Grain } from '@/components/film';
-import { Avatar, Button, Press, Text, useNow } from '@/components/ui';
-import { KINDS, useContest, type Slot } from '@/data/contest';
+import { Ringed, useMyBits } from '@/components/home/Shots';
+import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
+import { Button, Press, Text, useNow } from '@/components/ui';
+import { KINDS, useBoard, useContest, type Slot } from '@/data/contest';
 import { useStore } from '@/data/store';
 import { select } from '@/lib/feedback';
 import { control, defaultChannel, FIXED_MAX_SCALE, radius, space, statusBar, useTheme } from '@/theme';
@@ -34,7 +37,14 @@ export default function Board() {
   const pager = useAnimatedRef<Animated.ScrollView>();
   const page = useSharedValue(0); // the pager's place, in pages
   const [index, setIndex] = useState(0);
-  const [pageH, setPageH] = useState(0);
+  const [pinned, setPinned] = useState(0);
+  const myBits = useMyBits();
+  // One board per page, held here: the whole tab pulls to refresh the page in view, and your row floats over all of it.
+  const boards = [useBoard(PAGES[0]), useBoard(PAGES[1]), useBoard(PAGES[2]), useBoard(PAGES[3])];
+  const pulling = usePull(() => boards[index].refresh());
+  const pullLogo = usePullLogo(pulling);
+  const safe = useSafeAreaInsets();
+  const slot = PAGES[index];
   const [voting, setVoting] = useState(false);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [stamp, setStamp] = useState(0); // bumped to reload the page in view (voting closed, the day went final)
@@ -81,39 +91,43 @@ export default function Board() {
   return (
     <View style={[s.root, { backgroundColor: colors.bg }]}>
       <SafeAreaView edges={{ top: true, bottom: true }} style={s.root}>
-        <Header
-          label={contest.pretend ? 'Pretend photo contest' : "Today's photo contest"}
-          right={
-            <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
-              <Avatar user={user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel }} size={36} />
-            </Press>
-          }
-        />
-        <View style={s.titleRow}>
-          <Text variant="heading" accessibilityRole="header" maxFontSizeMultiplier={FIXED_MAX_SCALE}>Leaderboard</Text>
-          <Closes to={contest.closesAt} open={contest.open} onFinal={final} />
-        </View>
-        <Chips chips={chips} index={index} onPick={go} />
-
         <Animated.ScrollView
-          ref={pager}
-          horizontal
-          pagingEnabled
-          directionalLockEnabled
-          showsHorizontalScrollIndicator={false}
-          onScroll={onScroll}
-          scrollEventThrottle={16}
-          onLayout={(e) => setPageH(e.nativeEvent.layout.height)}
-          style={s.root}
+          onScroll={pulling.onScroll}
+          style={[s.root, pulling.held]}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: pinned + space.xl }}
         >
-          {pageH > 0 &&
-            PAGES.map((slot, i) => (
+          <Header
+            label={contest.pretend ? 'Pretend photo contest' : "Today's photo contest"}
+            logo={pullLogo.logo}
+            right={
+              <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
+                <Ringed user={user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel }} bits={myBits} size={32} />
+              </Press>
+            }
+          />
+          <View style={s.titleRow}>
+            <Text variant="heading" accessibilityRole="header" maxFontSizeMultiplier={FIXED_MAX_SCALE}>Leaderboard</Text>
+            <Closes to={contest.closesAt} open={contest.open} onFinal={final} />
+          </View>
+          <Chips chips={chips} index={index} onPick={go} />
+
+          <Animated.ScrollView
+            ref={pager}
+            horizontal
+            pagingEnabled
+            directionalLockEnabled
+            showsHorizontalScrollIndicator={false}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+          >
+            {PAGES.map((slot, i) => (
               <Standings
                 key={i}
                 slot={slot}
                 words={slot === null ? '' : contest.words[slot]}
                 width={width}
-                height={pageH}
+                board={boards[i]}
                 active={index === i}
                 stamp={stamp}
                 open={contest.open}
@@ -121,9 +135,20 @@ export default function Board() {
                 onOpen={(row, from, label) => setOpened({ row, from, label })}
               />
             ))}
+          </Animated.ScrollView>
         </Animated.ScrollView>
+        <Pinned
+          slot={slot}
+          words={slot === null ? '' : contest.words[slot]}
+          board={boards[index]}
+          open={contest.open}
+          onOpen={(row, from, label) => setOpened({ row, from, label })}
+          onHeight={setPinned}
+        />
       </SafeAreaView>
       <Grain />
+      {/* Pull down anywhere to refresh the page in view: the header's logo drops into the gap under the status bar. */}
+      <PullMascot {...pulling} top={safe.top} from={pullLogo.from} />
       {opened && (
         <Viewer
           key={opened.row.entryId ?? opened.row.userId}

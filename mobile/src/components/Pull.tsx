@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import Animated, {
-  Easing, Extrapolation, interpolate, useAnimatedProps, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue,
+  Easing, Extrapolation, interpolate, useAnimatedProps, useAnimatedReaction, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue,
   withDelay, withRepeat, withSequence, withSpring, withTiming, type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -44,6 +44,8 @@ export type Pulling = {
   busy: SharedValue<boolean>; // refreshing
   hop: SharedValue<number>; // 0 the logo, 1 its mirror image: the dot has hopped over the wink
   pop: SharedValue<number>; // the logo's size as it reaches the mark
+  offset: SharedValue<number>; // the scroll offset past the top (negative while pulled)
+  dragging: SharedValue<boolean>; // a finger is on it
 };
 
 /**
@@ -59,6 +61,7 @@ export function usePull(refresh: () => Promise<unknown>) {
   const pop = useSharedValue(1);
   const armed = useSharedValue(false);
   const dragging = useSharedValue(false);
+  const offset = useSharedValue(0);
   const latest = useRef(refresh);
   useEffect(() => {
     latest.current = refresh;
@@ -82,6 +85,7 @@ export function usePull(refresh: () => Promise<unknown>) {
       dragging.set(true);
     },
     onScroll: (e) => {
+      offset.set(e.contentOffset.y + e.contentInset.top);
       const y = Math.max(0, -e.contentOffset.y - e.contentInset.top);
       pull.set(y);
       // Only a finger arms it: a hard flick to the top bounces past the mark too.
@@ -104,7 +108,7 @@ export function usePull(refresh: () => Promise<unknown>) {
   });
   const held = useAnimatedStyle(() => ({ transform: [{ translateY: hold.get() }] }));
 
-  return { onScroll, held, pull, hold, busy, hop, pop };
+  return { onScroll, held, pull, hold, busy, hop, pop, offset, dragging };
 }
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
@@ -117,12 +121,23 @@ type Place = { x: number; y: number; w: number; h: number };
  * when it closes. Give `logo` to the Header and `from` to the PullMascot. The Header's copy hides while the page is
  * pulled, and the mascot starts exactly over it.
  */
-export function usePullLogo({ pull, hold }: Pulling) {
+export function usePullLogo({ pull, hold, offset, dragging }: Pulling) {
   const [from, setFrom] = useState<Place | null>(null);
   const style = useAnimatedStyle(() => ({ opacity: pull.get() + hold.get() > 0 ? 0 : 1 }));
   const ref = useRef<ComponentRef<typeof View>>(null);
-  const onLayout = useCallback(() => ref.current?.measureInWindow((x, y, w, h) => setFrom({ x, y, w, h })), []);
-  return { from, logo: { ref, style, onLayout } };
+  // Taken back to where it sits with the page at rest, whatever the scroll and the hold were then. Measured again as
+  // each drag starts: a safe area applied after the first layout (Friends) moves the logo without a new onLayout.
+  const measure = useCallback(
+    () => ref.current?.measureInWindow((x, y, w, h) => setFrom({ x, y: y + offset.get() - hold.get(), w, h })),
+    [],
+  );
+  useAnimatedReaction(
+    () => dragging.get(),
+    (now, was) => {
+      if (now && !was) scheduleOnRN(measure);
+    },
+  );
+  return { from, logo: { ref, style, onLayout: measure } };
 }
 export type PullLogo = ReturnType<typeof usePullLogo>['logo'];
 

@@ -3,7 +3,6 @@ import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers';
 import { AppleAuthenticationButton, AppleAuthenticationButtonStyle, AppleAuthenticationButtonType } from 'expo-apple-authentication';
 import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Keyboard, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -11,42 +10,50 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { Glow, Grain } from '@/components/film';
+import { TopBar } from '@/components/chrome';
+import { Grain } from '@/components/film';
 import { Judge, Podium, Three } from '@/components/onboarding/Contest';
 import { Buzz, Credit, Opening, Rating, Stage } from '@/components/onboarding/Pictures';
 import { Roll, Wall } from '@/components/onboarding/Roll';
-import { BigWords, Button, Press, Text, type Mascot } from '@/components/ui';
+import { WayPicture, WAYS } from '@/components/onboarding/Way';
+import { Button, Dot, Press, Text } from '@/components/ui';
 import { previews } from '@/data/previews';
 import { CONSENT, useStore } from '@/data/store';
+import type { Way } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { askNotifications } from '@/lib/notify';
 import { isoDate, isUnder13, usernameProblem } from '@/lib/rules';
 import { configured } from '@/lib/supabase';
-import { DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, fonts, motion, radius, space, statusBar, type, useTheme } from '@/theme';
+import { control, DISPLAY_MAX_SCALE, displayType, FIXED_MAX_SCALE, motion, radius, space, statusBar, type, useTheme } from '@/theme';
 
-const STEPS = 8;
-const HEADER = 44; // the row with the progress bar and the back button
+/** Each page's name in the top bar, by page. The first (the opening) has no bar, but counts as step 1. */
+const LABELS = ['Why', 'Three shots', 'The judge', 'The board', 'Age', 'Sign in', 'Username', "Where it's made", 'Permissions'];
+const STEPS = LABELS.length;
+const HEADER = 44; // the top bar's row (chrome.tsx)
 const DEFAULT_BIRTHDAY = new Date(2010, 5, 15);
 const SNAP = motion.snap;
 const CHECK_MS = 300; // the username check waits for a pause in typing
 const CUT_MS = 300; // a page's main button ignores a tap this soon after the cut (a double tap's second, meant for the page before)
 const SIGN_IN = 5; // where a signed-out phone goes back to (store.tsx AGE_PAGE is the page before it)
+const WAY = 7; // where reels are made: skipped when it was picked before
+const PERMISSIONS = 8; // what the app needs, one at a time, then Home
+const WAIT = type.display.fontSize; // the hopping dot while the profile is looked for
 
 /**
- * Eight pages on one screen: why shoot at all, the three shots, the judge and the score, the board and voting, age,
- * sign in, username, then what the app needs (photos, notifications, the AI judge), and Home. A page change is a cut:
- * the new page is simply there and its button can be pressed from the first frame; only its picture lands. The first
- * page (Opening) is where the launch animation lands the wordmark. The orange dot is the logo's, the full stop of the
- * big words, the caret of the name field and the mascot: it hops and buzzes. Where the user is lives in
- * me.onboardingPage, so a relaunch comes back to the same page; the effects below move a signed-out user back to sign
- * in and a returning one (who already has a profile) on to whatever the phone still has to ask.
+ * Nine pages on one screen: why shoot at all, the three shots, the judge and the score, the board and voting, age,
+ * sign in, username, where reels are made, then what the app needs (photos, notifications, the AI judge), and Home.
+ * A page change is a cut: the new page is simply there and its button can be pressed from the first frame; only its
+ * picture lands. The first page (Opening) is where the launch animation lands the wordmark; every other page starts
+ * with the top bar (back, the step's name over the progress, the logo), then its title and line, centred. The orange
+ * dot is the logo's, the caret of the name field, and it hops while the profile is looked for. Where the user is lives
+ * in me.onboardingPage, so a relaunch comes back to the same page; the effects below move a signed-out user back to
+ * sign in and a returning one (who already has a profile) on to whatever the phone still has to ask.
  */
 export default function Onboarding() {
   const store = useStore();
   const { me, setMe, session, error, clearError, roll } = store;
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
 
   // Set up before, then signed out by the server (the session ran out): straight back to signing in, saying why.
   const [expired] = useState(!session && !!me.username);
@@ -58,8 +65,9 @@ export default function Onboarding() {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [free, setFree] = useState<boolean | null | 'checking'>(); // the username check; undefined while there is nothing to check
-  const [passed, setPassed] = useState(false); // page 8: photos are off and Keep going was pressed
-  const [why, setWhy] = useState(false); // page 8: "Not now" was pressed once on the AI judge
+  const [way, setWay] = useState<Way>(me.way ?? 'server'); // page 8: the way shown, saved by "Use this"
+  const [passed, setPassed] = useState(false); // page 9: photos are off and Keep going was pressed
+  const [why, setWhy] = useState(false); // page 9: "Not now" was pressed once on the AI judge
   const [asked, setAsked] = useState<boolean | null>(null); // notifications were answered (on this phone, ever); null until known
   const [signingIn, setSigningIn] = useState(false);
   const cutAt = useRef(0);
@@ -69,7 +77,7 @@ export default function Onboarding() {
   const locked = me.under13Lock;
   const opening = page === 0 && !locked; // page 1 is the whole screen: <Opening>
   const canRead = roll.access === 'all' || roll.access === 'limited';
-  // Page 8 asks, one at a time, only what is still unanswered; then Home. null while the notification answer is read.
+  // Page 9 asks, one at a time, only what is still unanswered; then Home. null while the notification answer is read.
   const ask =
     roll.access === 'undetermined' ? 'photos'
     : roll.access === 'none' && !passed ? 'off'
@@ -79,7 +87,7 @@ export default function Onboarding() {
     : 'done';
   // Pages 2 to 6 go back; the username page and after don't (a profile is made, and sign in would step forward again).
   const canBack = !locked && page >= 1 && page <= SIGN_IN;
-  const id = locked ? 'locked' : page === 7 ? `7${ask}` : `${page}`;
+  const id = locked ? 'locked' : page === PERMISSIONS ? `${PERMISSIONS}${ask}` : `${page}`;
 
   const go = (next: number) => {
     clearError();
@@ -87,6 +95,8 @@ export default function Onboarding() {
     setMe({ onboardingPage: next });
   };
   const back = () => go(page - 1);
+  // After the username: where reels are made, unless that was picked before (a replay).
+  const named = () => go(me.way ? PERMISSIONS : WAY);
   const finish = (also: { aiConsentAt?: string } = {}) => {
     Keyboard.dismiss();
     success();
@@ -118,12 +128,12 @@ export default function Onboarding() {
   // A returning user: their profile turned up after signing in, so there is nothing left to set up (Home asks for
   // photos). A dev replay (profile's dev tools) has a profile too: on to what this phone still has to ask.
   useEffect(() => {
-    if (page === 6 && store.hasProfile && !creating.current) me.replay ? go(7) : finish();
+    if (page === 6 && store.hasProfile && !creating.current) me.replay ? named() : finish();
   }, [page, store.hasProfile]);
 
   // Everything asked: Home (once: "I agree" goes Home itself).
   useEffect(() => {
-    if (!locked && page === 7 && ask === 'done' && !me.onboarded) finish();
+    if (!locked && page === PERMISSIONS && ask === 'done' && !me.onboarded) finish();
   }, [page, ask, locked]);
 
   // The username check, once typing pauses.
@@ -170,7 +180,7 @@ export default function Onboarding() {
     creating.current = true;
     if (await store.createProfile(name)) {
       success();
-      go(7);
+      named();
     } else setFree(undefined); // the banner says why: the line must not still say it's free
     creating.current = false;
   };
@@ -184,14 +194,16 @@ export default function Onboarding() {
     setAsked(true);
   };
 
-  // ---------- each page: its words and its picture ----------
+  const field = { color: colors.text, backgroundColor: colors.surface, borderColor: colors.line };
+
+  // ---------- each page: its title, its line and its picture ----------
 
   const body = (() => {
     if (locked) {
       return (
         <>
-          <Words words={['come back', 'at 13.']} line="rushes is for 13 and up. nothing was saved." />
-          <Stage>{(w, h) => <Rating w={w} h={h} strip={['Your age', 'under 13']} />}</Stage>
+          <Words title="Come Back at 13" line="RUSHES is for 13 and up. Nothing was saved." />
+          <Rating strip={['Your age', 'Under 13']} />
         </>
       );
     }
@@ -199,7 +211,7 @@ export default function Onboarding() {
       case 1:
         return (
           <>
-            <Words words={['three shots', 'a day.']} line="a thing, a place, a moment. the same three for everyone, new every midnight, New York time." />
+            <Words title="Three Shots a Day" line="A thing, a place, a moment. The same three for everyone, new every midnight, New York time." />
             <Stage>{(w, h) => <Three w={w} h={h} />}</Stage>
           </>
         );
@@ -207,8 +219,8 @@ export default function Onboarding() {
         return (
           <>
             <Words
-              words={['meet', 'the judge.']}
-              line="an AI judge scores each photo out of 400 and says one line about it. votes add up to 500, and voting fair adds 100. no faces, please."
+              title="Meet the Judge"
+              line="An AI judge scores each photo out of 400 and says one line about it. Votes add up to 500, and voting fair adds 100. No faces, please."
             />
             <Stage>{(w, h) => <Judge w={w} h={h} />}</Stage>
           </>
@@ -217,8 +229,8 @@ export default function Onboarding() {
         return (
           <>
             <Words
-              words={['climb', 'the board.']}
-              line="enter one to see everyone's photos and vote on them, no names shown. at 9 pm New York time the board is final."
+              title="Climb the Board"
+              line="Enter one to see everyone's photos and vote on them, no names shown. At 9 PM New York time the board is final."
             />
             <Stage>{(w, h) => <Podium w={w} h={h} />}</Stage>
           </>
@@ -227,7 +239,7 @@ export default function Onboarding() {
         return (
           <>
             {/* Neutral: no age limit and no age shown before the answer (the lock page says it after). */}
-            <Words words={['how old', 'are you.']} line="turn the wheels to your birthday. nobody else sees it." />
+            <Words title="How Old Are You?" line="Turn the wheels to your birthday. Nobody else sees it." />
             <View style={s.centre}>
               <Host matchContents={{ vertical: true }} alignment="top" colorScheme={isDark ? 'dark' : 'light'} style={s.wheels}>
                 <DatePicker
@@ -249,8 +261,8 @@ export default function Onboarding() {
         return (
           <>
             <Words
-              words={['make it', 'yours.']}
-              line={signingIn ? 'signing in.' : expired ? 'you were signed out. sign in again.' : 'sign in, so your points, reels and friends stay with you.'}
+              title="Make It Yours"
+              line={signingIn ? 'Signing in.' : expired ? 'You were signed out. Sign in again.' : 'Sign in, so your points, reels and friends stay with you.'}
             />
             <Stage>
               {(w, h) => (
@@ -263,65 +275,85 @@ export default function Onboarding() {
         );
       case 6:
         // Signed in: is there a profile already? A returning user moves on from here, so no field (and keyboard) yet.
-        if (store.hasProfile === null && !creating.current) return <Words words={['one', 'moment.']} line="" mascot="hop" />;
-        return (
-          <View style={s.namePage}>
-            <View style={s.nameRow}>
-              <Credit name={name} height={Math.round(Math.min(250, height * (height < 700 ? 0.2 : 0.24)))} source={previews.nature.poster} />
-              <View style={s.nameWords}>
-                <BigWords words={['pick a', 'username.']} variant="displaySmall" style={s.column} />
-                <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={1.3}>your name on the board, and how friends find you.</Text>
+        if (store.hasProfile === null && !creating.current) {
+          return (
+            <>
+              <Words title="One Moment" />
+              <View style={s.centre}>
+                <Dot size={WAIT} line={displayType(WAIT).lineHeight} mascot="hop" />
               </View>
+            </>
+          );
+        }
+        return (
+          <>
+            <Words title="Pick a Username" line="Your name on the board, and how friends find you." />
+            {/* The name lands on the photo as it is typed; the photo gives way to the keyboard. */}
+            <Stage>
+              {(w, h) => (
+                <View style={s.centre}>
+                  <Credit name={name} height={Math.min(h * 0.9, 250)} source={previews.nature.poster} />
+                </View>
+              )}
+            </Stage>
+            <View style={s.form}>
+              <TextInput
+                value={name}
+                onChangeText={(t) => setName(t.toLowerCase())}
+                onSubmitEditing={saveName}
+                autoFocus
+                selectionColor={colors.accent} // the dot's last job: it is the caret
+                autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                autoComplete="off"
+                keyboardType="ascii-capable"
+                returnKeyType="done"
+                submitBehavior="blurAndSubmit"
+                maxLength={20}
+                maxFontSizeMultiplier={FIXED_MAX_SCALE}
+                accessibilityLabel="Username"
+                accessibilityHint="3 to 20 letters, numbers, dots or underscores."
+                style={[s.field, field]}
+              />
+              <Text variant="caption" color={free === false || /[^a-z0-9._]/.test(name) ? 'red' : 'textMuted'} maxFontSizeMultiplier={1.3}>
+                {usernameProblem(name) ??
+                  (free === 'checking' ? 'Checking.'
+                    : free === true ? "That one's free."
+                    : free === false ? "That one can't be used. Try another."
+                    : free === null ? "Couldn't check it. You can still try."
+                    : 'Letters, numbers, dots and underscores.')}
+              </Text>
             </View>
-            <TextInput
-              value={name}
-              onChangeText={(t) => setName(t.toLowerCase())}
-              onSubmitEditing={saveName}
-              autoFocus
-              selectionColor={colors.accent} // the dot's last job: it is the caret
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              autoComplete="off"
-              keyboardType="ascii-capable"
-              returnKeyType="done"
-              submitBehavior="blurAndSubmit"
-              maxLength={20}
-              maxFontSizeMultiplier={DISPLAY_MAX_SCALE}
-              accessibilityLabel="Username"
-              accessibilityHint="3 to 20 letters, numbers, dots or underscores."
-              style={[s.field, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.line }]}
-            />
-            <Text variant="caption" color={free === false || /[^a-z0-9._]/.test(name) ? 'red' : 'textMuted'} maxFontSizeMultiplier={1.3} style={s.under}>
-              {usernameProblem(name)?.toLowerCase() ??
-                (free === 'checking' ? 'checking.'
-                  : free === true ? "that one's free."
-                  : free === false ? "that one can't be used. try another."
-                  : free === null ? "couldn't check it. you can still try."
-                  : 'letters, numbers, dots and underscores.')}
-            </Text>
-          </View>
+          </>
         );
-      case 7:
+      case WAY:
+        return (
+          <>
+            <Words title="Where It's Made" line={WAYS[way].line} lines={3} />
+            <Stage>{(w, h) => <WayPicture w={w} h={h} way={way} onPick={setWay} />}</Stage>
+          </>
+        );
+      case PERMISSIONS:
         switch (ask) {
           case 'photos':
             return (
               <>
-                <Words words={["today's", 'photos.']} line="you enter photos from today's camera roll, and you pick every one. nothing leaves your phone until you do." />
+                <Words title="Today's Photos" line="You enter photos from today's camera roll, and you pick every one. Nothing leaves your phone until you do." />
                 <Stage>{(w, h) => <Wall w={w} h={h} allowed={false} />}</Stage>
               </>
             );
           case 'off':
             return (
               <>
-                <Words words={['photos', 'are off.']} line="you can still see the board. to enter, let rushes see your photos in Settings." />
+                <Words title="Photos Are Off" line="You can still see the board. To enter, let RUSHES see your photos in Settings." />
                 <Stage>{(w, h) => <Roll w={w} h={h} photos="denied" />}</Stage>
               </>
             );
           case 'push':
             return (
               <>
-                <Words words={['9 am,', '9 pm.']} line="a nudge at 9 am with today's three, and one at 9 pm when the results are in." mascot="buzz" />
+                <Words title="9 AM, 9 PM" line="A nudge at 9 AM with today's three, and one at 9 PM when the results are in." />
                 <Stage>{(w, h) => <Buzz w={w} h={h} />}</Stage>
               </>
             );
@@ -329,9 +361,10 @@ export default function Onboarding() {
           case 'why':
             return (
               <>
+                {/* CONSENT is the agreed wording, word for word (store.tsx). */}
                 <Words
-                  words={['one thing', 'first.']}
-                  line={why ? "the judge can't score your photos without this, and no reel can be made. nothing leaves your phone unless you agree." : CONSENT}
+                  title="One Thing First"
+                  line={why ? "The judge can't score your photos without this, and no reel can be made. Nothing leaves your phone unless you agree." : CONSENT}
                 />
                 {canRead && <Stage>{(w, h) => <Roll w={w} h={h} photos="allowed" />}</Stage>}
               </>
@@ -358,8 +391,8 @@ export default function Onboarding() {
         // A build made without its server settings (mobile/.env) has nothing to sign in to: say so rather than fail on a tap.
         if (!configured) {
           return (
-            <Text color="textMuted" accessibilityRole="alert">
-              can't reach rushes right now. try again later.
+            <Text color="textMuted" accessibilityRole="alert" style={s.middle}>
+              Can't reach RUSHES right now. Try again later.
             </Text>
           );
         }
@@ -372,13 +405,13 @@ export default function Onboarding() {
                 key={isDark ? 'dark' : 'light'}
                 buttonType={AppleAuthenticationButtonType.CONTINUE}
                 buttonStyle={isDark ? AppleAuthenticationButtonStyle.WHITE : AppleAuthenticationButtonStyle.BLACK}
-                cornerRadius={28}
+                cornerRadius={control.main / 2}
                 onPress={() => signIn(store.signInWithApple)}
                 style={s.apple}
               />
             </View>
-            {store.hasGoogle && <Button variant="quiet" title="Continue with Google" disabled={signingIn} onPress={() => signIn(store.signInWithGoogle)} />}
-            <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3} style={s.legal}>
+            {store.hasGoogle && <Button variant="grey" title="Continue with Google" disabled={signingIn} onPress={() => signIn(store.signInWithGoogle)} />}
+            <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3} style={[s.middle, s.legal]}>
               By continuing you agree to the Terms and the Privacy Policy.
             </Text>
             {/* Links of their own, each a full-size target. */}
@@ -395,22 +428,22 @@ export default function Onboarding() {
                 <TextInput
                   value={email}
                   onChangeText={setEmail}
-                  placeholder="test email"
+                  placeholder="Test email"
                   placeholderTextColor={colors.textMuted}
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="email-address"
                   accessibilityLabel="Test account email"
-                  style={[s.devField, { color: colors.text, borderColor: colors.line }]}
+                  style={[s.field, s.grow, field]}
                 />
                 <TextInput
                   value={password}
                   onChangeText={setPassword}
-                  placeholder="password"
+                  placeholder="Password"
                   placeholderTextColor={colors.textMuted}
                   secureTextEntry
                   accessibilityLabel="Test account password"
-                  style={[s.devField, { color: colors.text, borderColor: colors.line }]}
+                  style={[s.field, s.grow, field]}
                 />
                 <Button variant="quiet" title="Dev sign in" disabled={!email.trim() || !password} onPress={() => signIn(() => store.devSignIn!(email.trim(), password))} />
               </View>
@@ -419,7 +452,19 @@ export default function Onboarding() {
         );
       // Waits until the profile has been looked for: a returning user moves on instead of picking a name twice.
       case 6: return <Button title="Use this username" onPress={saveName} disabled={!nameOk || store.hasProfile !== false} />;
-      case 7:
+      // A way the app cannot make a reel by yet can be looked at, not chosen.
+      case WAY:
+        return (
+          <Button
+            title={WAYS[way].ready ? 'Use this' : 'Coming soon'}
+            disabled={!WAYS[way].ready}
+            onPress={settled(() => {
+              setMe({ way });
+              go(PERMISSIONS);
+            })}
+          />
+        );
+      case PERMISSIONS:
         switch (ask) {
           case 'photos':
             return <Button title="Continue" onPress={() => roll.askAccess().catch(() => {})} />;
@@ -427,7 +472,7 @@ export default function Onboarding() {
             return (
               <>
                 <Button title="Keep going" onPress={() => setPassed(true)} />
-                <Button variant="quiet" title="Open Settings" onPress={() => Linking.openSettings()} />
+                <Button variant="grey" title="Open Settings" onPress={() => Linking.openSettings()} />
               </>
             );
           // The system alert's Don't Allow is the way out: asked either way, so the page moves on.
@@ -451,7 +496,6 @@ export default function Onboarding() {
   return (
     <View style={[s.fill, { backgroundColor: colors.bg }]}>
       <Stack.Screen options={statusBar(opening ? 'light' : 'auto')} />
-      <Glow keep size={width * 1.6} style={[s.glow, { left: -width * 0.3, top: height * 0.4 - width * 0.8 }]} />
       {/* The keyboard covers the home indicator, so take back the safe-area padding the controls add. */}
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={s.fill}>
         <Page key={id} top={insets.top + HEADER} canBack={canBack} onBack={back}>{body}</Page>
@@ -466,22 +510,10 @@ export default function Onboarding() {
       </KeyboardAvoidingView>
       {opening && <Opening onStart={() => go(1)} />}
       <Grain />
-      {/* Page 1 is the reel, the wordmark and one button: no progress bar yet. */}
-      {page > 0 && !locked && (
+      {/* Page 1 is the reel, the wordmark and one button: no top bar yet. Over the page, so a dragged page slides under it. */}
+      {!opening && (
         <View pointerEvents="box-none" style={[s.header, { top: insets.top }]}>
-          {/* The back button's room is kept without it, so the bar never moves between pages. */}
-          {canBack ? (
-            <Press onPress={back} accessibilityLabel="Back" style={s.back}>
-              <SymbolView name="chevron.left" size={20} weight="semibold" tintColor={colors.text} />
-            </Press>
-          ) : (
-            <View style={s.back} />
-          )}
-          <View accessible accessibilityRole="progressbar" accessibilityLabel={`Step ${page + 1} of ${STEPS}`} style={s.progress}>
-            {Array.from({ length: STEPS }, (_, i) => (
-              <View key={i} style={[s.segment, { backgroundColor: i <= page ? colors.accent : colors.line }]} />
-            ))}
-          </View>
+          <TopBar onBack={canBack ? back : undefined} label={LABELS[page]} step={page + 1} of={STEPS} />
         </View>
       )}
     </View>
@@ -519,55 +551,53 @@ function Page({ top, canBack, onBack, children }: { top: number; canBack: boolea
   );
 }
 
-/** A page's big words, one entry per line, and the small line under them. */
-function Words({ words, line, mascot }: { words: string[]; line: string; mascot?: Mascot }) {
+/**
+ * A page's title (Title Case) and the line under it (sentence case), centred. `lines` keeps room for that many lines
+ * of the line, so a line that changes (where it's made) doesn't move the picture.
+ */
+function Words({ title, line, lines }: { title: string; line?: string; lines?: number }) {
   return (
     // Scrolls when a long line at a large text size would run under the buttons; the picture below gives way first.
     <ScrollView style={s.wordsBox} contentContainerStyle={s.words} alwaysBounceVertical={false}>
-      <BigWords words={words} variant="displayMedium" mascot={mascot} style={s.column} />
-      {!!line && <Line>{line}</Line>}
+      <Text variant="hero" accessibilityRole="header" maxFontSizeMultiplier={DISPLAY_MAX_SCALE} style={s.middle}>{title}</Text>
+      {!!line && (
+        <Text
+          color="textMuted"
+          maxFontSizeMultiplier={FIXED_MAX_SCALE}
+          lineBreakStrategyIOS="push-out"
+          style={[s.middle, !!lines && { minHeight: lines * type.body.lineHeight }]}
+        >
+          {line}
+        </Text>
+      )}
     </ScrollView>
-  );
-}
-
-function Line({ children }: { children: string }) {
-  return (
-    <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} lineBreakStrategyIOS="push-out" style={s.line}>
-      {children}
-    </Text>
   );
 }
 
 const s = StyleSheet.create({
   fill: { flex: 1 },
-  glow: { position: 'absolute' },
-  header: { position: 'absolute', left: 0, right: 0, height: HEADER, flexDirection: 'row', alignItems: 'center', paddingRight: space.side },
-  back: { width: 44, height: HEADER, alignItems: 'center', justifyContent: 'center' },
-  progress: { flex: 1, flexDirection: 'row', gap: space.xs },
-  segment: { flex: 1, height: 3, borderRadius: 1.5 },
+  header: { position: 'absolute', left: 0, right: 0 },
   edge: { position: 'absolute', left: 0, bottom: 0, width: space.xl },
   wordsBox: { flexGrow: 0, flexShrink: 1 },
-  words: { paddingHorizontal: space.side, paddingTop: space.s },
+  words: { paddingHorizontal: space.side, paddingTop: space.xl, paddingBottom: space.s, gap: space.s },
+  middle: { textAlign: 'center' },
   centre: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  column: { flexDirection: 'column' },
-  line: { marginTop: space.s },
-  controls: { paddingHorizontal: space.side, paddingTop: space.m, gap: space.xs },
+  controls: { paddingHorizontal: space.side, paddingTop: space.m, gap: space.s },
   error: { paddingVertical: space.xs },
   wheels: { alignSelf: 'stretch', marginHorizontal: space.side },
-  apple: { height: 56, alignSelf: 'stretch' },
+  apple: { height: control.main, alignSelf: 'stretch' },
   waiting: { opacity: 0.4 },
-  legal: { textAlign: 'center', marginTop: space.xs },
+  legal: { marginTop: space.xs },
   links: { flexDirection: 'row', justifyContent: 'center', gap: space.l },
   linkHit: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.s },
   link: { textDecorationLine: 'underline' },
-  dev: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.s },
-  devField: { flex: 1, minHeight: 36, paddingHorizontal: space.s, borderRadius: radius.card / 2, borderWidth: StyleSheet.hairlineWidth },
-  namePage: { flex: 1, paddingHorizontal: space.side, paddingTop: space.s },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.l },
-  nameWords: { flex: 1, gap: space.s },
+  dev: { flexDirection: 'row', alignItems: 'center', gap: space.s, marginTop: space.s },
+  form: { paddingHorizontal: space.side, paddingTop: space.l, gap: space.s },
+  // A field: a grey pill's height, the tile corner, white on the page. The font size only: a line height on a
+  // one-line field puts its text off centre on iOS.
   field: {
-    marginTop: space.l, minHeight: 56, paddingHorizontal: space.l, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth,
-    fontFamily: fonts.display, fontSize: type.title.fontSize,
+    minHeight: control.pill, paddingHorizontal: space.l, borderRadius: radius.tile, borderWidth: StyleSheet.hairlineWidth,
+    fontSize: type.body.fontSize,
   },
-  under: { marginTop: space.s },
+  grow: { flex: 1 },
 });

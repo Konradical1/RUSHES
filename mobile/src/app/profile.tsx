@@ -25,7 +25,7 @@ const FRAME_GAP = space.s;
 const PHOTO = 88; // your picture at the top, in pt
 const PICK: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 };
 const CONTACT = 'konrad@konradfischer.com'; // as in the Privacy Policy and Terms
-const PAGES = ['Why shoot', 'Three shots', 'The judge', 'The board', 'Age', 'Sign in', 'Username', 'Permissions'];
+const PAGES = ['Why shoot', 'Three shots', 'The judge', 'The board', 'Age', 'Sign in', 'Username', "Where it's made", 'Permissions'];
 /** What turning on send as you go (rules.ts PREPARE_DAY) agrees to. The worker deletes what went ahead from 3 am the
  * day after it was taken (inbox_trash), used in a reel or not; nothing holds the upload to Wi-Fi. */
 const SEND_AHEAD =

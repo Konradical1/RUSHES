@@ -1,5 +1,6 @@
-// The camera-roll pictures of onboarding: Wall (page 8 while it asks for photos) and Roll (page 8 with photos off,
+// The camera-roll pictures of onboarding: Wall (page 9 while it asks for photos) and Roll (page 9 with photos off,
 // and beside the AI consent). Photos are read here, shown here and kept nowhere.
+import { Image } from 'expo-image';
 import { AssetField, Query } from 'expo-media-library';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -7,10 +8,11 @@ import Animated, {
   useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
 
-import { Caps, Poster, Shade } from '@/components/film';
+import { Shade } from '@/components/film';
+import { Text } from '@/components/ui';
 import { shutter } from '@/lib/feedback';
-import { motion, space, useTheme, videoChrome } from '@/theme';
-import { landing } from './Pictures';
+import { motion, radius, space, useTheme, videoChrome } from '@/theme';
+import { landing, Photo } from './Pictures';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const LAUNDRY = require('../../../assets/clips/clip4.jpg');
@@ -76,7 +78,7 @@ export function Roll({ w, h, photos }: Box & { photos: 'allowed' | 'denied' }) {
       accessibilityLabel={n ? `${n} of your photos from the last 7 days` : `A poster: your camera roll, ${billing}.`}
     >
       <View style={[s.slot, { left: (w - posterW) / 2, top: (h - posterH) / 2 }]}>
-        <Poster source={LAUNDRY} shade tilt={-1.5} style={{ width: posterW }}>
+        <Photo source={LAUNDRY} shade tilt={-1.5} style={{ width: posterW }}>
           <Shade from="top" height="30%" />
           {photos === 'denied' && (
             <View style={s.redacted}>
@@ -84,12 +86,12 @@ export function Roll({ w, h, photos }: Box & { photos: 'allowed' | 'denied' }) {
             </View>
           )}
           <View style={s.top}>
-            <Caps color="bulb">{billing}</Caps>
+            <Text variant="label" allowFontScaling={false}>{billing.toUpperCase()}</Text>
           </View>
           <View style={s.bottom}>
-            <Caps size={Math.max(20, posterW * 0.14)} allowFontScaling={false}>Your camera roll</Caps>
+            <Text variant="title" allowFontScaling={false}>Your Camera Roll</Text>
           </View>
-        </Poster>
+        </Photo>
       </View>
       {ids?.map((id, i) => (
         <Animated.View
@@ -97,14 +99,14 @@ export function Roll({ w, h, photos }: Box & { photos: 'allowed' | 'denied' }) {
           entering={landing(i * 70)}
           style={[s.slot, { left: (w - posterW) / 2 + (i - (n - 1) / 2) * step, top: (h - posterH) / 2 + (i % 2 ? 8 : -8) }]}
         >
-          <Poster source={{ uri: id }} tilt={(i % 2 ? 1 : -1) * (n > 1 ? 7 - (5 * i) / (n - 1) : 2)} style={{ width: posterW }} />
+          <Photo source={{ uri: id }} tilt={(i % 2 ? 1 : -1) * (n > 1 ? 7 - (5 * i) / (n - 1) : 2)} style={{ width: posterW }} />
         </Animated.View>
       ))}
     </View>
   );
 }
 
-// ---------- page 8: the dot opens into your week ----------
+// ---------- page 9: the dot opens into your week ----------
 
 const GAP = 6;
 const SEED = 44;
@@ -161,14 +163,14 @@ export function Wall({ w, h, allowed }: Box & { allowed: boolean }) {
       accessibilityLabel={n ? `${n} of your photos from the last 7 days` : 'The orange dot, where your photos will show.'}
     >
       <Animated.View
-        style={[s.seed, { width: SEED, height: SEED, borderRadius: SEED / 2, left: (w - SEED) / 2, top: (h - SEED) / 2 }, { backgroundColor: colors.accent, shadowColor: colors.accent }, seed]}
+        style={[s.slot, { width: SEED, height: SEED, borderRadius: SEED / 2, left: (w - SEED) / 2, top: (h - SEED) / 2, backgroundColor: colors.accent }, seed]}
       />
       {ids?.map((id, i) => {
         const x = ((i % 4) - (cols - 1) / 2) * (tw + GAP);
         const y = (Math.floor(i / 4) - (rows - 1) / 2) * (th + GAP);
         return (
           <Animated.View key={id} entering={reduced ? undefined : burst(-x, -y, i * 30)} style={[s.slot, { left: (w - tw) / 2 + x, top: (h - th) / 2 + y }]}>
-            <Poster source={id} style={{ width: tw, aspectRatio: 3 / 4 }} />
+            <Image source={id} contentFit="cover" style={[s.tile, { width: tw, backgroundColor: colors.fill }]} />
           </Animated.View>
         );
       })}
@@ -179,7 +181,7 @@ export function Wall({ w, h, allowed }: Box & { allowed: boolean }) {
 const s = StyleSheet.create({
   fill: { flex: 1 },
   slot: { position: 'absolute' },
-  seed: { position: 'absolute', shadowOpacity: 0.5, shadowRadius: 22, shadowOffset: { width: 0, height: 0 } },
+  tile: { aspectRatio: 3 / 4, borderRadius: radius.tile },
   top: { position: 'absolute', left: 0, right: 0, top: space.l, alignItems: 'center' },
   bottom: { position: 'absolute', left: space.m, right: space.m, bottom: space.l, gap: space.s },
   redacted: { position: 'absolute', left: 0, right: 0, top: '30%', alignItems: 'center', gap: space.s, transform: [{ rotate: '-3deg' }] },

@@ -9,7 +9,7 @@ import { WayPicture, WAYS } from '@/components/onboarding/Way';
 import { Button, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { Way } from '@/data/types';
-import { FIXED_MAX_SCALE, space, useTheme } from '@/theme';
+import { FIXED_MAX_SCALE, space, type, useTheme } from '@/theme';
 
 export default function WayScreen() {
   const { me, setMe } = useStore();
@@ -38,6 +38,7 @@ export default function WayScreen() {
 
 const s = StyleSheet.create({
   fill: { flex: 1 },
-  line: { paddingHorizontal: space.side, paddingTop: space.l, minHeight: 82 },
+  // Room for three lines whichever way is shown, so the picture keeps its size as the switch changes.
+  line: { paddingHorizontal: space.side, paddingTop: space.xl, minHeight: space.xl + type.body.lineHeight * 3, textAlign: 'center' },
   controls: { paddingHorizontal: space.side, paddingTop: space.m },
 });

@@ -116,6 +116,11 @@ export const CAPTION_MAX = 100; // the server's cap too (20261209000400_own_reel
 /** What saying yes to AI consent agrees to: onboarding's permissions page, and Home for anyone who skipped it there. */
 export const CONSENT =
   "your entries are public: everyone on RUSHES can see and vote on them, and each one goes to Anthropic, whose AI judge scores it. to make your reel, small previews of this week's photos go to Anthropic to find your best moments, and the ones picked go to our server and to the AI services that write and voice it: Anthropic, ElevenLabs and Fish Audio. your clips are deleted once the reel is made.";
+/** When CONSENT last changed (the contest's words: entries public, sent to the AI judge). A yes from before it was to
+ * the reel's previews only, so entering asks again. ponytail: one date; a consent version column if the words change often. */
+export const CONSENT_SINCE = Date.parse('2026-12-10T00:00:00Z');
+/** A yes to the AI consent as the words read now. */
+export const consentCurrent = (at: string | null | undefined) => !!at && Date.parse(at) >= CONSENT_SINCE;
 const REEL_DAYS = 14;
 const URL_MAX_AGE = 50 * 60_000; // presigned links last an hour; ask again ten minutes early
 /** Onboarding page 5, "how old are you": where a signed-out phone starts again. */

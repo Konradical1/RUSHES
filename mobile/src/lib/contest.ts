@@ -84,5 +84,11 @@ export function closesAt(day: string): number {
 export const isOpen = (now: number): boolean => now < closesAt(contestDay(now));
 /** Until 21:00 New York, in ms; 0 once the day's board is final. */
 export const timeToClose = (now: number): number => Math.max(0, closesAt(contestDay(now)) - now);
+/**
+ * When "results are in." goes off for a phone whose evening reminder is at `localNine` (21:00 on its own clock): then,
+ * or as the board goes final, whichever is first. West of New York the board is final before 9 pm (18:00 in SF), and
+ * by 9 pm there a new contest day has begun, so the Board would show that one. Noon that day says which contest day.
+ */
+export const resultsAt = (localNine: number): number => Math.min(localNine, closesAt(contestDay(localNine - 9 * 3_600_000)));
 /** Taken on today's contest day. ponytail: the server trusts the phone's timestamp. */
 export const takenToday = (at: number, now: number): boolean => contestDay(at) === contestDay(now);

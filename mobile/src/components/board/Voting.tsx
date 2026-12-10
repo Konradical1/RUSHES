@@ -14,7 +14,7 @@ import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { reportPhoto } from '@/components/home/moderation';
 import { BigWords, Button, Press, Text, type Mascot } from '@/components/ui';
-import { codeWords, KINDS, useContest, useVotes, useVotingStyle, type VoteCard } from '@/data/contest';
+import { codeWords, KINDS, troubleWords, useContest, useVotes, useVotingStyle, type VoteCard } from '@/data/contest';
 import { fail } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
 import { DuelCard, DUEL_MS } from './Duel';
@@ -180,9 +180,9 @@ function Body({ onClose }: { onClose: () => void }) {
         {state === 'closed' && <Empty words={["that's", 'a', 'wrap.']} line={codeWords('closed')} action="Back to the board" onAction={onClose} />}
         {state === 'empty' && (
           <Empty
-            words={['all', 'caught', 'up.']}
-            mascot="hop"
-            line="you've seen every photo there is for now. more come in all day."
+            words={votes.failed ? ['not', 'right', 'now.'] : ['all', 'caught', 'up.']}
+            mascot={votes.failed ? undefined : 'hop'}
+            line={votes.failed ? troubleWords(votes.failed) : "you've seen every photo there is for now. more come in all day."}
             action="Back to the board"
             onAction={onClose}
           />

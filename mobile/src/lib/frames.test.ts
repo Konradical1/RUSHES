@@ -30,6 +30,7 @@ test('a card shows the photo on its way first, then the server entry', () => {
   assert.equal(phase(scored, { state: 'sending' }), 'sending'); // a swap shows the new one at once
   assert.equal(phase(null, { state: 'failed' }), 'failed');
   assert.equal(phase({ status: 'scoring', hidden: false }, null), 'judging');
+  assert.equal(phase({ status: 'scoring', hidden: false, stalled: true }, null), 'stuck'); // the phone gave up on the judge
   assert.equal(phase({ status: 'refused', hidden: false }, null), 'refused');
   assert.equal(phase({ status: 'scored', hidden: true }, null), 'hidden');
 });

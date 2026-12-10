@@ -20,14 +20,16 @@ export const entryBits = (mine: readonly ({ status: string } | null)[]) =>
 
 /**
  * What a shot's card shows. A photo on its way (sending, or failed to) stands over whatever was in before: a swap shows
- * the new one at once. Then the server's entry: hidden after reports, being judged, refused, or scored.
+ * the new one at once. Then the server's entry: hidden after reports, being judged (or stuck there: the phone gave up
+ * on the judge, `stalled`), refused, or scored.
  */
-export type Phase = 'empty' | 'sending' | 'failed' | 'judging' | 'scored' | 'refused' | 'hidden';
-export function phase(entry: { status: string; hidden: boolean } | null, pending: { state: 'sending' | 'failed' } | null): Phase {
+export type Phase = 'empty' | 'sending' | 'failed' | 'judging' | 'stuck' | 'scored' | 'refused' | 'hidden';
+export function phase(entry: { status: string; hidden: boolean; stalled?: boolean } | null, pending: { state: 'sending' | 'failed' } | null): Phase {
   if (pending) return pending.state;
   if (!entry) return 'empty';
   if (entry.hidden) return 'hidden';
-  return entry.status === 'scoring' ? 'judging' : entry.status === 'refused' ? 'refused' : 'scored';
+  if (entry.status === 'scoring') return entry.stalled ? 'stuck' : 'judging';
+  return entry.status === 'refused' ? 'refused' : 'scored';
 }
 
 /** The score as it counts up from `from` to `to`, at `k` (0 to 1) of the way: fast at first, easing in to the number. */

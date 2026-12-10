@@ -19,7 +19,7 @@ import { Shade } from '@/components/film';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
 import { GAP, kindOf, type Drag } from './Roll';
 import { FINAL, type Entered } from './still';
-import { codeWords, type Entry } from '@/data/contest';
+import { codeWords, refusedWords, type Entry } from '@/data/contest';
 import { useStore } from '@/data/store';
 import type { User } from '@/data/types';
 import { fail, land, select, success } from '@/lib/feedback';
@@ -169,7 +169,7 @@ export function ShotDeck({ h, words, cards, got, friends, awake, live, front, on
 /** A card as VoiceOver says it. */
 function said(ph: Phase, entry: Entry | null) {
   if (ph === 'scored' && entry) return `${entry.score} points${entry.rank ? `, number ${entry.rank} today` : ''}${entry.line ? `. The judge: ${entry.line}` : ''}`;
-  return { empty: 'nothing in yet', sending: 'sending', judging: 'being judged', failed: "didn't go in", refused: 'refused, try another', hidden: 'taken down', scored: '' }[ph];
+  return { empty: 'nothing in yet', sending: 'sending', judging: 'being judged', stuck: "the judge didn't get this one", failed: "didn't go in", refused: 'refused, try another', hidden: 'taken down', scored: '' }[ph];
 }
 
 type CardProps = {
@@ -247,7 +247,7 @@ const ShotCard = memo(function ShotCard({ index, words, card, got, x, step, w, h
             <Wanted
               index={index} words={words} got={got} h={h} t={t} live={live} open={open} onPick={onPick}
               canPick={live && (ph !== 'refused' || !!card.entry?.swapsLeft)}
-              note={ph === 'refused' ? `${codeWords(card.entry?.refused ?? '')}${card.entry?.swapsLeft ? '' : ' No swaps left today.'}` : null}
+              note={ph === 'refused' ? refusedWords(card.entry?.refused ?? '', !!card.entry?.swapsLeft) : null}
             />
           ) : (
             <OnVideo>
@@ -311,13 +311,14 @@ function Shown({ index, words, card, ph, t, live, open, awake, onAct, onCheer, c
   const uri = pending?.uri ?? entry?.uri ?? null;
   const fine = useAnimatedStyle(() => ({ opacity: 1 - Math.min(1, t.get() * 2) }));
   const busy = ph === 'sending' || ph === 'judging';
-  const swap = live && ph === 'scored' && !!entry?.swapsLeft;
+  // Also on one taken down, or stuck with the judge: Swap is the way on from both.
+  const swap = live && (ph === 'scored' || ph === 'hidden' || ph === 'stuck') && !!entry?.swapsLeft;
   const final = !!pending?.code && FINAL.has(pending.code);
   return (
     <>
       {/* A signed link changes at every refresh: cached by the entry instead, so the photo never reloads in place. */}
       {uri && <Image source={{ uri, cacheKey: uri.startsWith('http') && entry ? `entry-${entry.id}` : undefined }} style={StyleSheet.absoluteFill} contentFit="cover" transition={motion.swapMs} />}
-      {(busy || ph === 'failed' || ph === 'hidden') && <View pointerEvents="none" style={s.veil} />}
+      {(busy || ph === 'failed' || ph === 'hidden' || ph === 'stuck') && <View pointerEvents="none" style={s.veil} />}
       <Shade from="top" height="28%" />
       <Shade height="60%" />
       <Animated.View pointerEvents={open ? 'none' : 'box-none'} style={[s.top, fine]}>
@@ -352,7 +353,7 @@ function Shown({ index, words, card, ph, t, live, open, awake, onAct, onCheer, c
             </View>
           </>
         ) : (
-          <Text variant="subhead" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>Taken down after reports.</Text>
+          <Text variant="subhead" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{ph === 'stuck' ? "The judge didn't get this one." : 'Taken down after reports.'}</Text>
         )}
       </Animated.View>
     </>

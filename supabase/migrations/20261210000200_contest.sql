@@ -24,7 +24,9 @@ create table public.entries (
   user_id uuid not null references public.profiles on delete cascade,
   day date not null,                                   -- contest day, America/New_York
   slot smallint not null check (slot between 0 and 2), -- 0 thing, 1 place, 2 moment
-  photo_key text not null,                             -- entries/{uid}/{id}.jpg; house: house/{uid}/{n}-{slot}.jpg
+  -- entries/{uid}/{id}.jpg while it waits for the judge (the phone holds a PUT to it); once judged, the bytes the judge
+  -- saw, copied by functions/contest to entries/{uid}/{id}.ok.jpg, which no phone can write. house: house/{uid}/{n}-{slot}.jpg
+  photo_key text not null,
   taken_at timestamptz not null,
   swaps smallint not null default 0 check (swaps between 0 and 3),
   status text not null default 'scoring' check (status in ('scoring', 'scored', 'refused')),
@@ -42,6 +44,11 @@ create table public.entries (
     then ai + bonus + round(125.0 * (10 + stars_sum - stars_n) / (5 + stars_n))::int else 0 end) stored,
   hidden_at timestamptz,
   created_at timestamptz not null default now(),
+  -- claim_judge: the last judge call taken and how many, so parallel or endless calls never pay for another look.
+  judging_at timestamptz,
+  judge_calls smallint not null default 0,
+  -- How much of score is in the owner's profiles.points already (recount): 0 until the day closes.
+  counted int not null default 0,
   unique (user_id, day, slot)
 );
 create index entries_day_slot_score on public.entries (day, slot, score desc);
@@ -53,6 +60,7 @@ create table public.votes (
   entry_id uuid references public.entries on delete set null, -- null once that photo was swapped out
   against uuid references public.entries on delete set null,  -- duels: the other photo; null for stars
   stars smallint not null check (stars between 1 and 5),      -- duel: winner row 5, loser row 1
+  -- The phone's look time, held to the time since this voter's last vote as the server saw it (vote_stars).
   look_ms int not null check (look_ms >= 0),
   created_at timestamptz not null default now(),
   -- Not in the contract's list: once a duel's other photo is swapped out its against goes null too, and without this
@@ -178,6 +186,22 @@ begin
   on conflict (user_id, day, slot) do nothing;
 end $$;
 
+-- Lifetime points are the sum of every closed day's scores. A score that moves after its day closed (a verdict that
+-- lands late, a dev account's vote or swap, a photo hidden by reports or put back) moves its owner's points with it:
+-- each entry keeps how much of it is in points already (counted). The caller holds these rows' locks.
+create function private.recount(ids uuid[]) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.profiles p set points = p.points + t.delta
+  from (select e.user_id, sum(e.score - e.counted)::int as delta
+        from public.entries e join public.contest_days c on c.day = e.day and c.closed_at is not null
+        where e.id = any(recount.ids) and e.score <> e.counted group by e.user_id) t
+  where p.id = t.user_id;
+  update public.entries e set counted = e.score
+  from public.contest_days c
+  where e.id = any(recount.ids) and c.day = e.day and c.closed_at is not null and e.score <> e.counted;
+end $$;
+
 -- Once, after 21:00: every entry takes its owner's final bonus, then each person's day goes onto their points.
 create function private.close_day(d date) returns void
 language plpgsql security definer set search_path = '' as $$
@@ -191,10 +215,8 @@ begin
   -- Rows locked in id order, as the votes lock them, so a vote landing at 21:00 waits instead of deadlocking.
   perform 1 from public.entries e where e.day = close_day.d order by e.id for update;
   update public.entries e set bonus = private.bonus(e.user_id, e.day) where e.day = close_day.d;
-  update public.profiles p set points = p.points + t.total
-  from (select e.user_id, sum(e.score)::int as total from public.entries e where e.day = close_day.d group by e.user_id) t
-  where p.id = t.user_id;
   update public.contest_days c set closed_at = now() where c.day = close_day.d;
+  perform private.recount(array(select e.id from public.entries e where e.day = close_day.d));
 end $$;
 
 create function private.settle() returns void
@@ -208,17 +230,22 @@ begin
   end loop;
 end $$;
 
--- What every vote and the queue check first. Returns today. A dev account votes after 21:00 too (Konrad tests in
--- the SF evening, after 21:00 in New York).
+-- Day d is over for `me`: past 21:00 New York, and not a dev account, which enters and votes after 21:00 too (Konrad
+-- tests in the SF evening, after 21:00 in New York). Asked again once a vote or an entry holds its locks, so one
+-- that started at 20:59:59 and waited for close_day's locks is turned away instead of moving a closed day.
+create function private.shut(me uuid, d date) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.contest_now() >= private.contest_closes(shut.d)
+    and not coalesce((select p.dev from public.profile_private p where p.id = shut.me), false)
+$$;
+
+-- What every vote and the queue check first. Returns today.
 create function private.voting(me uuid) returns date
 language plpgsql security definer set search_path = '' as $$
 begin
   if voting.me is null then raise exception 'not_signed_in'; end if;
   perform private.settle();
-  if not private.contest_open()
-     and not coalesce((select p.dev from public.profile_private p where p.id = voting.me), false) then
-    raise exception 'closed';
-  end if;
+  if private.shut(voting.me, private.contest_day()) then raise exception 'closed'; end if;
   if not private.unlocked(voting.me, private.contest_day()) then raise exception 'locked'; end if;
   return private.contest_day();
 end $$;
@@ -269,8 +296,11 @@ begin
   end if;
 
   perform pg_advisory_xact_lock(hashtext('enter:' || me));
-  select * into prev from public.entries e where e.user_id = me and e.day = d and e.slot = enter.slot;
+  select * into prev from public.entries e where e.user_id = me and e.day = d and e.slot = enter.slot for update;
+  if private.shut(me, d) then raise exception 'closed'; end if; -- closed while this waited for the row
   if prev.swaps >= 3 then raise exception 'no_swaps'; end if;
+  -- A dev account's swap on a closed day: the old photo's points leave with it.
+  if prev.counted <> 0 then update public.profiles p set points = p.points - prev.counted where p.id = me; end if;
   delete from public.entries e where e.id = prev.id;
   nkey := 'entries/' || me || '/' || nid || '.jpg';
   insert into public.entries (id, user_id, day, slot, photo_key, taken_at, swaps, bonus)
@@ -285,9 +315,49 @@ begin
   return query select nid, nkey, prev.photo_key, 3 - coalesce(prev.swaps + 1, 0);
 end $$;
 
+-- functions/contest, before it pays for a look: takes the entry for one judge call. 'go' when taken; else why not:
+-- 'done' (judged already, or swapped out), 'no_consent' (the owner turned Photos to AI off since entering), 'spent'
+-- (three calls already), 'busy' (another call took it in the last two minutes: the SDK's own retries can run that long).
+-- In the database, not the function's memory, so it holds across every isolate: a shot has at most 4 rows a day (enter's
+-- swaps) and each row 3 calls, so one person costs at most 36 looks a day.
+create function public.claim_judge(entry uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare e public.entries;
+begin
+  select * into e from public.entries x where x.id = claim_judge.entry for update;
+  if not found or e.status <> 'scoring' then return 'done'; end if;
+  if not exists (select 1 from public.profile_private p where p.id = e.user_id and p.ai_consent_at is not null) then
+    return 'no_consent';
+  end if;
+  if e.judge_calls >= 3 then return 'spent'; end if;
+  if e.judging_at > private.contest_now() - interval '2 minutes' then return 'busy'; end if;
+  update public.entries x set judging_at = private.contest_now(), judge_calls = x.judge_calls + 1 where x.id = e.id;
+  return 'go';
+end $$;
+
+-- media/entry-upload {entry_id}: the PUT again for an entry of mine still waiting for its photo (the first upload
+-- failed, or the app was closed while it sent). The same row and key, so no swap is used. Once the judge has been
+-- called the photo is there, and the key is not handed out again. Anything else looks like no entry.
+create function public.reupload(entry uuid) returns table (photo_key text, swaps_left int)
+language plpgsql security definer set search_path = '' as $$
+declare
+  me uuid := (select auth.uid());
+  e public.entries;
+begin
+  if me is null then raise exception 'not_signed_in'; end if;
+  select * into e from public.entries x
+  where x.id = reupload.entry and x.user_id = me and x.status = 'scoring' and x.judge_calls = 0;
+  if not found then raise exception 'not_found'; end if;
+  if private.shut(me, e.day) then raise exception 'closed'; end if;
+  return query select e.photo_key, 3 - e.swaps;
+end $$;
+
 -- functions/contest, once Haiku has looked. Only a row still 'scoring' changes; anything else answers as it stands
--- (null: swapped out while it was being judged).
-create function public.score_entry(entry uuid, fits int, creative int, funny int, craft int, line text, refused text)
+-- (null: swapped out while it was being judged). `key`: where the function put the bytes it judged, which voters are
+-- shown from then on. A line with a blocked word is dropped: it is shown to everyone. On a day already closed (a
+-- verdict that came in after 21:00) the score goes onto the owner's points at once.
+create function public.score_entry(entry uuid, fits int, creative int, funny int, craft int, line text, refused text,
+                                   key text default null)
 returns text
 language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
@@ -297,6 +367,7 @@ declare
   fu int := least(greatest(coalesce(score_entry.funny, 0), 0), 10);
   cr int := least(greatest(coalesce(score_entry.craft, 0), 0), 10);
   ok boolean := score_entry.refused is null;
+  said text := nullif(left(trim(score_entry.line), 90), '');
   s text;
 begin
   if not ok and score_entry.refused not in ('face', 'unsafe', 'not_a_photo') then raise exception 'bad_refused'; end if;
@@ -307,8 +378,10 @@ begin
     refused = score_entry.refused,
     fits = f, creative = c, funny = fu, craft = cr,
     ai = case when ok then 14 * f + 12 * c + 6 * fu + 8 * cr else 0 end,
-    line = nullif(left(trim(score_entry.line), 90), '')
+    line = case when private.has_blocked_word(said) then null else said end,
+    photo_key = case when ok and score_entry.key is not null then score_entry.key else e.photo_key end
   where e.id = score_entry.entry;
+  perform private.recount(array[score_entry.entry]);
   return case when ok then 'scored' else 'refused' end;
 end $$;
 
@@ -317,6 +390,17 @@ create function public.shot_words(day date, slot int) returns text
 language sql stable security definer set search_path = '' as $$
   select case shot_words.slot when 0 then s.thing when 1 then coalesce(s.place, s.person) when 2 then s.moment end
   from public.shots s where s.n = private.shot_n(shot_words.day)
+$$;
+
+-- How long a vote was looked at, for the bonus: what the phone says, but never more than the time since this voter's
+-- last vote reached the server, so a script firing votes back to back earns nothing. Asked under the voter's lock.
+-- ponytail: a voter's first vote of the day is measured from their last one, a day or more back, so that one vote takes
+-- the phone's word; a served-at time per photo from next_votes if anyone farms one vote a day.
+create function private.look(me uuid, said int) returns int
+language sql stable security definer set search_path = '' as $$
+  select least(greatest(coalesce(look.said, 0), 0), 600000,
+               coalesce((select extract(epoch from private.contest_now() - max(v.created_at)) * 1000
+                         from public.votes v where v.voter = look.me), 600000))::int
 $$;
 
 -- Lock and update in id order: two people voting on each other's photos at once would otherwise deadlock, each
@@ -335,10 +419,12 @@ begin
   perform pg_advisory_xact_lock(hashtext('vote:' || me));
   if exists (select 1 from public.votes v where v.voter = me and v.entry_id = e.id) then raise exception 'voted'; end if;
   perform 1 from public.entries x where x.id = e.id or (x.user_id = me and x.day = d) order by x.id for update;
-  insert into public.votes (voter, day, entry_id, stars, look_ms)
-  values (me, d, e.id, vote_stars.stars, least(greatest(coalesce(vote_stars.look_ms, 0), 0), 600000));
+  if private.shut(me, d) then raise exception 'closed'; end if;
+  insert into public.votes (voter, day, entry_id, stars, look_ms, created_at)
+  values (me, d, e.id, vote_stars.stars, private.look(me, vote_stars.look_ms), private.contest_now());
   update public.entries x set stars_sum = x.stars_sum + vote_stars.stars, stars_n = x.stars_n + 1 where x.id = e.id;
   update public.entries x set bonus = private.bonus(me, d) where x.user_id = me and x.day = d;
+  perform private.recount(array(select x.id from public.entries x where x.id = e.id or (x.user_id = me and x.day = d)));
 end $$;
 
 -- This or that: the winner counts as a 5, the loser as a 1.
@@ -350,7 +436,7 @@ declare
   d date := private.voting(me);
   w public.entries;
   l public.entries;
-  look int := least(greatest(coalesce(vote_duel.look_ms, 0), 0), 600000);
+  look int;
 begin
   if vote_duel.winner is null or vote_duel.loser is null or vote_duel.winner = vote_duel.loser
      or (select count(distinct x.slot) from public.entries x where x.id in (vote_duel.winner, vote_duel.loser)) > 1 then
@@ -362,11 +448,14 @@ begin
   perform pg_advisory_xact_lock(hashtext('vote:' || me));
   if exists (select 1 from public.votes v where v.voter = me and v.entry_id in (w.id, l.id)) then raise exception 'voted'; end if;
   perform 1 from public.entries x where x.id in (w.id, l.id) or (x.user_id = me and x.day = d) order by x.id for update;
-  insert into public.votes (voter, day, entry_id, against, stars, look_ms, duel)
-  values (me, d, w.id, l.id, 5, look, true), (me, d, l.id, w.id, 1, look, true);
+  if private.shut(me, d) then raise exception 'closed'; end if;
+  look := private.look(me, vote_duel.look_ms);
+  insert into public.votes (voter, day, entry_id, against, stars, look_ms, duel, created_at)
+  values (me, d, w.id, l.id, 5, look, true, private.contest_now()), (me, d, l.id, w.id, 1, look, true, private.contest_now());
   update public.entries x set stars_sum = x.stars_sum + case when x.id = w.id then 5 else 1 end, stars_n = x.stars_n + 1
   where x.id in (w.id, l.id);
   update public.entries x set bonus = private.bonus(me, d) where x.user_id = me and x.day = d;
+  perform private.recount(array(select x.id from public.entries x where x.id in (w.id, l.id) or (x.user_id = me and x.day = d)));
 end $$;
 
 -- What to vote on next: friends' photos first, then the fewest votes, so every photo gets seen. 'duel': pairs of the
@@ -492,10 +581,19 @@ begin
              and private.unlocked(me, e.day)));
 end $$;
 
+-- A photo hidden by reports, put back by a moderator (in the SQL editor: select private.unhide_entry('...')): its
+-- reports close, and on a day already closed its points come back to its owner.
+create function private.unhide_entry(id uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.entries e set hidden_at = null where e.id = unhide_entry.id;
+  update public.reports r set handled_at = now() where r.entry_id = unhide_entry.id and r.handled_at is null;
+  perform private.recount(array[unhide_entry.id]);
+end $$;
+
 -- As in 20261209000100_moderation.sql, with a contest photo as a fourth kind of target. Build 7 calls it with the
--- first four names, which still resolve. Put a hidden photo back as a reel:
---   update public.entries set hidden_at = null where id = '...';
---   update public.reports set handled_at = now() where entry_id = '...' and handled_at is null;
+-- first four names, which still resolve. A photo hidden on a closed day takes its points away (recount); put it back
+-- with private.unhide_entry above.
 drop function public.report(uuid, uuid, uuid, text);
 create function public.report(target_user uuid default null, reel_id uuid default null, comment_id uuid default null,
                               reason text default null, entry_id uuid default null) returns void
@@ -526,6 +624,7 @@ begin
      and (select count(distinct r.reporter) from public.reports r
           where r.entry_id = report.entry_id and r.handled_at is null) >= 3 then
     update public.entries set hidden_at = now() where id = report.entry_id and hidden_at is null;
+    perform private.recount(array[report.entry_id]);
   end if;
 end $$;
 
@@ -533,16 +632,19 @@ end $$;
 revoke execute on function private.contest_now(), private.contest_day(), private.contest_closes(date),
   private.contest_open(), private.shot_n(date), private.unlocked(uuid, date), private.bonus(uuid, date),
   private.open_day(date), private.close_day(date), private.settle(), private.voting(uuid),
-  private.votable(uuid, date, uuid)
+  private.votable(uuid, date, uuid), private.recount(uuid[]), private.shut(uuid, date), private.look(uuid, int),
+  private.unhide_entry(uuid)
   from public, anon, authenticated, service_role;
-revoke execute on function public.enter(int, timestamptz), public.score_entry(uuid, int, int, int, int, text, text),
+revoke execute on function public.enter(int, timestamptz), public.score_entry(uuid, int, int, int, int, text, text, text),
+  public.claim_judge(uuid), public.reupload(uuid),
   public.shot_words(date, int), public.vote_stars(uuid, int, int), public.vote_duel(uuid, uuid, int),
   public.next_votes(text, int), public.board(int), public.my_day(), public.entry_keys(uuid[]),
   public.report(uuid, uuid, uuid, text, uuid)
   from public, anon, authenticated, service_role;
-grant execute on function public.enter(int, timestamptz), public.vote_stars(uuid, int, int),
+grant execute on function public.enter(int, timestamptz), public.reupload(uuid), public.vote_stars(uuid, int, int),
   public.vote_duel(uuid, uuid, int), public.next_votes(text, int), public.board(int), public.my_day(),
   public.entry_keys(uuid[]), public.report(uuid, uuid, uuid, text, uuid)
   to authenticated;
-grant execute on function public.score_entry(uuid, int, int, int, int, text, text), public.shot_words(date, int)
+grant execute on function public.score_entry(uuid, int, int, int, int, text, text, text), public.claim_judge(uuid),
+  public.shot_words(date, int)
   to service_role;

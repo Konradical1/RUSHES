@@ -19,7 +19,7 @@ import { Button, Press, Text } from '@/components/ui';
 import { kindOf, OPEN, type Entering } from './Roll';
 import { stillOf, useToldPublic, type Still } from './still';
 import { codeWords, type Entry } from '@/data/contest';
-import { CONSENT, useStore } from '@/data/store';
+import { CONSENT, consentCurrent, useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
 import { MAX_SWAPS } from '@/lib/contest';
 import { fail, select } from '@/lib/feedback';
@@ -85,14 +85,15 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
   const video = item.kind === 'video';
   const p = useSharedValue(START); // the handle, 0 to 1 along the strip
   const seconds = (item.duration ?? 0) / 1000;
+  const [length, setLength] = useState(seconds); // the player's own length when the roll has none: the frame shown is the one entered
   const swapping = !!now && now.status !== 'refused';
   const left = now?.swapsLeft ?? MAX_SWAPS;
 
   // "Enter it": the photo made and looked at here, then handed over to be sent.
   const go = async (consented = false): Promise<void> => {
     setProblem(null);
-    if (!me.aiConsentAt && !consented) return askConsent();
-    const still = await stillOf(item, video ? timeAt(p.get(), seconds) : undefined).catch(() => null);
+    if (!consentCurrent(me.aiConsentAt) && !consented) return askConsent();
+    const still = await stillOf(item, video ? timeAt(p.get(), length) : undefined).catch(() => null);
     if (!still) return refuse(codeWords(''));
     if (still.faces) return refuse(codeWords('face'));
     tell();
@@ -135,7 +136,7 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
         </Press>
       </View>
       {video ? (
-        <Moving item={item} p={p} seconds={seconds} width={width - 2 * space.side} />
+        <Moving item={item} p={p} seconds={seconds} width={width - 2 * space.side} onLength={setLength} />
       ) : (
         <View style={[s.stage, { backgroundColor: colors.surface }]}>
           <ClipImage item={item} contentFit="contain" style={StyleSheet.absoluteFill} />
@@ -158,7 +159,7 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
  * A video up large, held still on the handle's moment, with the strip of its frames under it. The picture is the
  * player itself, scrubbed: it shows exactly the frame that will go in.
  */
-function Moving({ item, p, seconds, width }: { item: RollItem; p: SharedValue<number>; seconds: number; width: number }) {
+function Moving({ item, p, seconds, width, onLength }: { item: RollItem; p: SharedValue<number>; seconds: number; width: number; onLength: (s: number) => void }) {
   const { colors } = useTheme();
   const player = useVideoPlayer(item.uri, (pl) => {
     pl.muted = true;
@@ -171,7 +172,9 @@ function Moving({ item, p, seconds, width }: { item: RollItem; p: SharedValue<nu
     player.currentTime = timeAt(v, length());
   };
   useEffect(() => {
-    if (status === 'readyToPlay') seek(p.get());
+    if (status !== 'readyToPlay') return;
+    onLength(length());
+    seek(p.get());
   }, [status]);
   return (
     <>

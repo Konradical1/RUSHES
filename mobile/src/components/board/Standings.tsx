@@ -12,7 +12,7 @@ import { Card } from '@/components/chrome';
 import { Shade } from '@/components/film';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Avatar, Button, Press, Text } from '@/components/ui';
-import { KINDS, useBoard, type BoardRow, type Slot } from '@/data/contest';
+import { KINDS, troubleWords, useBoard, type BoardRow, type Slot } from '@/data/contest';
 import { success } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, OnVideo, radius, shadow, space, useTheme } from '@/theme';
 import { ordinal } from './maths';
@@ -72,7 +72,7 @@ export function Standings({ slot, words, width, height, active, stamp, open, act
           <Text color="textMuted" style={s.said}>{won ? 'You won this one. Take a bow.' : `${rows[0].username} takes it.`}</Text>
         )}
         {locked && open && <LockedLine />}
-        {!rows.length && <Text color="textMuted" style={s.said}>{loading ? 'Getting the board…' : 'Nobody yet. Be the first.'}</Text>}
+        {!rows.length && <Text color="textMuted" style={s.said}>{loading ? 'Getting the board…' : board.failed ? troubleWords(board.failed) : 'Nobody yet. Be the first.'}</Text>}
         {rows.length > 0 && <Podium rows={rows.slice(0, 3)} width={width} onOpen={show} />}
         {!!action && <View style={s.action}>{action}</View>}
         {rows.slice(3).map((r, i) => (

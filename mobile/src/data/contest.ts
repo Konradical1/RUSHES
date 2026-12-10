@@ -3,7 +3,7 @@
 // server's (supabase/migrations/20261210000200_contest.sql, read only through its functions); lib/contest.ts is the
 // same maths, for a number to show before the server's arrives. With Profile > dev > pretend contest on, or a server
 // without the contest, everything runs on made-up players (contest-dev.ts) in the same shapes, so every screen works
-// in the simulator.
+// in the simulator. A release build never pretends: a server without the contest says "the contest opens soon.".
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
 import { useEffect, useSyncExternalStore } from 'react';
@@ -24,11 +24,15 @@ export type Entry = {
   id: string; slot: Slot; status: 'scoring' | 'scored' | 'refused'; refused: Refusal | null;
   parts: AiParts | null; ai: number; votes: number; bonus: number; score: number; line: string | null;
   swapsLeft: number; rank: number | null; hidden: boolean; uri: string | null;
+  /** Still 'scoring', and this phone has given up asking the judge (no photo arrived, or it kept failing): Swap it. */
+  stalled: boolean;
 };
 export type Contest = {
   day: string; open: boolean; closesAt: number; words: [string, string, string];
   mine: [Entry | null, Entry | null, Entry | null]; unlocked: boolean; total: number; points: number;
   pretend: boolean; loading: boolean; refresh: () => Promise<void>;
+  /** my_day failed (offline, a 500, no contest on the server): its code, for troubleWords; null when it answered. */
+  failed: string | null;
 };
 export type EnterResult = { ok: true; entry: Entry } | { ok: false; code: string; words: string };
 export type BoardRow = {
@@ -52,9 +56,15 @@ const WORDS: Record<string, string> = {
   not_found: "that photo's gone.",
   judge_failed: 'the judge blinked. try again.',
   no_photo: "the upload didn't finish. try again.",
+  not_open: 'the contest opens soon.',
 };
 /** A server refusal (or a judge's) in the app's words. */
 export const codeWords = (code: string): string => WORDS[code] ?? "that didn't work. try again.";
+/** A load that failed, in place of an empty state that would say something untrue ("nobody yet", "all caught up"). */
+export const troubleWords = (code: string): string => (code === 'not_open' ? WORDS.not_open : "can't reach RUSHES. pull to try again.");
+/** A refused entry's card. With no swap left, nothing to try: just what happened. */
+export const refusedWords = (code: string, canSwap: boolean): string =>
+  canSwap ? codeWords(code) : `${{ face: 'no faces in this one.', unsafe: "we can't take that one.", not_a_photo: 'that looks like a screenshot.' }[code] ?? "that one didn't go in."} that was the last swap for today.`;
 const codeOf = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String(e.message) : String(e)).trim();
 
 // ---------- the rows the server's functions return ----------
@@ -83,10 +93,11 @@ type State = {
   boards: Record<string, BoardRow[]>; // 'all', '0', '1', '2'
   votes: Votes;
   busy: Record<string, boolean>; // 'mine', 'votes' and the board keys, while a load is out
+  failed: Record<string, string>; // the same keys, when their last load threw: the code
 };
 const NONE: Three = [null, null, null];
 const NO_ROWS: BoardRow[] = [];
-const blank = () => ({ day: '', mine: NONE, boards: {}, votes: { style: 'stars', cards: [], loaded: false, blocked: null } as Votes, busy: {} });
+const blank = () => ({ day: '', mine: NONE, boards: {}, votes: { style: 'stars', cards: [], loaded: false, blocked: null } as Votes, busy: {}, failed: {} });
 let state: State = { who: '', pretend: !configured, now: Date.now(), front: 0, ...blank() };
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
@@ -96,9 +107,15 @@ function set(patch: Partial<State>) {
   listeners.forEach((fn) => fn());
 }
 const busy = (key: string, on: boolean) => set({ busy: { ...state.busy, [key]: on } });
+/** A load's outcome: `code` when it threw, null when it answered. */
+const failed = (key: string, code: string | null) => {
+  if ((state.failed[key] ?? null) === code) return;
+  const { [key]: _, ...rest } = state.failed;
+  set({ failed: code === null ? rest : { ...rest, [key]: code } });
+};
 
 let gen = 0; // bumped at every switch of account or of pretend: an answer for an older one is dropped
-let missing = false; // this server has no contest (PGRST202, or the media routes 404): pretend from then on
+let missing = false; // dev builds: this server has no contest (PGRST202, or the media routes 404): pretend from then on
 const me = { name: '', color: defaultChannel, dev: false }; // for the pretend board: your row looks like you
 
 function switchTo(who: string, devOn: boolean) {
@@ -125,7 +142,9 @@ function once(key: string, run: (g: number) => Promise<void>): Promise<void> {
   loads.set(key, p);
   return p;
 }
+/** Dev builds only. A release build is never shown made-up players as real people: it says the contest opens soon. */
 function goPretend() {
+  if (!DEV_TOOLS) throw new Error('not_open');
   if (missing) return;
   missing = true;
   switchTo(state.who, me.dev);
@@ -142,7 +161,7 @@ async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise
   if (state.pretend) return (await dev.rpc(name, args, fake())) as T;
   const { data, error } = await supabase.rpc(name, args);
   if (error?.code === 'PGRST202') {
-    goPretend(); // no such function: a server without the contest
+    goPretend(); // no such function: a server without the contest (throws not_open in a release build)
     return (await dev.rpc(name, args, fake())) as T;
   }
   if (error) throw new Error(error.message);
@@ -162,7 +181,7 @@ async function route<T>(name: string, body: Record<string, unknown>): Promise<T>
 
 // ---------- photo links ----------
 
-const LINK_AGE = 50 * 60_000; // signed links last an hour; ask again ten minutes early
+const LINK_AGE = 8 * 60_000; // signed links last 10 minutes (media/entry-urls); ask again two minutes early
 const links = new Map<string, { url: string; at: number }>();
 const local = new Map<string, string>(); // entry id -> the JPEG on this phone it was entered from: shown over any link
 const uriOf = (id: string | null) => (id ? (local.get(id) ?? links.get(id)?.url ?? null) : null);
@@ -260,7 +279,7 @@ const toEntry = (r: DayRow): Entry => ({
   id: r.entry_id, slot: r.slot, status: r.status, refused: r.refused,
   parts: r.fits == null ? null : { fits: r.fits, creative: r.creative ?? 0, funny: r.funny ?? 0, craft: r.craft ?? 0 },
   ai: r.ai ?? 0, votes: r.votes ?? 0, bonus: r.bonus ?? 0, score: r.score ?? 0, line: r.line, swapsLeft: r.swaps_left,
-  rank: r.rank, hidden: !!r.hidden, uri: uriOf(r.entry_id),
+  rank: r.rank, hidden: !!r.hidden, uri: uriOf(r.entry_id), stalled: stalled(r.entry_id, r.status),
 });
 function putMine(e: Entry) {
   const mine = [...state.mine] as Three;
@@ -268,6 +287,7 @@ function putMine(e: Entry) {
   set({ mine, day: state.day || contestDay(Date.now()) });
 }
 
+let retryMine: ReturnType<typeof setTimeout> | undefined;
 /** my_day: your 0 to 3 entries today. */
 function loadMine(): Promise<void> {
   if (!state.who) return Promise.resolve();
@@ -278,9 +298,15 @@ function loadMine(): Promise<void> {
       const mine = [...NONE] as Three;
       for (const r of rows) mine[r.slot] = toEntry(r);
       set({ day: rows[0]?.day ?? contestDay(Date.now()), mine });
+      failed('mine', null);
       await loadLinks(mine.map((e) => e?.id ?? null));
     } catch (e) {
       if (__DEV__) console.warn('contest my_day', e);
+      if (g !== gen) return;
+      failed('mine', codeOf(e));
+      // Home goes by this to keep you from entering over entries it can't see: asked again soon, not only on return.
+      clearTimeout(retryMine);
+      if (codeOf(e) !== 'not_open') retryMine = setTimeout(() => g === gen && void loadMine(), 10_000);
     } finally {
       if (g === gen) watch();
     }
@@ -288,14 +314,17 @@ function loadMine(): Promise<void> {
 }
 
 // While an entry is with the judge: my_day every 5 s, and the judge asked again when its last answer failed (a 502, offline).
-// ponytail: an entry still scoring at launch is sent to the judge once more even if the first call is still running on
-// the server (a few tenths of a cent; score_entry ignores the second). TRIES caps a judge that keeps failing.
+// An entry still scoring at launch is sent to the judge again; the server's claim_judge answers 'busy' at no cost
+// while a first call is still out. TRIES failures and the phone gives up: the card says so and offers Swap.
 const TRIES = 4;
-const judging = new Map<string, number>(); // entry id -> judge calls from this phone
+const judging = new Map<string, number>(); // entry id -> failed judge calls from this phone
 const asking = new Set<string>(); // entry ids with the judge right now
+// Asking again won't help: no photo arrived, swapped out, or Photos to AI turned off.
+const HOPELESS = ['no_photo', 'not_found', 'bad_entry', 'no_consent'];
+const stalled = (id: string, status: Entry['status']) => status === 'scoring' && (judging.get(id) ?? 0) >= TRIES;
 let ticking: ReturnType<typeof setTimeout> | undefined;
 function watch() {
-  if (ticking || !state.mine.some((e) => e?.status === 'scoring')) return;
+  if (ticking || !state.mine.some((e) => e?.status === 'scoring' && !e.stalled)) return;
   ticking = setTimeout(() => {
     ticking = undefined;
     for (const e of state.mine) {
@@ -306,11 +335,10 @@ function watch() {
 }
 async function judge(id: string): Promise<{ id: string; r: Scored }> {
   asking.add(id);
-  judging.set(id, (judging.get(id) ?? 0) + 1);
   try {
     return { id, r: await route<Scored>('contest/score', { entry_id: id }) };
   } catch (e) {
-    if (['no_photo', 'not_found', 'bad_entry'].includes(codeOf(e))) judging.set(id, TRIES); // asking again won't help
+    judging.set(id, HOPELESS.includes(codeOf(e)) ? TRIES : (judging.get(id) ?? 0) + 1);
     throw e;
   } finally {
     asking.delete(id);
@@ -324,11 +352,15 @@ function scored({ id, r }: { id: string; r: Scored }): Entry | null {
   const next: Entry = {
     ...e, status: r.status, refused: r.refused, ai: ok ? r.ai : 0, line: r.line,
     parts: ok ? { fits: r.fits, creative: r.creative, funny: r.funny, craft: r.craft } : null,
-    score: ok && !e.hidden ? r.ai + e.bonus + e.votes : 0,
+    score: ok && !e.hidden ? r.ai + e.bonus + e.votes : 0, stalled: stalled(id, r.status),
   };
   putMine(next);
   return next;
 }
+
+// A row the server made whose photo never arrived, by shot: the same photo sent again goes to that row (media's
+// reupload), so a failed upload costs no swap and leaves no photo-less entry behind.
+const unsent = new Map<Slot, { id: string; uri: string }>();
 
 /** `uri`: a 1280 px JPEG file already face-checked by the caller. Uploads, then scores. */
 export async function enter(slot: Slot, photo: { uri: string; takenAt: number }): Promise<EnterResult> {
@@ -337,19 +369,32 @@ export async function enter(slot: Slot, photo: { uri: string; takenAt: number })
   if (!who) return failed('not_signed_in');
   try {
     const pretend = state.pretend;
-    const up = await route<Upload>('media/entry-upload', {
-      slot, bytes: pretend ? 1 : new File(photo.uri).size, taken_at: new Date(photo.takenAt).toISOString(), ...(pretend ? { uri: photo.uri } : {}),
+    const bytes = pretend ? 1 : new File(photo.uri).size;
+    const again = (id: string) => route<Upload>('media/entry-upload', { entry_id: id, bytes }).catch(() => null);
+    const put = async (u: Upload) => {
+      if (pretend) return true;
+      const res = await new File(photo.uri).upload(u.url, { httpMethod: 'PUT', headers: u.headers, sessionType: 'foreground' }).catch(() => null);
+      return !!res && res.status >= 200 && res.status < 300;
+    };
+    const was = unsent.get(slot);
+    const up = (was && was.uri === photo.uri && !pretend ? await again(was.id) : null) ?? await route<Upload>('media/entry-upload', {
+      slot, bytes, taken_at: new Date(photo.takenAt).toISOString(), ...(pretend ? { uri: photo.uri } : {}),
     });
-    if (!state.pretend) {
-      const res = await new File(photo.uri).upload(up.url, { httpMethod: 'PUT', headers: up.headers, sessionType: 'foreground' });
-      if (res.status < 200 || res.status >= 300) return failed('no_photo');
+    // Once more on a fresh link before giving up: a dropped connection, or the 60 s link ran out.
+    if (!(await put(up))) {
+      const next = await again(up.entry_id);
+      if (!next || !(await put(next))) {
+        unsent.set(slot, { id: up.entry_id, uri: photo.uri });
+        return failed('no_photo');
+      }
     }
+    unsent.delete(slot);
     if (state.who !== who) return failed('not_signed_in'); // signed out meanwhile
     local.set(up.entry_id, photo.uri);
     const votes = voteScore(0, 0); // a new photo starts from zero votes
     const entry: Entry = {
       id: up.entry_id, slot, status: 'scoring', refused: null, parts: null, ai: 0, votes, bonus: state.mine.find(Boolean)?.bonus ?? 0,
-      score: 0, line: null, swapsLeft: up.swaps_left, rank: null, hidden: false, uri: photo.uri,
+      score: 0, line: null, swapsLeft: up.swaps_left, rank: null, hidden: false, uri: photo.uri, stalled: false,
     };
     putMine(entry);
     let done: Entry | null;
@@ -390,6 +435,7 @@ export function useContest(): Contest {
     pretend: s.pretend,
     loading: !!s.busy.mine && !s.day,
     refresh: loadMine,
+    failed: s.failed.mine ?? null,
   };
 }
 
@@ -411,9 +457,11 @@ function loadBoard(slot: Slot | null): Promise<void> {
       const rows = ((await rpc<BoardRpcRow[]>('board', { slot })) ?? []).map(toRow);
       if (g !== gen) return;
       set({ boards: { ...state.boards, [key]: rows } });
+      failed(key, null);
       await loadLinks(rows.map((r) => r.entryId));
     } catch (e) {
       if (__DEV__) console.warn('contest board', e);
+      if (g === gen) failed(key, codeOf(e));
     }
   });
 }
@@ -432,10 +480,13 @@ export function useBoard(slot: Slot | null) {
   return {
     rows,
     mine: rows.find((r) => r.isMe) ?? null,
-    locked: !unlockedIn(s.mine),
+    // Not when your entries didn't load: "enter one" would be said to people who have.
+    locked: !unlockedIn(s.mine) && !s.failed.mine,
     final: !s.pretend && !isOpen(s.now),
     loading: !!s.busy[key] && !s.boards[key],
     refresh: () => loadBoard(slot),
+    /** The board didn't load: its code, for troubleWords. */
+    failed: (s.boards[key] ? null : s.failed[key]) ?? null,
   };
 }
 
@@ -456,13 +507,17 @@ function loadQueue(style: VotingStyle): Promise<void> {
       const have = new Set([...sent, ...reported, ...state.votes.cards.flatMap((c) => [c.a.id, c.b?.id ?? ''])]);
       const more = rows.filter((r) => !have.has(r.a) && !(r.b && have.has(r.b))).map(toCard);
       set({ votes: { style, cards: [...state.votes.cards, ...more], loaded: true, blocked: null } });
+      failed(`votes:${style}`, null);
       await loadLinks(more.flatMap((c) => [c.a.id, c.b?.id ?? null]));
     } catch (e) {
       const code = codeOf(e);
       if (g !== gen || state.votes.style !== style) return;
       set({ votes: { ...state.votes, loaded: true, blocked: code === 'locked' || code === 'closed' ? code : null } });
       if (code === 'locked') void loadMine();
-      else if (__DEV__ && code !== 'closed') console.warn('contest next_votes', e);
+      else if (code !== 'closed') {
+        failed(`votes:${style}`, code);
+        if (__DEV__) console.warn('contest next_votes', e);
+      }
     }
   });
 }
@@ -504,16 +559,21 @@ export function useVotes(style: VotingStyle) {
   }, [s.who, s.front, style, unlocked, open]);
   const v = s.votes.style === style ? s.votes : null;
   const cards = v?.cards ?? [];
-  const locked = !unlocked || v?.blocked === 'locked';
+  // Your entries or the queue didn't load: say so rather than "enter one first" or "all caught up".
+  const trouble = s.failed.mine ?? s.failed[`votes:${style}`] ?? null;
+  const locked = (!unlocked && !s.failed.mine) || v?.blocked === 'locked';
   const closed = !open || v?.blocked === 'closed';
   const asking = !!s.busy[`votes:${style}`];
+  const empty = !cards.length && !locked && !closed && (!!trouble || (!!v?.loaded && !asking));
   return {
     card: cards[0] ?? null,
     after: cards[1] ?? null,
     locked,
     closed,
-    empty: !!v?.loaded && !asking && !cards.length && !locked && !closed,
-    loading: !locked && !closed && !cards.length && (!v?.loaded || asking),
+    empty,
+    loading: !locked && !closed && !cards.length && !empty,
+    /** Nothing to vote on because a load failed: its code, for troubleWords. */
+    failed: cards.length ? null : trouble,
     send,
   };
 }

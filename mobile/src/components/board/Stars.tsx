@@ -1,6 +1,6 @@
 // Stars: one photo, as big as the screen allows. Hold it and a column of five stars stands up over your thumb; slide
 // up and they light one by one, a tick in the hand for each; let go to send, and the photo flies off as the next one
-// springs forward. Back down past where you held it is "let go to skip". Everything that follows the finger runs on
+// springs forward. Back down past where you held it is "let go to cancel": the photo stays. Everything that follows the finger runs on
 // the UI thread; JavaScript only hears each new star (for the tick and the word) and the release.
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
@@ -25,7 +25,7 @@ const EDGE = space.side + STAR / 2; // the column keeps this far from either sid
 const ROOM = space.l + STAR / 2; // and leaves this much over the top star, when the hold leaves room for it
 const LABEL_W = 140;
 const LABEL_H = 30;
-const WORDS = ['let go to skip', 'not for me', 'okay', 'nice', 'great', 'love it'];
+const WORDS = ['let go to cancel', 'not for me', 'okay', 'nice', 'great', 'love it'];
 const KS = [1, 2, 3, 4, 5];
 export const FLY_MS = 280;
 // On their own: a worklet that reads `motion` copies all of it, and its CSS easing cannot be copied.

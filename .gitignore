@@ -29,3 +29,6 @@ docs/video-transcripts-local/
 mobile/localreel/models-local
 # llama.xcframework built locally from llama.cpp source (build output, never committed)
 mobile/localreel/vendor-local
+
+# test reels made locally (people in them): never commit
+reels-*/

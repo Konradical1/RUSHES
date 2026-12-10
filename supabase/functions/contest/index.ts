@@ -16,6 +16,7 @@ import Anthropic from 'npm:@anthropic-ai/sdk@1.14.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 
 import { presign, remove } from '../_shared/s3.ts';
+import { isService } from '../_shared/service.ts';
 import { aiScore, ask, refusal, SCHEMA, SYSTEM, type Verdict, verdict } from './verdict.ts';
 
 const env = (name: string) => Deno.env.get(name) ?? '';
@@ -36,9 +37,6 @@ const base64 = (b: Uint8Array) => {
   for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
   return btoa(s);
 };
-// The service role, whichever form of its key the caller holds: only it can read push_tokens (as in push/index.ts).
-const isService = async (token: string) =>
-  !(await createClient(env('SUPABASE_URL'), token, { auth: { persistSession: false } }).from('push_tokens').select('token').limit(1)).error;
 const state = (e: Record<string, unknown>) =>
   ({ status: e.status, refused: e.refused, ai: e.ai, fits: e.fits, creative: e.creative, funny: e.funny, craft: e.craft, line: e.line });
 
@@ -78,7 +76,7 @@ Deno.serve(async (req) => {
     if (route === 'score') {
       const caller = createClient(env('SUPABASE_URL'), ANON_KEY, { auth: { persistSession: false } });
       const { data: { user } } = await caller.auth.getUser(token);
-      if (!user && !(await isService(token))) return json({ error: 'not_signed_in' }, 401);
+      if (!user && !isService(token)) return json({ error: 'not_signed_in' }, 401);
       if (typeof body.entry_id !== 'string' || !UUID.test(body.entry_id)) return json({ error: 'bad_entry' }, 400);
       const { data: e, error } = await admin.from('entries').select(COLUMNS).eq('id', body.entry_id).maybeSingle();
       if (error) throw error;
@@ -141,7 +139,7 @@ Deno.serve(async (req) => {
     }
 
     if (route === 'house') {
-      if (!(await isService(token))) return json({ error: 'not_allowed' }, 403);
+      if (!isService(token)) return json({ error: 'not_allowed' }, 403);
       const { user_id, n, slot, jpeg } = body;
       if (typeof user_id !== 'string' || !UUID.test(user_id) || !Number.isInteger(n) || ![0, 1, 2].includes(slot)
           || typeof jpeg !== 'string' || !jpeg || jpeg.length > MAX_BASE64) return json({ error: 'bad_photo' }, 400);

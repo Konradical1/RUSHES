@@ -51,7 +51,9 @@ grant select on public.inbox to authenticated, service_role;
 
 -- Everyone together, today in UTC: jobs exactly as create_job summed them, plus what inbox notes cost if it was spent
 -- today (usd_at), plus est_usd_per_item for each item that entered its day today and whose notes are still to come.
-create function private.spent_today() returns numeric
+-- An upload counts for its first 15 minutes only, as in 20261210003000_launch_hardening.sql, which defines this
+-- function too (the live database got that one first): or replace, so either order ends with the same sum.
+create or replace function private.spent_today() returns numeric
 language sql stable security definer set search_path = '' as $$
   with s as (select jsonb_object_agg(key, value) as v, date_trunc('day', now(), 'UTC') as d from public.settings)
   select coalesce((select sum(coalesce(j.usd, 0)
@@ -59,7 +61,9 @@ language sql stable security definer set search_path = '' as $$
                   then jsonb_array_length(j.items) * (s.v->>'est_usd_per_item')::numeric + (s.v->>'est_usd_story')::numeric
                   else 0 end)
          from public.jobs j
-         where j.status in ('uploading', 'queued', 'running', 'done', 'failed') and j.created_at >= date_trunc('day', now(), 'UTC')), 0)
+         where j.created_at >= date_trunc('day', now(), 'UTC')
+           and (j.status in ('queued', 'running', 'done', 'failed')
+                or (j.status = 'uploading' and j.created_at > now() - interval '15 minutes'))), 0)
        + coalesce((select sum(case when i.usd_at >= s.d then i.usd
                                    when i.usd is null and i.status in ('signed', 'stored') and i.bound_at >= s.d
                                      then (s.v->>'est_usd_per_item')::numeric

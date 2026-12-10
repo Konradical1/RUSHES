@@ -2,9 +2,10 @@
 //   POST /account/apple-code {code}  trades a Sign in with Apple code for a refresh token and keeps it, so /delete can
 //                                    revoke it. Call it after create_profile (the token lives in profile_private); the
 //                                    code lasts 5 minutes. Without the four APPLE_* secrets it does nothing.
-//   POST /account/delete             revokes that token, deletes the caller's objects under raw/{uid}/, reels/{uid}/,
-//                                    keep/{uid}/ (clips they shared), entries/{uid}/ (contest photos) and photos/{uid}.jpg,
-//                                    then the auth user; every row goes with it (on delete cascade).
+//   POST /account/delete             revokes that token (a failed revoke is logged, not fatal), deletes the caller's
+//                                    objects under raw/{uid}/, reels/{uid}/, keep/{uid}/ (clips they shared),
+//                                    entries/{uid}/ (contest photos) and photos/{uid}.jpg, then the auth user; every row
+//                                    goes with it (on delete cascade).
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { importPKCS8, SignJWT } from 'npm:jose@6.2.17';
 
@@ -68,14 +69,19 @@ Deno.serve(async (req) => {
     }
 
     if (route === 'delete') {
-      // Apple asks for the token to be revoked when the account goes. If that fails nothing is deleted yet: try again.
+      // Apple asks for the token to be revoked when the account goes. A revoke that fails is logged and the deletion goes
+      // on: the person asked for their account to go, and Apple being down must not keep it (the token dies with the row).
       if (APPLE) {
         const { data: p, error } = await admin.from('profile_private').select('apple_refresh_token').eq('id', user.id).maybeSingle();
         if (error) throw error;
         if (p?.apple_refresh_token) {
-          const res = await apple('revoke', { token: p.apple_refresh_token, token_type_hint: 'refresh_token' });
-          await res.body?.cancel();
-          if (!res.ok) return json({ error: 'apple' }, 502);
+          try {
+            const res = await apple('revoke', { token: p.apple_refresh_token, token_type_hint: 'refresh_token' });
+            await res.body?.cancel();
+            if (!res.ok) console.error(`account: Apple revoke said ${res.status} for ${user.id}`);
+          } catch (e) {
+            console.error(`account: Apple revoke failed for ${user.id}: ${e instanceof Error ? e.message : e}`);
+          }
         }
       }
       // Media first: if this throws, the account is still there to try again, with no objects left orphaned.

@@ -42,7 +42,7 @@ export const rowOf = (width: number, h: number) => {
   return { w, h: h * k, k };
 };
 
-/** What an empty card needs besides its words: its padding, the kind, the friends' line and Shoot or pick. */
+/** What an empty card needs besides its words: its padding, the kind, the friends' line and Shoot. */
 const WANTED_ROOM = 160;
 
 /** What a card's buttons ask for: pick a new photo for it, send the failed one again, or leave the failed one be. */
@@ -62,7 +62,7 @@ type DeckProps = {
   onFront: (i: number) => void;
   /** A tap on the card in front, or on any card while the camera roll is open. */
   onOpen: (i: number) => void;
-  /** Shoot or pick: straight to the camera for this shot. */
+  /** Shoot: straight to the camera for this shot. */
   onShoot: (i: number) => void;
   onAct: (i: number, act: CardAct) => void;
   /** 0 the deck, 1 the row over the camera roll. */
@@ -183,7 +183,7 @@ type CardProps = {
 };
 
 /**
- * One shot. Nothing in: a white card with its kind, its words big, how many friends are in, and Shoot or pick. A photo
+ * One shot. Nothing in: a white card with its kind, its words big, how many friends are in, and Shoot. A photo
  * in: the photo fills the card, "sending." and "judging." over it (the dot hops) until its score counts up, with the
  * judge's line under it.
  */
@@ -265,7 +265,7 @@ const ShotCard = memo(function ShotCard({ index, words, card, got, x, step, w, h
 
 type WantedProps = {
   index: number; words: string; got: number; h: number; t: SharedValue<number>; live: boolean; open: boolean;
-  /** A photo can go in now: Shoot or pick shows. */
+  /** A photo can go in now: Shoot shows. */
   canPick: boolean; note: string | null; onShoot: (i: number) => void;
 };
 
@@ -292,9 +292,9 @@ function Wanted({ index, words, got, h, t, live, open, canPick, note, onShoot }:
       <Animated.View pointerEvents={open ? 'none' : 'box-none'} style={[s.wantedFoot, fine]}>
         {!!line && <Text variant="subhead" color="textMuted" numberOfLines={3} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{line}</Text>}
         {canPick && (
-          <Press haptic={false} onPress={() => onShoot(index)} accessibilityLabel="Shoot or pick" accessibilityHint="Opens the camera" style={[s.pick, { backgroundColor: colors.fill }]}>
+          <Press haptic={false} onPress={() => onShoot(index)} accessibilityLabel="Shoot" accessibilityHint="Opens the camera" style={[s.pick, { backgroundColor: colors.fill }]}>
             <SymbolView name="camera" size={20} weight="semibold" tintColor={colors.text} />
-            <Text variant="button" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={FIXED_MAX_SCALE}>Shoot or pick</Text>
+            <Text variant="button" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={FIXED_MAX_SCALE}>Shoot</Text>
           </Press>
         )}
       </Animated.View>

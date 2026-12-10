@@ -1,4 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/build/react-navigation/elements/index';
 import { useEffect, useState } from 'react';
 import { ActionSheetIOS, Alert, ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -30,6 +31,9 @@ export default function UserPage() {
   const u = user(id);
   const name = u?.username ?? username;
   const pulling = usePull(() => Promise.all([refresh(), loadUser(id)]));
+  // The header's room as padding, not iOS's automatic inset: the pull reads the offset, and that inset read as a page
+  // already pulled down, so the logo sat at the top of the screen under the island.
+  const header = useHeaderHeight();
   const today = useDayShots(id); // their three today
   const { words } = useContest();
 
@@ -126,10 +130,10 @@ export default function UserPage() {
     // A fragment: the scroll view stays the screen's first child, and the grain lies over the whole screen.
     <>
       <Animated.ScrollView
-        contentInsetAdjustmentBehavior="automatic"
+        contentInsetAdjustmentBehavior="never"
         onScroll={pulling.onScroll}
         style={[{ backgroundColor: colors.bg }, pulling.held]}
-        contentContainerStyle={s.content}
+        contentContainerStyle={[s.content, { paddingTop: header }]}
       >
         {!isMe && (
           <Stack.Toolbar placement="right">
@@ -163,7 +167,7 @@ export default function UserPage() {
       </Animated.ScrollView>
       <Grain />
       {/* Pull down to refresh: the logo, in the gap the pull opens under the header. */}
-      <PullMascot {...pulling} top={0} />
+      <PullMascot {...pulling} top={header} />
     </>
   );
 }

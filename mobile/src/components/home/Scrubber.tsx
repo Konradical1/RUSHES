@@ -7,7 +7,7 @@ import { useEvent } from 'expo';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
@@ -90,10 +90,13 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
   const left = now?.swapsLeft ?? MAX_SWAPS;
 
   // "Enter it": the photo made and looked at here, then handed over to be sent.
+  const busy = useRef(false); // a second tap while the photo is being made would send it twice and use up a swap
   const go = async (consented = false): Promise<void> => {
     setProblem(null);
     if (!consentCurrent(me.aiConsentAt) && !consented) return askConsent();
-    const still = await stillOf(item, video ? timeAt(p.get(), length) : undefined).catch(() => null);
+    if (busy.current) return;
+    busy.current = true;
+    const still = await stillOf(item, video ? timeAt(p.get(), length) : undefined).catch(() => null).finally(() => { busy.current = false; });
     if (!still) return refuse(codeWords(''));
     if (still.faces) return refuse(codeWords('face'));
     tell();

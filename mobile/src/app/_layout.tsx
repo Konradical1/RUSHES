@@ -14,6 +14,8 @@ import { fonts, statusBar, useTheme, videoChrome } from '@/theme';
 SplashScreen.preventAutoHideAsync();
 
 // A deep link straight to a pushed screen (rushes://user/u1) still gets the tabs underneath, so Back has somewhere to go.
+// A screen that throws shows expo-router's retry page instead of closing the app.
+export { ErrorBoundary } from 'expo-router';
 export const unstable_settings = { anchor: '(tabs)' };
 
 export default function RootLayout() {

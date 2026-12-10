@@ -48,6 +48,7 @@ export default function UserPage() {
     loadUser(id).finally(() => setLooked(true));
   }, [id, loaded]);
 
+  const trophies = useBestShots(id); // above the early return: a hook after it crashed when the name arrived late
   if (!name) {
     return (
       <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={s.content}>
@@ -64,7 +65,6 @@ export default function UserPage() {
   }
 
   const isMe = id === me.id;
-  const trophies = useBestShots(id);
   const isFriend = friends.some((f) => f.id === id);
   const asksYou = requests.some((r) => r.id === id);
   const theirs = reels.filter((r) => r.userId === id); // the server only sends what you may see
@@ -199,7 +199,7 @@ export default function UserPage() {
       <Grain />
       {/* Pull down to refresh: the logo, in the gap the pull opens under the header. */}
       <PullMascot {...pulling} top={header} />
-      {opened && <Viewer opened={opened} onClosed={() => setOpened(null)} />}
+      {opened && <Viewer opened={opened} onClosed={(changed) => { setOpened(null); if (changed) router.back(); }} />}
     </>
   );
 }

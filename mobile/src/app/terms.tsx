@@ -30,6 +30,7 @@ Every day there are three shots to take, the same for everyone. You can enter on
 - Only photos you took that day: no screenshots, memes or saved pictures.
 - Each photo is scored by an AI judge and by other people's votes. The judge can get things wrong, and its line is meant as a joke, never as an insult.
 - Points are just for fun. There are no prizes, and points have no money value.
+- Apple is not a sponsor of the daily three and is not involved in it in any way.
 - Some players on the board are house players run by RUSHES, marked as such, so the board is never empty. Their photos are made by AI.
 - Don't team up, or use more than one account, to push a photo up or down. We may remove votes, photos or points that break these terms.
 

@@ -82,7 +82,7 @@ module.exports = {
         'expo-media-library',
         {
           photosPermission:
-            "RUSHES looks through this week's photos and videos to pick the best for your reel. Small previews go to AI only after you agree.",
+            "RUSHES looks through this week's photos and videos to pick the best for your reel and the day's three. The ones you choose are sent to our server and to AI services only after you agree.",
           savePhotosPermission: 'RUSHES saves what you film in the app, and the reels you save, to your Photos.',
         },
       ],

@@ -74,7 +74,11 @@ export async function askNotifications(): Promise<boolean> {
 
 /** Replaces whatever is scheduled with the next 7 days of both notifications (none with Daily reminders off). Does
  * nothing without permission. */
-export async function scheduleWeek(now = new Date()): Promise<void> {
+// One run at a time: two at once (launch calls it twice, and every refresh) both cleared, then both added, so each reminder came twice.
+let chain: Promise<void> = Promise.resolve();
+export const scheduleWeek = (now?: Date): Promise<void> => (chain = chain.catch(() => {}).then(() => runWeek(now)));
+
+async function runWeek(now = new Date()): Promise<void> {
   if (!(await Notifications.getPermissionsAsync()).granted) return;
   registerPush().catch(() => {}); // the token can change, and the account too: saved again on every open
   await Notifications.cancelAllScheduledNotificationsAsync();

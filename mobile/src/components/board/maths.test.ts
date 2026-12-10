@@ -1,8 +1,8 @@
-// node --test src/components/board/  (the stars gesture's sums and the rank words)
+// node --test src/components/board/  (the stars gesture's sums, the time left and the rank words)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { around, CANCEL, MAX_STEP, MIN_STEP, ordinal, starsFor, stepFor } from './maths.ts';
+import { CANCEL, MAX_STEP, MIN_STEP, ordinal, starsFor, stepFor, timeLeft } from './maths.ts';
 
 test('the hold is one star, each step up one more, five at most', () => {
   const step = 50;
@@ -28,17 +28,15 @@ test('the step splits the room in four, within a thumb', () => {
   for (const room of [4 * MIN_STEP, 180, 4 * MAX_STEP]) assert.ok(4 * stepFor(room) <= room);
 });
 
-test('the bulbs sit on the edge, evenly, starting top left', () => {
-  const [w, h, n] = [120, 150, 18];
-  const pts = around(w, h, n);
-  assert.equal(pts.length, n);
-  assert.deepEqual(pts[0], { x: 0, y: 0 });
-  for (const p of pts) {
-    const onEdge = p.x === 0 || p.y === 0 || Math.abs(p.x - w) < 1e-9 || Math.abs(p.y - h) < 1e-9;
-    assert.ok(onEdge && p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h, JSON.stringify(p));
-  }
-  // A quarter of the way round a square is its top right corner.
-  assert.deepEqual(around(10, 10, 4), [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]);
+test('time left reads short in the pill, in words to VoiceOver, never 0 while time is left', () => {
+  assert.equal(timeLeft(102 * 60_000 - 30_000), '1h 42m');
+  assert.equal(timeLeft(60 * 60_000), '1h');
+  assert.equal(timeLeft(42 * 60_000), '42m');
+  assert.equal(timeLeft(59_500), '1m');
+  assert.equal(timeLeft(38_200), '39s');
+  assert.equal(timeLeft(-5), '0s');
+  assert.equal(timeLeft(61 * 60_000, true), '1 hour 1 minute');
+  assert.equal(timeLeft(2_000, true), '2 seconds');
 });
 
 test('ranks as people say them', () => {

@@ -15,16 +15,15 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { ClipImage } from '@/components/ClipImage';
-import { Caps } from '@/components/film';
 import { Button, Press, Text } from '@/components/ui';
 import { aimAt } from './still';
-import { codeWords, type Slot } from '@/data/contest';
+import { codeWords, KINDS, type Slot } from '@/data/contest';
 import { filmFor } from '@/data/shots';
 import { DEV_TOOLS, useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
 import { takenToday } from '@/lib/contest';
 import { fail, land, select, tap } from '@/lib/feedback';
-import { FIXED_MAX_SCALE, motion, radius, space, useTheme, videoChrome } from '@/theme';
+import { FIXED_MAX_SCALE, motion, radius, shadow, space, useTheme, videoChrome } from '@/theme';
 
 export const GAP = space.s;
 const HOLD_MS = 170; // a finger held this long picks the clip up
@@ -52,6 +51,9 @@ export type Drag = {
 /** A clip up large, to be entered for a shot. */
 export type Entering = { slot: Slot; item: RollItem };
 export type RollMode = ReturnType<typeof useRoll>;
+
+/** A shot's kind as a name: "Thing", "Place", "Moment". */
+export const kindOf = (slot: number) => KINDS[slot].replace(/^an? (.)/, (_, c: string) => c.toUpperCase());
 
 /** Why a clip can't be entered at all, or null. Dev tools let any day's clip try: the server lets a dev account past. */
 export const refusal = (item: RollItem) =>
@@ -243,6 +245,7 @@ export function Draggable({ held, drag, enabled = true, children }: { held: Held
 
 /** The clip in the hand. Drawn over the whole page, which sits at the window's top left. */
 export function Ghost({ held, drag }: { held: Held | null; drag: Drag }) {
+  const { isDark } = useTheme();
   const { ox, oy, ow, oh, dx, dy, sc, op } = drag;
   const style = useAnimatedStyle(() => ({
     width: ow.get(),
@@ -257,7 +260,7 @@ export function Ghost({ held, drag }: { held: Held | null; drag: Drag }) {
   }));
   if (!held) return null;
   return (
-    <Animated.View pointerEvents="none" style={[s.ghost, style]}>
+    <Animated.View pointerEvents="none" style={[s.ghost, !isDark && shadow, style]}>
       <View style={s.ghostIn}>
         <ClipImage item={held.item} style={StyleSheet.absoluteFill} />
       </View>
@@ -276,7 +279,7 @@ export function RollPanel({ mode, today, words, top, height, bottom }: { mode: R
   const clips = shown ? [...today].reverse() : []; // newest first
   const cell = (width - 2 * space.side - 2 * GAP) / 3;
   const seeing = roll.access === 'all' || roll.access === 'limited';
-  const hint = note ?? (picking !== null ? `pick your “${words[picking]}”.` : clips.length ? 'tap a photo or video for a shot, or drag it onto one.' : 'today.');
+  const hint = note ?? (picking !== null ? `Pick your “${words[picking]}”.` : clips.length ? 'Tap a photo or video for a shot, or drag it onto one.' : 'Today.');
   const film = () => {
     if (picking !== null) {
       filmFor(picking); // the reel's shot too
@@ -300,7 +303,7 @@ export function RollPanel({ mode, today, words, top, height, bottom }: { mode: R
           {hint}
         </Text>
         <Press onPress={mode.hide} accessibilityLabel="Close today's camera roll" style={s.hit}>
-          <SymbolView name="xmark" size={20} weight="bold" tintColor={colors.text} />
+          <SymbolView name="xmark" size={20} weight="semibold" tintColor={colors.text} />
         </Press>
       </View>
       <ScrollView scrollEnabled={!held} contentContainerStyle={[s.grid, { paddingBottom: bottom + space.xl }]} showsVerticalScrollIndicator={false}>
@@ -311,8 +314,8 @@ export function RollPanel({ mode, today, words, top, height, bottom }: { mode: R
           <View style={s.empty}>
             <Text variant="body" color="textMuted" style={s.centre}>
               {roll.access === 'none' ? "RUSHES can't see your photos."
-                : roll.access === 'undetermined' ? "today's photos and videos show here. they stay on your phone until you enter one or make a reel."
-                : 'nothing from today yet.'}
+                : roll.access === 'undetermined' ? "Today's photos and videos show here. They stay on your phone until you enter one or make a reel."
+                : 'Nothing from today yet.'}
             </Text>
           </View>
         )}
@@ -333,7 +336,7 @@ export function RollPanel({ mode, today, words, top, height, bottom }: { mode: R
 
 type CellProps = { item: RollItem; w: number; slot: number; out: boolean; lifted: boolean; drag: Drag; onPress: () => void };
 
-/** One of today's clips. In for a shot: an orange edge and the shot's number. One that can't go in stands dimmed. */
+/** One of today's clips. In for a shot: an orange edge and the shot's kind. One that can't go in stands dimmed. */
 function Cell({ item, w, slot, out, lifted, drag, onPress }: CellProps) {
   const { colors } = useTheme();
   const time = new Date(item.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -343,17 +346,17 @@ function Cell({ item, w, slot, out, lifted, drag, onPress }: CellProps) {
         onPress={onPress}
         accessibilityLabel={`${item.kind === 'video' ? 'video' : 'photo'}, ${time}${slot >= 0 ? `, in for shot ${slot + 1}` : ''}${out ? ', can’t be entered' : ''}`}
         accessibilityHint={out ? undefined : 'Enters it for a shot'}
-        style={[s.cell, { width: w, height: w * 1.25, opacity: lifted ? 0.25 : out ? 0.4 : 1 }, slot >= 0 && { borderColor: colors.accent, borderWidth: 2 }]}
+        style={[s.cell, { width: w, height: w * 1.25, backgroundColor: colors.fill, opacity: lifted ? 0.25 : out ? 0.4 : 1 }, slot >= 0 && { borderColor: colors.accent, borderWidth: 2 }]}
       >
         <ClipImage item={item} style={StyleSheet.absoluteFill} />
         {item.kind === 'video' && (
           <View style={s.video}>
-            <SymbolView name="play.fill" size={11} tintColor={videoChrome.text} />
+            <SymbolView name="play.fill" size={11} weight="semibold" tintColor={videoChrome.text} />
           </View>
         )}
         {slot >= 0 && (
           <View style={[s.tag, { backgroundColor: colors.accent }]}>
-            <Caps size={15} color="onAccent" maxFontSizeMultiplier={1}>{`shot ${slot + 1}`}</Caps>
+            <Text variant="label" color="onAccent" maxFontSizeMultiplier={1}>{kindOf(slot).toUpperCase()}</Text>
           </View>
         )}
       </Press>
@@ -367,12 +370,12 @@ const s = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 44, paddingLeft: space.side, paddingRight: space.side - 12, marginBottom: space.s },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP, paddingHorizontal: space.side },
-  cell: { borderRadius: radius.poster, overflow: 'hidden', backgroundColor: videoChrome.surface },
+  cell: { borderRadius: radius.tile, overflow: 'hidden' },
   video: { position: 'absolute', left: space.xs, bottom: space.xs, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)' },
-  tag: { position: 'absolute', left: 0, top: 0, paddingHorizontal: space.s, paddingTop: 3, paddingBottom: 5, borderBottomRightRadius: radius.poster },
+  tag: { position: 'absolute', left: 0, top: 0, paddingHorizontal: space.s, paddingVertical: space.xs, borderBottomRightRadius: radius.tile },
   empty: { width: '100%', paddingVertical: space.xxl },
   centre: { textAlign: 'center' },
   more: { width: '100%', gap: space.m, marginTop: space.l },
-  ghost: { position: 'absolute', left: 0, top: 0, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 14, shadowOffset: { width: 0, height: 10 } },
-  ghostIn: { flex: 1, borderRadius: radius.poster, overflow: 'hidden', backgroundColor: videoChrome.surface },
+  ghost: { position: 'absolute', left: 0, top: 0, borderRadius: radius.tile, backgroundColor: videoChrome.surface },
+  ghostIn: { flex: 1, borderRadius: radius.tile, overflow: 'hidden', backgroundColor: videoChrome.surface },
 });

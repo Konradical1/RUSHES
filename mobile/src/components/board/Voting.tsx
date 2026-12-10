@@ -12,7 +12,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
-import { Caps } from '@/components/film';
 import { reportPhoto } from '@/components/home/moderation';
 import { BigWords, Button, Press, Text, type Mascot } from '@/components/ui';
 import { codeWords, KINDS, useContest, useVotes, useVotingStyle, type VoteCard } from '@/data/contest';
@@ -139,7 +138,7 @@ function Body({ onClose }: { onClose: () => void }) {
         {shown && (
           <LayoutAnimationConfig skipEntering>
             <Animated.View key={`${shown.slot}:${shown.words}`} entering={FadeIn.duration(motion.screenMs)} exiting={FadeOut.duration(motion.swapMs)}>
-              <Caps color="textMuted">{KINDS[shown.slot]}</Caps>
+              <Text variant="label" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{KINDS[shown.slot].toUpperCase()}</Text>
               <BigWords words={`${shown.words}.`.split(' ')} variant="displaySmall" />
             </Animated.View>
           </LayoutAnimationConfig>
@@ -214,7 +213,7 @@ function Empty({ words, line, mascot, action, onAction }: EmptyProps) {
   );
 }
 
-/** Your bonus so far, 0 to 100, as a number and a bar that fills in bulb yellow; each rise rolls in. */
+/** Your bonus so far, 0 to 100, as a number and a bar that fills in orange; each rise rolls in. */
 function Bonus({ value, onPress }: { value: number; onPress: () => void }) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
@@ -226,15 +225,15 @@ function Bonus({ value, onPress }: { value: number; onPress: () => void }) {
   return (
     <Press onPress={onPress} accessibilityLabel={`Your voting bonus, ${value} of 100`} accessibilityHint="Says how it grows" style={s.bonus}>
       <View style={s.bonusLine}>
-        <Caps color="textMuted">bonus</Caps>
+        <Text variant="label" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>BONUS</Text>
         <LayoutAnimationConfig skipEntering>
           <Animated.View key={value} entering={FadeInDown.duration(motion.swapMs)} exiting={FadeOutUp.duration(motion.swapMs)}>
-            <Caps size={22} color="bulb">{`+${value}`}</Caps>
+            <Text variant="title" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.digits}>{`+${value}`}</Text>
           </Animated.View>
         </LayoutAnimationConfig>
       </View>
-      <View style={[s.track, { backgroundColor: colors.line }]}>
-        <Animated.View style={[s.fillBar, { backgroundColor: colors.bulb }, bar]} />
+      <View style={[s.track, { backgroundColor: colors.fill }]}>
+        <Animated.View style={[s.fillBar, { backgroundColor: colors.accent }, bar]} />
       </View>
     </Press>
   );
@@ -255,6 +254,7 @@ const s = StyleSheet.create({
   emptyButton: { marginTop: space.s },
   bonus: { alignItems: 'flex-end', gap: space.xs, minHeight: 44, justifyContent: 'center' },
   bonusLine: { flexDirection: 'row', alignItems: 'flex-end', gap: space.s },
+  digits: { fontVariant: ['tabular-nums'] },
   track: { width: 72, height: 4, borderRadius: 2, overflow: 'hidden' },
   fillBar: { width: '100%', height: '100%', borderRadius: 2, transformOrigin: 'left' },
 });

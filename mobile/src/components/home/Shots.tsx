@@ -1,13 +1,13 @@
-// Home's three shots, the day's photo contest: the deck of three cards (a thing, a place, a moment), the three pips
-// that say how many you have in, and the row of friends with a ring in three parts round each (a part lit for each
-// shot they entered). A card is the shot's words until a photo is in for it; then the photo, its score counting up,
-// the judge's line and Swap. The deck moves as the day's deck of clips did: one card in front, its neighbours behind
-// it, smaller and darker, a swipe bringing the next one forward. With today's camera roll open (Roll.tsx, `t` at 1)
-// the same three cards stand small in a row across the top, and take clips dropped on them.
+// Home's three shots, the day's photo contest: the deck of three cards (a thing, a place, a moment), the pager's dots,
+// and the row of friends with a ring in three parts round each (a part lit for each shot they entered). A card is the
+// shot's words until a photo is in for it; then the photo, its score counting up, the judge's line and Swap. One card
+// in front, its neighbours a little smaller beside it, peeking in from the screen's edges; a swipe brings the next one
+// forward. With today's camera roll open (Roll.tsx, `t` at 1) the same three cards stand small in a row across the
+// top, and take clips dropped on them.
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import Animated, {
   Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue,
@@ -15,25 +15,24 @@ import Animated, {
 import Svg, { Circle } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { Caps, Shade } from '@/components/film';
+import { Shade } from '@/components/film';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
-import { GAP, type Drag } from './Roll';
+import { GAP, kindOf, type Drag } from './Roll';
 import { FINAL, type Entered } from './still';
-import { codeWords, KINDS, type Entry } from '@/data/contest';
+import { codeWords, type Entry } from '@/data/contest';
 import { useStore } from '@/data/store';
 import type { User } from '@/data/types';
 import { fail, land, select, success } from '@/lib/feedback';
 import { countAt, phase, type Phase } from '@/lib/frames';
 import { countBits, hasBit } from '@/lib/shots';
-import { defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, videoChrome } from '@/theme';
+import {
+  control, defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, shadow, space, type, useTheme, videoChrome,
+} from '@/theme';
 
-// The deck, as the day's deck of clips was: the card in front is CARD of the window wide, a swipe of STEP of the
-// window brings the next forward, and the two swing apart by SWING of that swipe on the way.
-const CARD = 0.72;
-const STEP = 0.62;
-const SWING = 0.22;
+// The deck: the card in front is CARD of the window wide, its neighbours SIDE_SCALE of that, space.s from it. A swipe
+// of one card's step (centre to neighbour's centre) brings the next forward.
+const CARD = 0.62;
 const SIDE_SCALE = 0.84;
-const SIDE_DIM = 0.4;
 const OBJECT = motion.object; // on its own: a worklet that reads `motion` copies all of it
 
 /** The row the cards make when the camera roll is open: each card's width and height there, and how much smaller that is. */
@@ -43,11 +42,8 @@ export const rowOf = (width: number, h: number) => {
   return { w, h: h * k, k };
 };
 
-/** "something red" as the big words: ['something', 'red.']. */
-const bigWords = (words: string) => `${words}.`.split(' ');
-/** The words as big as the card allows: short shots shout, long ones still fit in four lines or so. */
-const wordSize = (w: number, words: string, fontScale: number) =>
-  Math.min(w * 0.17, Math.max(22, (w * 1.55) / Math.sqrt(words.length + 4))) / Math.min(fontScale, DISPLAY_MAX_SCALE);
+/** What an empty card needs besides its words: its padding, the kind, the friends' line and Shoot or pick. */
+const WANTED_ROOM = 160;
 
 /** What a card's buttons ask for: pick a new photo for it, send the failed one again, or leave the failed one be. */
 export type CardAct = 'swap' | 'retry' | 'drop';
@@ -82,8 +78,7 @@ export function ShotDeck({ h, words, cards, got, friends, awake, live, front, on
   const deck = useRef<ScrollViewInstance>(null);
   const card = Math.round(width * CARD);
   const row = rowOf(width, h);
-  const step = Math.round(width * STEP);
-  const rest = width / 2 - space.m - (card * SIDE_SCALE) / 2;
+  const step = Math.round((card * (1 + SIDE_SCALE)) / 2 + space.s);
   const first = useMemo(() => Math.max(0, cards.findIndex((c) => !c.entry && !c.pending)), []); // once: a new value would move the row mid-swipe
   const x = useSharedValue(first * step);
   const seen = useSharedValue(first);
@@ -160,7 +155,7 @@ export function ShotDeck({ h, words, cards, got, friends, awake, live, front, on
         >
           {words.map((wd, i) => (
             <ShotCard
-              key={i} index={i} words={wd} card={cards[i]} got={got(i)} friends={friends} x={x} step={step} rest={rest} w={card} h={h}
+              key={i} index={i} words={wd} card={cards[i]} got={got(i)} x={x} step={step} w={card} h={h}
               awake={awake && !open && i === front} live={live} onPick={pick} onAct={onAct}
               width={width} t={t} k={row.k} target={space.side + row.w / 2 + i * (row.w + GAP)} open={open} picked={open && picking === i} drag={drag}
             />
@@ -178,7 +173,7 @@ function said(ph: Phase, entry: Entry | null) {
 }
 
 type CardProps = {
-  index: number; words: string; card: Entered; got: number; friends: number; x: SharedValue<number>; step: number; rest: number; w: number; h: number;
+  index: number; words: string; card: Entered; got: number; x: SharedValue<number>; step: number; w: number; h: number;
   /** In front and on screen: a score counts up now. */
   awake: boolean; live: boolean; onPick: (i: number) => void; onAct: (i: number, act: CardAct) => void;
   /** The window's width; the roll's `t`; the card's scale and centre in the row; and the roll's own state. */
@@ -186,18 +181,20 @@ type CardProps = {
 };
 
 /**
- * One shot. Nothing in: its words as big as the card takes, and how many friends are in. A photo in: the photo fills
- * the card, "sending." and "judging." over it (the dot hops) until its score counts up, with the judge's line under it.
+ * One shot. Nothing in: a white card with its kind, its words big, how many friends are in, and Shoot or pick. A photo
+ * in: the photo fills the card, "sending." and "judging." over it (the dot hops) until its score counts up, with the
+ * judge's line under it.
  */
-const ShotCard = memo(function ShotCard({ index, words, card, got, friends, x, step, rest, w, h, awake, live, onPick, onAct, width, t, k, target, open, picked, drag }: CardProps) {
+const ShotCard = memo(function ShotCard({ index, words, card, got, x, step, w, h, awake, live, onPick, onAct, width, t, k, target, open, picked, drag }: CardProps) {
+  const { colors, isDark } = useTheme(); // the page's: the card itself sits on the page
   const ph = phase(card.entry, card.pending);
   const place = useAnimatedStyle(() => {
     const p = index - x.get() / step;
     const d = Math.abs(p);
-    const out = d < 1 ? rest * d + SWING * step * Math.sin(Math.PI * d) : rest;
-    // In the deck, then (by t) in the row: untransformed, the card's centre is at width / 2 + p * step.
+    // In the deck, then (by t) in the row: untransformed, the card's centre is at width / 2 + p * step. In the deck a
+    // card two away waits behind its neighbour, one step from the centre.
     const tt = t.get();
-    const deckX = Math.sign(p) * out - p * step;
+    const deckX = d > 1 ? -Math.sign(p) * (d - 1) * step : 0;
     const deckScale = interpolate(d, [0, 1, 2], [1, SIDE_SCALE, SIDE_SCALE * 0.9], Extrapolation.CLAMP);
     return {
       zIndex: d < 0.5 ? 2 : d < 1.5 ? 1 : 0,
@@ -208,7 +205,6 @@ const ShotCard = memo(function ShotCard({ index, words, card, got, friends, x, s
       ],
     };
   });
-  const dim = useAnimatedStyle(() => ({ opacity: (1 - t.get()) * interpolate(Math.abs(index - x.get() / step), [0, 1], [0, SIDE_DIM], Extrapolation.CLAMP) }));
   // A clip carried over this shot: the card swells a little and lights.
   const hover = useDerivedValue(() => withTiming(drag.over.get() === index ? 1 : 0, { duration: 120 }));
   const lit = useAnimatedStyle(() => ({ opacity: Math.max(hover.get(), picked ? 1 : 0) }));
@@ -241,22 +237,23 @@ const ShotCard = memo(function ShotCard({ index, words, card, got, friends, x, s
   };
 
   const empty = ph === 'empty' || ph === 'refused';
+  // White on the page; a photo's card is dark while the photo loads.
+  const bg = { backgroundColor: empty ? colors.surface : videoChrome.surface };
   return (
     <Animated.View style={[{ width: step, height: h }, place]}>
-      <Pressable onPress={() => onPick(index)} style={[s.lift, { width: w, height: h, marginHorizontal: (step - w) / 2 }]}>
-        <Animated.View style={[s.card, pop]}>
-          <OnVideo>
-            {empty ? (
-              <Wanted
-                index={index} words={words} got={got} friends={friends} w={w} t={t} live={live}
-                note={ph === 'refused' ? `${codeWords(card.entry?.refused ?? '')}${card.entry?.swapsLeft ? '' : ' no swaps left today.'}` : null}
-              />
-            ) : (
-              <Shown index={index} words={words} card={card} ph={ph} w={w} t={t} live={live} open={open} awake={awake} onAct={onAct} onCheer={cheered} cheer={waited} />
-            )}
-          </OnVideo>
-          <Animated.View pointerEvents="none" style={[s.dim, dim]} />
-          <View pointerEvents="none" style={s.edge} />
+      <Pressable onPress={() => onPick(index)} style={[s.lift, bg, !isDark && shadow, { width: w, height: h, marginHorizontal: (step - w) / 2 }]}>
+        <Animated.View style={[s.card, bg, pop]}>
+          {empty ? (
+            <Wanted
+              index={index} words={words} got={got} h={h} t={t} live={live} open={open} onPick={onPick}
+              canPick={live && (ph !== 'refused' || !!card.entry?.swapsLeft)}
+              note={ph === 'refused' ? `${codeWords(card.entry?.refused ?? '')}${card.entry?.swapsLeft ? '' : ' No swaps left today.'}` : null}
+            />
+          ) : (
+            <OnVideo>
+              <Shown index={index} words={words} card={card} ph={ph} t={t} live={live} open={open} awake={awake} onAct={onAct} onCheer={cheered} cheer={waited} />
+            </OnVideo>
+          )}
           <Animated.View pointerEvents="none" style={[s.lit, lit]} />
         </Animated.View>
       </Pressable>
@@ -264,33 +261,52 @@ const ShotCard = memo(function ShotCard({ index, words, card, got, friends, x, s
   );
 });
 
-function Wanted({ index, words, got, friends, w, t, live, note }: { index: number; words: string; got: number; friends: number; w: number; t: SharedValue<number>; live: boolean; note: string | null }) {
-  const { fontScale } = useWindowDimensions();
-  const line = note ?? (!live ? 'closed for today' : got ? `${got} ${got === 1 ? 'friend is' : 'friends are'} in` : friends ? 'be the first' : 'tap to enter a photo');
+type WantedProps = {
+  index: number; words: string; got: number; h: number; t: SharedValue<number>; live: boolean; open: boolean;
+  /** A photo can go in now: Shoot or pick shows. */
+  canPick: boolean; note: string | null; onPick: (i: number) => void;
+};
+
+/** A shot with nothing in: its kind, its words as big as the card takes, and the way in. */
+function Wanted({ index, words, got, h, t, live, open, canPick, note, onPick }: WantedProps) {
+  const { colors } = useTheme();
+  const line = note ?? (!live ? 'Closed for today.' : got ? `${got} ${got === 1 ? 'friend is' : 'friends are'} in.` : null);
   // The small print is too small to read in the row: it goes as the card shrinks.
   const fine = useAnimatedStyle(() => ({ opacity: 1 - Math.min(1, t.get() * 2) }));
   return (
     <View style={s.wanted}>
-      <Animated.View style={fine}>
-        <Caps size={16} color="textMuted" maxFontSizeMultiplier={1}>{`${index + 1} of 3 · ${KINDS[index]}`}</Caps>
-      </Animated.View>
-      <View style={s.wantedWords}>
-        <BigWords words={bigWords(words)} size={wordSize(w - 2 * space.l, words, fontScale)} />
+      <View style={s.wantedTop}>
         <Animated.View style={fine}>
-          <Caps size={16} color={note || got ? 'bulb' : 'textMuted'} maxFontSizeMultiplier={1}>{line}</Caps>
+          <Text variant="body" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{kindOf(index)}</Text>
         </Animated.View>
+        <Text
+          variant="hero" numberOfLines={Math.min(4, Math.max(2, Math.floor((h - WANTED_ROOM) / type.hero.lineHeight)))}
+          adjustsFontSizeToFit minimumFontScale={0.5} maxFontSizeMultiplier={DISPLAY_MAX_SCALE}
+        >
+          {words}
+        </Text>
       </View>
+      {/* The card takes a tap anywhere: in the row, the button gives way to it. */}
+      <Animated.View pointerEvents={open ? 'none' : 'box-none'} style={[s.wantedFoot, fine]}>
+        {!!line && <Text variant="subhead" color="textMuted" numberOfLines={3} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{line}</Text>}
+        {canPick && (
+          <Press haptic={false} onPress={() => onPick(index)} accessibilityLabel="Shoot or pick" style={[s.pick, { backgroundColor: colors.fill }]}>
+            <SymbolView name="camera" size={20} weight="semibold" tintColor={colors.text} />
+            <Text variant="button" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={FIXED_MAX_SCALE}>Shoot or pick</Text>
+          </Press>
+        )}
+      </Animated.View>
     </View>
   );
 }
 
 type ShownProps = {
-  index: number; words: string; card: Entered; ph: Phase; w: number; t: SharedValue<number>; live: boolean; open: boolean; awake: boolean;
+  index: number; words: string; card: Entered; ph: Phase; t: SharedValue<number>; live: boolean; open: boolean; awake: boolean;
   onAct: (i: number, act: CardAct) => void; onCheer: () => void; cheer: boolean;
 };
 
 /** A photo in for the shot: on its way, being judged, scored, refused on the way in, or taken down after reports. */
-function Shown({ index, words, card, ph, w, t, live, open, awake, onAct, onCheer, cheer }: ShownProps) {
+function Shown({ index, words, card, ph, t, live, open, awake, onAct, onCheer, cheer }: ShownProps) {
   const { entry, pending } = card;
   const uri = pending?.uri ?? entry?.uri ?? null;
   const fine = useAnimatedStyle(() => ({ opacity: 1 - Math.min(1, t.get() * 2) }));
@@ -305,25 +321,27 @@ function Shown({ index, words, card, ph, w, t, live, open, awake, onAct, onCheer
       <Shade from="top" height="28%" />
       <Shade height="60%" />
       <Animated.View pointerEvents={open ? 'none' : 'box-none'} style={[s.top, fine]}>
-        <Caps size={16} color="textMuted" maxFontSizeMultiplier={1} style={s.grow}>{`${index + 1} of 3 · ${KINDS[index]}`}</Caps>
+        <View style={s.grow}>
+          <Text variant="body" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{kindOf(index)}</Text>
+          <Text variant="title" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{words}</Text>
+        </View>
         {swap && (
-          <Press onPress={() => onAct(index, 'swap')} accessibilityLabel="Swap" accessibilityHint="Pick another photo for this shot. Its votes start over" hitSlop={6} style={s.swap}>
+          <Press onPress={() => onAct(index, 'swap')} accessibilityLabel="Swap" accessibilityHint="Pick another photo for this shot. Its votes start over" hitSlop={4} style={s.swap}>
             <SymbolView name="arrow.triangle.2.circlepath" size={14} weight="semibold" tintColor={videoChrome.text} />
-            <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.swapText}>Swap</Text>
+            <Text variant="button" maxFontSizeMultiplier={FIXED_MAX_SCALE}>Swap</Text>
           </Press>
         )}
       </Animated.View>
       <Animated.View pointerEvents={open ? 'none' : 'box-none'} style={[s.printed, fine]}>
-        <Caps size={16} color="bulb" numberOfLines={2} maxFontSizeMultiplier={1}>{words}</Caps>
         {ph === 'scored' && entry ? (
           <>
-            <Points entry={entry} w={w} awake={awake} cheer={cheer} onCheer={onCheer} />
+            <Points entry={entry} awake={awake} cheer={cheer} onCheer={onCheer} />
             {!!entry.line && (
-              <Text variant="subhead" numberOfLines={3} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{`“${entry.line}”`}</Text>
+              <Text variant="subhead" numberOfLines={3} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{entry.line}</Text>
             )}
           </>
         ) : busy ? (
-          <BigWords words={[ph === 'sending' ? 'sending.' : 'judging.']} size={Math.min(34, w * 0.12)} mascot="hop" />
+          <BigWords words={[ph === 'sending' ? 'sending.' : 'judging.']} variant="displaySmall" mascot="hop" />
         ) : ph === 'failed' && pending ? (
           <>
             <Text variant="subhead" numberOfLines={3} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{pending.words}</Text>
@@ -334,7 +352,7 @@ function Shown({ index, words, card, ph, w, t, live, open, awake, onAct, onCheer
             </View>
           </>
         ) : (
-          <Text variant="subhead" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>taken down after reports.</Text>
+          <Text variant="subhead" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>Taken down after reports.</Text>
         )}
       </Animated.View>
     </>
@@ -346,7 +364,7 @@ function Shown({ index, words, card, ph, w, t, live, open, awake, onAct, onCheer
 const counted = new Map<string, number>();
 
 /** The score, counting up in Nunito Black (its digits are all one width, so nothing shuffles), with the rank today. */
-function Points({ entry, w, awake, cheer, onCheer }: { entry: Entry; w: number; awake: boolean; cheer: boolean; onCheer: () => void }) {
+function Points({ entry, awake, cheer, onCheer }: { entry: Entry; awake: boolean; cheer: boolean; onCheer: () => void }) {
   const reduced = useReducedMotion();
   const { id, score } = entry;
   const [n, setN] = useState(() => counted.get(id) ?? (reduced ? score : 0));
@@ -369,34 +387,26 @@ function Points({ entry, w, awake, cheer, onCheer }: { entry: Entry; w: number; 
     });
     return () => cancelAnimationFrame(frame);
   }, [id, score, awake]);
-  const size = Math.min(60, w * 0.2);
   return (
     <View accessible accessibilityLabel={`${score} points${entry.rank ? `, number ${entry.rank} today` : ''}`} style={s.points}>
-      <Text variant="display" maxFontSizeMultiplier={1} style={{ fontSize: size }}>{String(n)}</Text>
-      <Caps size={16} color="textMuted" maxFontSizeMultiplier={1}>points</Caps>
-      {!!entry.rank && <Caps size={16} color="bulb" maxFontSizeMultiplier={1}>{`#${entry.rank} today`}</Caps>}
+      <Text variant="displaySmall" maxFontSizeMultiplier={1}>{String(n)}</Text>
+      <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>points</Text>
+      {!!entry.rank && <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{`#${entry.rank} today`}</Text>}
     </View>
   );
 }
 
-// ---------- pips ----------
+// ---------- the pager's dots ----------
 
-const PIP = 10;
+const PIP = 8;
 
-/** Three dots: orange for a shot you have a photo in for, an outline for one you have not; the one in front stands a little bigger. */
-export function Pips({ bits, front }: { bits: number; front: number }) {
+/** Three dots under the deck: orange for the shot in front. VoiceOver hears where it is from the deck itself. */
+export function Pips({ front }: { front: number }) {
   const { colors } = useTheme();
   return (
-    <View accessible accessibilityLabel={`${countBits(bits)} of 3 shots in`} style={s.pips}>
+    <View style={s.pips}>
       {[0, 1, 2].map((i) => (
-        <View
-          key={i}
-          style={[
-            s.pip,
-            hasBit(bits, i) ? { backgroundColor: colors.accent, borderColor: colors.accent } : { borderColor: colors.textMuted },
-            i === front && s.pipFront,
-          ]}
-        />
+        <View key={i} style={[s.pip, i === front ? { backgroundColor: colors.accent } : [s.pipOff, { backgroundColor: colors.textMuted }]]} />
       ))}
     </View>
   );
@@ -409,6 +419,7 @@ const RING = 3;
 const RING_GAP = 3;
 const RINGED = FACE + 2 * (RING + RING_GAP);
 const ARC_GAP = 7; // pt of ring left open between two parts
+const COLUMN = RINGED + space.m; // a face and its name
 
 /** A ring in three parts round a face: one part lit for each of today's shots they entered. */
 function Ringed({ user, bits }: { user: Pick<User, 'id' | 'username' | 'color'>; bits: number }) {
@@ -433,91 +444,92 @@ function Ringed({ user, bits }: { user: Pick<User, 'id' | 'username' | 'color'>;
   );
 }
 
+/** A face (or Add) with its name under it. */
+function Face({ name, label, onPress, children }: { name: string; label: string; onPress: () => void; children: ReactNode }) {
+  return (
+    <Press onPress={onPress} accessibilityLabel={label} style={s.face}>
+      {children}
+      <Text variant="subhead" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.name}>{name}</Text>
+    </Press>
+  );
+}
+
 /**
- * You and your friends, each in their ring, most shots first, scrolling sideways; a plus at the end goes to Friends to
- * add more. A face opens that person. `below`: friends' reels are a swipe up from here.
+ * You and your friends, each in their ring with their name, most shots first, centred and scrolling sideways when
+ * they don't fit; Add at the end goes to Friends to add more. A face opens that person.
  */
-export function FriendRings({ height, bits, below }: { height: number; bits: number; below: boolean }) {
+export function FriendRings({ height, bits }: { height: number; bits: number }) {
   const { colors } = useTheme();
   const { me, user, friends, loaded } = useStore();
   const you = user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel };
   const sorted = useMemo(() => [...friends].sort((a, b) => countBits(b.shotsToday) - countBits(a.shotsToday)), [friends]);
-  const all3 = sorted.filter((f) => f.shotsToday === 7).length;
-  const line = !friends.length ? 'add friends to see their three.' : all3 ? `${all3} ${all3 === 1 ? 'friend has' : 'friends have'} all three in.` : 'nobody has all three in yet.';
-  // Until your friends have arrived, no row: "add friends" would be said to people who have them.
+  // Until your friends have arrived, no row: Add alone would be shown to people who have friends.
   if (!loaded) return <View style={[s.cast, { height }]} />;
   return (
-    <View style={[s.cast, { height }]}>
-      <View style={s.castTop}>
-        <Text variant="subhead" color="textMuted" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.grow}>
-          {line}
-        </Text>
-        {below && <Caps size={15} color="textMuted" maxFontSizeMultiplier={1}>reels below</Caps>}
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} alwaysBounceHorizontal={false} style={s.faces} contentContainerStyle={s.facesIn}>
-        <Press onPress={() => router.navigate('/profile')} accessibilityLabel={`You, ${countBits(bits)} of 3 shots in`} style={s.faceHit}>
-          <Ringed user={you} bits={bits} />
-        </Press>
-        {sorted.map((f) => (
-          <Press
-            key={f.id}
-            onPress={() => router.navigate({ pathname: '/user/[id]', params: { id: f.id } })}
-            accessibilityLabel={`${f.username}, ${countBits(f.shotsToday)} of 3 shots in`}
-            style={s.faceHit}
-          >
-            <Ringed user={f} bits={f.shotsToday} />
-          </Press>
-        ))}
-        <Press onPress={() => router.navigate('/friends')} accessibilityLabel="Add friends" style={s.faceHit}>
-          <View style={[s.plus, { borderColor: colors.textMuted }]}>
-            <SymbolView name="plus" size={20} weight="semibold" tintColor={colors.textMuted} />
-          </View>
-        </Press>
-      </ScrollView>
-    </View>
+    <ScrollView
+      horizontal showsHorizontalScrollIndicator={false} alwaysBounceHorizontal={false}
+      style={[s.cast, s.faces, { height }]} contentContainerStyle={s.facesIn}
+    >
+      <Face name="You" label={`You, ${countBits(bits)} of 3 shots in`} onPress={() => router.navigate('/profile')}>
+        <Ringed user={you} bits={bits} />
+      </Face>
+      {sorted.map((f) => (
+        <Face
+          key={f.id} name={f.username} label={`${f.username}, ${countBits(f.shotsToday)} of 3 shots in`}
+          onPress={() => router.navigate({ pathname: '/user/[id]', params: { id: f.id } })}
+        >
+          <Ringed user={f} bits={f.shotsToday} />
+        </Face>
+      ))}
+      <Face name="Add" label="Add friends" onPress={() => router.navigate('/friends')}>
+        <View style={[s.plus, { borderColor: colors.line }]}>
+          <SymbolView name="plus" size={22} weight="semibold" tintColor={colors.text} />
+        </View>
+      </Face>
+    </ScrollView>
   );
 }
 
-/** How tall the friends row is: its line of words and the ringed faces. */
-export const castHeight = (scale: number) => Math.ceil(20 * scale) + space.s + RINGED;
+/** How tall the friends row is: the ringed faces and a line for their names. */
+export const castHeight = (scale: number) => RINGED + space.xs + Math.ceil(type.subhead.lineHeight * scale);
 
 const s = StyleSheet.create({
   grow: { flex: 1 },
-  // A row of cards as wide as the screen, out past the page's margins.
-  deck: { marginTop: space.xs, marginHorizontal: -space.side },
+  // A row of cards as wide as the screen, out past the page's margins. Its top margin is in DayPage's sums (deckTop).
+  deck: { marginTop: space.l, marginHorizontal: -space.side },
   row: { overflow: 'visible' }, // a card's shadow falls below the row
-  lift: {
-    borderRadius: radius.card, backgroundColor: videoChrome.surface,
-    shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 14, shadowOffset: { width: 0, height: 8 },
-  },
-  card: { flex: 1, borderRadius: radius.card, overflow: 'hidden', backgroundColor: videoChrome.surface },
-  dim: { ...StyleSheet.absoluteFill, backgroundColor: '#000' },
+  lift: { borderRadius: radius.card },
+  card: { flex: 1, borderRadius: radius.card, overflow: 'hidden' },
   lit: { ...StyleSheet.absoluteFill, borderRadius: radius.card, borderWidth: 8, borderColor: videoChrome.accent, backgroundColor: 'rgba(255,106,19,0.18)' },
-  edge: { ...StyleSheet.absoluteFill, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(246,239,228,0.32)' },
   veil: { ...StyleSheet.absoluteFill, backgroundColor: `${videoChrome.bg}73` },
-  wanted: { flex: 1, padding: space.l, justifyContent: 'space-between' },
-  wantedWords: { gap: space.m },
-  top: { position: 'absolute', left: space.l, right: space.s, top: space.s, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.s },
+  wanted: { flex: 1, padding: space.l, justifyContent: 'space-between', gap: space.m },
+  wantedTop: { gap: space.xs, flexShrink: 1 },
+  wantedFoot: { gap: space.m },
+  pick: {
+    minHeight: control.pill, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: space.s, paddingHorizontal: space.l,
+  },
+  top: { position: 'absolute', left: space.l, right: space.l, top: space.l, flexDirection: 'row', alignItems: 'flex-start', gap: space.s },
   // Over a photo, so a dark pill of its own rather than glass: the row fades it with the card's small print, and glass must never be faded.
   swap: {
-    flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 32, paddingHorizontal: space.m,
-    borderRadius: radius.pill, backgroundColor: `${videoChrome.bg}A6`, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(246,239,228,0.32)',
+    flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: control.chip, paddingHorizontal: space.m,
+    borderRadius: radius.pill, backgroundColor: `${videoChrome.bg}A6`,
   },
-  swapText: { fontWeight: '600' },
   printed: { position: 'absolute', left: space.l, right: space.l, bottom: space.l, gap: space.xs },
   points: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: space.s },
   // On a photo a second line is cream at 80%, never the muted grey, which goes grey on grey.
   line: { color: `${videoChrome.text}CC` },
   acts: { flexDirection: 'row', marginLeft: -space.m }, // the quiet buttons' own padding: their words line up with the line above
-  pips: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44 },
-  pip: { width: PIP, height: PIP, borderRadius: PIP / 2, borderWidth: 2 },
-  pipFront: { transform: [{ scale: 1.35 }] },
-  cast: { marginTop: space.l, gap: space.s },
-  castTop: { flexDirection: 'row', alignItems: 'center', gap: space.m },
+  pips: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.s, minHeight: 44 },
+  pip: { width: PIP, height: PIP, borderRadius: PIP / 2 },
+  pipOff: { opacity: 0.35 }, // as a ring's unlit part
+  cast: { marginTop: space.l },
   faces: { marginHorizontal: -space.side, flexGrow: 0 },
-  facesIn: { paddingHorizontal: space.side - RING_GAP, gap: space.s },
-  faceHit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  // Centred while they fit; the first ring then starts on the page's margin.
+  facesIn: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: space.side - (COLUMN - RINGED) / 2 },
+  face: { width: COLUMN, alignItems: 'center', gap: space.xs },
+  name: { alignSelf: 'stretch', textAlign: 'center' },
   ringed: { width: RINGED, height: RINGED, alignItems: 'center', justifyContent: 'center' },
   ringSvg: { position: 'absolute', transform: [{ rotate: '-90deg' }] },
-  plus: { width: FACE, height: FACE, borderRadius: FACE / 2, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', margin: RING + RING_GAP },
+  plus: { width: RINGED, height: RINGED, borderRadius: RINGED / 2, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
 });

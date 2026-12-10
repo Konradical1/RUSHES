@@ -11,7 +11,6 @@ import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, w
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { Caps } from '@/components/film';
 import { reportPhoto } from '@/components/home/moderation';
 import { Avatar, Button, Press, Text } from '@/components/ui';
 import { codeWords, useContest, type BoardRow } from '@/data/contest';
@@ -153,14 +152,14 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
             <Animated.View pointerEvents="box-none" style={[s.words, { top: box.y + h + space.l }, chrome]}>
               <Press onPress={visit} accessibilityLabel={`${row.username}${row.house ? ', house player' : ''}`} accessibilityHint="Opens their page" style={s.who}>
                 <Avatar user={{ id: row.userId, username: row.username, color: row.color }} size={28} />
-                <Text numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.name}>{row.isMe ? 'you' : row.username}</Text>
+                <Text numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.name}>{row.isMe ? 'You' : row.username}</Text>
                 {row.house && <HouseMark color={videoChrome.textMuted} />}
               </Press>
-              <Caps color="textMuted">{facts}</Caps>
+              <Text variant="label" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{facts.toUpperCase()}</Text>
               {!!row.line && (
                 <View accessible accessibilityLabel={`the judge: ${row.line}`} style={s.line}>
                   <Text variant="title" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{`“${row.line}”`}</Text>
-                  <Caps color="textMuted">the judge</Caps>
+                  <Text variant="label" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>THE JUDGE</Text>
                 </View>
               )}
               {!seen && !unlocked && contestOpen && (

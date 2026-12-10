@@ -87,9 +87,9 @@ export function Photo({ id, uri, onDisplay, style, children }: PhotoProps) {
 
 /**
  * A row's or the podium's picture: the photo cropped to fill, or (`uri` null: you haven't entered today, or it is
- * not signed yet) a wash of its owner's colour with a lock, which says "there is a photo here" without showing it.
+ * not signed yet) a grey ground with a lock, which says "there is a photo here" without showing it.
  */
-export function Thumb({ id, uri, color, style }: { id: string | null; uri: string | null; color: string; style?: StyleProp<ViewStyle> }) {
+export function Thumb({ id, uri, style }: { id: string | null; uri: string | null; color: string; style?: StyleProp<ViewStyle> }) {
   const { colors } = useTheme();
   return (
     <View style={[s.thumb, { backgroundColor: colors.surface }, style]}>
@@ -97,7 +97,8 @@ export function Thumb({ id, uri, color, style }: { id: string | null; uri: strin
         <Image source={source(id, uri)} contentFit="cover" transition={motion.swapMs} style={StyleSheet.absoluteFill} />
       ) : (
         <>
-          <View style={[StyleSheet.absoluteFill, s.wash, { backgroundColor: color }]} />
+          {/* Grey, not the owner's colour: the page has one hue. */}
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.fill }]} />
           <SymbolView name="lock.fill" size={14} weight="semibold" tintColor={colors.textMuted} />
         </>
       )}
@@ -114,7 +115,7 @@ export function HouseMark({ color }: { color?: string }) {
 const s = StyleSheet.create({
   photo: { overflow: 'hidden', backgroundColor: videoChrome.surface },
   dim: { ...StyleSheet.absoluteFill, backgroundColor: `${videoChrome.bg}66` },
-  thumb: { overflow: 'hidden', borderRadius: radius.poster / 1.5, alignItems: 'center', justifyContent: 'center' },
+  thumb: { overflow: 'hidden', borderRadius: radius.tile, alignItems: 'center', justifyContent: 'center' },
   wash: { opacity: 0.35 },
   more: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: `${videoChrome.bg}99` },
 });

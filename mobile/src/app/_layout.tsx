@@ -93,7 +93,7 @@ function App({ fontsReady }: { fontsReady: boolean }) {
               screenOptions={{
                 headerShown: false,
                 headerBackButtonDisplayMode: 'minimal',
-                headerTitleStyle: { fontFamily: fonts.display },
+                headerTitleStyle: { fontFamily: fonts.strong },
                 headerTintColor: colors.text,
               }}
             >

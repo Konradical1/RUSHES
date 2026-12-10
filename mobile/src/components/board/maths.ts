@@ -1,5 +1,5 @@
 // The board's small sums, apart from React so `node --test` can run them: how far a held finger has climbed, in stars,
-// and a rank as people say it.
+// the time left as the pill says it, and a rank as people say it.
 
 /** Dragged this far below where it was held, the vote is off: let go there and nothing is sent. */
 export const CANCEL = 40;
@@ -23,17 +23,18 @@ export function stepFor(room: number): number {
   return Math.min(MAX_STEP, Math.max(MIN_STEP, room / 4));
 }
 
-/** `n` points evenly round the edge of a `w` by `h` box, clockwise from its top left: the winner's marquee bulbs. */
-export function around(w: number, h: number, n: number): { x: number; y: number }[] {
-  const out: { x: number; y: number }[] = [];
-  for (let i = 0; i < n; i++) {
-    let d = (i / n) * 2 * (w + h);
-    if (d < w) out.push({ x: d, y: 0 });
-    else if ((d -= w) < h) out.push({ x: w, y: d });
-    else if ((d -= h) < w) out.push({ x: w - d, y: h });
-    else out.push({ x: 0, y: h - (d - w) });
-  }
-  return out;
+/**
+ * Time left as the board's pill says it: "1h 42m", "42m", "1h", "39s"; `spoken`, "1 hour 42 minutes" for VoiceOver.
+ * Rounded up, as the countdown's are, so it never says 0 while time is left.
+ */
+export function timeLeft(ms: number, spoken = false): string {
+  const unit = (n: number, short: string, long: string) => (spoken ? `${n} ${long}${n === 1 ? '' : 's'}` : `${n}${short}`);
+  const secs = Math.max(0, Math.ceil(ms / 1000));
+  if (secs < 60) return unit(secs, 's', 'second');
+  const mins = Math.ceil(ms / 60_000);
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return [h && unit(h, 'h', 'hour'), m && unit(m, 'm', 'minute')].filter(Boolean).join(' ');
 }
 
 /** 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st, 112th. */

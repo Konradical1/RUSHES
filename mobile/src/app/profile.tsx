@@ -2,15 +2,15 @@ import { Host, Picker, Text as SwiftText } from '@expo/ui/swift-ui';
 import { pickerStyle, tag, tint } from '@expo/ui/swift-ui/modifiers';
 import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
-import { Stack, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Children, useEffect, useState, type ReactNode } from 'react';
 import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
 
 import { ClipPoster } from '@/components/camera/Clips';
-import { Caps, Grain, Poster, Shade } from '@/components/film';
+import { Grain, Poster, Shade } from '@/components/film';
 import { Chip, ErrorLine, Heading, NameAndStreak, ReelsWall, useStackedRows } from '@/components/friends/pieces';
-import { Avatar, BigWords, Press, Text } from '@/components/ui';
+import { Avatar, Press, Text } from '@/components/ui';
 import { WAYS } from '@/components/onboarding/Way';
 import { useVotingStyle, type VotingStyle } from '@/data/contest';
 import { CONSENT, DEV_TOOLS, usePhoto, useReels, useStore, type DevRun } from '@/data/store';
@@ -19,7 +19,7 @@ import * as feedback from '@/lib/feedback';
 import { stopDay } from '@/lib/make';
 import { askNotifications, remindersOn, setReminders } from '@/lib/notify';
 import { dayStart, isoDate, PREPARE_DAY, shiftDay, usernameProblem } from '@/lib/rules';
-import { defaultChannel, radius, space, useTheme, videoChrome } from '@/theme';
+import { dark, DISPLAY_MAX_SCALE, radius, space, useTheme, videoChrome } from '@/theme';
 
 const FRAME_GAP = space.s;
 const PHOTO = 88; // your picture at the top, in pt
@@ -197,10 +197,7 @@ export default function Profile() {
       style={{ backgroundColor: colors.bg }}
       contentContainerStyle={s.content}
     >
-      {/* The page's name is the big words, as on Friends, not the bar's. */}
-      <Stack.Screen options={{ title: '' }} />
       <View style={s.pad}>
-        <BigWords words={['profile.']} variant="displayMedium" />
         <PhotoButton />
         <NameAndStreak name={me.username} streak={user(me.id)?.streak ?? 0} points={user(me.id)?.points ?? 0} house={!!user(me.id)?.house} />
         <ErrorLine style={s.error} />
@@ -209,12 +206,12 @@ export default function Profile() {
         {mine.length ? (
           <ReelsWall reels={mine} />
         ) : (
-          <Text color="textMuted">{loading ? 'getting your reels…' : 'no reels yet. make one on Home and it lands here.'}</Text>
+          <Text color="textMuted">{loading ? 'Getting your reels…' : 'No reels yet. Make one on Home and it lands here.'}</Text>
         )}
 
         <Heading count={`${weekDays} of 7`}>this week</Heading>
         {/* Seven frames from Monday to Sunday. A day with a reel holds its poster, today holds its newest clip until
-            then, and the rest are empty outlines on the page. Today's name is lit. */}
+            then, and the rest are empty outlines on the page. Today's name is orange: it is now. */}
         <View
           accessible
           accessibilityRole="progressbar"
@@ -227,9 +224,16 @@ export default function Profile() {
             const clip = isToday && !d.reel ? clips.at(-1) : undefined;
             // On a poster the name is in its dark colours (Poster's own OnVideo); on an empty frame, the page's.
             const name = (
-              <Caps size={15} color={isToday ? 'bulb' : clip || d.reel ? 'text' : 'textMuted'} style={s.dayName}>
-                {d.name}
-              </Caps>
+              <Text
+                variant="label"
+                color={isToday ? 'accentText' : clip || d.reel ? 'text' : 'textMuted'}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                maxFontSizeMultiplier={DISPLAY_MAX_SCALE}
+                style={s.dayName}
+              >
+                {d.name.toUpperCase()}
+              </Text>
             );
             if (clip) {
               return (
@@ -527,21 +531,23 @@ function PhotoButton() {
       accessibilityHint={has ? 'Change or remove your picture' : 'Choose one from Photos or take one'}
       style={s.photo}
     >
-      <Avatar user={{ id: me.id, username: me.username, color: user(me.id)?.color ?? defaultChannel }} size={PHOTO} />
+      <Avatar user={{ id: me.id, username: me.username, color: user(me.id)?.color ?? dark.textMuted }} size={PHOTO} />
       {busy && <ActivityIndicator color={videoChrome.text} style={[StyleSheet.absoluteFill, s.photoBusy]} />}
       <View style={[s.badge, { backgroundColor: colors.accent, borderColor: colors.bg }]}>
-        <SymbolView name={has ? 'pencil' : 'plus'} size={14} weight="bold" tintColor={colors.onAccent} />
+        <SymbolView name={has ? 'pencil' : 'plus'} size={14} weight="semibold" tintColor={colors.onAccent} />
       </View>
     </Press>
   );
 }
 
-/** A native-looking grouped list: a heading, then rows on a card with hairlines between. */
+/** A native-looking grouped list: a caps label, then plain rows on one surface block with hairlines between. */
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const { colors } = useTheme();
   return (
-    <View>
-      <Heading>{title}</Heading>
+    <View style={s.group}>
+      <Text variant="label" color="textMuted" accessibilityRole="header" style={s.groupTitle}>
+        {title.toUpperCase()}
+      </Text>
       <View style={[s.card, { backgroundColor: colors.surface }]}>
         {Children.toArray(children).map((child, i) => (
           <View key={i}>
@@ -611,9 +617,11 @@ const s = StyleSheet.create({
   },
   error: { marginTop: space.l },
   week: { flexDirection: 'row', gap: FRAME_GAP },
-  dayName: { position: 'absolute', left: space.xs, bottom: space.xs },
+  dayName: { position: 'absolute', left: space.xs, right: space.xs, bottom: space.xs },
   frame: { aspectRatio: 9 / 16, borderRadius: radius.poster, borderWidth: 1 },
   below: { paddingHorizontal: space.side },
+  group: { marginTop: space.xl },
+  groupTitle: { paddingHorizontal: space.l, marginBottom: space.s },
   card: { borderRadius: radius.card, overflow: 'hidden' },
   hairline: { height: StyleSheet.hairlineWidth, marginLeft: space.l },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 52, paddingHorizontal: space.l, paddingVertical: space.s },

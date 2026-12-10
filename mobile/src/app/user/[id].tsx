@@ -7,10 +7,10 @@ import { Grain } from '@/components/film';
 import { cancelRequest, ErrorLine, NameAndStreak, ReelsWall } from '@/components/friends/pieces';
 import { reportOrBlock } from '@/components/home/moderation';
 import { PullMascot, usePull } from '@/components/Pull';
-import { Avatar, BigWords, Button, Text } from '@/components/ui';
+import { Avatar, Button, Text } from '@/components/ui';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
-import { defaultChannel, space, useTheme } from '@/theme';
+import { dark, space, useTheme } from '@/theme';
 
 export default function UserPage() {
   // Friends and search pass the name (and how you relate) along, so a stranger's page has them too.
@@ -40,11 +40,11 @@ export default function UserPage() {
     return (
       <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={s.content}>
         {!looked && !error ? (
-          <Text color="textMuted" style={s.wall}>getting their page…</Text>
+          <Text color="textMuted" style={s.wall}>Getting their page…</Text>
         ) : (
           <>
-            <BigWords words={['nobody', 'here.']} variant="displayMedium" />
-            <Text color="textMuted" style={s.wall}>this account is gone, or you can't see it.</Text>
+            <Text variant="hero" accessibilityRole="header" style={s.photo}>Nobody Here</Text>
+            <Text color="textMuted" style={s.gone}>This account is gone, or you can't see it.</Text>
           </>
         )}
       </ScrollView>
@@ -132,7 +132,7 @@ export default function UserPage() {
           </Stack.Toolbar>
         )}
         <View style={s.photo}>
-          <Avatar user={{ id, username: name, color: u?.color ?? defaultChannel }} size={88} />
+          <Avatar user={{ id, username: name, color: u?.color ?? dark.textMuted }} size={88} />
         </View>
         <NameAndStreak name={name} streak={u?.streak ?? 0} points={u?.points ?? 0} house={!!u?.house} />
         <ErrorLine style={s.error} />
@@ -142,9 +142,9 @@ export default function UserPage() {
             <ReelsWall reels={theirs} />
           ) : (
             <Text color="textMuted">
-              {loading ? 'getting their reels…'
-                : u?.house ? 'house players enter every day, so the board is never empty. their photos are made by AI. no reels.'
-                : isFriend || isMe ? 'no reels in the last two weeks.' : "you'll see their reels once you're friends."}
+              {loading ? 'Getting their reels…'
+                : u?.house ? 'House players enter every day, so the board is never empty. Their photos are made by AI. No reels.'
+                : isFriend || isMe ? 'No reels in the last two weeks.' : "You'll see their reels once you're friends."}
             </Text>
           )}
         </View>
@@ -164,4 +164,5 @@ const s = StyleSheet.create({
   quiet: { paddingHorizontal: 0 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s },
   wall: { marginTop: space.xl },
+  gone: { marginTop: space.s },
 });

@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { Caps } from '@/components/film';
+import { Text } from '@/components/ui';
 import type { VoteCard } from '@/data/contest';
 import { land, select, tap } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, motion, radius, space, useTheme, videoChrome } from '@/theme';
@@ -171,7 +171,7 @@ type Meter = {
   stars: SharedValue<number>; hold: SharedValue<number>; ax: SharedValue<number>; ay: SharedValue<number>; step: SharedValue<number>;
 };
 
-/** Star k of the column: an outline until the finger reaches it, then lit in bulb yellow with a small pop. */
+/** Star k of the column: an outline until the finger reaches it, then lit in orange with a small pop. */
 function Star({ k, stars, hold, ax, ay, step }: Meter & { k: number }) {
   const { colors } = useTheme();
   const at = useAnimatedStyle(() => ({
@@ -186,8 +186,8 @@ function Star({ k, stars, hold, ax, ay, step }: Meter & { k: number }) {
   return (
     <Animated.View style={[s.star, at]}>
       <SymbolView name="star" size={STAR * 0.8} weight="bold" tintColor={colors.text} />
-      <Animated.View style={[StyleSheet.absoluteFill, s.centre, s.glow, { shadowColor: colors.bulb }, lit]}>
-        <SymbolView name="star.fill" size={STAR * 0.8} weight="bold" tintColor={colors.bulb} />
+      <Animated.View style={[StyleSheet.absoluteFill, s.centre, s.glow, { shadowColor: colors.accent }, lit]}>
+        <SymbolView name="star.fill" size={STAR * 0.8} weight="bold" tintColor={colors.accent} />
       </Animated.View>
     </Animated.View>
   );
@@ -213,7 +213,7 @@ function Track({ stars, hold, ax, ay, step }: Meter) {
   return (
     <>
       <Animated.View style={[s.rail, { backgroundColor: colors.text }, rail]} />
-      <Animated.View style={[s.rail, s.fromFoot, { backgroundColor: colors.bulb }, fill]} />
+      <Animated.View style={[s.rail, s.fromFoot, { backgroundColor: colors.accent }, fill]} />
     </>
   );
 }
@@ -238,9 +238,16 @@ function Label({ stars, hold, ax, ay, step, w }: Meter & { w: number }) {
   });
   return (
     <Animated.View style={[s.label, at]}>
-      <Caps size={24} color={said.n ? 'bulb' : 'text'} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={[s.shadow, said.left && s.right]}>
+      <Text
+        variant="button"
+        color={said.n ? 'accentText' : 'text'}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        maxFontSizeMultiplier={FIXED_MAX_SCALE}
+        style={[s.shadow, said.left && s.right]}
+      >
         {words}
-      </Caps>
+      </Text>
     </Animated.View>
   );
 }

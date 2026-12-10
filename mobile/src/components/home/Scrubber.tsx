@@ -14,12 +14,11 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTimin
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { ClipImage } from '@/components/ClipImage';
-import { Caps } from '@/components/film';
 import { useFilmstrip } from '@/components/ReelVideo';
 import { Button, Press, Text } from '@/components/ui';
-import { OPEN, type Entering } from './Roll';
+import { kindOf, OPEN, type Entering } from './Roll';
 import { stillOf, useToldPublic, type Still } from './still';
-import { codeWords, KINDS, type Entry } from '@/data/contest';
+import { codeWords, type Entry } from '@/data/contest';
 import { CONSENT, useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
 import { MAX_SWAPS } from '@/lib/contest';
@@ -118,21 +117,21 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
     ]);
 
   const line = problem
-    ?? (told === false ? 'entries are public: everyone on RUSHES can see yours and vote on it.'
-      : swapping ? `a swap starts its votes over. ${left} ${left === 1 ? 'swap' : 'swaps'} left today.`
-      : video ? 'slide along the strip to pick the moment.'
-      : 'the AI judge scores it at once. votes add up until 9 pm New York time.');
+    ?? (told === false ? 'Entries are public: everyone on RUSHES can see yours and vote on it.'
+      : swapping ? `A swap starts its votes over. ${left} ${left === 1 ? 'swap' : 'swaps'} left today.`
+      : video ? 'Slide along the strip to pick the moment.'
+      : 'The AI judge scores it at once. Votes add up until 9 pm New York time.');
   return (
     <>
       <View style={s.bar}>
         <View style={s.grow}>
-          <Caps size={15} color="textMuted" maxFontSizeMultiplier={1}>{`${slot + 1} of 3 · ${KINDS[slot]}`}</Caps>
-          <Text variant="title" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.words}>
+          <Text variant="body" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{kindOf(slot)}</Text>
+          <Text variant="title" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
             {words}
           </Text>
         </View>
         <Press onPress={onBack} accessibilityLabel="Back to today's clips" style={s.hit}>
-          <SymbolView name="xmark" size={20} weight="bold" tintColor={colors.text} />
+          <SymbolView name="xmark" size={20} weight="semibold" tintColor={colors.text} />
         </Press>
       </View>
       {video ? (
@@ -253,16 +252,15 @@ const s = StyleSheet.create({
   grow: { flex: 1 },
   panel: { position: 'absolute', left: 0, right: 0, paddingHorizontal: space.side, gap: space.m },
   bar: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 44, marginRight: -12 },
-  words: { marginTop: space.xs },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   stage: { flex: 1, borderRadius: radius.card, overflow: 'hidden' },
   hidden: { opacity: 0 },
   strip: { height: STRIP, alignSelf: 'center', marginVertical: space.xs },
-  frames: { ...StyleSheet.absoluteFill, flexDirection: 'row', borderRadius: radius.poster, overflow: 'hidden', backgroundColor: videoChrome.surface },
+  frames: { ...StyleSheet.absoluteFill, flexDirection: 'row', borderRadius: radius.tile, overflow: 'hidden', backgroundColor: videoChrome.surface },
   frame: { flex: 1 },
   // Cream with a shadow: it reads over any frame, and in light mode against the cream page it still has its edge.
   handle: {
-    position: 'absolute', left: 0, top: -4, width: HANDLE, height: STRIP + 8, borderRadius: radius.poster, borderWidth: 3,
+    position: 'absolute', left: 0, top: -4, width: HANDLE, height: STRIP + 8, borderRadius: radius.tile, borderWidth: 3,
     borderColor: videoChrome.text, shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
   },
   foot: { gap: space.m },

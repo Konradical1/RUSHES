@@ -5,16 +5,15 @@ import Animated, { useReducedMotion, withSpring, withTiming } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
-import { Grain, Streak } from '@/components/film';
 import { Glass } from '@/components/Glass';
 import { DayPage, useDay } from '@/components/home/DayPage';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Problem, ReelPage } from '@/components/home/ReelPage';
-import { Countdown } from '@/components/ui';
+import { Countdown, Text } from '@/components/ui';
 import { useReels, useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
 import { tap } from '@/lib/feedback';
-import { motion, OnVideo, radius, space, statusBar, useTheme, videoChrome } from '@/theme';
+import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, statusBar, useTheme, videoChrome } from '@/theme';
 
 type Page = 'day' | Reel;
 
@@ -90,13 +89,9 @@ export default function Home() {
       </SafeAreaView>
       {/* A text size change while the app is open left the pager unable to scroll until relaunch (iOS 27
           simulator, native tabs). Remounting it on that change, on the same page, keeps it working. */}
-      {/* What a pull shows behind page 1 when that is your day, in the day's colour and grain: the screen itself is ink, for the
+      {/* What a pull shows behind page 1 when that is your day, in the day's colour: the screen itself is ink, for the
           reels. All of it when there is nothing below the day, the top half when a pull at the far end shows reels' ink. */}
-      {!reelOnTop && (
-        <View style={[s.behind, pages.length > 1 && s.behindTop, { backgroundColor: colors.bg }]}>
-          <Grain />
-        </View>
-      )}
+      {!reelOnTop && <View style={[s.behind, pages.length > 1 && s.behindTop, { backgroundColor: colors.bg }]} />}
       <Animated.FlatList
         key={fontScale}
         initialScrollIndex={mount.index}
@@ -157,15 +152,16 @@ function pillOut() {
  * answers the finger itself, and Press's scale (or its fade with Reduce Motion) would fight it.
  */
 function DayPill({ streak, onPress }: { streak: number; onPress: () => void }) {
+  const days = `${streak} ${streak === 1 ? 'day' : 'days'}`;
   return (
     <Pressable onPressIn={tap} onPress={onPress} accessibilityRole="button" accessibilityLabel="Back to your day" accessibilityHint="Shows your clips and the time until your reel">
       <OnVideo>
         <Glass interactive style={s.pill}>
-          <Countdown size={17} />
+          <Countdown size={17} color={videoChrome.text} />
           {streak > 0 && (
             <>
               <View style={s.divider} />
-              <Streak days={streak} size={15} />
+              <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} accessibilityLabel={`${days} in a row`}>{days}</Text>
             </>
           )}
         </Glass>

@@ -1,29 +1,28 @@
-// The Board tab: today's contest. Four pages to swipe between, overall and one per shot titled with its words; a
-// countdown to 9 pm New York time, then "final"; the Vote button. Voting and a photo seen large open over this tab in
-// place (components/board/Voting.tsx and Viewer.tsx), not as screens of their own.
+// The Board tab: today's contest. Four pages to swipe between, overall and one per shot, picked with the chips; a pill
+// saying when it closes (9 pm New York time), then "final"; the Vote button on each page under the top three. Voting
+// and a photo seen large open over this tab in place (components/board/Voting.tsx and Viewer.tsx), not as screens of
+// their own.
 import { router, useFocusEffect, useNavigation } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
-import Animated, {
-  interpolate, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue,
-  type SharedValue,
-} from 'react-native-reanimated';
+import { SymbolView } from 'expo-symbols';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import Animated, { useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-screens/experimental';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { timeLeft } from '@/components/board/maths';
 import { Standings } from '@/components/board/Standings';
 import { Viewer, type Opened } from '@/components/board/Viewer';
 import { Voting } from '@/components/board/Voting';
-import { Caps, Grain } from '@/components/film';
-import { Avatar, BigWords, Button, Countdown, Press, Text, useNow } from '@/components/ui';
+import { Header } from '@/components/chrome';
+import { Grain } from '@/components/film';
+import { Avatar, Button, Press, Text, useNow } from '@/components/ui';
 import { KINDS, useContest, type Slot } from '@/data/contest';
 import { useStore } from '@/data/store';
 import { select } from '@/lib/feedback';
-import { defaultChannel, FIXED_MAX_SCALE, space, statusBar, useTheme } from '@/theme';
+import { control, defaultChannel, FIXED_MAX_SCALE, radius, space, statusBar, useTheme } from '@/theme';
 
 const PAGES: (Slot | null)[] = [null, 0, 1, 2];
-const LABELS = ['overall', ...KINDS];
-const AT = [0, 1, 2, 3];
 
 export default function Board() {
   const { colors } = useTheme();
@@ -67,19 +66,34 @@ export default function Board() {
     setStamp((n) => n + 1);
   };
 
+  // The chips: the shot's words when there are some, its kind when not; VoiceOver hears both.
+  const chips = PAGES.map((slot) => {
+    if (slot === null) return { title: 'Overall', said: 'Overall' };
+    const words = contest.words[slot];
+    return { title: words || KINDS[slot], said: words ? `${KINDS[slot]}: ${words}` : KINDS[slot] };
+  });
+  const vote = !contest.open ? null : contest.unlocked ? (
+    <Button title="Vote" onPress={() => setVoting(true)} />
+  ) : (
+    <Button title="Enter a photo to vote" onPress={() => router.navigate('/')} />
+  );
+
   return (
     <View style={[s.root, { backgroundColor: colors.bg }]}>
       <SafeAreaView edges={{ top: true, bottom: true }} style={s.root}>
-        <View style={s.pad}>
-          <View style={s.title}>
-            <BigWords words={['board.']} variant="displayMedium" />
+        <Header
+          label={contest.pretend ? 'Pretend photo contest' : "Today's photo contest"}
+          right={
             <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
               <Avatar user={user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel }} size={36} />
             </Press>
-          </View>
-          <Closes to={contest.closesAt} open={contest.open} pretend={contest.pretend} onFinal={final} />
+          }
+        />
+        <View style={s.titleRow}>
+          <Text variant="heading" accessibilityRole="header" maxFontSizeMultiplier={FIXED_MAX_SCALE}>Leaderboard</Text>
+          <Closes to={contest.closesAt} open={contest.open} onFinal={final} />
         </View>
-        <Strip page={page} index={index} onPick={go} />
+        <Chips chips={chips} index={index} onPick={go} />
 
         <Animated.ScrollView
           ref={pager}
@@ -103,20 +117,11 @@ export default function Board() {
                 active={index === i}
                 stamp={stamp}
                 open={contest.open}
+                action={vote}
                 onOpen={(row, from, label) => setOpened({ row, from, label })}
               />
             ))}
         </Animated.ScrollView>
-
-        {contest.open && (
-          <View style={s.bar}>
-            {contest.unlocked ? (
-              <Button title="Vote" onPress={() => setVoting(true)} />
-            ) : (
-              <Button title="Enter a photo to vote" onPress={() => router.navigate('/')} />
-            )}
-          </View>
-        )}
       </SafeAreaView>
       <Grain />
       {opened && (
@@ -142,91 +147,84 @@ export default function Board() {
 }
 
 /**
- * Time left until 9 pm New York time, when the board goes final; then "final". Re-renders every second, so it is a
- * leaf of its own. `onFinal` runs when it turns final while you look.
+ * When the board goes final (9 pm New York time, shown in the phone's own time) and how long is left; then "final".
+ * Re-renders every second, so it is a leaf of its own. `onFinal` runs when it turns final while you look.
  */
-function Closes({ to, open, pretend, onFinal }: { to: number; open: boolean; pretend: boolean; onFinal: () => void }) {
+function Closes({ to, open, onFinal }: { to: number; open: boolean; onFinal: () => void }) {
+  const { colors } = useTheme();
   const now = useNow();
   const final = !open || now >= to;
   useEffect(() => {
     if (final && open) onFinal(); // the clock got there first: ask the server, which closes the day on that read
   }, [final]);
+  const at = new Date(to).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return (
-    <View style={s.closes}>
-      {final ? (
-        <>
-          <Caps size={22} color="bulb">final</Caps>
-          <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.shrink}>
-            new three at midnight, New York time.
-          </Text>
-        </>
-      ) : (
-        <>
-          <Caps color="textMuted">final in</Caps>
-          <Countdown to={to} size={22} />
-        </>
-      )}
-      {pretend && <Caps color="bulb" style={s.pretend}>pretend</Caps>}
+    <View
+      accessible
+      accessibilityRole={final ? undefined : 'timer'}
+      accessibilityLabel={final ? undefined : `Closes at ${at}, ${timeLeft(to - now, true)} left`}
+      style={[s.pill, { backgroundColor: colors.fill }]}
+    >
+      <SymbolView name="clock" size={14} weight="semibold" tintColor={colors.textMuted} />
+      <Text variant="caption" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.shrink}>
+        {final ? 'Final · new three at midnight, New York time' : `Closes at ${at} · ${timeLeft(to - now)} left`}
+      </Text>
     </View>
   );
 }
 
-/** The four page names, the one in view brighter, with a line under it that slides as the pages do. Tap one to go there. */
-function Strip({ page, index, onPick }: { page: SharedValue<number>; index: number; onPick: (i: number) => void }) {
+type Chip = { title: string; said: string };
+
+/** Overall and one chip per shot; the page in view is the orange one. Tap one to go there; the row keeps it in view. */
+function Chips({ chips, index, onPick }: { chips: Chip[]; index: number; onPick: (i: number) => void }) {
   const { colors } = useTheme();
-  const [spots, setSpots] = useState<({ x: number; w: number } | null)[]>([null, null, null, null]);
-  const xs = useSharedValue(AT);
-  const ws = useSharedValue(AT);
-  const ready = useSharedValue(false);
-  const place = (i: number) => (e: LayoutChangeEvent) => {
-    const { x, width } = e.nativeEvent.layout; // the tab's box; the line goes under its words, inside the padding
-    setSpots((all) => all.map((p, j) => (j === i ? { x: x + space.s, w: width - 2 * space.s } : p)));
-  };
+  const reduced = useReducedMotion();
+  const strip = useRef<ScrollViewInstance>(null);
+  const xs = useRef<number[]>([]);
   useEffect(() => {
-    if (!spots.every(Boolean)) return;
-    xs.set(spots.map((p) => p!.x));
-    ws.set(spots.map((p) => p!.w));
-    ready.set(true);
-  }, [spots]);
-  const line = useAnimatedStyle(() => {
-    const p = Math.min(3, Math.max(0, page.get()));
-    return { opacity: ready.get() ? 1 : 0, transform: [{ translateX: interpolate(p, AT, xs.get()) }, { scaleX: interpolate(p, AT, ws.get()) }] };
-  });
+    strip.current?.scrollTo({ x: Math.max(0, (xs.current[index] ?? 0) - space.side), animated: !reduced });
+  }, [index]);
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.stripView} contentContainerStyle={s.strip}>
-      {LABELS.map((label, i) => (
-        <Tab key={label} i={i} label={label} page={page} selected={index === i} onPress={() => onPick(i)} onLayout={place(i)} />
-      ))}
-      <Animated.View pointerEvents="none" style={[s.line, { backgroundColor: colors.text }, line]} />
+    <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={s.chipsView} contentContainerStyle={s.chips}>
+      {chips.map((chip, i) => {
+        const on = index === i;
+        return (
+          <Press
+            key={i}
+            onPress={() => onPick(i)}
+            onLayout={(e) => {
+              xs.current[i] = e.nativeEvent.layout.x;
+            }}
+            hitSlop={4}
+            accessibilityRole="tab"
+            accessibilityLabel={chip.said}
+            accessibilityState={{ selected: on }}
+            style={[s.chip, { backgroundColor: on ? colors.accent : colors.fill }]}
+          >
+            <Text variant="subhead" color={on ? 'onAccent' : 'text'} numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.semibold}>
+              {chip.title}
+            </Text>
+          </Press>
+        );
+      })}
     </ScrollView>
-  );
-}
-
-type TabProps = { i: number; label: string; page: SharedValue<number>; selected: boolean; onPress: () => void; onLayout: (e: LayoutChangeEvent) => void };
-
-function Tab({ i, label, page, selected, onPress, onLayout }: TabProps) {
-  const bright = useAnimatedStyle(() => ({ opacity: 1 - 0.55 * Math.min(1, Math.abs(page.get() - i)) }));
-  return (
-    <Press onPress={onPress} onLayout={onLayout} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected }} style={s.tab}>
-      <Animated.View style={bright}>
-        <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.tabText}>{label}</Text>
-      </Animated.View>
-    </Press>
   );
 }
 
 const s = StyleSheet.create({
   root: { flex: 1 },
-  pad: { paddingHorizontal: space.side, paddingTop: space.m },
-  title: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  closes: { flexDirection: 'row', alignItems: 'flex-end', gap: space.s, marginTop: space.xs, minHeight: 28 },
+  hit: { minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  titleRow: {
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.s,
+    paddingHorizontal: space.side, marginTop: space.l,
+  },
+  pill: {
+    flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: control.chip, paddingHorizontal: space.m,
+    borderRadius: radius.pill, flexShrink: 1,
+  },
   shrink: { flexShrink: 1 },
-  pretend: { marginLeft: 'auto' },
-  stripView: { flexGrow: 0, marginTop: space.m },
-  strip: { paddingHorizontal: space.side - space.s },
-  tab: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.s },
-  tabText: { fontWeight: '600' },
-  line: { position: 'absolute', left: 0, bottom: 6, width: 1, height: 2, transformOrigin: 'left' },
-  bar: { paddingHorizontal: space.side, paddingTop: space.xs, paddingBottom: space.s },
+  chipsView: { flexGrow: 0, marginTop: space.l },
+  chips: { paddingHorizontal: space.side, gap: space.s, paddingVertical: space.xs },
+  chip: { height: control.chip, borderRadius: radius.pill, paddingHorizontal: space.l, justifyContent: 'center' },
+  semibold: { fontWeight: '600' },
 });

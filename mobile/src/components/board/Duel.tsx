@@ -1,16 +1,16 @@
-// This or that: two photos of the same shot, one over the other. Tap the better one: it steps forward in a ring of
-// bulb light while the other steps back, and a moment later the pair slides off for the next. The pick starts on the
+// This or that: two photos of the same shot, one over the other. Tap the better one: it steps forward in an orange
+// ring while the other steps back, and a moment later the pair slides off for the next. The pick starts on the
 // UI thread at the tap; JavaScript hears it after.
 import { useEffect, type ComponentProps } from 'react';
-import { StyleSheet, Text as RNText, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { GestureDetector, useTapGesture, type TapGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { Caps } from '@/components/film';
+import { Text } from '@/components/ui';
 import type { VoteCard } from '@/data/contest';
 import { land } from '@/lib/feedback';
-import { fonts, motion, radius, space, useTheme } from '@/theme';
+import { control, motion, radius, space, useTheme } from '@/theme';
 import { More, Photo, useArrive, useLook, type Role } from './parts';
 
 const GAP = space.s;
@@ -138,7 +138,7 @@ type SideProps = {
   onDisplay: () => void; onChoose: () => void;
 };
 
-/** One of the two: pressed it gives a little; picked it steps up in a ring of light, and the other steps back. */
+/** One of the two: pressed it gives a little; picked it steps up in an orange ring, and the other steps back. */
 function Side({ i, photo, top, height, gesture, pick, press, arrive, onDisplay, onChoose }: SideProps) {
   const { colors } = useTheme();
   const look = useAnimatedStyle(() => {
@@ -163,9 +163,9 @@ function Side({ i, photo, top, height, gesture, pick, press, arrive, onDisplay, 
           <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }, shade]} />
         </Photo>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, picked]}>
-          <View style={[s.ring, { borderColor: colors.bulb, shadowColor: colors.bulb }]} />
-          <View style={[s.tag, { backgroundColor: colors.bulb }]}>
-            <Caps size={20} color="onAccent" maxFontSizeMultiplier={1}>this one.</Caps>
+          <View style={[s.ring, { borderColor: colors.accent, shadowColor: colors.accent }]} />
+          <View style={[s.tag, { backgroundColor: colors.accent }]}>
+            <Text variant="button" color="onAccent" maxFontSizeMultiplier={1}>this one.</Text>
           </View>
         </Animated.View>
       </Animated.View>
@@ -178,7 +178,7 @@ function Or({ style }: { style: ComponentProps<typeof Animated.View>['style'] })
   const { colors } = useTheme();
   return (
     <Animated.View pointerEvents="none" style={[s.or, { backgroundColor: colors.bg, borderColor: colors.line }, style]}>
-      <RNText allowFontScaling={false} style={[s.orText, { color: colors.text }]}>or</RNText>
+      <Text variant="button" allowFontScaling={false}>or</Text>
     </Animated.View>
   );
 }
@@ -190,8 +190,7 @@ const s = StyleSheet.create({
     ...StyleSheet.absoluteFill, borderRadius: radius.card, borderWidth: 3,
     shadowOpacity: 0.8, shadowRadius: 14, shadowOffset: { width: 0, height: 0 },
   },
-  tag: { position: 'absolute', left: space.m, bottom: space.m, borderRadius: radius.pill, paddingHorizontal: space.m, paddingTop: 5, paddingBottom: 7 },
+  tag: { position: 'absolute', left: space.m, bottom: space.m, borderRadius: radius.pill, paddingHorizontal: space.m, minHeight: control.chip, justifyContent: 'center' },
   or: { position: 'absolute', width: OR, height: OR, borderRadius: OR / 2, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
-  orText: { fontFamily: fonts.display, fontSize: 19, lineHeight: 26 },
   more: { position: 'absolute', right: space.m },
 });

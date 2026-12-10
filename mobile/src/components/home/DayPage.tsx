@@ -8,8 +8,8 @@ import Animated, {
   useReducedMotion, useSharedValue, withDelay, withSpring, withTiming, type EntryAnimationsValues, type SharedValue,
 } from 'react-native-reanimated';
 
-import { Glow, Grain, Shade, Streak, StyleTag } from '@/components/film';
-import { Wordmark } from '@/components/brand';
+import { Header } from '@/components/chrome';
+import { Shade } from '@/components/film';
 import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
 import { GAP, Ghost, RollPanel, useRoll, type Entering } from '@/components/home/Roll';
 import { EnterPanel } from '@/components/home/Scrubber';
@@ -28,7 +28,7 @@ import { success, tap } from '@/lib/feedback';
 import { entryBits } from '@/lib/frames';
 import { countBits, hasBit } from '@/lib/shots';
 import { useMaking } from '@/lib/making';
-import { defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, type, useTheme, videoChrome } from '@/theme';
+import { control, defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, type, useTheme, videoChrome } from '@/theme';
 
 type Props = {
   height: number;
@@ -65,7 +65,7 @@ export function useDay() {
 // Dev tools (Profile > dev > Home shows): the time of day each choice moves the clock to, in minutes.
 const DEV_CLOCK = { countdown: 15 * 60, hour: 20 * 60 + 40, nine: 20 * 60 + 59 + 50 / 60, ready: 21 * 60 + 30 };
 
-/** Page 1 of Home: your day (the big picture, the timeline to 9 pm, Make my reel), the reel being made, or your reel once it exists. */
+/** Page 1 of Home: your day (today's three, the countdown to 9 pm, Make my reel), the reel being made, or your reel once it exists. */
 export function DayPage(props: Props) {
   const { reel, making } = useDay();
   return reel && !making ? <MyReel reel={reel} {...props} /> : <Day {...props} making={making} />;
@@ -74,7 +74,8 @@ export function DayPage(props: Props) {
 // ---------- your day ----------
 
 const TOP = 56;
-const BUTTON = 56;
+const HEADER_ROW = 44; // the Header's row (chrome.tsx)
+const BUTTON = control.main;
 const FEW_CLIPS = 6; // fewer going in, and Make my reel first offers clips from other days
 /** Before 9 pm: the 9 pm being counted to is today's. */
 const isEarly = (to: number) => new Date(to).getDate() === new Date(clockNow()).getDate();
@@ -86,15 +87,16 @@ const COLUMN = Math.ceil(Countdown.width('00:00:00', DIGITS)) + 4;
 const underHeight = (scale: number) => Math.max(44, Math.ceil(type.subhead.lineHeight * scale) + space.xs + Math.ceil(DIGITS * 1.2 * Math.min(scale, DISPLAY_MAX_SCALE)));
 
 /**
- * Your day as three shots, the day's photo contest: the deck of today's three (a thing, a place, a moment; a card
- * takes the photo you enter for it, then its score and the judge's line), under it the countdown to 9 pm, how many
- * are in and the way into today's camera roll, then your friends in their rings, then the button: Film the shot in
+ * Your day as three shots, the day's photo contest: the header (the date the three are of, your picture), the deck of
+ * today's three (a thing, a place, a moment; a card takes the photo you enter for it, then its score and the judge's
+ * line), under it the countdown to 9 pm, the pager's dots and the way into today's camera roll, then your friends in
+ * their rings, then the button: Film the shot in
  * front until all three are in (or it is 9), Make my reel after. A reel can be made at any time; before the three are
  * in, the app asks first. While a reel is being made, the countdown gives way to how far it has got. Every height is
  * worked out from the window, and the deck takes what the rest leaves, so the page fits an iPhone SE and the cards
  * grow with a taller phone.
  */
-function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & { making: boolean }) {
+function Day({ height, insets, active, making, onRoll }: Props & { making: boolean }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const { me, roll, friends, addFromRoll, loaded, error } = useStore();
@@ -122,12 +124,15 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
   const waiting = !loaded && !error;
 
   const scale = Math.min(fontScale, FIXED_MAX_SCALE);
+  // The header's height: its row, its caps line and their space, until it has been measured (its line can wrap at large text).
+  const [head, setHead] = useState(() => 2 * space.s + HEADER_ROW + Math.ceil(type.label.lineHeight * scale));
   const under = underHeight(scale);
   const cast = castHeight(scale);
-  const viewer = height - insets.top - TOP - space.xs - under - cast - BUTTON - insets.bottom - 4 * space.l;
+  // The deck's top: under the header and the deck's own top margin (Shots.tsx s.deck).
+  const deckTop = insets.top + head + space.l;
+  const viewer = height - deckTop - under - cast - BUTTON - insets.bottom - 4 * space.l;
   // Today's camera roll opens in this page: the cards go to a row where the deck's top was, the grid comes up under it.
   const row = rowOf(width, viewer);
-  const deckTop = insets.top + TOP + space.xs;
   const mode = useRoll({
     words: contest.words,
     // The grid tags a clip with the shot it went in for (the reel's pick for a shot you have in).
@@ -145,7 +150,6 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
   const primed = !making && !spent && roll.items.length > 0 && seeing;
   const ready = primed && !early;
   const lit = useLit(ready, awake);
-  const glow = width * 1.5;
   // The shot the main button films: the one in front, or the next with nothing in.
   const wants = (i: number) => !hasBit(bits, i) && !why(i);
   const next = wants(front) ? front : [0, 1, 2].findIndex(wants);
@@ -218,11 +222,14 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
       ],
     );
   const words = contest.words[next] ?? '';
+  const [y, m, d] = contest.day.split('-').map(Number);
+  const date = new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 
   return (
     <View style={[s.page, { height, backgroundColor: colors.bg, paddingTop: insets.top }]}>
-      {ready && <ReadyGlow lit={lit} size={glow} awake={awake} style={{ left: (width - glow) / 2, top: insets.top + TOP + space.xs + viewer / 2 - glow / 2 }} />}
-      <TopBar />
+      <View onLayout={(e) => setHead(Math.round(e.nativeEvent.layout.height))} style={s.head}>
+        <Header launch label={`Today's three · ${date}`} right={<Me />} />
+      </View>
       <ShotDeck
         h={viewer} words={contest.words} cards={cards} got={shots.got} friends={friends.length} awake={awake} live={live} front={front} onFront={setFront}
         onOpen={onOpen} onAct={onAct} t={mode.t} open={mode.open} picking={mode.picking} drag={mode.drag}
@@ -233,12 +240,14 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
             : !seeing ? <AccessNote />
             : <Hero spent={spent} empty={!roll.items.length} primed={primed} onClock={setTo} />}
         </View>
-        <Pips bits={bits} front={front} />
-        <Press onPress={() => mode.show()} accessibilityLabel="Today's camera roll" accessibilityHint="Shows every clip from today and which shot each is" style={s.hit}>
-          <SymbolView name="square.grid.2x2.fill" size={24} tintColor={colors.text} />
-        </Press>
+        <Pips front={front} />
+        <View style={[s.grow, s.end]}>
+          <Press onPress={() => mode.show()} accessibilityLabel="Today's camera roll" accessibilityHint="Shows every clip from today and which shot each is" style={s.hit}>
+            <SymbolView name="square.grid.2x2.fill" size={24} weight="semibold" tintColor={colors.text} />
+          </Press>
+        </View>
       </View>
-      {making ? <MakingNote height={cast} /> : <FriendRings height={cast} bits={bits} below={friendsBelow} />}
+      {making ? <MakingNote height={cast} /> : <FriendRings height={cast} bits={bits} />}
       <View ref={action} style={s.action}>
         {/* navigate, not push: a second tap before the next screen is up finds it there instead of opening another. */}
         {making ? (
@@ -274,12 +283,12 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
         )}
         {filming && primed ? (
           // The reel is never locked: the small button makes it now, after asking once.
-          <Press onPress={makeEarly} disabled={waiting} accessibilityLabel="Make my reel now" accessibilityHint={`${left} of today's three shots to go`} style={[s.add, s.make, { borderColor: colors.textMuted }]}>
-            <SymbolView name="sparkles" size={24} weight="semibold" tintColor={colors.text} />
+          <Press onPress={makeEarly} disabled={waiting} accessibilityLabel="Make my reel now" accessibilityHint={`${left} of today's three shots to go`} style={[s.add, { backgroundColor: colors.fill }]}>
+            <SymbolView name="film.stack" size={24} weight="semibold" tintColor={colors.text} />
           </Press>
         ) : !making && seeing && !spent && !filming && roll.items.length > 0 ? (
-          <Press onPress={() => router.navigate('/camera')} accessibilityLabel="Open camera" accessibilityHint="Film something for today's reel" style={s.add}>
-            <SymbolView name="plus" size={26} weight="bold" tintColor={videoChrome.onAccent} />
+          <Press onPress={() => router.navigate('/camera')} accessibilityLabel="Open camera" accessibilityHint="Film something for today's reel" style={[s.add, { backgroundColor: colors.fill }]}>
+            <SymbolView name="plus" size={24} weight="semibold" tintColor={colors.text} />
           </Press>
         ) : null}
       </View>
@@ -289,7 +298,6 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
         onBack={mode.back} onEnter={enter}
       />
       <Ghost held={mode.held} drag={mode.drag} />
-      <Grain />
     </View>
   );
 }
@@ -299,18 +307,16 @@ function AccessNote() {
   const { roll } = useStore();
   return (
     <Text variant="subhead" color="textMuted" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-      {roll.access === 'none' ? "RUSHES can't see your photos. turn it on in Settings." : "your reel is made from today's photos and videos."}
+      {roll.access === 'none' ? "RUSHES can't see your photos. Turn it on in Settings." : "Your reel is made from today's photos and videos."}
     </Text>
   );
 }
 
 // ---------- 9 pm: the day is ready ----------
 
-// The turn to 9 takes READY_MS. Each part of the page lights at its own stretch of it (0 to 1): the line to 9 PM fills,
-// its end lights, the countdown gives way to "ready.", the glow rises behind the picture, the cards take their tag, and
-// Make my reel starts to pulse. Opened after 9, all of it is simply there.
+// The turn to 9 takes READY_MS: the countdown gives way to "ready." and Make my reel starts to pulse. Opened after 9,
+// all of it is simply there.
 const READY_MS = 1800;
-const LIT = { line: [0, 0.4], end: [0.32, 0.5], glow: [0.25, 1], tag: [0.45, 0.8] } as const;
 
 /**
  * 0 before 9, 1 after. Turning to 9 on screen it runs up over READY_MS with the success haptic, and VoiceOver says it;
@@ -330,31 +336,6 @@ function useLit(ready: boolean, awake: boolean) {
     }
   }, [ready]);
   return lit;
-}
-
-// The warm light behind the picture, breathing slowly (eight seconds a breath) once it is up.
-const breatheGlow = {
-  animationName: { from: { opacity: 0.7, transform: [{ scale: 0.94 }] }, to: { opacity: 1, transform: [{ scale: 1.04 }] } },
-  animationDuration: 4000,
-  animationTimingFunction: 'ease-in-out',
-  animationDirection: 'alternate',
-  animationIterationCount: 'infinite',
-} as const;
-
-/** After 9: the warm light behind the big picture (Glow), rising in as the day turns ready. */
-function ReadyGlow({ lit, size, awake, style }: { lit: SharedValue<number>; size: number; awake: boolean; style: { left: number; top: number } }) {
-  const reduced = useReducedMotion();
-  const rise = useAnimatedStyle(() => {
-    const t = interpolate(lit.get(), LIT.glow, [0, 1], Extrapolation.CLAMP);
-    return { opacity: t, transform: [{ scale: 0.6 + 0.4 * t }] };
-  });
-  return (
-    <Animated.View pointerEvents="none" style={[s.glow, style, rise]}>
-      <Animated.View style={[!reduced && breatheGlow, !awake && paused]}>
-        <Glow size={size} keep />
-      </Animated.View>
-    </Animated.View>
-  );
 }
 
 // A ring leaving Make my reel every 2.2 s, wider and fainter as it goes, so the one thing to do tonight is plain.
@@ -383,19 +364,29 @@ function Halo({ lit, awake }: { lit: SharedValue<number>; awake: boolean }) {
 // Out of sight (another tab, a screen over Home, friends' reels below) a loop holds where it is instead of running unseen.
 const paused = { animationPlayState: 'paused' } as const;
 
-/** The wordmark (or, over your reel, what it is), the streak, and your avatar, which opens Profile. */
-function TopBar({ words }: { words?: string[] }) {
+/** Your picture, which opens Profile. */
+function Me() {
   const { me, user } = useStore();
   // Your card arrives with your profile; until then your name and the default colour stand in.
-  const you = user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel, streak: 0 };
+  const you = user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel };
+  return (
+    <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
+      <Avatar user={you} size={36} />
+    </Press>
+  );
+}
+
+/** Over your reel: what it is, the streak, and your picture. */
+function TopBar({ words }: { words: string[] }) {
+  const { me, user } = useStore();
+  const streak = user(me.id)?.streak ?? 0;
+  const days = `${streak} ${streak === 1 ? 'day' : 'days'}`;
   return (
     <View style={s.top}>
-      {words ? <BigWords words={words} variant="displaySmall" /> : <Wordmark width={124} launch />}
+      <BigWords words={words} variant="displaySmall" />
       <View style={s.topRight}>
-        {you.streak > 0 && <Streak days={you.streak} />}
-        <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
-          <Avatar user={you} size={36} />
-        </Press>
+        {streak > 0 && <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} accessibilityLabel={`${days} in a row`}>{days}</Text>}
+        <Me />
       </View>
     </View>
   );
@@ -406,6 +397,7 @@ function TopBar({ words }: { words?: string[] }) {
  * countdown to tomorrow's). `spent`: you deleted this day's reel, so neither. The one part of the page that follows the clock.
  */
 function Hero({ spent, empty, primed, onClock }: { spent: boolean; empty: boolean; primed: boolean; onClock: (to: number) => void }) {
+  const { colors } = useTheme();
   const now = useNow();
   const to = reelTime(now);
   useEffect(() => onClock(to), [to]);
@@ -419,20 +411,20 @@ function Hero({ spent, empty, primed, onClock }: { spent: boolean; empty: boolea
         {mode === 'ready' ? (
           <>
             <Text variant="subhead" color="textMuted" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-              tonight's reel is
+              Tonight's reel is
             </Text>
             <Ready />
           </>
         ) : mode === 'note' ? (
           <Text variant="subhead" color="textMuted" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-            {spent ? "you deleted today's reel. a new one tomorrow." : empty ? 'nothing filmed today.' : 'your day is ready.'}
+            {spent ? "You deleted today's reel. A new one tomorrow." : empty ? 'Nothing filmed today.' : 'Your day is ready.'}
           </Text>
         ) : (
           <>
             <Text variant="subhead" color="textMuted" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-              your reel in
+              Your reel in
             </Text>
-            <Countdown to={to} width={COLUMN} size={DIGITS} />
+            <Countdown to={to} width={COLUMN} size={DIGITS} color={colors.text} />
           </>
         )}
       </Animated.View>
@@ -472,7 +464,7 @@ function Progress({ awake }: { awake: boolean }) {
   return (
     <>
       <Text variant="subhead" color="textMuted" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
-        making your reel
+        Making your reel
       </Text>
       <Text variant="subhead" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={FIXED_MAX_SCALE}>
         {words}
@@ -509,6 +501,7 @@ function MakingNote({ height }: { height: number }) {
  * every reel (ReelPage Reactions, FirstComment) and who saw it (SeenBy).
  */
 function MyReel({ reel, height, insets, near, active, muted, onToggleMute, friendsBelow }: Props & { reel: Reel }) {
+  const { genre } = useStore();
   const p = usePost(reel);
   const [ended, setEnded] = useState(false); // played through once: Post's ring pulses
   const { video, note } = useNote(reel, true);
@@ -525,7 +518,7 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute, frien
             onError={load.onError} onEnd={() => setEnded(true)}
           />
         )}
-        {!reel.videoUrl && !load.failed && <Text variant="subhead" style={[s.onVideo, s.loading]}>loading your reel.</Text>}
+        {!reel.videoUrl && !load.failed && <Text variant="subhead" style={[s.onVideo, s.loading]}>Loading your reel.</Text>}
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={() => {
@@ -547,10 +540,7 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute, frien
           <TopBar words={['your', 'reel.']} />
           <View style={s.mineTop}>
             <View style={s.mineWords}>
-              <View style={s.tagRow}>
-                <StyleTag id={reel.style} />
-                <Text variant="subhead" style={s.onVideo} numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>today</Text>
-              </View>
+              <Text variant="subhead" style={s.onVideo} numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{`${genre(reel.style).name} · today`}</Text>
               {!!reel.title && <Text variant="subhead" style={s.onVideo} numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{reel.title}</Text>}
               {!!reel.musicCredit && <MusicCredit credit={reel.musicCredit} />}
             </View>
@@ -588,7 +578,7 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute, frien
             <PostButton
               p={p}
               ended={ended}
-              line={friendsBelow ? "posted. friends' reels are below" : undefined}
+              line={friendsBelow ? "Posted. Friends' reels are below" : undefined}
               lineStyle={s.right}
               style={[s.grow, p.done && s.posted]}
             >
@@ -605,22 +595,19 @@ const s = StyleSheet.create({
   page: { paddingHorizontal: space.side, overflow: 'hidden' },
   overlay: { ...StyleSheet.absoluteFill, paddingHorizontal: space.side },
   grow: { flex: 1 },
+  head: { marginHorizontal: -space.side }, // the header brings its own margins
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: TOP },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: space.s },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, // a card's shadow falls below the row
   hero: { gap: space.xs, transformOrigin: 'left bottom' },
-  glow: { position: 'absolute' },
+  end: { alignItems: 'flex-end' },
   halo: { ...StyleSheet.absoluteFill, borderRadius: radius.pill, borderWidth: 2 },
   haloStill: { opacity: 0.6, transform: [{ scaleX: 1.03 }, { scaleY: 1.2 }] },
-  add: {
-    width: BUTTON, height: BUTTON, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: videoChrome.accent, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 10, shadowOffset: { width: 0, height: 6 },
-  },
+  // The second thing to do beside the main button: a grey circle.
+  add: { width: BUTTON, height: BUTTON, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   cast: { flexDirection: 'row', alignItems: 'center', gap: space.m, marginTop: space.l },
-  // Under the deck: the countdown, the three pips and the way into today's camera roll.
+  // Under the deck: the countdown, the pager's dots in the middle and the way into today's camera roll.
   under: { marginTop: space.l, flexDirection: 'row', alignItems: 'center', gap: space.m },
-  // Make my reel as the small button: an outline, so the orange one beside it stays the thing to press.
-  make: { backgroundColor: 'transparent', borderWidth: 1.5, shadowOpacity: 0 },
   action: { marginTop: space.l, height: BUTTON, flexDirection: 'row', alignItems: 'center', gap: space.m },
   loading: { position: 'absolute', top: '48%', left: 0, right: 0, textAlign: 'center' },
   side: { marginRight: -space.m },
@@ -630,7 +617,6 @@ const s = StyleSheet.create({
   social: { flexDirection: 'row', alignItems: 'flex-end', gap: space.m, marginBottom: space.s },
   stampAt: { position: 'absolute', right: space.xs, top: '26%' },
   mine: { flexDirection: 'row', alignItems: 'center', gap: space.m },
-  tagRow: { flexDirection: 'row', alignItems: 'center', gap: space.s, flexShrink: 1 },
   // On video a second line is cream at 80%, never the muted grey, which goes grey on grey over footage.
   onVideo: { color: `${videoChrome.text}CC` },
   // The label, not its 44 pt tap area, sits on the left margin.

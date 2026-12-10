@@ -1,12 +1,14 @@
 # App Store listing: RUSHES 1.0
 
+**SUBMITTED 2026-12-10 15:16 ET: 1.0.0 build 12 (main 23d5595), status Waiting for Review, manual release.** Screenshots (6) uploaded, App Privacy published, review notes extended (where reels, Report/Block and the contest rules are). Build 13 (a58192f: the Photos permission text names the small previews again) is uploaded as the next build if a resubmit is needed. If rejected: [rejection-playbook.md](rejection-playbook.md). Server hardening waits on branch `claude/launch-hardening` (not deployed).
+
 Started 2026-12-10. Filled 2026-12-10 afternoon: name **RUSHES: Three shots. Every day** (Konrad's tagline; Apple's 30-character limit dropped the last period), subtitle "Your day, cut into a reel". Record: https://appstoreconnect.apple.com/apps/6842667731 (status "1.0 Prepare for Submission", everything below is still blank unless ticked).
 Target: submit by ~2026-12-15 so one rejection round still lands before 2026-12-20. Release: **manual**.
 
 ## Version page (Distribution → iOS App 1.0)
 
 - [x] **Version number**: App Store Connect says `1.0`, the builds are `1.0.0`. Change the store version to `1.0.0` so the build can be picked.
-- [ ] **Screenshots, 6.9" iPhone (1320 × 2868)**: 3–10, headed. iPhone only (`supportsTablet: false`), so no iPad set. Plan below.
+- [x] **Screenshots, 6.9" iPhone (1320 × 2868)**: 3–10, headed. iPhone only (`supportsTablet: false`), so no iPad set. Plan below.
 - [ ] App preview video (optional, 15–30 s). Skip for 1.0 unless a reel of his own day is cleared to show.
 - [x] **Promotional text** (170, can change any time without review)
 - [x] **Description** (4,000)
@@ -28,7 +30,7 @@ Target: submit by ~2026-12-15 so one rejection round still lands before 2026-12-
 
 ## Other pages
 
-- [ ] **App Privacy** (9 data types filled, all App Functionality, linked, no tracking; Konrad presses Publish, it's an attestation): privacy policy URL (docs/legal/privacy.md) + data labels matching the real flow: photos/videos sent to our server, name/email from Apple/Google sign-in, user id, usernames and friends, AI processing (Claude for scripts and the photo judge), push token; nothing used for tracking
+- [x] **App Privacy** (9 data types filled, all App Functionality, linked, no tracking; Konrad presses Publish, it's an attestation): privacy policy URL (docs/legal/privacy.md) + data labels matching the real flow: photos/videos sent to our server, name/email from Apple/Google sign-in, user id, usernames and friends, AI processing (Claude for scripts and the photo judge), push token; nothing used for tracking
 - [x] **Pricing and Availability**: Free, 174 countries (all but China mainland), Mac and Vision Pro off
 - [x] **App Compliance**: DSA trader status was already set on the account; China mainland taken out of availability (needs an ICP filing and an AI-content permit)
 - [ ] App Accessibility (new, optional)

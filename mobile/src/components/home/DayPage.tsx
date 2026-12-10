@@ -234,13 +234,11 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
       ],
     );
   const words = contest.words[next] ?? '';
-  const [y, m, d] = contest.day.split('-').map(Number);
-  const date = new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 
   return (
     <View style={[s.page, { height, backgroundColor: colors.bg, paddingTop: insets.top }]}>
       <View onLayout={(e) => setHead(Math.round(e.nativeEvent.layout.height))} style={s.head}>
-        <Header launch logo={logo} label={`Today's three · ${date}`} right={<Me />} />
+        <Header launch logo={logo} right={<Me />} />
       </View>
       <ShotDeck
         h={viewer} words={contest.words} cards={cards} got={shots.got} friends={friends.length} awake={awake} live={live} front={front} onFront={setFront}

@@ -298,7 +298,7 @@ function Wanted({ index, words, ghost, got, h, t, live, open, canPick, note, onS
       <Ghost slot={index as Slot} own={ghost} />
       <View style={s.wantedTop}>
         <Animated.View style={fine}>
-          <Text variant="body" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{kindOf(index)}</Text>
+          <Text variant="label" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{kindOf(index).toUpperCase()}</Text>
         </Animated.View>
         <Text
           variant="hero" numberOfLines={Math.min(4, Math.max(2, Math.floor((h - WANTED_ROOM) / type.hero.lineHeight)))}
@@ -364,13 +364,12 @@ function Shown({ index, words, card, ph, t, live, open, awake, onAct, onCheer, c
       <Shade height="60%" />
       <Animated.View pointerEvents={open ? 'none' : 'box-none'} style={[s.top, fine]}>
         <View style={s.grow}>
-          <Text variant="body" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{kindOf(index)}</Text>
+          <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{kindOf(index).toUpperCase()}</Text>
           <Text variant="title" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{words}</Text>
         </View>
         {swap && (
-          <Press onPress={() => onAct(index, 'swap')} accessibilityLabel="Swap" accessibilityHint="Pick another photo for this shot. Its votes start over" hitSlop={4} style={s.swap}>
-            <SymbolView name="arrow.triangle.2.circlepath" size={14} weight="semibold" tintColor={videoChrome.text} />
-            <Text variant="button" maxFontSizeMultiplier={FIXED_MAX_SCALE}>Swap</Text>
+          <Press onPress={() => onAct(index, 'swap')} accessibilityLabel="Swap" accessibilityHint="Pick another photo for this shot. Its votes start over" hitSlop={6} style={s.swap}>
+            <SymbolView name="arrow.triangle.2.circlepath" size={16} weight="semibold" tintColor={videoChrome.text} />
           </Press>
         )}
       </Animated.View>
@@ -379,7 +378,7 @@ function Shown({ index, words, card, ph, t, live, open, awake, onAct, onCheer, c
           <>
             <Points entry={entry} awake={awake} cheer={cheer} onCheer={onCheer} />
             {!!entry.line && (
-              <Text variant="subhead" numberOfLines={3} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{entry.line}</Text>
+              <Text variant="caption" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{entry.line}</Text>
             )}
           </>
         ) : busy ? (
@@ -432,8 +431,12 @@ function Points({ entry, awake, cheer, onCheer }: { entry: Entry; awake: boolean
   return (
     <View accessible accessibilityLabel={`${score} points${entry.rank ? `, number ${entry.rank} today` : ''}`} style={s.points}>
       <Text variant="displaySmall" maxFontSizeMultiplier={1}>{String(n)}</Text>
-      <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>points</Text>
-      {!!entry.rank && <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{`#${entry.rank} today`}</Text>}
+      <SymbolView name="star.fill" size={16} tintColor={videoChrome.accent} />
+      {!!entry.rank && (
+        <View style={s.rank}>
+          <Text variant="label" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={{ color: videoChrome.bg }}>{`#${entry.rank}`}</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -458,12 +461,14 @@ export function Pips({ front }: { front: number }) {
 
 const FACE = 40;
 const RING = 3;
-const RING_GAP = 3;
-const RINGED = FACE + 2 * (RING + RING_GAP);
-const COLUMN = RINGED + space.m; // a face and its name
 
 /** How wide a face of `size` is in its ring. */
 export const ringedSize = (size: number) => size + 4 * Math.max(RING, Math.round(size / 16));
+
+// Home's row: bigger faces and wide columns, so fewer fit but names have room.
+const HOME_FACE = 56;
+const RINGED = ringedSize(HOME_FACE);
+const COLUMN = RINGED + space.xl; // a face and its name
 
 /**
  * A ring in three parts round a face: one part lit for each of today's shots they entered. `size` is the face's; the
@@ -505,7 +510,7 @@ function Face({ name, label, onPress, children }: { name: string; label: string;
   return (
     <Press onPress={onPress} accessibilityLabel={label} style={s.face}>
       {children}
-      <Text variant="subhead" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.name}>{name}</Text>
+      <Text variant="caption" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.name}>{name}</Text>
     </Press>
   );
 }
@@ -527,14 +532,14 @@ export function FriendRings({ height, bits }: { height: number; bits: number }) 
       style={[s.cast, s.faces, { height }]} contentContainerStyle={s.facesIn}
     >
       <Face name="You" label={`You, ${countBits(bits)} of 3 shots in`} onPress={() => router.navigate('/profile')}>
-        <Ringed user={you} bits={bits} />
+        <Ringed user={you} bits={bits} size={HOME_FACE} />
       </Face>
       {sorted.map((f) => (
         <Face
           key={f.id} name={f.username} label={`${f.username}, ${countBits(f.shotsToday)} of 3 shots in`}
           onPress={() => router.navigate({ pathname: '/user/[id]', params: { id: f.id } })}
         >
-          <Ringed user={f} bits={f.shotsToday} />
+          <Ringed user={f} bits={f.shotsToday} size={HOME_FACE} />
         </Face>
       ))}
       <Face name="Add" label="Add friends" onPress={() => router.navigate('/friends')}>
@@ -547,7 +552,7 @@ export function FriendRings({ height, bits }: { height: number; bits: number }) 
 }
 
 /** How tall the friends row is: the ringed faces and a line for their names. */
-export const castHeight = (scale: number) => RINGED + space.xs + Math.ceil(type.subhead.lineHeight * scale);
+export const castHeight = (scale: number) => RINGED + space.xs + Math.ceil(type.caption.lineHeight * scale);
 
 const s = StyleSheet.create({
   grow: { flex: 1 },
@@ -568,11 +573,12 @@ const s = StyleSheet.create({
   top: { position: 'absolute', left: space.l, right: space.l, top: space.l, flexDirection: 'row', alignItems: 'flex-start', gap: space.s },
   // Over a photo, so a dark pill of its own rather than glass: the row fades it with the card's small print, and glass must never be faded.
   swap: {
-    flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: control.chip, paddingHorizontal: space.m,
+    width: control.chip, height: control.chip, alignItems: 'center', justifyContent: 'center',
     borderRadius: radius.pill, backgroundColor: `${videoChrome.bg}A6`,
   },
   printed: { position: 'absolute', left: space.l, right: space.l, bottom: space.l, gap: space.xs },
-  points: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: space.s },
+  points: { flexDirection: 'row', alignItems: 'center', columnGap: space.s },
+  rank: { paddingHorizontal: space.s, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: videoChrome.accent },
   // On a photo a second line is cream at 80%, never the muted grey, which goes grey on grey.
   line: { color: `${videoChrome.text}CC` },
   acts: { flexDirection: 'row', marginLeft: -space.m }, // the quiet buttons' own padding: their words line up with the line above

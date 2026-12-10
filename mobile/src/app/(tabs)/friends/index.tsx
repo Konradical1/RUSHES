@@ -2,12 +2,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useState, type ReactNode } from 'react';
-import { Share, StyleSheet, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import { Keyboard, Share, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedRef, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
-import { Header } from '@/components/chrome';
+import { Header, useTabAgain } from '@/components/chrome';
 import { Grain } from '@/components/film';
 import { Ringed, useMyBits } from '@/components/home/Shots';
 import {
@@ -45,6 +45,14 @@ export default function Friends() {
   const news = useNewComments();
   const [query, setQuery] = useState('');
   const q = query.trim();
+  // Friends pressed while Friends is showing: back to the top, the search cleared.
+  const list = useAnimatedRef<Animated.ScrollView>();
+  const reduced = useReducedMotion();
+  useTabAgain(() => {
+    Keyboard.dismiss();
+    setQuery('');
+    list.current?.scrollTo({ y: 0, animated: !reduced });
+  });
   const found = useSearch(q);
   const [nudged, setNudged] = useState<Record<string, true>>({}); // friends nudged from here
   const unNudge = (id: string) => setNudged(({ [id]: _, ...rest }) => rest);
@@ -67,6 +75,7 @@ export default function Friends() {
     <View style={[s.root, { backgroundColor: colors.bg }]}>
       <SafeAreaView edges={{ top: true, bottom: true }}>
         <Animated.ScrollView
+          ref={list}
           onScroll={pulling.onScroll}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"

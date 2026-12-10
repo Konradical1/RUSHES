@@ -8,7 +8,7 @@ import Animated, {
   useReducedMotion, useSharedValue, withDelay, withSpring, withTiming, type EntryAnimationsValues, type SharedValue,
 } from 'react-native-reanimated';
 
-import { Header } from '@/components/chrome';
+import { Header, useTabAgain } from '@/components/chrome';
 import type { PullLogo } from '@/components/Pull';
 import { Shade } from '@/components/film';
 import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
@@ -152,6 +152,7 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
     zones: [0, 1, 2].map((i) => ({ x: space.side + i * (row.w + GAP), y: deckTop, w: row.w, h: row.h })),
     onChange: onRoll,
   });
+  useTabAgain(() => mode.open && mode.hide()); // Home pressed while Home is showing: the roll goes back down
   const panelTop = deckTop + row.h + space.m;
   const early = isEarly(to);
   // You deleted this day's reel: its done job still counts on the server, so no other is made of it.

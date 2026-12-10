@@ -1,5 +1,6 @@
+import { useNavigation } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -10,6 +11,23 @@ import { FIXED_MAX_SCALE, radius, shadow, space, useTheme } from '@/theme';
 
 const WORDMARK = 132; // pt wide; the logo beside it is as tall as its letters
 const BAR = 44; // the top bar's row, and its back button
+
+/**
+ * Runs `again` when this tab's button in the tab bar is pressed while the tab is already showing: the tab goes back to
+ * how it starts. The navigator emits tabPress before it switches, so isFocused() is only true for a press on the tab
+ * in view. A screen in a tab's own stack (Friends) hears it one navigator up.
+ */
+export function useTabAgain(again: () => void) {
+  const navigation = useNavigation();
+  const fn = useRef(again);
+  fn.current = again;
+  useEffect(() => {
+    const tabs = navigation.getState()?.type === 'tab' ? navigation : navigation.getParent();
+    return tabs?.addListener('tabPress' as never, () => {
+      if (navigation.isFocused()) fn.current();
+    });
+  }, [navigation]);
+}
 
 /**
  * The top of every tab: RUSHES in orange with the dot and the wink beside it, something on the right (your picture),

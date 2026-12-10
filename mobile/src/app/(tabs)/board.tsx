@@ -15,7 +15,7 @@ import { timeLeft } from '@/components/board/maths';
 import { Pinned, Standings } from '@/components/board/Standings';
 import { Viewer, type Opened } from '@/components/board/Viewer';
 import { Voting } from '@/components/board/Voting';
-import { Header } from '@/components/chrome';
+import { Header, useTabAgain } from '@/components/chrome';
 import { Grain } from '@/components/film';
 import { Ringed, useMyBits } from '@/components/home/Shots';
 import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
@@ -71,6 +71,14 @@ export default function Board() {
     },
   );
   const go = (i: number) => pager.current?.scrollTo({ x: i * width, animated: !reduced });
+  // Board pressed while Board is showing: back to Overall at the top, with nothing open over it.
+  const whole = useAnimatedRef<Animated.ScrollView>();
+  useTabAgain(() => {
+    setVoting(false);
+    setOpened(null);
+    go(0);
+    whole.current?.scrollTo({ y: 0, animated: !reduced });
+  });
   const final = () => {
     contest.refresh();
     setStamp((n) => n + 1);
@@ -92,6 +100,7 @@ export default function Board() {
     <View style={[s.root, { backgroundColor: colors.bg }]}>
       <SafeAreaView edges={{ top: true, bottom: true }} style={s.root}>
         <Animated.ScrollView
+          ref={whole}
           onScroll={pulling.onScroll}
           style={[s.root, pulling.held]}
           showsVerticalScrollIndicator={false}

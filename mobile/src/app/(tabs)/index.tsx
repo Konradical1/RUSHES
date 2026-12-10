@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { Glass } from '@/components/Glass';
+import { useTabAgain } from '@/components/chrome';
 import { DayPage, useDay } from '@/components/home/DayPage';
 import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
 import { Problem, ReelPage } from '@/components/home/ReelPage';
@@ -71,14 +72,11 @@ export default function Home() {
     }, [navigation, onVideo]),
   );
 
-  // Pressing Home reloads. Pressed again while Home is showing, it goes back to the top: your day. The navigator
-  // emits tabPress before it switches, so isFocused() is only true for a press on Home while Home is showing.
+  // Pressing Home reloads. Pressed again while Home is showing, it goes back to the top: your day.
   const onHome = useRef(() => {});
-  onHome.current = () => {
-    refresh();
-    if (navigation.isFocused() && index > 0) list.current?.scrollToOffset({ offset: 0, animated: !reduced });
-  };
+  onHome.current = refresh;
   useEffect(() => navigation.addListener('tabPress' as never, () => onHome.current()), [navigation]);
+  useTabAgain('index', () => index > 0 && list.current?.scrollToOffset({ offset: 0, animated: !reduced }));
 
   // A resized window changes the page height; stay on the same page.
   useEffect(() => {

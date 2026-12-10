@@ -3,6 +3,7 @@ import { NativeTabs } from 'expo-router/native-tabs';
 import { useEffect } from 'react';
 import { DynamicColorIOS, Platform } from 'react-native';
 
+import { tabAgain } from '@/components/chrome';
 import { useNewComments } from '@/components/friends/pieces';
 import { useStore } from '@/data/store';
 import { dark, light, statusBar } from '@/theme';
@@ -32,6 +33,13 @@ export default function TabsLayout() {
 
   return (
     <NativeTabs
+      // A press on the tab already showing takes it back to its start (useTabAgain). tabPress comes before the switch,
+      // so isFocused() is only true for the tab in view.
+      screenListeners={({ route, navigation }) => ({
+        tabPress: () => {
+          if (navigation.isFocused()) tabAgain(route.name);
+        },
+      })}
       tintColor={selected}
       iconColor={{ default: idle, selected }}
       labelStyle={{ default: { color: idle }, selected: { color: selected } }}

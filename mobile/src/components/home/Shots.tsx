@@ -15,6 +15,7 @@ import Animated, {
 import Svg, { Circle } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { useTabAgain } from '@/components/chrome';
 import { Shade } from '@/components/film';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
 import { GAP, kindOf, type Drag } from './Roll';
@@ -107,6 +108,7 @@ export function ShotDeck({ h, words, cards, got, friends, awake, live, front, on
     swiping.set(false);
     deck.current?.scrollTo({ x: Math.max(0, Math.min(i, 2)) * step, animated: !reduced });
   }, [step, reduced]);
+  useTabAgain('index', () => show(0)); // Home pressed while Home is showing: the first shot comes back to the front
 
   // A photo just sent: its card comes to the front (once the roll has gone back down) to be judged in front of you.
   const was = useRef(cards.map((c) => c.pending?.state === 'sending'));

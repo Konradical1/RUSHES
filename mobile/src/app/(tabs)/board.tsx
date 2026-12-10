@@ -73,7 +73,7 @@ export default function Board() {
   const go = (i: number) => pager.current?.scrollTo({ x: i * width, animated: !reduced });
   // Board pressed while Board is showing: back to Overall at the top, with nothing open over it.
   const whole = useAnimatedRef<Animated.ScrollView>();
-  useTabAgain(() => {
+  useTabAgain('board', () => {
     setVoting(false);
     setOpened(null);
     go(0);

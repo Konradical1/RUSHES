@@ -48,7 +48,7 @@ export default function Friends() {
   // Friends pressed while Friends is showing: back to the top, the search cleared.
   const list = useAnimatedRef<Animated.ScrollView>();
   const reduced = useReducedMotion();
-  useTabAgain(() => {
+  useTabAgain('friends', () => {
     Keyboard.dismiss();
     setQuery('');
     list.current?.scrollTo({ y: 0, animated: !reduced });

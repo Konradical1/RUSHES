@@ -1,4 +1,3 @@
-import { useNavigation } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -12,21 +11,25 @@ import { FIXED_MAX_SCALE, radius, shadow, space, useTheme } from '@/theme';
 const WORDMARK = 132; // pt wide; the logo beside it is as tall as its letters
 const BAR = 44; // the top bar's row, and its back button
 
+type Tab = 'index' | 'camera' | 'board' | 'friends';
+const again: Partial<Record<Tab, Set<() => void>>> = {};
+
+/** The tab bar's button for `tab` was pressed while that tab was already showing (said by (tabs)/_layout). */
+export const tabAgain = (tab: string) => again[tab as Tab]?.forEach((fn) => fn());
+
 /**
- * Runs `again` when this tab's button in the tab bar is pressed while the tab is already showing: the tab goes back to
- * how it starts. The navigator emits tabPress before it switches, so isFocused() is only true for a press on the tab
- * in view. A screen in a tab's own stack (Friends) hears it one navigator up.
+ * Runs `fn` when `tab`'s button in the tab bar is pressed while that tab is already showing: the tab goes back to how
+ * it starts. Works anywhere under the tab, also where useNavigation() does not reach the tab navigator (the cells of
+ * Home's pager).
  */
-export function useTabAgain(again: () => void) {
-  const navigation = useNavigation();
-  const fn = useRef(again);
-  fn.current = again;
+export function useTabAgain(tab: Tab, fn: () => void) {
+  const latest = useRef(fn);
+  latest.current = fn;
   useEffect(() => {
-    const tabs = navigation.getState()?.type === 'tab' ? navigation : navigation.getParent();
-    return tabs?.addListener('tabPress' as never, () => {
-      if (navigation.isFocused()) fn.current();
-    });
-  }, [navigation]);
+    const call = () => latest.current();
+    (again[tab] ??= new Set()).add(call);
+    return () => void again[tab]?.delete(call);
+  }, [tab]);
 }
 
 /**

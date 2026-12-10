@@ -1,12 +1,12 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/build/react-navigation/elements/index';
 import { useEffect, useState } from 'react';
-import { ActionSheetIOS, Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { ActionSheetIOS, Alert, ScrollView, Share, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Viewer, type Opened } from '@/components/board/Viewer';
 import { Grain } from '@/components/film';
-import { BestPhotos, cancelRequest, ErrorLine, ProfileTop, ReelsWall, TodayShots } from '@/components/friends/pieces';
+import { BestPhotos, cancelRequest, ErrorLine, nudgeText, ProfileTop, ReelsWall, Status, TodayShots } from '@/components/friends/pieces';
 import { reportOrBlock } from '@/components/home/moderation';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Ringed } from '@/components/home/Shots';
@@ -14,6 +14,7 @@ import { Button, Text } from '@/components/ui';
 import { KINDS, useBestShots, useContest, useDayShots } from '@/data/contest';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
+import { countBits } from '@/lib/shots';
 import { dark, space, useTheme } from '@/theme';
 
 export default function UserPage() {
@@ -23,7 +24,7 @@ export default function UserPage() {
   const { colors } = useTheme();
   const {
     me, user, friends, requests, sent, loaded, error, sendRequest, acceptRequest, ignoreRequest, removeFriend, muted, setMuted, block, report, refresh,
-    loadUser,
+    loadUser, nudge,
   } = useStore();
   const reels = useReels(true); // a muted friend's reels still show here
   // The store's list once it is in (it changes the moment you tap, and back if the server refuses); search's word before.
@@ -38,6 +39,7 @@ export default function UserPage() {
   const today = useDayShots(id); // their three today
   const { words } = useContest();
   const [opened, setOpened] = useState<Opened | null>(null); // one of today's three, big
+  const [nudged, setNudged] = useState(false);
 
   // Someone met in search or suggestions, or opened from a link: their card, streak and all, once the app has loaded.
   const known = !!u;
@@ -95,6 +97,15 @@ export default function UserPage() {
           (i) => (i === 0 ? mute() : i === 1 ? reportBlock() : undefined),
         )
       : reportBlock();
+
+  // As on Friends: a push, or for one who gets no pushes the share sheet; un-nudged if that is closed without sending.
+  const nudgeThem = async () => {
+    setNudged(true);
+    const sent = await nudge(id);
+    if (sent === null) return setNudged(false);
+    if (sent === 0 && (await Share.share({ message: nudgeText(name) }).catch(() => null))?.action !== Share.sharedAction) setNudged(false);
+  };
+  const canNudge = isFriend && !u?.house && countBits(u?.shotsToday ?? 0) < 3;
 
   const unfriend = () =>
     Alert.alert(`Remove ${name}?`, "You won't see each other's reels anymore.", [
@@ -161,6 +172,15 @@ export default function UserPage() {
               if (typeof x === 'object') setOpened({ row: x.row, rows: [x.row], from, label: `${KINDS[i]}: ${words[i]}` });
             }}
           />
+        )}
+        {canNudge && (
+          <View style={s.action}>
+            {nudged ? (
+              <Status label={`${name} was nudged`}>Nudged</Status>
+            ) : (
+              <Button variant="quiet" title={`Nudge ${name}`} accessibilityHint="Asks them to shoot today's three" onPress={nudgeThem} style={s.quiet} />
+            )}
+          </View>
         )}
         <BestPhotos trophies={trophies} mine={isMe} />
         {action && <View style={s.action}>{action}</View>}

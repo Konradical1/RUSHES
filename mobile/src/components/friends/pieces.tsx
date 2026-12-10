@@ -20,6 +20,9 @@ export const useStackedRows = () => useWindowDimensions().fontScale >= 1.5;
 
 /** Where an invite sends people: the App Store page, or another link (a public TestFlight one) set at build time. */
 export const INVITE_URL = process.env.EXPO_PUBLIC_INVITE_URL || 'https://apps.apple.com/app/id6842667731';
+
+/** For a friend who gets no pushes: the same nudge from your share sheet, with the link in case they lost the app. */
+export const nudgeText = (username: string) => `hey ${username}, film a bit of your day? it goes in your reel tonight at 9.\n${INVITE_URL}`;
 export const invite = (username: string) =>
   `get on rushes. every night it turns your day's photos and videos into a short reel, and your friends see it. add me: ${username}\n${INVITE_URL}`;
 

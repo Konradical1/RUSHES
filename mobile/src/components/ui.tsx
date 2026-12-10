@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { useIsFocused } from 'expo-router';
 import { useContext, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   ActivityIndicator, AppState, Pressable, Text as RNText, ScrollView, StyleSheet, useWindowDimensions, View,
@@ -359,15 +360,20 @@ AppState.addEventListener('change', (state) => {
  */
 export function useNow() {
   const [now, setNow] = useState(clockNow);
+  // Only while its screen is in front: the tabs stay mounted, and a countdown ticking (and rolling its seconds digit)
+  // on a tab nobody sees still costs the UI thread a frame or two every second, felt as choppy scrolling elsewhere.
+  const focused = useIsFocused();
 
   useEffect(() => {
+    if (!focused) return;
+    setNow(clockNow());
     listeners.add(setNow);
     if (listeners.size === 1) aim();
     return () => {
       listeners.delete(setNow);
       if (!listeners.size) clearTimeout(timer);
     };
-  }, []);
+  }, [focused]);
 
   return now;
 }

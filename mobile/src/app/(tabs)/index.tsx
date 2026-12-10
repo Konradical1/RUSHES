@@ -45,6 +45,9 @@ export default function Home() {
   // The probe's first reading comes before its safe area is applied (about 0), so it can only ever add to the fallback.
   const bottom = Math.max(probed, safe.bottom, TAB_BAR);
   const [index, setIndex] = useState(0);
+  // The page the pager came to rest on. Neighbours' players mount from this, not from `index` (which turns at 60% in,
+  // mid-swipe): creating a video player while the page is still gliding cost a dropped frame or two on every flick.
+  const [settled, setSettled] = useState(0);
   const [muted, setMuted] = useState(true);
   const [rolling, setRolling] = useState(false); // today's camera roll is open on your day: the pager holds still
   // The page the pager mounts on, fixed for that mount. VirtualizedList scrolls to initialScrollIndex once, on the first
@@ -102,7 +105,7 @@ export default function Home() {
         data={pages}
         keyExtractor={(p) => (typeof p === 'string' ? p : p.id)}
         renderItem={({ item, index: i }) => {
-          const near = Math.abs(i - index) <= 1;
+          const near = i === index || Math.abs(i - settled) <= 1;
           return typeof item === 'string' ? (
             <DayPage
               height={height} insets={insets} near={near} active={i === index} muted={muted} onToggleMute={toggleMute} friendsBelow={pages.length > i + 1} onRoll={setRolling} logo={pullLogo.logo}
@@ -117,6 +120,7 @@ export default function Home() {
         scrollEnabled={!rolling}
         maintainVisibleContentPosition={HOLD}
         onScroll={pulling.onScroll} // pull down on page 1 to refresh
+        onMomentumScrollEnd={(e) => setSettled(Math.round(e.nativeEvent.contentOffset.y / height))}
         showsVerticalScrollIndicator={false}
         scrollsToTop={false}
         viewabilityConfig={VIEWABLE}

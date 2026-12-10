@@ -292,12 +292,22 @@ final class MakeModel {
             }
         }
         if d.bool(forKey: "autorun") {
+            UIApplication.shared.isIdleTimerDisabled = true
             let name = d.string(forKey: "roll") ?? "test"
-            // `-repeat N`: N makes back to back in this one process (does memory climb, does a warm phone slow down)
-            for _ in 0..<max(1, d.integer(forKey: "repeat")) {
-                start(files: Store.roll(name), roll: name, base: Store.autorun, autorun: true)
-                await makeTask?.value
+            // `-repeat N`: N makes back to back in this one process (does memory climb, does a warm phone slow down).
+            // `-runs "genre:notes:writer:voice:roll:times:name;..."`: several set-ups in this one process. Between two launches the
+            // phone can lock (a killed app lets go of the screen), and a locked phone refuses the next launch.
+            let one = [[settings.genre, settings.notes, settings.writer, settings.voice, name, String(max(1, d.integer(forKey: "repeat"))), ""]]
+            let runs = d.string(forKey: "runs")?.split(separator: ";").map { $0.split(separator: ":", omittingEmptySubsequences: false).map(String.init) }.filter { $0.count == 7 }
+            for run in runs ?? one {
+                settings.genre = run[0]; settings.notes = run[1]; settings.writer = run[2]; settings.voice = run[3]
+                if !run[6].isEmpty { d.set(run[6], forKey: "name") }
+                for _ in 0..<max(1, Int(run[5]) ?? 1) {
+                    start(files: Store.roll(run[4]), roll: run[4], base: Store.autorun, autorun: true)
+                    await makeTask?.value
+                }
             }
+            if runs != nil { d.removeObject(forKey: "name") }
         }
     }
 
@@ -396,6 +406,8 @@ final class MakeModel {
 
         keepAlive?.end(success: ok)
         keepAlive = nil
+        // An unattended session: the screen stays awake between makes too, or the phone locks and the next launch is refused.
+        if autorun { UIApplication.shared.isIdleTimerDisabled = true }
         lastFolder = folder
         status = ok ? nil : run.error
         running = false

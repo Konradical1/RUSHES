@@ -254,6 +254,18 @@ func heard(_ source: URL, text: String, name: String, into dir: URL, age: Double
     return VoiceLine(.init(file: file.path, rate: rate, age: age, dur: Sound.seconds(y.count, rate: rate) / age, text: text))
 }
 
+/// Ends one stand-in line once, whoever says so first.
+private final class SpeechEnd: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    var done: CheckedContinuation<Void, Error>?
+    func finish(_ result: Result<Void, Error> = .success(())) {
+        lock.lock(); let d = done; done = nil; lock.unlock()
+        d?.resume(with: result)
+    }
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { finish() }
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { finish() }
+}
+
 /// The offline stand-in (the engine's is Kokoro): AVSpeechSynthesizer written to a file, no network, in the simulator too. Same VoiceLine
 /// fields; `meter.use.by` says it is the stand-in, not the genre's voice.
 public struct StandInVoice: VoiceSpeaking {
@@ -282,16 +294,22 @@ public struct StandInVoice: VoiceSpeaking {
         say.voice = Self.voice(language)
         let synth = AVSpeechSynthesizer()
         var pcm: [Float] = [], sampleRate = 0.0
+        // On the iPhone the empty last buffer never came and the make hung for good: the end is whichever comes first of that buffer,
+        // the delegate's "finished", or a time limit (then the guard below decides on what was heard).
+        let end = SpeechEnd()
+        synth.delegate = end
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
-            var finished = false
-            synth.write(say) { buffer in
-                guard !finished else { return }
-                guard let b = buffer as? AVAudioPCMBuffer, b.frameLength > 0 else { finished = true; done.resume(); return }
-                sampleRate = b.format.sampleRate
-                if let f = b.floatChannelData { pcm += UnsafeBufferPointer(start: f[0], count: Int(b.frameLength)) }
-                else if let i = b.int16ChannelData { pcm += UnsafeBufferPointer(start: i[0], count: Int(b.frameLength)).map { Float($0) / 32768 } }
-                else { finished = true; done.resume(throwing: ReelError.failed("standin: unexpected sample format")) }
+            end.done = done
+            DispatchQueue.main.async {
+                synth.write(say) { buffer in
+                    guard let b = buffer as? AVAudioPCMBuffer, b.frameLength > 0 else { end.finish(); return }
+                    sampleRate = b.format.sampleRate
+                    if let f = b.floatChannelData { pcm += UnsafeBufferPointer(start: f[0], count: Int(b.frameLength)) }
+                    else if let i = b.int16ChannelData { pcm += UnsafeBufferPointer(start: i[0], count: Int(b.frameLength)).map { Float($0) / 32768 } }
+                    else { end.finish(.failure(ReelError.failed("standin: unexpected sample format"))) }
+                }
             }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 15 + Double(text.count) * 0.2) { end.finish() }
         }
         withExtendedLifetime(synth) {}
         guard !pcm.isEmpty, sampleRate > 0 else { throw ReelError.unavailable("standin: AVSpeechSynthesizer gave no audio") }

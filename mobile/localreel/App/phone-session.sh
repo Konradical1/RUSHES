@@ -27,7 +27,7 @@ step_wait() { # the phone must be connected and unlocked: retry every minute for
 }
 step_install() {
   xcrun devicectl device install app --device "$DEV" "$APP" | tail -2
-  xcrun devicectl device process launch --device "$DEV" --terminate-existing $B -autorun 0 -probe 0 >/dev/null && sleep 5 # creates Documents/models
+  xcrun devicectl device process launch --device "$DEV" --terminate-existing $B -- -autorun 0 -probe 0 >/dev/null && sleep 5 # creates Documents/models
 }
 step_files() {
   for f in gemma-4-E2B-it-Q4_0.gguf mmproj-gemma-4-E2B-it-Q8_0.gguf; do push "$pkg/models-local/$f" "Documents/models/$f"; done
@@ -37,7 +37,7 @@ step_files() {
 }
 step_probe() {
   local t0; t0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  xcrun devicectl device process launch --device "$DEV" --terminate-existing $B -autorun 0 -probe 1 >/dev/null
+  xcrun devicectl device process launch --device "$DEV" --terminate-existing $B -- -autorun 0 -probe 1 >/dev/null
   for i in $(seq 1 60); do
     sleep 5; rm -f "$out/probe.json"; pull Documents/probe.json "$out/probe.json"
     python3 -c "import json,sys;sys.exit(0 if json.load(open('$out/probe.json')).get('Probed','') >= '$t0' else 1)" 2>/dev/null && { cat "$out/probe.json"; return 0; }

@@ -103,7 +103,8 @@ public struct AppleSenses: MediaSensing {
         if it.kind == "photo" {
             if let img = photo {
                 it.faces = [FaceSample(.init(t: 0, boxes: See.faces(.image(img)).map { Array($0.prefix(4)) }))]
-                let text = See.text(.image(img))
+                // Text is read before the JPEG round trip: from its 0.62 JPEG the iPhone read "You'll" as "YouiẠl" in a small chat screenshot.
+                let text = See.text(.image(shot.still ?? img))
                 it.text = text
                 if !text.contains(where: { $0.s.contains(#/\p{L}{3}/#) }) { // no text: the describer gets 1024, made from the 1568 frame
                     let (w, h) = FFScale.fitDown(w: img.width, h: img.height, maxW: Frames.long, maxH: Frames.long)
@@ -133,7 +134,7 @@ public struct AppleSenses: MediaSensing {
         return it
     }
 
-    struct Shot { var frames: [Frame] = []; var scores: [Double] = []; var lastMissing = false; var photoScore = 0.0; var image: CGImage? }
+    struct Shot { var frames: [Frame] = []; var scores: [Double] = []; var lastMissing = false; var photoScore = 0.0; var image: CGImage?; var still: CGImage? }
 
     /// `shoot`: a photo's still at 1568, or a clip's frames at 1024 (each wanted second exact, or the pass's nearest sample), as JPEGs.
     /// `score`: the mirror check's readability of each frame, read while it is in hand.
@@ -145,6 +146,7 @@ public struct AppleSenses: MediaSensing {
             let img = try Frames.jpeg(still, to: URL(fileURLWithPath: base + ".jpg"))
             out.frames = [Frame(.init(file: base + ".jpg", t: 0))]
             out.image = img
+            out.still = still
             if score { out.photoScore = See.readable(.image(img)) }
             return out
         }

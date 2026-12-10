@@ -19,7 +19,7 @@ latest() { rm -f "$tmp/latest.json"; pull Documents/autorun/latest.json "$tmp/la
 running() { xcrun devicectl device info processes --device "$DEV" 2>/dev/null | grep -q "RushesLab.app/RushesLab"; }
 
 old=$(latest | cut -d' ' -f1)
-if ! xcrun devicectl device process launch --device "$DEV" --terminate-existing $B -autorun 1 -probe 0 "$@" > "$base/launch.log" 2>&1; then
+if ! xcrun devicectl device process launch --device "$DEV" --terminate-existing $B -- -autorun 1 -probe ${LAB_PROBE:-0} "$@" > "$base/launch.log" 2>&1; then
   echo "launch failed:"; tail -5 "$base/launch.log"; exit 1
 fi
 [ -n "${LAB_AFTER_LAUNCH:-}" ] && bash -c "$LAB_AFTER_LAUNCH"

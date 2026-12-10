@@ -216,10 +216,14 @@ console.log('studio ok');
   assert.deepEqual(g.people.map(p => p.name), ['anna', null]); // b seen 10:00 today, anna's last act at 12:00 today too → anna first
 }
 
-// The shots page locks the day that is live: the same row the phone shows (mobile/src/lib/shots.ts dayIndex). The first day out is row 13.
+// The shots page locks the day that is live: the contest's, New York's date, the same row the phone shows (mobile/src/lib/shots.ts
+// dayIndex). The first day out is row 13. Instants, not this machine's midnight: the Dell may not be in New York.
 {
-  const { shotToday } = await import('./server.mjs');
-  assert.equal(shotToday(30, new Date(2026, 11, 10)), 13);
-  assert.equal(shotToday(30, new Date(2026, 0, 1)), 0);
-  assert.equal(shotToday(30, new Date(2025, 11, 31)), 29);
+  const { shotToday, contestDay } = await import('./server.mjs');
+  assert.equal(shotToday(30, new Date('2026-12-10T17:00:00Z')), 13);
+  assert.equal(shotToday(30, new Date('2026-12-10T04:59:00Z')), 12); // 23:59 in New York: still the 9th
+  assert.equal(shotToday(30, new Date('2026-12-10T05:00:00Z')), 13); // midnight there, 21:00 in San Francisco
+  assert.equal(contestDay(new Date('2027-07-02T03:59:00Z')), '2027-07-01'); // summer time
+  assert.equal(shotToday(30, new Date('2026-01-01T12:00:00Z')), 0);
+  assert.equal(shotToday(30, new Date('2025-12-31T12:00:00Z')), 29);
 }

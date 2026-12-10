@@ -25,7 +25,7 @@
   .today .when small { color: var(--accent); }
   .kind { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--mute); display: flex; justify-content: space-between; }
   .kind b { font-weight: 600; }
-  .thing b { color: #ffb347; } .person b { color: #7cc4ff; } .moment b { color: #b9f18c; }
+  .thing b { color: #ffb347; } .place b { color: #7cc4ff; } .moment b { color: #b9f18c; }
   .day textarea { font: 600 15px/1.25 system-ui, -apple-system, sans-serif; color: var(--text); background: none; border: 1px solid transparent; border-radius: 6px; padding: 3px 5px; margin: 1px -5px 0; width: calc(100% + 10px); resize: none; field-sizing: content; min-height: 2.5em; }
   .day textarea:hover:enabled, .day textarea:focus { border-color: var(--line); background: #101013; }
   .day textarea:disabled { opacity: 1; color: var(--text); }
@@ -45,16 +45,16 @@
 </header>
 <main>
   <p id="off" class="note err" hidden>Not on the server yet: this is the list the app ships with, to read only. Days can be changed here once the shots table is deployed.</p>
-  <p class="note">The day's three shots, the same for everyone. The day that is live is locked. The list goes round: after the last day comes the first again. "Phone finds it" means the app ticks the shot off from the camera roll by itself; "picked by hand" means the person chooses the clip. Change a shot's words and it becomes picked by hand until a new rule is written for it (ask Claude). Phones read the list when the app opens; the 9 am notification shows the old words until then.</p>
+  <p class="note">The day's three shots, the same for everyone: a thing, a place, a moment. No shot may ask for a person: the contest refuses photos with faces. The day that is live (New York's date, the contest's day) is locked. The list goes round: after the last day comes the first again. "Phone finds it" means the app ticks the shot off from the camera roll by itself; "picked by hand" means the person chooses the photo. Change a shot's words and it becomes picked by hand until a new rule is written for it (ask Claude). Phones read the list when the app opens; the 9 am notification shows the old words until then.</p>
   <div id="rows"></div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) k.startsWith('on') ? e[k] = v : e.setAttribute(k, v); e.append(...kids); return e; };
-const KINDS = ['thing', 'person', 'moment'];
+const KINDS = ['thing', 'place', 'moment'];
 function card(r, date, i, live) {
   const locked = !i || !live;
-  const inputs = KINDS.map(k => h('textarea', { rows: 2, maxlength: 40, 'aria-label': `${k}, ${date.toDateString()}`, ...(locked && { disabled: '' }) }, r[k]));
+  const inputs = KINDS.map(k => h('textarea', { rows: 2, maxlength: 40, 'aria-label': `${k}, ${date.toDateString()}`, ...(locked && { disabled: '' }) }, r[k] ?? '')); // no place yet: a server without 20261210000100_shots_place.sql
   const push = h('span', {}), msg = h('span', { class: 'note' }), save = h('button', { hidden: '' }, 'Save');
   const el = h('section', { class: `day${i ? '' : ' today'}` },
     h('div', { class: 'when' }, date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), h('small', {}, i ? i === 1 ? 'tomorrow' : '' : 'live today · locked')),
@@ -73,10 +73,10 @@ function card(r, date, i, live) {
   show();
   return el;
 }
-function draw({ rows, today, live }) {
-  const now = new Date(), start = rows.findIndex(r => r.n === today);
+function draw({ rows, today, day, live }) {
+  const [y, m, d] = day.split('-').map(Number), start = rows.findIndex(r => r.n === today); // today: New York's, from the server
   // In the order they come up, today first: this week, next week, then the rest.
-  const cards = rows.map((_, i) => card(rows[(start + i) % rows.length], new Date(now.getFullYear(), now.getMonth(), now.getDate() + i), i, live));
+  const cards = rows.map((_, i) => card(rows[(start + i) % rows.length], new Date(y, m - 1, d + i), i, live));
   $('off').hidden = live;
   $('rows').replaceChildren(...[['The next seven days', 0, 8], ['The week after', 8, 15], ['Later', 15, rows.length]].flatMap(([t, a, b]) => [h('h2', {}, t), h('div', { class: 'week' }, ...cards.slice(a, b))]));
 }

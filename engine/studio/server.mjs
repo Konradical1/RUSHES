@@ -28,15 +28,19 @@ const PORT = Number(process.env.STUDIO_PORT) || 4747, AT_ONCE = 2, CONFIRM_OVER 
 
 // ---- the pure parts (studio/test.mjs) ----
 
-// Which of `count` days of shots a date is: the phone's own sum (mobile/src/lib/shots.ts dayIndex). Today's is live and locked.
-// ponytail: this Mac's date; a phone far east is on tomorrow's row a few hours early, so lock tomorrow too if that ever matters.
-export const shotToday = (count, now = new Date()) => { const d = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(2026, 0, 1)) / 864e5); return ((d % count) + count) % count; };
+// The contest's day, YYYY-MM-DD: New York's date, as the server's private.contest_day and the phone's lib/contest.ts contestDay.
+export const contestDay = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+// Which of `count` days of shots the contest day is: the server's private.shot_n (mobile/src/lib/shots.ts dayIndex). Today's is live and locked.
+// ponytail: New York's day only; a phone's reel shots may follow its own date a few hours either side, so lock that row too if it ever matters.
+export const shotToday = (count, now = new Date()) => { const [y, m, d] = contestDay(now).split('-').map(Number), n = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(2026, 0, 1)) / 864e5); return ((n % count) + count) % count; };
+// The three columns of public.shots, in slot order. `person` stays on the table for build 7; Studio no longer shows it.
+const SHOT_KINDS = ['thing', 'place', 'moment'];
 // The list on the server, else (no `shots` table yet) the one the app ships with, shown but not changeable.
 async function shotRows(db) {
   try { return { live: true, rows: await db('shots', 'select=*&order=n') }; } catch (e) {
     if (!/\b404\b/.test(e.message)) throw e;
     const { SHOTS } = await import(pathToFileURL(path.join(ENGINE, '..', 'mobile', 'src', 'lib', 'shots-list.ts')).href);
-    return { live: false, rows: SHOTS.map(d => ({ n: d.n, ...Object.fromEntries(['thing', 'person', 'moment'].flatMap((k, i) => [[k, d.shots[i].words], [`${k}_rule`, d.shots[i].rule]])) })) };
+    return { live: false, rows: SHOTS.map(d => ({ n: d.n, ...Object.fromEntries(SHOT_KINDS.flatMap((k, i) => [[k, d.shots[i].words], [`${k}_rule`, d.shots[i].rule]])) })) };
   }
 }
 
@@ -357,15 +361,15 @@ async function route(req, res) {
   // The day's three shots (public.shots): read them all, change one day's words. A shot whose words change loses its rule, so the
   // phone no longer ticks it off by itself (the person picks the clip) until a new rule is written for it.
   if (req.method === 'GET' && p === '/shots') return send(res, 200, await readFile(path.join(ENGINE, 'studio', 'shots.html')), 'text/html; charset=utf-8');
-  if (req.method === 'GET' && p === '/api/shots') { const s = await shotRows(tc.db); return send(res, 200, { ...s, today: shotToday(s.rows.length) }); }
+  if (req.method === 'GET' && p === '/api/shots') { const s = await shotRows(tc.db), now = new Date(); return send(res, 200, { ...s, today: shotToday(s.rows.length, now), day: contestDay(now) }); }
   if (req.method === 'POST' && p === '/api/shots') {
-    const b = await bodyOf(req) ?? {}, KINDS = ['thing', 'person', 'moment'];
-    const words = Object.fromEntries(KINDS.map(k => [k, String(b[k] ?? '').replace(/\s+/g, ' ').trim()]));
-    if (!Number.isInteger(b.n) || KINDS.some(k => !words[k] || words[k].length > 40)) return send(res, 400, { error: 'each shot needs 1 to 40 characters' });
+    const b = await bodyOf(req) ?? {};
+    const words = Object.fromEntries(SHOT_KINDS.map(k => [k, String(b[k] ?? '').replace(/\s+/g, ' ').trim()]));
+    if (!Number.isInteger(b.n) || SHOT_KINDS.some(k => !words[k] || words[k].length > 40)) return send(res, 400, { error: 'each shot needs 1 to 40 characters' });
     const rows = await tc.db('shots', 'select=*&order=n'), was = rows.find(r => r.n === b.n);
     if (!was) return send(res, 404, { error: 'no such day' });
     if (b.n === shotToday(rows.length)) return send(res, 409, { error: 'today is live: it can no longer be changed' });
-    const [row] = await tc.db('shots', `n=eq.${b.n}`, Object.fromEntries(KINDS.flatMap(k => words[k] === was[k] ? [] : [[k, words[k]], [`${k}_rule`, null]])));
+    const [row] = await tc.db('shots', `n=eq.${b.n}`, Object.fromEntries(SHOT_KINDS.flatMap(k => words[k] === was[k] ? [] : [[k, words[k]], [`${k}_rule`, null]])));
     return send(res, 200, { row: row ?? was });
   }
   if (req.method === 'GET' && p === '/growth') return send(res, 200, await readFile(path.join(ENGINE, 'studio', 'growth.html')), 'text/html; charset=utf-8');

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { assign, countBits, dayIndex, fits, fresh, hasBit, put, take, toBits, type Shot } from './shots.ts';
+import { SHOTS } from './shots-list.ts';
+import { assign, countBits, dayIndex, fits, fresh, hasBit, put, take, toBits, type Shot, type ShotDay } from './shots.ts';
 
 const at = (h: number) => new Date(2026, 11, 9, h, 30).getTime();
 const shots: Shot[] = [
@@ -51,4 +53,27 @@ test('bits', () => {
   assert.equal(b, 5);
   assert.equal(countBits(b), 2);
   assert.equal(hasBit(b, 1), false);
+});
+
+// Konrad's wording rules (two to four words) and the contest's (no faces, so no shot asks for a person). Studio takes 40 characters.
+test('the list: thirty days, short words, no person, no shot twice', () => {
+  assert.deepEqual(SHOTS.map((d) => d.n), [...Array(30).keys()]);
+  const all = SHOTS.flatMap((d) => d.shots);
+  for (const s of all) {
+    assert.ok(s.words.split(' ').length >= 2 && s.words.split(' ').length <= 4 && s.words.length <= 40, s.words);
+    assert.doesNotMatch(s.words, /\b(some(one|body)|person|people|friends?|yourself|whoever|faces?|selfie)\b/i);
+    assert.equal(s.rule?.faces, undefined, s.words);
+  }
+  assert.equal(new Set(all.map((s) => s.words)).size, all.length);
+});
+
+// The server's list is set by this migration from the same words; they drifted once. Its rows: (n, thing, rule, place, rule, moment, rule).
+test('the migration sets exactly this list', () => {
+  const sql = readFileSync(new URL('../../../supabase/migrations/20261210000100_shots_place.sql', import.meta.url), 'utf8');
+  const days = [...sql.matchAll(/^\((\d+), (.*)\),?$/gm)].map(([, n, rest]): ShotDay => {
+    const v = [...rest.matchAll(/'((?:[^']|'')*)'|null/g)].map((m) => (m[1] == null ? null : m[1].replace(/''/g, "'")));
+    const shot = (i: number): Shot => ({ words: v[i]!, rule: v[i + 1] == null ? null : JSON.parse(v[i + 1]!) });
+    return { n: Number(n), shots: [shot(0), shot(2), shot(4)] };
+  });
+  assert.deepEqual(days, SHOTS);
 });

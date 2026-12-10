@@ -123,6 +123,7 @@ export async function rpc(name: string, args: Record<string, any>, c: Ctx): Prom
         fits: e.parts?.fits ?? null, creative: e.parts?.creative ?? null, funny: e.parts?.funny ?? null, craft: e.parts?.craft ?? null,
         ai: e.parts ? aiScore(e.parts) : 0, votes: voteScore(e.sum, e.n), bonus: e.bonus, score: scoreOf(e), line: e.line,
         swaps_left: MAX_SWAPS - e.swaps, rank: live(e) ? rankOf(w, e) : null, hidden: false,
+        entrants: w.entries.filter((o) => live(o) && o.slot === e.slot).length,
       }));
   }
   if (name === 'board') {

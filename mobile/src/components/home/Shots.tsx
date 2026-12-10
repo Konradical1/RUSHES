@@ -27,7 +27,7 @@ import { fail, land, select, success } from '@/lib/feedback';
 import { countAt, entryBits, phase, type Phase } from '@/lib/frames';
 import { countBits, hasBit } from '@/lib/shots';
 import {
-  control, defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, shadow, space, type, useTheme, videoChrome,
+  fonts, control, defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, shadow, space, type, useTheme, videoChrome,
 } from '@/theme';
 
 // The deck: the card in front is CARD of the window wide, its neighbours SIDE_SCALE of that, space.s from it. A swipe
@@ -400,6 +400,14 @@ function Shown({ index, words, card, ph, t, live, open, awake, onAct, onCheer, c
   );
 }
 
+/** The top nine see their place (#4); below that, how far up they are (TOP 12%), which a big crowd can't make long. */
+export function placeOf(rank: number | null, entrants: number | null): { shown: string; spoken: string } | null {
+  if (!rank) return null;
+  if (rank < 10 || !entrants) return { shown: `#${rank}`, spoken: `number ${rank}` };
+  const top = Math.max(1, Math.ceil((rank / Math.max(rank, entrants)) * 100));
+  return { shown: `TOP ${top}%`, spoken: `top ${top} percent` };
+}
+
 // Each entry's score as last shown, by entry id: a card back on screen (or the deck rebuilt) does not count again,
 // and a score that moves with the votes counts on from where it was.
 const counted = new Map<string, number>();
@@ -428,13 +436,14 @@ function Points({ entry, awake, cheer, onCheer }: { entry: Entry; awake: boolean
     });
     return () => cancelAnimationFrame(frame);
   }, [id, score, awake]);
+  const place = placeOf(entry.rank, entry.entrants);
   return (
-    <View accessible accessibilityLabel={`${score} points${entry.rank ? `, number ${entry.rank} today` : ''}`} style={s.points}>
+    <View accessible accessibilityLabel={`${score} points${place ? `, ${place.spoken} today` : ''}`} style={s.points}>
       <Text variant="displaySmall" maxFontSizeMultiplier={1}>{String(n)}</Text>
-      <SymbolView name="star.fill" size={16} tintColor={videoChrome.accent} />
-      {!!entry.rank && (
+      <Text variant="label" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={[s.line, s.pts]}>PTS</Text>
+      {!!place && (
         <View style={s.rank}>
-          <Text variant="label" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={{ color: videoChrome.bg }}>{`#${entry.rank}`}</Text>
+          <Text variant="label" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.rankText}>{place.shown}</Text>
         </View>
       )}
     </View>
@@ -578,7 +587,9 @@ const s = StyleSheet.create({
   },
   printed: { position: 'absolute', left: space.l, right: space.l, bottom: space.l, gap: space.xs },
   points: { flexDirection: 'row', alignItems: 'center', columnGap: space.s },
-  rank: { paddingHorizontal: space.s, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: videoChrome.accent },
+  pts: { marginLeft: -space.xs, marginTop: space.s },
+  rank: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.pill, borderWidth: 1.5, borderColor: videoChrome.accent },
+  rankText: { fontFamily: fonts.title, color: videoChrome.accent, letterSpacing: 0.5 },
   // On a photo a second line is cream at 80%, never the muted grey, which goes grey on grey.
   line: { color: `${videoChrome.text}CC` },
   acts: { flexDirection: 'row', marginLeft: -space.m }, // the quiet buttons' own padding: their words line up with the line above

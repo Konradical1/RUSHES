@@ -42,6 +42,9 @@ export type RollItem = {
   screen?: boolean; // a screenshot or a screen recording
 };
 
+/** Where a reel is made: on our computer from your picks, on our computer from words about them, or on the phone. */
+export type Way = 'server' | 'words' | 'phone';
+
 /** You: what this phone keeps (onboarding) merged with your profile on the server. */
 export type Me = {
   id: string; // '' when signed out
@@ -52,6 +55,7 @@ export type Me = {
   replay?: boolean; // phone; dev tools: walking onboarding again while signed in, so it does not skip to Home
   firstSeen?: boolean; // phone; onboarding page 8: the first reel was watched or skipped, so a relaunch shows the friends page
   spentDay?: string; // phone; the day (YYYY-MM-DD) whose daily reel you deleted: its done job still counts, so no new one
+  way?: Way; // phone; where your reels are made (onboarding page 7, Profile); not chosen yet counts as 'server'
   under13Lock: boolean; // phone; an under-13 answer locks the app across relaunches
   username: string; // server; '' until createProfile
   birthday: string | null; // ISO date; the phone's answer until the profile exists, then the server's. Never stored for under 13

@@ -11,6 +11,7 @@ import { ClipPoster } from '@/components/camera/Clips';
 import { Caps, Grain, Poster, Shade } from '@/components/film';
 import { Chip, ErrorLine, Heading, NameAndStreak, ReelsWall, useStackedRows } from '@/components/friends/pieces';
 import { Avatar, BigWords, Press, Text } from '@/components/ui';
+import { WAYS } from '@/components/onboarding/Way';
 import { CONSENT, DEV_TOOLS, usePhoto, useReels, useStore, type DevRun } from '@/data/store';
 import type { Me } from '@/data/types';
 import * as feedback from '@/lib/feedback';
@@ -287,6 +288,9 @@ export default function Profile() {
               {notifValue}
             </Text>
           </Row>
+          <Row label="Where it's made" chevron onPress={() => router.push('/way')} hint="On our computer, from words only, or on your phone">
+            <Text color="textMuted">{WAYS[me.way ?? 'server'].name}</Text>
+          </Row>
           <Row label="Photos to AI">
             <Switch
               value={!!me.aiConsentAt}
@@ -349,13 +353,13 @@ export default function Profile() {
 
         {DEV_TOOLS && (
           <Group title="dev">
-            <Row label="Replay onboarding" onPress={() => setMe({ onboarded: false, onboardingPage: 0, replay: true, firstSeen: false })} />
+            <Row label="Replay onboarding" onPress={() => setMe({ onboarded: false, onboardingPage: 0, replay: true, firstSeen: false, way: undefined })} />
             <Row
               label="Onboarding from page…"
               chevron
               onPress={() =>
                 Alert.alert('Start onboarding at', 'Signed in, Sign in and Username step on to the next page.', [
-                  ...PAGES.map((p, i) => ({ text: `${i + 1}. ${p}`, onPress: () => setMe({ onboarded: false, onboardingPage: i, replay: true, firstSeen: false }) })),
+                  ...PAGES.map((p, i) => ({ text: `${i + 1}. ${p}`, onPress: () => setMe({ onboarded: false, onboardingPage: i, replay: true, firstSeen: false, way: undefined }) })),
                   { text: 'Cancel', style: 'cancel' as const },
                 ])
               }

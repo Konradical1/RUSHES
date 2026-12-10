@@ -74,6 +74,7 @@ const r2 = {
     return url;
   },
   remove: async (key) => void bucket.delete(key),
+  head: async (key) => bucket.get(key) ?? null,
 };
 
 // The phone: its files, Photos, storage, AppState and its two ways to the backend.
@@ -132,7 +133,7 @@ const FAKES = {
   // The rules as they are, with the day inbox on (it ships off).
   './rules': `export * from '${new URL('../../mobile/src/lib/rules.ts', import.meta.url).href}'; export const PREPARE_DAY = true;`,
   'npm:@supabase/supabase-js@2.119.0': 'export const createClient = globalThis.fake.createClient;',
-  '../_shared/s3.ts': 'export const { presign, remove } = globalThis.fake.r2;',
+  '../_shared/s3.ts': 'export const { presign, remove, head } = globalThis.fake.r2;',
 };
 registerHooks({
   resolve: (spec, ctx, next) =>

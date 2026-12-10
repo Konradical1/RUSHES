@@ -163,8 +163,14 @@ engine bundle, no engine root; `appEngineRoot` finds `engine-root-store` or `eng
 "words": after the notes, `story` gets the words request once (`{v, engine, seed, owner, sfx, items: [{id, n, kind, origin, taken, epoch,
 place, dur, hasAudio, lens, desc}]}`, `n` the file's place in `files` from 1, `desc` only the notes the engine's writer reads; never a
 path, file name, gps, hash, frame, box, word timing, curve or label array: Tests/LocalReelTests/WordsRequestTests) and its `{"plan"}` is
-used for the rest of the make. `voice` set: each spoken line is POSTed to it as `{"text", "genre"}` with its headers and NetGuard lets only
-that host through; nil: the offline stand-in. Speech: with no English SpeechTranscriber model installed, the system is asked once a launch,
+used for the rest of the make (unless it is out of bounds: over 40 beats, a hold outside 0 to 10 s or a line over 300 characters; then
+the bank writes, `storyError` says why). `voice` set: each spoken line is POSTed to it as `{"text", "genre"}` with its headers and NetGuard
+lets only that host through; a line it cannot get fails the make in the words the app shows ("Today's voice is used up. Try again
+tomorrow.", "Sign in again, then try again.", "The voice couldn't be reached. Check your connection and try again."), never the stand-in;
+nil: a roast fails ("Sign in again, then try again."). The relay's 429 is final only when it says `voice_cap`. `seed` nil: the day number;
+the make's name is `localreel-<genre>-<work folder's name>` (the make id), which seeds the music and its arrangement. The notes
+(LabelNotes) list private names as the server's describer does: `redact` (NLTagger's people's names in the text read, a chat line's
+sender; out of `said_in_chat` and `visible_text` as "a friend") and `heard_names` (in what was heard). Speech: with no English SpeechTranscriber model installed, the system is asked once a launch,
 in the background, to download one (AssetInventory); that make has no transcripts, the next one does.
 
 ## Contracts

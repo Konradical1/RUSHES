@@ -16,6 +16,7 @@
 //   --cast cast.json: the filled cast list. A tagged person may be called by that first name in lines about the items they are in.
 //   node rushes.mjs script <words.json> --style recap|roast --out story.json [--avoid] [--used] [--shots]   the words way: the phone's notes
 //                                      (jobs.notes) in, the plan out as { plan, usd, engine, writer, calls }. Text only, no file, no picture.
+//                                      A story that fails writes only { usd } (what its calls cost) and exits 1.
 //
 // Stages, and where each one runs in the real app:
 //   ingest (phone) -> describe (server, AI) -> story (server, AI) -> voice (server) -> cut (phone) -> render (server)
@@ -88,6 +89,9 @@ if (cmd === 'script') {
     when, model, effort: flag('effort', 'medium'),
     avoid: flag('avoid', '').split(',').filter(Boolean), used: flag('used', '').split('|').filter(Boolean),
     shots: (() => { try { return JSON.parse(flag('shots', 'null')); } catch { return null; } })(),
+  }).catch(async e => { // a story that fails has still paid for its calls: the out file says how much (no plan), for the worker's jobs.usd
+    await writeFile(path.resolve(flag('out')), JSON.stringify({ usd: +spend.usd.toFixed(5) })).catch(() => {});
+    throw e;
   });
   await writeFile(path.resolve(flag('out')), JSON.stringify({ plan, usd, engine: engineSha(), writer: model, calls: plan.calls ?? [] }));
   console.log(JSON.stringify({ usd, ms: Date.now() - t0, beats: plan.beats.length, drafts: plan.drafts, rule_breaks_left: plan.issues?.length ?? 0 })); // numbers only

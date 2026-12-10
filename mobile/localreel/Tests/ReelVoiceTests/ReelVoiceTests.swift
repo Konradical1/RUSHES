@@ -152,6 +152,26 @@ final class ReelVoiceTests: XCTestCase {
         XCTAssertEqual(out, Array(0..<12)); XCTAssertEqual(peak.max, 3)
     }
 
+    /// Our relay: a 429 whose body says voice_cap (the day's cap) is final after one call; any other 429 is asked again like a 5xx.
+    func testRelayCapIsFinalOtherTooManyAsksAgain() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubFish.self]
+        var fish = FishVoice(apiKey: "", guardian: NetGuard(allowedHosts: ["relay.test"], session: URLSession(configuration: config)), cache: tmp)
+        fish.relay = VoiceRelay(url: URL(string: "https://relay.test/functions/v1/voice")!)
+        fish.waits = [0.01, 0.01]
+        StubFish.reset([(429, [:])], body: #"{"error":"voice_cap"}"#)
+        do { _ = try await fish.speak("Off that drum kit", voice: "", into: tmp); XCTFail() } catch {
+            let e = try XCTUnwrap(error as? FishError); XCTAssertTrue(e.isCap, "\(e)")
+        }
+        XCTAssertEqual(StubFish.models.count, 1, "the cap is not asked again")
+        StubFish.reset([(429, [:]), (429, [:]), (429, [:])], body: #"{"error":"fish","status":429}"#)
+        do { _ = try await fish.speak("Off that drum kit", voice: "", into: tmp); XCTFail() } catch {
+            let e = try XCTUnwrap(error as? FishError); XCTAssertEqual(e.status, 429); XCTAssertFalse(e.isCap)
+        }
+        XCTAssertEqual(StubFish.models.count, 3, "asked, then again after each wait")
+        StubFish.reset([])
+    }
+
     /// Cache-only with a line not in the cache: fails with no call; the budget stops calls before they are sent.
     func testCacheOnlyMissAndBudget() async throws {
         let guardian = NetGuard()
@@ -218,18 +238,20 @@ private func XCTAssertEqual(_ a: Int, _ b: Int, accuracy: Int, _ message: String
     XCTAssertLessThanOrEqual(abs(a - b), accuracy, "\(a) vs \(b) \(message)", file: file, line: line)
 }
 
-/// A Fish that answers from a script (status, headers) and remembers the model header of each call. Headers only: URLProtocol sees no body.
+/// A Fish that answers from a script (status, headers; `body` or a stub's) and remembers the model header of each call. Headers only:
+/// URLProtocol sees no body.
 final class StubFish: URLProtocol {
     nonisolated(unsafe) static var script: [(Int, [String: String])] = []
     nonisolated(unsafe) static var models: [String] = []
-    static func reset(_ s: [(Int, [String: String])]) { script = s; models = [] }
+    nonisolated(unsafe) static var body: String?
+    static func reset(_ s: [(Int, [String: String])], body: String? = nil) { script = s; models = []; self.body = body }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         StubFish.models.append(request.value(forHTTPHeaderField: "model") ?? "")
         let (status, headers) = StubFish.script.isEmpty ? (500, [:]) : StubFish.script.removeFirst()
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"status":\#(status),"message":"stub"}"#.utf8))
+        client?.urlProtocol(self, didLoad: Data((StubFish.body ?? #"{"status":\#(status),"message":"stub"}"#).utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}

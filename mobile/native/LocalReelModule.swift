@@ -24,6 +24,8 @@ struct ReelOpts: Record {
 class LocalReelModule: Module, @unchecked Sendable {
   private let lock = NSLock()
   private var makes: [String: Task<ReelResult, Error>] = [:]
+  // every make from its first line to its last (its picks still copying too): the clean-up below leaves their folders alone
+  private var live: Set<String> = []
   private var waiting: [String: CheckedContinuation<String?, Never>] = [:]
 
   func definition() -> ModuleDefinition {
@@ -54,7 +56,8 @@ class LocalReelModule: Module, @unchecked Sendable {
     let base = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("localreel", isDirectory: true)
     let work = base.appendingPathComponent(id, isDirectory: true)
     // A make that died with the app (killed, crashed) left its copies here: gone before the next one.
-    let running = lock.withLock { Set(makes.keys) }
+    let running = lock.withLock { live.insert(id); return live }
+    defer { lock.withLock { _ = live.remove(id) } }
     for old in (try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? [] where !running.contains(old.lastPathComponent) {
       try? fm.removeItem(at: old)
     }
@@ -98,6 +101,7 @@ class LocalReelModule: Module, @unchecked Sendable {
       return ["reel": made.reel.absoluteString, "poster": made.poster.absoluteString, "report": String(decoding: made.report, as: UTF8.self)]
     case .failure(let error):
       try? fm.removeItem(at: work)
+      // a voice that could not be had (no session, the day's cap, a 401, no connection) comes in the words the app shows as they are
       throw fail(task.isCancelled ? "canceled" : "\(error)")
     }
   }

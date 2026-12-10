@@ -76,6 +76,8 @@ public struct FishError: Error, CustomStringConvertible {
         self.status = status; self.description = description
         self.permanent = permanent ?? status.map { (400..<500).contains($0) && $0 != 408 && $0 != 429 } ?? false
     }
+    /// The relay's day cap: the one 429 made permanent (any other 429 is not).
+    public var isCap: Bool { status == 429 && permanent }
 }
 
 /// voice.mjs ttsKey: sha256 of JSON.stringify(parts), first 32 hex characters. Strings and numbers written exactly as JavaScript does.
@@ -216,7 +218,7 @@ public struct FishVoice: VoiceSpeaking {
             try meter.spend(text.utf8.count)
             let (data, response) = try await guardian.data(for: request(text, preset: p, model: model))
             let http = response as? HTTPURLResponse, status = http?.statusCode ?? 0
-            // the relay's 429 is the day's voice cap: waiting does not help
+            // the relay's 429: its own day cap (final) or not (asked again like a 5xx, remember()): the relay's own word, not waited out here
             if status != 429 || k >= 3 || relay != nil { return (data, status) }
             let wait = min(10, Double(http?.value(forHTTPHeaderField: "retry-after") ?? "").flatMap { $0 > 0 ? $0 : nil } ?? pow(2, Double(k)))
             Log.info("voice: too many lines at once (429), asked again in \(wait) s")
@@ -247,8 +249,9 @@ public struct FishVoice: VoiceSpeaking {
             }
             guard (200..<300).contains(status) else {
                 let said = String(decoding: data.prefix(400), as: UTF8.self).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-                throw FishError(status, "\(relay == nil ? "Fish Audio" : "the voice relay") said \(status): \(said.prefix(160))",
-                                permanent: relay != nil && status == 429 ? true : nil)
+                // only the relay's own cap ({"error":"voice_cap"}) is final; any other 429 is asked again like a 5xx (FishError.isCap)
+                let cap = relay != nil && status == 429 && said.contains("voice_cap")
+                throw FishError(status, "\(relay == nil ? "Fish Audio" : "the voice relay") said \(status): \(said.prefix(160))", permanent: cap ? true : nil)
             }
             try data.write(to: tmp)
             let f = try AVAudioFile(forReading: tmp)

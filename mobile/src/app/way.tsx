@@ -1,7 +1,7 @@
 // Profile > Where it's made: the same picture and switch as onboarding's page (components/onboarding/Way.tsx).
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Stage } from '@/components/onboarding/Pictures';
@@ -15,7 +15,7 @@ import { PREPARE_DAY } from '@/lib/rules';
 import { FIXED_MAX_SCALE, space, type, useTheme } from '@/theme';
 
 export default function WayScreen() {
-  const { me, setMe } = useStore();
+  const { me, setMe, job } = useStore();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const top = insets.top + 44; // the header lies over the screen: the status bar and a navigation bar
@@ -30,6 +30,10 @@ export default function WayScreen() {
           title={cannot ? capital(cannot) : 'Use this'}
           disabled={!!cannot}
           onPress={() => {
+            // A best make still sending its picks would go on sending them after the switch: not while it does.
+            if (way !== 'server' && job && !job.local && job.status === 'uploading') {
+              return Alert.alert('A reel is being made', "The reel you already started finishes with best first. Change this once its clips are sent.");
+            }
             // Send as you go sends photos ahead of the make: it ends with best, and what it sent is dropped.
             if (way !== 'server' && PREPARE_DAY && me.prepareAt) {
               stopDay();

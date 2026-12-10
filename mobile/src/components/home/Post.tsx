@@ -52,6 +52,7 @@ export function usePost(reel: Reel) {
   const alone = loaded && !friends.length; // posted, nobody sees it yet
   const [flying, setFlying] = useState(false);
   const [sending, setSending] = useState(false); // a reel made on the phone, going up
+  const busy = useRef(false); // set at the tap, before anything is awaited: a second quick tap does nothing
   const sent = useSyncExternalStore(watchUploads, () => uploadOf(reel.id)); // how much of it, 0 to 1
   const [fresh, setFresh] = useState(false); // posted from here, this visit
   const from = useRef<ComponentRef<typeof View>>(null);
@@ -88,7 +89,8 @@ export function usePost(reel: Reel) {
   };
 
   const post = () => {
-    if (posted || trip.current || sending) return;
+    // sent: this reel is going up from another screen.
+    if (posted || trip.current || sending || busy.current || sent !== null) return;
     if (reel.local) return void upload();
     postReel(reel.id); // shows at once; the store puts it back and says why if the server refuses
     launch();
@@ -96,19 +98,24 @@ export function usePost(reel: Reel) {
 
   // Not returned to the button: its own spinner would stand in for the count.
   const upload = async () => {
-    if (!(await AsyncStorage.getItem(TOLD).catch(() => '1'))) {
-      const go = await new Promise<boolean>((resolve) =>
-        Alert.alert('Post this reel?', 'Posting sends the finished reel to our computer so your friends can watch it.', [
-          { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
-          { text: 'Post', onPress: () => resolve(true) },
-        ], { onDismiss: () => resolve(false) }),
-      );
-      if (!go) return;
-      AsyncStorage.setItem(TOLD, '1').catch(() => {});
+    busy.current = true;
+    try {
+      if (!(await AsyncStorage.getItem(TOLD).catch(() => '1'))) {
+        const go = await new Promise<boolean>((resolve) =>
+          Alert.alert('Post this reel?', 'Posting sends the finished reel to our computer so your friends can watch it.', [
+            { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Post', onPress: () => resolve(true) },
+          ], { onDismiss: () => resolve(false) }),
+        );
+        if (!go) return;
+        AsyncStorage.setItem(TOLD, '1').catch(() => {});
+      }
+      setSending(true);
+      await postReel(reel.id, launch); // the moment plays once it all went, as it shows as posted
+      setSending(false);
+    } finally {
+      busy.current = false;
     }
-    setSending(true);
-    await postReel(reel.id, launch); // the moment plays once it all went, as it shows as posted
-    setSending(false);
   };
 
   const launch = () => {

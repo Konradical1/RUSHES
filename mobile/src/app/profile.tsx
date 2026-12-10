@@ -138,13 +138,18 @@ export default function Profile() {
   };
 
   // The yes from onboarding ("one thing first.") can be taken back: nothing more goes to AI, and what was sent ahead is
-  // dropped (Send as you go goes with it). On again asks the same question onboarding did, in the words of the way
-  // reels are made: words only's for words only, best's otherwise (on phone needs none, so a yes there is for best).
+  // dropped (Send as you go goes with it). Off is off for both yeses, photos and words about them. On again asks the same
+  // question onboarding did, in the words of the way reels are made: words only's for words only (its own yes alone),
+  // best's otherwise (on phone needs none, so a yes there is for best and the contest).
   const way = me.way ?? 'server';
   const photosToAi = (on: boolean) => {
     if (!on) {
       if (PREPARE_DAY) stopDay();
-      setMe(PREPARE_DAY ? { aiConsentAt: null, prepareAt: null } : { aiConsentAt: null });
+      setMe({
+        aiConsentAt: null,
+        ...(me.wordsConsentAt ? { wordsConsentAt: null } : {}), // only when set: a server without the column refuses it
+        ...(PREPARE_DAY ? { prepareAt: null } : {}),
+      });
       return;
     }
     Alert.alert('One thing first', consentFor(way) ?? CONSENT, [
@@ -317,11 +322,11 @@ export default function Profile() {
           </Row>
           <Row label={toAi}>
             <Switch
-              value={way === 'phone' ? !!me.aiConsentAt : consented(me, way)}
+              value={way === 'words' ? consented(me, way) : !!me.aiConsentAt}
               onValueChange={photosToAi}
               accessibilityLabel={toAi}
               accessibilityHint={
-                way === 'words' ? 'Lets rushes send words about your photos and videos to AI to write your reels'
+                way === 'words' ? 'Lets RUSHES send words about your photos and videos to AI to write your reels'
                 : way === 'phone' ? 'Lets the AI judge score your entries. Not needed for your reels while your phone makes them'
                 : 'Lets the AI judge score your entries, and lets rushes send previews of your photos and videos to AI to make your reels'
               }

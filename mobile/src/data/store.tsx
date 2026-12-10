@@ -17,7 +17,7 @@
  *                            remove it; false when it failed. Everyone's pictures: usePhoto(id), which <Avatar> reads
  *   me                       you (Me in types.ts): this phone's onboarding state merged with your server profile;
  *                            me.votingStyle and me.devContest are the photo contest's, phone only
- *   setMe(patch)             merges and saves; style, likedStyles, termsAt, aiConsentAt, prepareAt, pushOff also go to the server. Resolves false
+ *   setMe(patch)             merges and saves; style, likedStyles, termsAt, aiConsentAt, wordsConsentAt, prepareAt, pushOff also go to the server. Resolves false
  *                            (and puts them back) when the server refused. Never pass a birthday for someone under 13
  *   hasProfile               signed in: whether you have a profile yet; null while that is being read
  *   loaded                   true once friends, reels and styles have arrived for this sign in (false: still loading)
@@ -105,7 +105,7 @@ import { addListener } from 'expo-media-library';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
-import { dropAll, dropFiles, makeLocal, onPhone, savePending, sendReel } from '@/lib/local';
+import { dropAll, dropFiles, dropGone, makeLocal, onPhone, savePending, sendReel, stopWords } from '@/lib/local';
 import { capital, whyNot } from '@/lib/localreel';
 import { bestOf, forget, judge, make, poll, sendDay } from '@/lib/make';
 import { cancelWeek, dropPush, scheduleWeek } from '@/lib/notify';
@@ -132,15 +132,17 @@ export const CONSENT_SINCE = Date.parse('2026-12-10T00:00:00Z');
 export const consentCurrent = (at: string | null | undefined) => !!at && Date.parse(at) >= CONSENT_SINCE;
 /** The same for words only: what the phone writes about each pick goes; the photos and videos stay. */
 export const CONSENT_WORDS =
-  "to make your reel, your phone writes a few words about each pick: what's in it, any words in it, what is said, and when and roughly where it was taken. those words go to our server and to Anthropic, which writes the story, and are deleted once your reel is saved. your photos and videos stay on your phone.";
+  "To make your reel, your phone writes a few words about each pick: what's in it, any words in it, what is said, and when and roughly where it was taken. Those words go to our server and to Anthropic, which writes the story, and are deleted once your reel is saved, when your phone stops waiting, or within a day. A roast's lines also go to Fish Audio to be voiced. Your photos and videos stay on your phone.";
 /** The consent words for a reel made `way`; null for on phone, which asks for none (only the words the reel says go out, to be voiced). */
 export const consentFor = (way: Way = 'server') => (way === 'phone' ? null : way === 'words' ? CONSENT_WORDS : CONSENT);
-/** Whether your yes covers making a reel `way`: on phone needs none, words only takes either yes, and best only a yes
- * to its own words (one to words only says nothing about sending photos). */
-export const consented = (me: Pick<Me, 'aiConsentAt' | 'consentWords'>, way: Way) =>
-  way === 'phone' || (!!me.aiConsentAt && (way === 'words' || me.consentWords !== 'words'));
-/** setMe's patch for a yes to consentFor(way) (on phone asks with best's words: a yes there is for best later). */
-export const yes = (way: Way = 'server'): Partial<Me> => ({ aiConsentAt: new Date().toISOString(), consentWords: way === 'words' ? 'words' : 'photos' });
+/** Whether your yes covers making a reel `way`: on phone needs none, words only takes either yes, and best only its own
+ * (aiConsentAt: photos may go to AI; a yes to words only says nothing about sending photos). */
+export const consented = (me: Pick<Me, 'aiConsentAt' | 'wordsConsentAt'>, way: Way) =>
+  way === 'phone' || !!me.aiConsentAt || (way === 'words' && !!me.wordsConsentAt);
+/** setMe's patch for a yes to consentFor(way): words only's sets only its own column; on phone asks with best's words,
+ * so a yes there is best's. */
+export const yes = (way: Way = 'server'): Partial<Me> =>
+  way === 'words' ? { wordsConsentAt: new Date().toISOString() } : { aiConsentAt: new Date().toISOString() };
 const REEL_DAYS = 14;
 const URL_MAX_AGE = 50 * 60_000; // presigned links last an hour; ask again ten minutes early
 /** Onboarding page 5, "how old are you": where a signed-out phone starts again. */
@@ -279,7 +281,10 @@ const fresh: Local = {
 };
 /** The Me fields that live in profile_private, and their columns. prepare_at is read only with PREPARE_DAY on: a server
  * without the inbox migration has no such column. push_off is read on its own (loadProfile) for the same reason. */
-const COLUMNS = { style: 'style', likedStyles: 'liked_styles', termsAt: 'terms_at', aiConsentAt: 'ai_consent_at', prepareAt: 'prepare_at', pushOff: 'push_off' } as const;
+const COLUMNS = {
+  style: 'style', likedStyles: 'liked_styles', termsAt: 'terms_at', aiConsentAt: 'ai_consent_at', wordsConsentAt: 'words_consent_at',
+  prepareAt: 'prepare_at', pushOff: 'push_off',
+} as const;
 const OWN: string = `birthday, style, liked_styles, terms_at, ai_consent_at${PREPARE_DAY ? ', prepare_at' : ''}`;
 
 const OFFLINE = "No connection. Try again when you're online.";
@@ -457,11 +462,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   async function loadProfile(id: string) {
-    const [card, own, off] = await Promise.all([
+    const [card, own, off, words] = await Promise.all([
       supabase.from('profile_cards').select('*').eq('id', id).maybeSingle(),
       supabase.from('profile_private').select<string, any>(OWN).eq('id', id).maybeSingle(),
       // On its own: a server without 20261209000500_username_push.sql refuses it, and only the push switches hide.
       supabase.from('profile_private').select('push_off').eq('id', id).maybeSingle(),
+      // The same for the yes to words only (the three ways' migration): without it, none, and words only asks.
+      supabase.from('profile_private').select('words_consent_at').eq('id', id).maybeSingle(),
     ]);
     if (card.error ?? own.error) throw card.error ?? own.error;
     if (uidRef.current !== id) return;
@@ -470,7 +477,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Read fine, but no profile: a session that ended without signOut (refresh token refused, account deleted
       // elsewhere) left the last account's onboarding here, which would skip this one past the username page. A new
       // user before create_profile has these unset already. Birthday and terms stay for createProfile.
-      setLocal((l) => ({ ...l, onboarded: false, username: '', aiConsentAt: null, prepareAt: null }));
+      setLocal((l) => ({ ...l, onboarded: false, username: '', aiConsentAt: null, wordsConsentAt: null, prepareAt: null }));
       return;
     }
     addPeople([toUser(card.data)]);
@@ -479,16 +486,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...l, username: card.data.username, birthday: p.birthday, style: p.style ?? 'surprise', likedStyles: p.liked_styles ?? [],
       termsAt: p.terms_at, aiConsentAt: p.ai_consent_at, prepareAt: p.prepare_at ?? null,
       pushOff: off.error ? null : (off.data?.push_off ?? []),
-      // Which words a yes was to is kept on this phone only. A yes not given here (another phone, a reinstall) is taken
-      // as words only's, the narrower: best then asks again before it sends a photo.
-      consentWords: !p.ai_consent_at ? undefined : Date.parse(l.aiConsentAt ?? '') === Date.parse(p.ai_consent_at) ? l.consentWords : 'words',
+      wordsConsentAt: words.error ? null : (words.data?.words_consent_at ?? null),
     }));
   }
 
   /** Everything after the profile, gathered first and applied together, so a failure leaves the screen as it was. */
   async function loadRest(id: string) {
     const since = isoDate(new Date(Date.now() - (REEL_DAYS - 1) * 86_400_000));
-    await savePending(id); // a reel made on this phone that didn't save (offline), first, so it is in this load
+    // A reel made on this phone that didn't save (offline), first, so it is in this load (its upload, if any, goes on
+    // after). One the server says no to for good is gone: said why.
+    const no = await savePending(id);
+    if (no) fail(no);
     const all = await Promise.all([
       supabase.from('genres').select('id, name, line, color, voiced').eq('public', true).order('sort'),
       supabase.from('friendships').select('user_a, user_b, status, requested_by'),
@@ -512,7 +520,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const other = (x: Pair) => (x.user_a === id ? x.user_b : x.user_a);
     const friends: string[] = (f ?? []).filter((x: Pair) => x.status === 'accepted').map(other);
     const sent: string[] = (f ?? []).filter((x: Pair) => x.status === 'pending' && x.requested_by === id).map(other);
-    // The files of reels made on this phone. One remade on our computer since has its video there: its old files go.
+    // The files of reels made on this phone. One gone from the server, or too old to show, goes. One remade on our
+    // computer since has its video there: its old files go.
+    dropGone(id, new Set((rc ?? []).map((r: { id: string }) => r.id)));
     const files = onPhone(id);
     for (const r of rc ?? []) {
       if (r.way === 'server' && files.has(r.id)) {
@@ -884,6 +894,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       : undefined,
     signOut: async () => {
       await dropPush();
+      await stopWords(); // while there is still a session to cancel it with
       const { error: refused } = await supabase.auth.signOut({ scope: 'local' });
       if (refused) return fail(refused);
       setLocal((l) => ({ ...fresh, under13Lock: l.under13Lock, onboardingPage: AGE_PAGE }));
@@ -1165,6 +1176,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const weekly = kind === 'first' || (kind === 'remake' && remakesWeek);
         const items = kind === 'first' ? (reviewed ? first! : week) : weekly ? week : picked;
         const day = weekly ? todayIso : reelDay;
+        // On the phone, the job shows at once: the week's best is picked first (below), and the making screen leaves a
+        // screen with no job.
+        if (way !== 'server') {
+          setJob({ id: null, kind, status: 'uploading', stage: null, sent: 0, total: 0, skipped: { cloud: 0, big: 0, failed: 0 }, error: null, reelId: null, local: true });
+        }
         // On the phone, called before anything is awaited (it takes what the style screen got ready), except for the
         // week's best, which the style screen does not get ready: those are picked by the phone's judge alone.
         const end = way === 'server'

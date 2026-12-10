@@ -964,16 +964,51 @@ test('scriptOf keeps only the notes the writer reads, finds the day\'s shots by 
   assert.deepEqual(JSON.parse(JSON.stringify(plan)), plan); // plain data, as the phone's writeStory returns it
 });
 
+test('names the phone marked (a chat sender in redact, a name in heard_names) never reach the writer, and a slip with them leaves no name in the plan', async t => {
+  withEnv(t, { RUSHES_STORY_SKELETON: '1', RUSHES_STORY_GUARD: '0' });
+  const chat = { id: 'c04', n: 4, kind: 'photo', origin: 'screenshot', taken: '2026-12-01T14:00', epoch: 4, dur: 0, desc: { kind: 'screenshot', main_subject: 'a group chat',
+    summary: 'Jake asks where everyone is.', visible_text: '"Jake" bro where are you', said_in_chat: ['Jake: bro where are you'], redact: ['Jake'], people: 'nobody', people_count: 0, funny_score: 6, interest: 5 } };
+  const items = [...WORDS_ITEMS.map((it, k) => ({ ...it, n: k + 1 })), chat].map(it => (it.id === 'c02' ? { ...it, desc: { ...it.desc, heard: [{ t0: 11, t1: 12, text: 'Riley, oh no' }], heard_names: ['Riley'] } } : it));
+  // the writer slips: both names in lines, the title and the end card
+  const slip = { ...WORDS_DRAFT, title: 'Jake and Riley', end_card: 'Riley out', beats: [wbeat('hook', 'c03', 'This is the last try of the day.'), wbeat('turn', 'c04', '"bro where are you," asks Jake.'), wbeat('turn', 'c02', 'Riley slips on the wet edge.', 10), wbeat('payoff', 'c03', 'Straight into the pool.', 12)] };
+  const sent = [];
+  const writer = async body => {
+    sent.push(body);
+    const last = body.messages[0].content.at(-1).text, data = last.startsWith('YOUR DRAFT') ? { beats: [], title: '', end_card: '' } : slip;
+    return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(data) }] };
+  };
+  const { plan } = await scriptOf({ v: 1, items }, styles.roast, { send: writer });
+  const asked = JSON.stringify(sent[0]); // the first request: what the writer read before it wrote anything
+  for (const n of ['Jake', 'Riley']) {
+    assert.ok(!asked.includes(n), `${n} reached the writer`);
+    const shown = JSON.stringify([plan.title, plan.end_card, plan.beats.map(b => [b.say, b.text, b.label, b.card?.text])]);
+    assert.ok(!shown.includes(n), `${n} is still in the plan: ${shown}`);
+  }
+  assert.match(asked, /a friend: bro where are you/);
+  assert.match(asked, /a friend, oh no/);
+});
+
+test('a words request\'s seed: a positive integer is kept, anything else is the day number (as rushes.mjs make)', async t => {
+  withEnv(t, { RUSHES_STORY_SKELETON: '1', RUSHES_STORY_GUARD: '0' });
+  const req = { v: 1, items: WORDS_ITEMS.map((it, k) => ({ ...it, n: k + 1 })) }, day = Math.floor(Date.now() / 864e5);
+  const asked = async seed => { const sent = []; await scriptOf({ ...req, seed }, styles.roast, { send: fakeWriter(sent) }); return JSON.stringify([sent[0].system, sent[0].messages]); };
+  const today = await asked(day);
+  for (const s of [undefined, 0, -3, 1.5, '7']) assert.equal(await asked(s), today, String(s));
+  assert.ok((await Promise.all([1, 2, 3, 4].map(s => asked(day + s)))).some(x => x !== today), 'some other seed asks differently');
+});
+
 // The worker's side: a words job runs `rushes.mjs script` on the request and ends with finish_words. No storage, no push, no media.
 const WORDS_NOTES = { v: 1, engine: 'abc1234', seed: 5, owner: 'Konrad', sfx: ['vine-boom'],
   items: WORDS_ITEMS.map((it, k) => ({ id: it.id, n: k + 1, kind: it.kind, origin: it.origin, taken: it.taken, epoch: it.epoch, place: null, dur: it.dur, hasAudio: it.kind === 'video', lens: 'back', desc: it.desc })) };
 const WORDS_JOB = { id: JOB3, user_id: 'u1', day: '2026-12-01', kind: 'daily', genre: 'roast', way: 'words', attempts: 1, items: [], shots: [{ words: 'something wet', n: 2 }], notes: WORDS_NOTES };
 const STORY = { plan: { ...WORDS_DRAFT, issues: ['x'], firstIssues: ['a', 'b'] }, usd: 0.04, engine: '6eaff47', writer: 'claude-sonnet-5-5',
   calls: [{ kind: 'draft', ms: 15000, first_token_ms: 900, out_tokens: 2000, thinking_tokens: 1700, hedged: false, say: 'never kept' }] };
-function wordsRun({ fail, story = STORY } = {}) {
+// spent: a failed run's out file, as `rushes.mjs script` leaves it when the story throws
+function wordsRun({ fail, story = STORY, spent } = {}) {
   const ran = [];
   const run = async (cmd, args, opts) => {
     ran.push({ cmd, args, opts, request: JSON.parse(await readFile(args[2], 'utf8')) });
+    if (spent !== undefined) await writeFile(args[args.indexOf('--out') + 1], spent);
     if (fail) throw new Error(fail);
     await writeFile(args[args.indexOf('--out') + 1], JSON.stringify(story));
   };
@@ -1034,12 +1069,18 @@ test('a words job is recap or roast only, and a request that is not the contract
   ]) assert.match(wordsProblem(notes) ?? '', why);
 });
 
-test('a words job that fails ends in finish_words(ok=false) with a short error and the story\'s estimate; a stop puts it back', async t => {
-  for (const [opts, error] of [[{ fail: 'rushes: could not make this reel: 529 overloaded /Users/x' }, 'this reel could not be made. try again.'], [{ story: { plan: {}, usd: 0.01 } }, 'this reel could not be made. try again.'], [{ fail: 'timed out' }, 'that took too long. try again in a bit.']]) {
+test('a words job that fails ends in finish_words(ok=false) with a short error and what it spent (else the story\'s estimate); a stop puts it back', async t => {
+  const broke = 'this reel could not be made. try again.';
+  for (const [opts, error, usd] of [
+    [{ fail: 'rushes: could not make this reel: 529 overloaded /Users/x' }, broke, 0.06], // no out file: the estimate
+    [{ fail: 'rushes: could not make this reel: 529 overloaded', spent: JSON.stringify({ usd: 0.031 }) }, broke, 0.031], // the run said what it spent
+    [{ fail: 'rushes: could not make this reel: x', spent: '{"usd": -1}' }, broke, 0.06], [{ fail: 'rushes: could not make this reel: x', spent: 'not json' }, broke, 0.06],
+    [{ story: { plan: {}, usd: 0.01 } }, broke, 0.01], [{ fail: 'timed out' }, 'that took too long. try again in a bit.', 0.06],
+  ]) {
     const { run } = wordsRun(opts), { engine, db, pushes, deps } = await wordsDeps(t, run);
     const res = await handleJob(WORDS_JOB, deps);
     const fin = db.calls.find(c => c.rpc === 'finish_words').args;
-    assert.deepEqual([fin.ok, fin.story, fin.error, fin.usd, res.error], [false, null, error, 0.06, error]);
+    assert.deepEqual([fin.ok, fin.story, fin.error, fin.usd, res.error], [false, null, error, usd, error]);
     assert.deepEqual(pushes, []);
     await gone(path.join(engine, 'worker', 'jobs', JOB3));
   }
@@ -1048,6 +1089,17 @@ test('a words job that fails ends in finish_words(ok=false) with a short error a
   const { db, deps } = await wordsDeps(t, run);
   assert.equal((await handleJob(WORDS_JOB, { ...deps, signal: ac.signal })).requeued, true);
   assert.equal(db.calls.some(c => c.rpc === 'finish_words'), false);
+});
+
+test('a words job claimed more than 90 s after it was made ends "too late" with no engine run and nothing spent', async t => {
+  const at = (s, queued = s) => ({ ...WORDS_JOB, created_at: '2026-12-01T10:00:00.000+00:00', queued_at: new Date(Date.parse('2026-12-01T10:00:00Z') + queued * 1000).toISOString(), claimed_at: new Date(Date.parse('2026-12-01T10:00:00Z') + s * 1000).toISOString() });
+  for (const [job, late] of [[at(91), true], [at(95, 94), true], [at(89), false], [at(60), false]]) { // at(95, 94): a second try, queued again just now
+    const { run, ran } = wordsRun(), { db, deps } = await wordsDeps(t, run);
+    const res = await handleJob(job, deps), fin = db.calls.find(c => c.rpc === 'finish_words').args;
+    assert.equal(ran.length, late ? 0 : 1);
+    if (late) assert.deepEqual([fin.ok, fin.story, fin.error, fin.usd, res.error, res.usd], [false, null, 'too late', null, 'too late', null]);
+    else assert.equal(fin.ok, true);
+  }
 });
 
 test('serve claims with claim_next for both ways, and with claim_job while the database has no claim_next yet (asked again a minute later)', async t => {

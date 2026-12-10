@@ -58,9 +58,9 @@ const notes = (n = 3, extra = {}) => ({
   ...extra,
 });
 const story = { plan: { title: 'The sofa', beats: [] }, usd: 0.04, engine: 'abc1234', writer: 'claude-opus' };
-const words = (w, who, { n = 3, kind = 'daily', genre = 'roast', back = 0, body = notes(n) } = {}) =>
-  w.q(w.U[who], `select * from create_words_job(private.today(auth.uid()) - $1::int, $2, $3, $4::jsonb)`,
-    [back, kind, genre, JSON.stringify(body)]);
+const words = (w, who, { n = 3, kind = 'daily', genre = 'roast', back = 0, body = notes(n), shots = null } = {}) =>
+  w.q(w.U[who], `select * from create_words_job(private.today(auth.uid()) - $1::int, $2, $3, $4::jsonb, $5::jsonb)`,
+    [back, kind, genre, JSON.stringify(body), shots && JSON.stringify(shots)]);
 /** save_phone_reel as `who`; `o` overrides any argument. */
 const save = async (w, who, o = {}) => {
   const a = { back: 0, kind: 'daily', genre: 'roast', title: 'the sofa wins', seconds: 24.5, music_credit: 'make-funk (CC0)',
@@ -79,23 +79,33 @@ before(async () => {
 for (const [name, label] of [['live', 'live set (no inbox)'], ['all', 'every migration']]) {
   const jobs = {}; // the jobs these tests make, by who
 
-  test(`${label}: create_words_job holds the genre and the notes to words, then queues a words job through create_job; the cap counts its story only`, async () => {
+  test(`${label}: create_words_job holds the genre, the notes and the shots to words, then queues a words job through create_job; the cap counts its story only`, async () => {
     const w = worlds[name];
-    await assert.rejects(words(w, 'a'), /no_consent/); // create_job's own check
+    await assert.rejects(words(w, 'a'), /no_consent/); // neither yes
     for (const k of ['a', 'b', 'd']) await w.sql('update profile_private set ai_consent_at = now() where id = $1', [w.U[k]]);
     await assert.rejects(words(w, 'a', { genre: 'nature' }), /bad_genre/);
     await assert.rejects(words(w, 'a', { genre: 'auto' }), /bad_genre/);
-    for (const body of [[], 'words', { items: [] }, { items: 'c01' }, { items: [1, 2] }, notes(1, { pad: 'x'.repeat(262_000) })]) {
-      await assert.rejects(words(w, 'a', { body }), /bad_notes/, JSON.stringify(body).slice(0, 40));
+    const item = notes(1).items[0];
+    for (const body of [[], 'words', { items: [] }, { items: 'c01' }, { items: [1, 2] },
+      notes(1, { owner: 'x'.repeat(65_600) }), // over 64 kB, every field one the worker takes
+      notes(1, { path: '/Users/me/IMG_0001.HEIC' }), { ...notes(1), items: [{ ...item, frames: ['...'] }] }, // a field it does not
+    ]) {
+      await assert.rejects(words(w, 'a', { body }), /bad_notes/, JSON.stringify(body).slice(0, 60));
     }
+    await assert.rejects(words(w, 'a', { body: notes(1, { owner: 'x'.repeat(60_000) }), back: 2 }), /bad_day/); // 60 kB passes the notes checks
     await assert.rejects(words(w, 'a', { n: 25 }), /too_many_items/);
+    for (const shots of ['red', [1, 2, 3, 4], [{ words: 'x'.repeat(600), n: 1 }]]) {
+      await assert.rejects(words(w, 'a', { shots }), /bad_shots/, JSON.stringify(shots).slice(0, 40));
+    }
     await assert.rejects(words(w, 'a', { back: 2 }), /bad_day/);
 
     // Ten items fit under a cap of 8 cents: one stand-in item's 2 cents and the story's 6 at the tap, not 10 x 2 + 6.
     await w.sql(`update settings set value = '0.09' where key = 'daily_usd_cap'`);
-    const [j] = await words(w, 'a', { n: 10 });
+    const shots = [{ words: 'something red', n: 3 }, { words: 'someone laughing', n: null }];
+    const [j] = await words(w, 'a', { n: 10, shots });
     assert.deepEqual([j.way, j.status, j.items, j.story, j.kind, j.genre], ['words', 'queued', [], null, 'daily', 'roast']);
     assert.deepEqual(j.notes, notes(10)); // stored exactly as sent
+    assert.deepEqual(j.shots, shots); // with the job, before any worker can claim it
     assert.ok(j.queued_at);
     // Queued, it counts its story only: 6 + 8 cents passes 14 and not 13 (counting its items it would be 26 + 8).
     await w.sql(`update settings set value = '0.13' where key = 'daily_usd_cap'`);
@@ -111,21 +121,25 @@ for (const [name, label] of [['live', 'live set (no inbox)'], ['all', 'every mig
     Object.assign(jobs, { a: j.id, b: jb.id });
   });
 
-  test(`${label}: claim_job never hands out a words job; claim_next does, oldest first; only the worker calls either`, async () => {
+  test(`${label}: claim_job never hands out a words job; claim_next does, words first, then oldest; job_position counts the same order; only the worker claims`, async () => {
     const w = worlds[name];
     const [server] = await w.q(w.U.d, `select * from create_job(private.today(auth.uid()), 'daily', 'auto', $1::jsonb)`,
       [JSON.stringify([{ n: 1, ext: 'jpg', kind: 'photo', taken_at: '2026-12-01T10:00:00Z', bytes: 1000 }])]);
     await w.q(w.U.d, 'select queue_job($1)', [server.id]);
     jobs.d = server.id;
+    await w.sql(`update jobs set created_at = now() - interval '1 hour' where id = $1`, [server.id]); // older than both words jobs
     const claim = (fn, ...args) => w.q('service', `select * from ${fn}(${args.map((_, i) => `$${i + 1}`).join(', ')})`, args);
+    const pos = async (who, job) => (await w.q(w.U[who], 'select job_position($1) as n', [job]))[0].n;
+    assert.deepEqual([await pos('d', server.id), await pos('a', jobs.a), await pos('b', jobs.b)], [2, 0, 1]);
 
-    assert.equal((await claim('claim_job', 'dell'))[0].id, server.id); // the words jobs are older, and skipped
+    const first = (await claim('claim_next', 'new', '{server,words}'))[0];
+    assert.deepEqual([first.id, first.way, first.attempts, first.worker], [jobs.a, 'words', 1, 'new']); // though the server job is older
+    assert.equal(await pos('d', server.id), 1);
+    assert.equal((await claim('claim_job', 'dell'))[0].id, server.id); // b's words job is ahead of it, and skipped
     assert.equal((await claim('claim_job', 'dell'))[0].id, null);
     await assert.rejects(w.q(w.U.a, `select claim_next('me', '{words}')`), /permission denied/);
     await assert.rejects(w.q(w.U.a, `select finish_words($1, true, '{}')`, [jobs.a]), /permission denied/);
     await assert.rejects(w.q(w.U.a, 'select voice_spend($1, 10)', [w.U.a]), /permission denied/);
-    const first = (await claim('claim_next', 'new', '{server,words}'))[0];
-    assert.deepEqual([first.id, first.way, first.attempts, first.worker], [jobs.a, 'words', 1, 'new']);
     assert.equal((await claim('claim_next', 'new', '{server}'))[0].id, null);
     assert.equal((await claim('claim_next', 'new', '{words}'))[0].id, jobs.b);
     assert.equal((await claim('claim_next', 'new', '{server,words}'))[0].id, null);
@@ -145,20 +159,74 @@ for (const [name, label] of [['live', 'live set (no inbox)'], ['all', 'every mig
     assert.deepEqual((await w.q(w.U.a, 'select story from jobs where id = $1', [jobs.a]))[0].story, story); // "read own"
     assert.equal((await w.q(w.U.b, 'select 1 from jobs where id = $1', [jobs.a])).length, 0);
 
+    // The retry keeps the queued_at of the ask: the phone has been waiting since then.
+    const [{ queued_at }] = await w.sql('select queued_at from jobs where id = $1', [jobs.b]);
     for (const expected of ['queued', 'failed']) {
       if (expected === 'failed') assert.equal((await w.q('service', `select * from claim_next('new', '{words}')`))[0].id, jobs.b);
       await fin(jobs.b, false, null, 'writer failed');
-      const [b] = await w.sql('select status, error, notes is not null as has_notes, usd::float8 from jobs where id = $1', [jobs.b]);
-      assert.deepEqual([b.status, b.error, b.has_notes], [expected, 'writer failed', true]);
+      const [b] = await w.sql('select status, error, notes is not null as has_notes, usd::float8, queued_at from jobs where id = $1', [jobs.b]);
+      assert.deepEqual([b.status, b.error, b.has_notes, +b.queued_at], [expected, 'writer failed', true, +queued_at]);
     }
+  });
+
+  test(`${label}: a yes to words only lets words jobs through and nothing else; the phone cancels a job it stopped waiting for; a job queued 120 s goes; 8 words jobs a day`, async () => {
+    const w = worlds[name];
+    const c = w.U.c;
+    const consent = async () => (await w.sql('select ai_consent_at, words_consent_at from profile_private where id = $1', [c]))[0];
+    await w.q(c, 'update profile_private set words_consent_at = now() where id = auth.uid()'); // the app writes its own row
+    const [j] = await words(w, 'c');
+    assert.deepEqual([j.way, j.status], ['words', 'queued']);
+    assert.equal((await consent()).ai_consent_at, null); // the stand-in for create_job is gone again
+    assert.ok((await consent()).words_consent_at);
+    const one = JSON.stringify([{ n: 1, ext: 'jpg', kind: 'photo', taken_at: '2026-12-01T10:00:00Z', bytes: 1000 }]);
+    await assert.rejects(w.q(c, `select create_job(private.today(auth.uid()), 'first', 'auto', $1::jsonb)`, [one]), /no_consent/);
+    await assert.rejects(w.q(c, `select open_job(private.today(auth.uid()), 'first', 'auto', $1::jsonb)`, [one]), /no_consent/);
+    await assert.rejects(w.q(c, 'select * from enter(0, now())'), /no_consent/); // the contest
+    // A words job that create_job refuses after the stand-in was set leaves no yes behind either.
+    await assert.rejects(words(w, 'c', { kind: 'remake' }), /nothing_to_remake/);
+    assert.equal((await consent()).ai_consent_at, null);
+
+    // Claimed, then the phone gives up: canceled, its words gone; only its owner can, and only once.
+    assert.equal((await w.q('service', `select * from claim_next('new', '{server,words}')`))[0].id, j.id);
+    const cancel = (who) => w.q(w.U[who], 'select cancel_words_job($1)', [j.id]);
+    await cancel('b');
+    assert.equal((await w.sql('select status from jobs where id = $1', [j.id]))[0].status, 'running');
+    await cancel('c');
+    const row = async () => (await w.sql('select status, error, notes, story, finished_at, usd::float8 from jobs where id = $1', [j.id]))[0];
+    const gone = await row();
+    assert.deepEqual([gone.status, gone.notes, gone.story], ['canceled', null, null]);
+    assert.ok(gone.finished_at);
+    await cancel('c'); // already over: nothing, no error
+    await w.q(w.U.d, 'select cancel_words_job($1)', [jobs.d]); // not a words job: nothing
+    assert.equal((await w.sql('select status from jobs where id = $1', [jobs.d]))[0].status, 'running');
+    // The worker finishes anyway: no story, but what it spent counts toward the cap (as failed), once.
+    await w.q('service', `select finish_words($1, true, $2::jsonb, null, 0.03, null)`, [j.id, JSON.stringify(story)]);
+    assert.deepEqual(await row(), { ...gone, status: 'failed', error: 'canceled', usd: 0.03 });
+    await assert.rejects(w.q('service', `select finish_words($1, false, null, 'x', 0.03, null)`, [j.id]), /not_running/);
+
+    // Nobody claimed it for 120 s: the phone has made its reel without it.
+    const [late] = await words(w, 'c');
+    for (const [secs, status] of [[119, 'queued'], [121, 'failed']]) {
+      await w.sql(`update jobs set queued_at = now() - make_interval(secs => $2) where id = $1`, [late.id, secs]);
+      await w.q('service', `select * from claim_job('dell')`); // the Dell's older worker sweeps too
+      const [l] = await w.sql('select status, error, notes is null as no_notes, finished_at is not null as over from jobs where id = $1', [late.id]);
+      assert.deepEqual([l.status, l.error, l.no_notes, l.over], status === 'queued' ? ['queued', null, false, false] : ['failed', 'too late', true, true]);
+    }
+
+    // 8 words jobs a day, failed and canceled ones too (create_job's own limit counts neither); a dev account has none.
+    for (let k = 2; k < 8; k++) await w.q(c, 'select cancel_words_job($1)', [(await words(w, 'c'))[0].id]);
+    await assert.rejects(words(w, 'c'), /words_limit/);
+    await w.sql('update profile_private set dev = true where id = $1', [c]);
+    await w.q(c, 'select cancel_words_job($1)', [(await words(w, 'c'))[0].id]);
+    await w.sql('update profile_private set dev = false where id = $1', [c]);
+    assert.equal((await w.sql(`select count(*)::int as n from jobs where user_id = $1 and way = 'words'`, [c]))[0].n, 9);
   });
 
   test(`${label}: save_phone_reel keeps a local reel the way finish_job keeps the Dell's; with a words job its story goes`, async () => {
     const w = worlds[name];
     for (const [o, code] of [
       [{ way: 'server' }, 'bad_way'], [{ genre: 'nature' }, 'bad_genre'], [{ kind: 'weekly' }, 'bad_kind'], [{ back: 2 }, 'bad_day'],
-      [{ seconds: 0 }, 'bad_seconds'], [{ seconds: null }, 'bad_seconds'], [{ title: 'x'.repeat(101) }, 'too_long'],
-      [{ engine: 'x'.repeat(65) }, 'too_long'], [{ title: 'you slut' }, 'blocked_word'], [{ music_credit: 'kys' }, 'blocked_word'],
+      [{ seconds: 0 }, 'bad_seconds'], [{ seconds: null }, 'bad_seconds'],
       [{ job: jobs.b }, 'not_found'], // b's
       [{ job: jobs.d }, 'not_found'], // not a words job, not a's
       [{ job: jobs.a, back: 1 }, 'not_found'], // a's, of another day
@@ -171,12 +239,20 @@ for (const [name, label] of [['live', 'live set (no inbox)'], ['all', 'every mig
     const [j] = await w.sql('select reel_id, story from jobs where id = $1', [jobs.a]);
     assert.deepEqual([j.reel_id, j.story], [r.id, null]);
     assert.equal((await save(w, 'a', { way: 'words', job: jobs.a })).id, r.id); // saved again (a lost answer): the same reel
+    // A title or credit friends should not read is left out, and the reel is still kept.
+    for (const [o, title, credit] of [
+      [{ title: 'you slut', music_credit: 'kys' }, null, null], [{ title: 'x'.repeat(101), music_credit: 'x'.repeat(301) }, null, null],
+      [{ title: 'x'.repeat(100), music_credit: 'x'.repeat(300) }, 'x'.repeat(100), 'x'.repeat(300)], [{}, 'the sofa wins', 'make-funk (CC0)'],
+    ]) {
+      const k = await save(w, 'a', { way: 'words', writer: 'claude-opus', job: jobs.a, ...o });
+      assert.deepEqual([k.id, k.title, k.music_credit], [r.id, title, credit], JSON.stringify(o).slice(0, 40));
+    }
     assert.equal((await w.q(w.U.a, 'select my_streak() as s'))[0].s, 1);
     const [card] = await w.q(w.U.a, 'select way, local, like_count from reel_cards where id = $1', [r.id]);
     assert.deepEqual(card, { way: 'words', local: true, like_count: 0 });
   });
 
-  test(`${label}: a local reel: its friend and a stranger never see it, and it cannot be posted until reel_stored`, async () => {
+  test(`${label}: a local reel: its friend and a stranger never see it, and it cannot be posted until reel_stored, which only the service role calls`, async () => {
     const w = worlds[name];
     const [{ id }] = await w.sql(`select id from reels where user_id = $1 and way = 'words'`, [w.U.a]);
     assert.ok(await sees(w, 'a', id));
@@ -184,10 +260,11 @@ for (const [name, label] of [['live', 'live set (no inbox)'], ['all', 'every mig
     assert.ok(!(await sees(w, 'c', id)));
     await assert.rejects(w.q(w.U.a, 'update reels set posted_at = now() where id = $1', [id]), /posted_is_stored/);
     await assert.rejects(w.q(w.U.a, 'update reels set local = false where id = $1', [id]), /permission denied/);
-    await assert.rejects(w.q(w.U.b, 'select reel_stored($1)', [id]), /not_found/);
+    await assert.rejects(w.q(w.U.a, 'select reel_stored($1, $2)', [w.U.a, id]), /permission denied/); // the app: /media/reel-stored
+    await assert.rejects(w.q('service', 'select reel_stored($1, $2)', [w.U.b, id]), /not_found/); // not b's
     await assert.rejects(w.q(w.U.b, 'insert into likes (reel_id, user_id) values ($1, $2)', [id, w.U.b]), /row-level security/);
 
-    await w.q(w.U.a, 'select reel_stored($1)', [id]);
+    await w.q('service', 'select reel_stored($1, $2)', [w.U.a, id]);
     assert.ok(!(await sees(w, 'b', id))); // stored, not yet posted
     await w.q(w.U.a, 'update reels set posted_at = now() where id = $1', [id]);
     assert.ok(await sees(w, 'b', id));
@@ -209,7 +286,7 @@ for (const [name, label] of [['live', 'live set (no inbox)'], ['all', 'every mig
     assert.equal(y.local, true);
     const again = await save(w, 'a', { back: 1, kind: 'remake', title: 'yesterday, again' });
     assert.deepEqual([again.id, again.local, again.posted_at], [y.id, true, null]);
-    await assert.rejects(save(w, 'a', { back: 1, kind: 'remake', title: 'x'.repeat(101) }), /too_long/); // the caption rules on a remake too
+    assert.equal((await save(w, 'a', { back: 1, kind: 'remake', title: 'x'.repeat(101) })).title, null); // the caption rules on a remake too
   });
 
   test(`${label}: finish_job stamps the way, engine and writer; a server remake of a local reel is local no longer`, async () => {
@@ -337,6 +414,9 @@ Object.assign(globalThis, {
         deletes.push([key, status]);
         return new Response(null, { status });
       }
+      if (init.method === 'HEAD') {
+        return new Response(null, objects.has(key) ? { headers: { 'content-length': String(objects.get(key)) } } : { status: 404 });
+      }
       const prefix = u.searchParams.get('prefix');
       return new Response(`<ListBucketResult>${[...objects.keys()].filter((k) => k.startsWith(prefix)).map((k) => `<Key>${k}</Key>`).join('')}</ListBucketResult>`);
     },
@@ -358,7 +438,7 @@ const signed = (url) => {
   return { key: u.pathname.replace(/^\/media\//, ''), headers: JSON.parse(u.searchParams.get('signed')) };
 };
 
-test('media: reel-upload signs PUTs of the caller\'s own phone reel at its keys, sizes held; urls skips local reels; reel-delete and account delete clean up keys with no object', async () => {
+test('media: reel-upload signs PUTs of the caller\'s own phone reel at its keys, sizes held, poster optional; reel-stored only once the video is in the bucket; urls skips local reels; reel-delete and account delete clean up keys with no object', async () => {
   const w = worlds.live;
   const e = w.U.e;
   const r = await save(w, 'e');
@@ -369,8 +449,16 @@ test('media: reel-upload signs PUTs of the caller\'s own phone reel at its keys,
   assert.deepEqual(signed(up.body.video.url), { key: r.video_key, headers: { 'content-length': '5000000', 'content-type': 'video/mp4' } });
   assert.deepEqual(signed(up.body.poster.url), { key: r.poster_key, headers: { 'content-length': '90000', 'content-type': 'image/jpeg' } });
   assert.deepEqual(up.body.video.headers, { 'content-length': '5000000', 'content-type': 'video/mp4' });
+  // No poster: the video alone.
+  for (const body of [{ reel_id: r.id, video_bytes: 7 }, { reel_id: r.id, video_bytes: 7, poster_bytes: 0 }]) {
+    const res = await post(media, 'media/reel-upload', e, body);
+    assert.deepEqual([res.status, Object.keys(res.body), signed(res.body.video.url).headers['content-length']], [200, ['video'], '7']);
+  }
   for (const [body, status, error] of [
     [{ reel_id: r.id }, 400, 'bad_size'],
+    [{ reel_id: r.id, poster_bytes: 1 }, 400, 'bad_size'],
+    [{ reel_id: r.id, video_bytes: 1, poster_bytes: -1 }, 400, 'bad_size'],
+    [{ reel_id: r.id, video_bytes: 1.5 }, 400, 'bad_size'],
     [{ reel_id: r.id, video_bytes: 104_857_601, poster_bytes: 1 }, 400, 'too_big'],
     [{ reel_id: r.id, video_bytes: 1, poster_bytes: 1_048_577 }, 400, 'too_big'],
     [{ reel_id: 'nope', video_bytes: 1, poster_bytes: 1 }, 404, 'not_found'],
@@ -382,10 +470,18 @@ test('media: reel-upload signs PUTs of the caller\'s own phone reel at its keys,
   const [dell] = await w.sql(`select id from reels where user_id = $1 and way = 'server'`, [w.U.a]);
   assert.equal((await post(media, 'media/reel-upload', w.U.a, { reel_id: dell.id, video_bytes: 1, poster_bytes: 1 })).status, 404); // the Dell's
 
-  // Up, then stored: now it has URLs.
-  objects.set(r.video_key, 5_000_000);
+  // Stored only once the video is really there (the poster may be missing), only the author's, only one the phone made.
+  const stored = async (token, reel_id) => { const res = await post(media, 'media/reel-stored', token, { reel_id }); return [res.status, res.body]; };
   objects.set(r.poster_key, 90_000);
-  await w.q(e, 'select reel_stored($1)', [r.id]);
+  assert.deepEqual(await stored(e, r.id), [409, { error: 'not_uploaded' }]);
+  assert.equal((await w.sql('select local from reels where id = $1', [r.id]))[0].local, true);
+  objects.set(r.video_key, 5_000_000);
+  assert.deepEqual(await stored(w.U.a, r.id), [404, { error: 'not_found' }]); // not theirs
+  assert.deepEqual(await stored(w.U.a, dell.id), [404, { error: 'not_found' }]); // the Dell's
+  assert.deepEqual(await stored(e, 'nope'), [404, { error: 'not_found' }]);
+  assert.equal((await post(media, 'media/reel-stored', null, { reel_id: r.id })).status, 401);
+  assert.deepEqual(await stored(e, r.id), [200, { stored: true }]);
+  assert.equal((await w.sql('select local from reels where id = $1', [r.id]))[0].local, false);
   const urls = (await post(media, 'media/urls', e, { reel_ids: [r.id] })).body;
   assert.deepEqual([signed(urls[r.id].video).key, signed(urls[r.id].poster).key], [r.video_key, r.poster_key]);
 
@@ -404,7 +500,7 @@ test('media: reel-upload signs PUTs of the caller\'s own phone reel at its keys,
   w.ids.delete(e);
 });
 
-test('voice: the Dell\'s voice, model and speed for roast, 402 asks the free model, Fish\'s own refusals pass through, the caps answer 429, the text is never logged', async () => {
+test('voice: the Dell\'s voice, model and speed for roast, 402 asks the free model, Fish\'s 429 is a 503 with its wait and its other refusals a 502, only the caps answer 429, the text is never logged', async () => {
   const w = worlds.live;
   const f = w.U.f;
   const said = [];
@@ -441,9 +537,10 @@ test('voice: the Dell\'s voice, model and speed for roast, 402 asks the free mod
 
     fish.answers.push([429, `slow down: ${text}`, { 'retry-after': '2' }]);
     const busy = await post(voice, 'voice', f, { text, genre: 'roast' });
-    assert.deepEqual([busy.status, busy.headers.get('retry-after'), busy.body], [429, '2', { error: 'fish', status: 429 }]);
+    assert.deepEqual([busy.status, busy.headers.get('retry-after'), busy.body], [503, '2', { error: 'fish', status: 429 }]); // the phone asks again
     fish.answers.push([401, 'bad key', {}]);
-    assert.equal((await post(voice, 'voice', f, { text, genre: 'roast' })).status, 401); // permanent, as from Fish itself
+    const key = await post(voice, 'voice', f, { text, genre: 'roast' });
+    assert.deepEqual([key.status, key.body], [502, { error: 'fish', status: 401 }]); // our key, not the person's sign-in
     assert.equal((await w.sql('select bytes::int from voice_use where user_id = $1', [f]))[0].bytes, 4 * bytes); // every call is counted
 
     await w.sql(`update settings set value = $1 where key = 'voice_bytes_per_user'`, [String(5 * bytes - 1)]);

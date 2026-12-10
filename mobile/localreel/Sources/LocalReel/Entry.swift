@@ -4,8 +4,9 @@ import ReelEngineJS
 import ReelVoice
 
 // The app's way in (the three-ways contract, section 4): one call makes a reel from the picks, on the phone. 'phone': the line bank writes
-// and nothing but the spoken lines' text leaves the phone (through `voice`). 'words': the same, except the story: the notes go up as words
-// (Words.swift) through `story` and the plan that comes back is used as it is. The Lab app and the CLI use ReelMaker directly.
+// and nothing but the spoken lines' text leaves the phone (through `voice`; never the stand-in voice). 'words': the same, except the
+// story: the notes go up as words (Words.swift) through `story` and the plan that comes back is used as it is. The Lab app and the CLI
+// use ReelMaker directly.
 
 public typealias VoiceRelay = ReelVoice.VoiceRelay
 
@@ -17,12 +18,14 @@ public struct ReelRequest: Sendable {
     /// "words" | "phone".
     public var way: String
     public var owner: String
+    /// nil: the day number (days since 1970, UTC), as the server's.
     public var seed: UInt64?
     /// The engine root folder (the store-safe set in the app bundle: appEngineRoot).
     public var root: URL
-    /// Scratch folder: the reel and its poster are left here; everything else made here is deleted when the make ends.
+    /// Scratch folder: the reel and its poster are left here; everything else made here is deleted when the make ends. Its name (the make
+    /// id) is part of the make's name, which seeds the music and its arrangement.
     public var work: URL
-    /// Our server's voice; nil: the offline stand-in voice.
+    /// Our server's voice. nil: a voiced genre (roast) fails ("Sign in again"); the stand-in voice is never used here.
     public var voice: VoiceRelay?
     /// words: gets the words request, returns {"plan": ...} or nil (then the bank writes, and the report says so).
     public var story: (@Sendable (Data) async throws -> Data?)?
@@ -42,21 +45,27 @@ public struct ReelResult: Sendable {
 }
 
 /// Makes the reel. `progress`: a stage starting (fraction nil) or moving (mix and render, 0...1), from any thread. Cancel the task to stop.
-/// A make that fails throws MakeFailure (its `report` says how far it got).
+/// A make that fails throws MakeFailure (its `report` says how far it got); its description is what the app shows (a voice that could not
+/// be had: plain words, ReelMaker.relayWords).
 public func makeReel(_ r: ReelRequest, progress: @escaping @Sendable (_ stage: String, _ fraction: Double?) -> Void) async throws -> ReelResult {
     if let why = support(root: r.root) { throw ReelError.unavailable(why) }
     guard let genre = Genre(rawValue: r.genre), genre.isSupported else { throw ReelError.failed("\(r.genre) reels are not made on the phone (recap and roast are)") }
     guard ["words", "phone"].contains(r.way) else { throw ReelError.failed("way \(r.way): words or phone") }
     guard !r.files.isEmpty else { throw ReelError.failed("no photos or videos given") }
+    // a voiced genre speaks through the relay only: no relay (no session) is no voice, and no stand-in either
+    if genre.isVoiced, r.voice == nil { throw ReelError.failed(ReelMaker.signIn) }
     var o = MakeOptions()
     o.genre = genre
     o.way = r.way
     o.notes = "labels"
     o.writer = "bank"
-    o.voice = !genre.isVoiced ? "none" : r.voice == nil ? "standin" : "relay"
+    o.voice = genre.isVoiced ? "relay" : "none"
     o.relay = r.voice
     o.story = r.story
-    o.seed = Int((r.seed ?? 0) % (1 << 31)) // the engine's seed is a small JS number (rotations are `(seed + i) % n`)
+    // the engine's seed is a small JS number (rotations are `(seed + i) % n`); none given: the day number, as the server's (rushes.mjs make)
+    o.seed = Int((r.seed ?? UInt64(Date().timeIntervalSince1970 / 86_400)) % (1 << 31))
+    // the music, effects and transitions are seeded by the make's name: the make id (the work folder), as the server's job id
+    o.name = "localreel-\(genre.rawValue)-\(r.work.lastPathComponent)"
     o.owner = r.owner
     o.root = EngineRoot(r.root)
     let fm = FileManager.default

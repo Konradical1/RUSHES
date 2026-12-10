@@ -189,4 +189,25 @@ final class ReelWritersTests: XCTestCase {
         XCTAssertTrue(LabelNotes.grounded("Someone plays a guitar.", nouns: Set(Text.stems("someone guitar")), verbs: ["play"]))
         XCTAssertFalse(LabelNotes.grounded("Someone plays a violin.", nouns: Set(Text.stems("someone guitar")), verbs: ["play"]))
     }
+
+    /// Private names (made-up ones): a chat screenshot's header and a line's sender go in redact and out of the chat's lines and the text
+    /// read; a name said in a clip goes in heard_names. A place, a day and the chat's own words are nobody's name.
+    func testLabelNotesListTheNames() throws {
+        func line(_ s: String) -> TextLine { TextLine(.init(s: s, b: [0, 0, 1, 0.05], w: [])) }
+        var chat = SensedItemFields(id: "c02", name: "chat.png", file: "/chat.png", kind: "photo", hash: "0", epoch: 0, origin: "screenshot", dur: 0, hasAudio: false, aspect: 0.46)
+        chat.text = ["Tyler", "9:41 PM", "Jake: bro where are you", "we are at the gym on Main Street", "Delivered"].map(line)
+        let n = LabelNotes.facts(SensedItem(chat))
+        XCTAssertEqual(Set(n.redact ?? []), ["Tyler", "Jake"])
+        XCTAssertEqual(n.said_in_chat, ["bro where are you", "we are at the gym on Main Street"])
+        XCTAssertFalse(n.visible_text?.contains("Tyler") ?? true, n.visible_text ?? "")
+        XCTAssertTrue(n.visible_text?.hasPrefix("\"a friend\"") ?? false, n.visible_text ?? "")
+        XCTAssertEqual(n.heard_names, [])
+
+        var clip = SensedItemFields(id: "c03", name: "a.mov", file: "/a.mov", kind: "video", hash: "0", epoch: 0, dur: 6, hasAudio: true, aspect: 0.5625)
+        clip.heard = [Heard(.init(t0: 0.5, t1: 2, text: "stop it Riley you are so loud")), Heard(.init(t0: 3, t1: 4, text: "no way bro"))]
+        let c = LabelNotes.facts(SensedItem(clip))
+        XCTAssertEqual(c.heard_names, ["Riley"])
+        XCTAssertEqual(c.redact, [])
+        XCTAssertEqual(c.heard?.first?.text, "stop it Riley you are so loud", "what was heard stays as it was (the engine bleeps by heard_names)")
+    }
 }

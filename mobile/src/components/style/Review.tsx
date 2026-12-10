@@ -56,8 +56,8 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
               ? `${picked.length} ${picked.length === 1 ? 'goes' : 'go'} into your reel, oldest first. tap × to leave one out. ${
                   // PREPARE_DAY: with send as you go on, today's photos and short clips may have gone already. Made on the
                   // phone, the photos never go (words only sends a few words about each, once you start).
-                  me.way === 'phone' ? 'your photos and videos stay on your phone.'
-                  : me.way === 'words' ? 'your photos and videos stay on your phone. a few words about each are sent when you start your reel.'
+                  me.way === 'phone' ? 'Your photos and videos stay on your phone.'
+                  : me.way === 'words' ? 'Your photos and videos stay on your phone. A few words about each are sent when you start your reel.'
                   : PREPARE_DAY && me.prepareAt ? "you're sending as you go: what you leave out is deleted from our server." : 'nothing is sent until you start your reel.'
                 }`
               : 'nothing in it yet. add photos and videos from your camera roll.'}

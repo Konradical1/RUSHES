@@ -259,7 +259,7 @@ test('note: a reel made on the phone says to keep RUSHES open all the way throug
   const local: Job = { ...fresh, total: 0, local: true };
   for (const job of [local, { ...local, status: 'running', stage: 'story' } as Job]) {
     const line = note('writing', job);
-    assert.match(line, /keep RUSHES open/);
+    assert.match(line, /Keep RUSHES open/);
     assert.doesNotMatch(line, /leave\./);
   }
   assert.equal(note('ready', { ...local, status: 'done' }), '');

@@ -71,10 +71,10 @@ export type Me = {
   style: Style | 'surprise';
   likedStyles: Style[];
   termsAt: string | null; // ISO; set at sign in
-  aiConsentAt: string | null; // ISO; set on the consent page
-  // phone; the words that yes was given to: 'words' (words only's), else best's ('photos'; absent: given before words
-  // only existed). A yes to words only does not cover sending photos (store.tsx consented)
-  consentWords?: 'photos' | 'words';
+  aiConsentAt: string | null; // ISO; set on the consent page: photos may go to AI (best, the contest's judge)
+  // server; ISO; the yes to words only alone (profile_private.words_consent_at): words about the photos may go to AI, not
+  // the photos (store.tsx consented). Null or absent: none, or a server without the column
+  wordsConsentAt?: string | null;
   prepareAt: string | null; // ISO; the yes to send as you go (rules.ts PREPARE_DAY), in Profile
   // server; the pushes turned off in Profile ('request', 'comment', 'nudge', 'reel'); null or absent until read, or on
   // a server without the column (its switches hide)

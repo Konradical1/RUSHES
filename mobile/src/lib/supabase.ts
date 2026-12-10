@@ -24,10 +24,16 @@ export const google = { ios: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID, web: 
 /** The build only has the Google plugin (its URL scheme) when the iOS client id is set; without it the button hides. */
 export const hasGoogle = !!google.ios;
 
-/** The voice relay (supabase/functions/voice) as the on-phone maker calls it: its URL, your token and the public key. */
+/**
+ * The voice relay (supabase/functions/voice) as the on-phone maker calls it: its URL, your token and the public key.
+ * The make puts this token on every line it voices, minutes on, so one with under 10 minutes left is refreshed first.
+ */
 export async function voiceRelay() {
-  const { data } = await supabase.auth.getSession();
-  return { voiceUrl: `${url}/functions/v1/voice`, token: data.session?.access_token ?? '', apikey: key ?? '' };
+  let { session } = (await supabase.auth.getSession()).data;
+  if (session && (session.expires_at ?? 0) * 1000 - Date.now() < 10 * 60_000) {
+    session = (await supabase.auth.refreshSession().catch(() => null))?.data.session ?? session;
+  }
+  return { voiceUrl: `${url}/functions/v1/voice`, token: session?.access_token ?? '', apikey: key ?? '' };
 }
 
 /**

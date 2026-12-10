@@ -10,7 +10,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pool, still } from './ff.mjs';
 import { blurRects, nameParts } from './ingest.mjs';
-import { nameIssues, castBrief, namedIn, bleepNames } from './cast.mjs';
+import { nameIssues, castBrief, namedIn, bleepNames, namesIn, swapName } from './cast.mjs';
 import { WRITER as DEFAULT_WRITER, WRITER_WORDS } from './styles.mjs';
 import { planPace, REEL } from './pace.mjs';
 import { STILL_MIN, FLASH_MIN } from './text.mjs';
@@ -1607,13 +1607,19 @@ const NOTE = {
   details: texts, cannot_tell: texts, said_in_chat: texts, redact: texts, heard_names: texts,
   moments: spans('what'), faces: spans('what', 'funny'), heard: spans('text'), sounds: spans('label'), censor: spans('what'),
 };
+// enforce() leaves a heard name in the transcript, where the server's render bleeps it; here nothing is rendered, so the writer reads
+// "a friend" there too, as for a name in redact. heard_names itself stays, for the rule check and bleepNames.
+const hushHeard = d => {
+  const ns = namesIn(d.heard_names);
+  return ns.length && d.heard ? { ...d, heard: d.heard.map(h => ({ ...h, text: ns.reduce((t, n) => swapName(t, n, 'a friend'), h.text) })) } : d;
+};
 export const wordsItem = it => {
   const desc = it.desc && typeof it.desc === 'object' ? Object.fromEntries(Object.entries(NOTE).map(([k, f]) => [k, f(it.desc[k])]).filter(([, v]) => v !== undefined)) : null;
   return {
     id: it.id, kind: it.kind === 'video' ? 'video' : 'photo', dur: num(it.dur) ?? 0, epoch: num(it.epoch) ?? 0,
     taken: /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(it.taken ?? '') ? it.taken.slice(0, 16) : null, // the server's form: local time, no zone
     origin: str(it.origin) ?? 'camera', place: str(it.place) ?? null, name: String(it.n).padStart(2, '0'),
-    ...(desc ? { desc: enforce(desc) } : {}),
+    ...(desc ? { desc: hushHeard(enforce(desc)) } : {}),
   };
 };
 // req: the words request; when: what each sound effect is for ({ name: when }, the server's catalog): only the request's names it knows are
@@ -1622,7 +1628,7 @@ export async function scriptOf(req, style, { when = {}, avoid = [], used = [], s
   const items = (req.items ?? []).map(wordsItem), before = spend.usd;
   const owner = [String(req.owner ?? '').replace(/[^\p{L}'-]/gu, '').slice(0, 20)].find(o => /^[\p{L}][\p{L}'-]{0,19}$/u.test(o)) ?? ''; // as rushes.mjs takes --owner
   const sfx = [...new Set(Array.isArray(req.sfx) ? req.sfx : [])].filter(n => Object.hasOwn(when, n)).map(name => ({ name, when: when[name] }));
-  const seed = Number.isSafeInteger(req.seed) ? req.seed : Math.floor(Date.now() / 864e5);
+  const seed = Number.isSafeInteger(req.seed) && req.seed > 0 ? req.seed : Math.floor(Date.now() / 864e5); // as `rushes.mjs make`: the day (a phone that sends none sends 0)
   const plan = await story(items, style, { sub: 'auto', seed, owner, tags: null, used, avoid, sfx, shots, model, effort, writer: WRITER_WORDS, words: true, send });
   bleepNames(plan, items.filter(i => i.desc && !i.desc.sensitive), { tags: null, owner, free: style.owner === 'on screen' });
   return { plan: JSON.parse(JSON.stringify(plan)), usd: +(spend.usd - before).toFixed(5) };

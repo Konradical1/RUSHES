@@ -150,8 +150,9 @@ export function useOwnReel(reel: Reel, post: () => void, note?: () => void, gone
 
   // Not shown until the server agrees: the video goes first, and that can fail.
   const remove = () => {
-    // A done daily job still counts toward the day's limit (create_job), and the streak counts daily reels.
-    const daily = reel.kind === 'daily' ? " You can't make another reel of this day, and it can break your streak." : '';
+    // A done daily job still counts toward the day's limit (create_job), and the streak counts daily reels. A reel made
+    // on phone had no job: another can be made (store.tsx deleteReel).
+    const daily = reel.kind === 'daily' && reel.way !== 'phone' ? " You can't make another reel of this day, and it can break your streak." : '';
     Alert.alert('Delete this reel?', `It's gone for everyone, with its likes and comments.${daily}`, [
       { text: 'Cancel', style: 'cancel' },
       {

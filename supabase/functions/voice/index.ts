@@ -4,8 +4,10 @@
 //   POST /voice {text, genre} -> the line as audio/mpeg, exactly as Fish sends it (the request is voice.mjs's, so the mp3
 //                                is the one the phone's FishVoice reads: mobile/localreel/Sources/ReelVoice/Voices.swift)
 //   401 not_signed_in; 400 bad_text (not 1 to 300 characters) or bad_genre (not a genre the phone makes that has a
-//   voice); 429 voice_cap (voice_spend: the caller's or everyone's bytes for the UTC day); Fish's own status otherwise,
-//   with its Retry-After, so the phone's retries and its stand-in voice work as they would against Fish itself.
+//   voice); 429 voice_cap (voice_spend: the caller's or everyone's bytes for the UTC day), and 429 means only that.
+//   When Fish fails: 503 {error: 'fish', status} with Fish's Retry-After for Fish's own 429 (too many lines at once:
+//   the phone asks again, as for any 5xx), 502 {error: 'fish', status} for anything else, so none of Fish's codes
+//   reads as one of ours (Fish's 401 is our key, not the person's sign-in).
 // Every call is counted before it is sent, as Fish bills it (by UTF-8 byte, every call). The text is never logged.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 
@@ -57,7 +59,7 @@ Deno.serve(async (req) => {
       await res.body?.cancel(); // Fish's answer may quote the line
       console.error(`voice: Fish Audio said ${res.status}`);
       const wait = res.headers.get('retry-after');
-      return json({ error: 'fish', status: res.status }, res.status, wait ? { 'retry-after': wait } : {});
+      return json({ error: 'fish', status: res.status }, res.status === 429 ? 503 : 502, wait ? { 'retry-after': wait } : {});
     }
     return new Response(res.body, { headers: { 'content-type': 'audio/mpeg' } });
   } catch (e) {

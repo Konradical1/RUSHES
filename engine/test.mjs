@@ -2058,6 +2058,16 @@ const ingestCache = (async () => {
     { n: 1, f: '[function]', x: 'Infinity', c: { $nonserial: 'CanvasElement', w: 4, h: 2 }, m: { k: 2 }, loop: { a: 1, self: '[circular]' } });
 }
 
+{ // `rushes.mjs script` whose story fails still says what it spent (the worker's jobs.usd): { usd } in the out file, exit 1. Haiku is refused
+  // for the words way before any call, so nothing is sent (and there is no key to pay with)
+  const { execFile } = await import('node:child_process');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'rushes-script-')), req = path.join(dir, 'words.json'), out = path.join(dir, 'story.json');
+  await writeFile(req, JSON.stringify({ v: 1, items: [{ id: 'c01', n: 1, kind: 'photo', desc: { summary: 'A dog on a sofa.' } }] }));
+  const code = await new Promise(ok => execFile(process.execPath, [path.join(engine, 'rushes.mjs'), 'script', req, '--style', 'roast', '--model', 'haiku', '--out', out], { env: { ...process.env, ANTHROPIC_API_KEY: 'none' } }, e => ok(e?.code ?? 0)));
+  assert.deepEqual([code, JSON.parse(readFileSync(out, 'utf8'))], [1, { usd: 0 }]);
+  await rm(dir, { recursive: true, force: true });
+}
+
 await ingestCache;
 console.log('ok');
 process.exit(0);

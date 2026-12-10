@@ -4,14 +4,14 @@ import { Legal } from '@/components/friends/pieces';
 const TEXT = `
 # privacy policy.
 
-Last updated 9 December 2026.
+Last updated 10 December 2026.
 
 ## the short version
 
 RUSHES gives everyone the same three photos to take each day and turns the photos and videos from your day into a short reel for you and your friends. A photo you enter for one of the day's three is public: everyone signed in to RUSHES can see it and vote on it, and it goes to Anthropic's AI judge, which scores it. Photos with faces in them can't be entered. You choose where your reel is made, in three ways:
 
 - Best: after you agree, small previews of this week's photos and videos go to Anthropic's AI to find your best moments. To make your reel, the photos and videos in it leave your phone, are made into a reel on our servers with the help of a few AI services, and are deleted once the reel is made, unless you choose to share them with us to help make RUSHES better.
-- Words only: the photos and videos in your reel stay on your phone. After you agree, your phone writes a few words about each one: what it shows, any words in it, what is said in it, and when and roughly where it was taken. Those words go to our computer and to Anthropic's AI, which writes the story, and are deleted once your reel is saved, or within a day. Your phone makes the reel.
+- Words only: the photos and videos in your reel stay on your phone. After you agree, your phone writes a few words about each one: what it shows, any words in it, what is said in it, and when and roughly where it was taken. Those words go to our computer and to Anthropic's AI, which writes the story, and are deleted once your reel is saved, when your phone stops waiting, or within a day. Your phone makes the reel.
 - On phone: your phone makes the whole reel. Only the words your reel says leave it, through our computer to the voice service.
 
 Whichever way, a photo you enter for the day's three is uploaded, and when you post a reel, the finished reel is uploaded so your friends can watch it. There are no ads and no tracking. You can delete your account and everything in it from the app at any time.
@@ -74,7 +74,7 @@ Before your photos, or words about them, go to Anthropic, the app asks you to ag
 - The small previews used to pick your best moments are not kept by us.
 - The photos you enter are kept with the day's board until you delete your account. A photo you swap out, or one the judge turns down, is deleted straight away.
 - The photos and videos you upload for a reel are deleted once the reel is made. Written notes on what they show and what is said in them are kept on our own computer for up to a day, so making the reel again does not study them twice, and are then deleted.
-- With words only, the words your phone wrote are deleted once the story is written, and the story once your reel is saved, or after a day if it never is.
+- With words only, the words your phone wrote are deleted once the story is written or your phone stops waiting for it, and the story once your reel is saved, or after a day if it never is.
 - A reel made on your phone is kept on your phone until you delete it or your account.
 - If you turn on sharing for a reel, that day's photos and videos are kept to improve RUSHES until you stop sharing or delete your account. You can stop sharing from the reel's notes at any time, and they are deleted.
 - Feedback you send is kept until you delete it or your account.

@@ -16,11 +16,14 @@
 //                                        Bind each used one with inbox_bind.
 //   POST /media/urls {reel_ids}       -> {[reel_id]: {video, poster}}: GETs for the reels the caller can read, but a local
 //                                        one (its video is only on the author's phone, 20261210000300_three_ways.sql).
-//   POST /media/reel-upload {reel_id, video_bytes, poster_bytes} -> {video: {url, headers}, poster: {url, headers}}: PUTs
-//                                        of one of the caller's own reels made on the phone (way 'words' or 'phone') to its
-//                                        keys, the mp4 at most 100 MB and the poster JPEG at most 1 MB. Send exactly
-//                                        `headers`, then call reel_stored(reel) before posting it. 404 not_found, 400 bad_size
-//                                        or too_big.
+//   POST /media/reel-upload {reel_id, video_bytes, poster_bytes?} -> {video: {url, headers}, poster?: {url, headers}}:
+//                                        PUTs of one of the caller's own reels made on the phone (way 'words' or 'phone') to
+//                                        its keys, the mp4 at most 100 MB and the poster JPEG at most 1 MB; poster_bytes
+//                                        left out or 0: no poster, and no `poster` in the answer. Send exactly `headers`,
+//                                        then /media/reel-stored before posting it. 404 not_found, 400 bad_size or too_big.
+//   POST /media/reel-stored {reel_id} -> {stored: true}: the reel's video is in the bucket (a HEAD), so it is marked
+//                                        stored (reel_stored, service role) and can be posted. 404 not_found (not the
+//                                        caller's reel made on the phone), 409 not_uploaded.
 //   POST /media/reel-delete {reel_id} -> {deleted: true}: one of the caller's own reels, for good: its video and poster
 //                                        leave the bucket first, then the row (20261209000400_own_reel.sql lets the author
 //                                        delete it; likes, comments and views go with it). 404 not_found otherwise.
@@ -41,7 +44,7 @@
 //                                        (entry_keys: their own, and others' only once they have entered today).
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 
-import { presign, remove } from '../_shared/s3.ts';
+import { head, presign, remove } from '../_shared/s3.ts';
 
 const TYPES: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', heif: 'image/heif', webp: 'image/webp',
@@ -50,6 +53,7 @@ const TYPES: Record<string, string> = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Legacy key first; newer projects only have the JSON map of named keys.
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}').default;
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default;
 
 // What inbox_sign and inbox_slots refuse with; anything else is a server error.
 const INBOX_REFUSALS = ['inbox_off', 'no_consent', 'no_prepare', 'bad_item', 'too_big', 'bad_day', 'inbox_full', 'daily_cap', 'signed', 'failed', 'dropped'];
@@ -145,21 +149,36 @@ Deno.serve(async (req) => {
       return json(out);
     }
 
-    if (route === 'reel-upload') {
+    if (route === 'reel-upload' || route === 'reel-stored') {
       if (!isId(body.reel_id)) return json({ error: 'not_found' }, 404);
       const { data: reel, error } = await db.from('reels').select('id, user_id, way, video_key, poster_key').eq('id', body.reel_id).maybeSingle();
       if (error) throw error;
       // The author's own, and only one the phone made: a server reel's files are the worker's to write.
       if (!reel || reel.user_id !== user.id || !['words', 'phone'].includes(reel.way)) return json({ error: 'not_found' }, 404);
+
+      if (route === 'reel-stored') {
+        // The video, not the client's word for it: a reel posted with no file would be a reel friends cannot play. The
+        // poster may be missing (the app keeps a reel without one).
+        if (await head(reel.video_key) === null) return json({ error: 'not_uploaded' }, 409);
+        const admin = createClient(Deno.env.get('SUPABASE_URL')!, SERVICE_KEY, { auth: { persistSession: false } });
+        const { error: refused } = await admin.rpc('reel_stored', { uid: user.id, reel: reel.id });
+        if (refused) {
+          if (refused.message === 'not_found') return json({ error: 'not_found' }, 404); // deleted meanwhile
+          throw refused;
+        }
+        return json({ stored: true });
+      }
+
       // The sizes are signed, so a PUT of anything bigger (or smaller) than declared is refused by the bucket.
-      const { video_bytes, poster_bytes } = body;
-      if (!Number.isInteger(video_bytes) || video_bytes < 1 || !Number.isInteger(poster_bytes) || poster_bytes < 1) return json({ error: 'bad_size' }, 400);
+      const { video_bytes } = body, poster_bytes = body.poster_bytes ?? 0;
+      if (!Number.isInteger(video_bytes) || video_bytes < 1 || !Number.isInteger(poster_bytes) || poster_bytes < 0) return json({ error: 'bad_size' }, 400);
       if (video_bytes > 104_857_600 || poster_bytes > 1_048_576) return json({ error: 'too_big' }, 400);
       const put = async (key: string, bytes: number, type: string) => {
         const headers = { 'content-length': String(bytes), 'content-type': type };
         return { url: await presign('PUT', key, 600, headers), headers };
       };
-      return json({ video: await put(reel.video_key, video_bytes, 'video/mp4'), poster: await put(reel.poster_key, poster_bytes, 'image/jpeg') });
+      const video = await put(reel.video_key, video_bytes, 'video/mp4');
+      return json(poster_bytes ? { video, poster: await put(reel.poster_key, poster_bytes, 'image/jpeg') } : { video });
     }
 
     if (route === 'reel-delete') {

@@ -18,8 +18,8 @@ public struct MakeOptions: Sendable {
     /// "labels" (Vision scene labels, faces, sounds, words: no model) | "apple" (labels + Apple's grounded rephrasing; its own eyes on
     /// iOS/macOS 27) | "llama" (labels + the GGUF's grounded rephrasing).
     public var notes = "labels"
-    /// "fish" (Fish Audio with `fishKey`, the only network call) | "relay" (Fish through our server, `relay`) | "standin" (AVSpeechSynthesizer,
-    /// offline) | "none" (no narration). Recap never speaks.
+    /// "fish" (Fish Audio with `fishKey`, the only network call) | "relay" (Fish through our server, `relay`; never the stand-in: a line it
+    /// cannot get fails the make) | "standin" (AVSpeechSynthesizer, offline) | "none" (no narration). Recap never speaks.
     public var voice = "standin"
     /// The day's seed (payoff rotation, wordings).
     public var seed = 0
@@ -285,7 +285,7 @@ public final class ReelMaker: @unchecked Sendable {
 
     /// words: the notes as words (WordsRequest: an allowlist, never a path, a picture or a box) to `options.story`, once; the plan it answers
     /// is used as it comes (the server ran the engine's checks on it). nil when there is none to use (no answer, an error, not a plan, a plan
-    /// naming an item this roll does not have): the bank writes it, and the report says why (`storyError`).
+    /// naming an item this roll does not have, or out of `bounded`): the bank writes it, and the report says why (`storyError`).
     func wordsStory(_ engine: EngineJS, items: [SensedItem], files: [URL], run: Run) async throws -> Plan? {
         let request = try WordsRequest.build(items: items, files: files, engine: EngineJS.engineVersion ?? "unknown", seed: options.seed,
                                              owner: options.owner, sfx: try await engine.effects(genre))
@@ -305,19 +305,21 @@ public final class ReelMaker: @unchecked Sendable {
         }
         let ids = Set(items.map(\.id)), unknown = Set(plan.beats.flatMap(\.shots).map(\.item)).subtracting(ids)
         guard !plan.beats.isEmpty, unknown.isEmpty else { return fail(plan.beats.isEmpty ? "the plan has no beats" : "the plan names items this roll does not have (\(unknown.sorted().joined(separator: ", ")))") }
+        guard Self.bounded(plan) else { return fail("the plan is out of bounds (over 40 beats, a hold outside 0 to 10 s or a line over 300 characters)") }
         run.report.writer = story["writer"]?.string.map { "words (\($0))" } ?? "words"
         if let e = story["engine"]?.string { run.report.extra["storyEngine"] = .string(e) }
         if let usd = story["usd"]?.double { run.report.extra["storyUSD"] = .number(usd) }
         return plan
     }
 
-    /// The narrator, one reel at a time (bleeps joined, Fish 5 lines at once, the stand-in for every line if any Fish line fails).
+    /// The narrator, one reel at a time (bleeps joined, Fish 5 lines at once). Fish with a key (the CLI, the Lab): the stand-in for every
+    /// line if any Fish line fails. The relay (the app): never the stand-in; a line that cannot be had fails the make in plain words.
     func speak(_ plan: Plan, ws: Workspace, run: Run) async throws -> [VoiceLine?] {
         let none = plan.beats.map { _ in VoiceLine?.none }
         guard genre.isVoiced else { return none }
         var asked = options.voice
         if asked == "fish", (options.fishKey ?? "").isEmpty { run.report.fallbacks.append("voice fish: no FISH_API_KEY: the stand-in"); asked = "standin" }
-        if asked == "relay", options.relay == nil { run.report.fallbacks.append("voice relay: no relay given: the stand-in"); asked = "standin" }
+        if asked == "relay", options.relay == nil { throw ReelError.failed(Self.signIn) }
         let preset = FishPreset.byGenre[genre] ?? .roast
         let voice: VoiceSpeaking
         switch asked {
@@ -333,11 +335,31 @@ public final class ReelMaker: @unchecked Sendable {
             run.report.voice = "none"
             return none
         }
-        let spoken = try await voice.speak(lines: plan.beats.map(\.say), voice: preset.id, into: try ws.dir("vo"), fallback: voice is FishVoice ? StandInVoice() : nil)
+        let spoken: SpokenLines
+        do {
+            spoken = try await voice.speak(lines: plan.beats.map(\.say), voice: preset.id, into: try ws.dir("vo"), fallback: asked == "fish" ? StandInVoice() : nil)
+        } catch let e where asked == "relay" && !(e is CancellationError) {
+            Log.error("voice relay: \(e)")
+            throw ReelError.failed(Self.relayWords(e))
+        }
         run.report.voice = spoken.use.by
         run.report.extra["voiceUse"] = try JSONValue(encoding: spoken.use)
         if let fell = spoken.use.fell { run.report.fallbacks.append("voice \(asked): \(fell): the stand-in for every line") }
         return spoken.vo
+    }
+
+    static let signIn = "Sign in again, then try again."
+    /// A relay voice that failed, in the words the app shows as they are: the day's cap, signed out, or anything else.
+    static func relayWords(_ error: Error) -> String {
+        let e = error as? FishError
+        if e?.isCap == true { return "Today's voice is used up. Try again tomorrow." }
+        if e?.status == 401 { return signIn }
+        return "The voice couldn't be reached. Check your connection and try again."
+    }
+
+    /// A plan from the server the phone will render: at most 40 beats, each held 0 to 10 s, no line over 300 UTF-16 units (as the voice relay counts them).
+    static func bounded(_ plan: Plan) -> Bool {
+        plan.beats.count <= 40 && plan.beats.allSatisfy { (0...10).contains($0.hold) && $0.say.utf16.count <= 300 && $0.text.utf16.count <= 300 }
     }
 
     /// The reel's poster, as the server makes it (worker lib.mjs: ffmpeg -ss 1 -frames:v 1): the frame at 1 s (a shorter reel: its middle), JPEG.

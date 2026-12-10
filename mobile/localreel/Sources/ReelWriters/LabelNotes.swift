@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 import ReelCore
 
 // NOTES WITHOUT A PICTURE MODEL: Desc v7 notes from what the phone's senses know (scene labels, faces, sounds, words heard, text read),
@@ -122,8 +123,13 @@ public struct LabelNotes: NotesMaking {
         // what the picture says, without OCR's decoration at the ends ("• Happy Birthday!" -> "Happy Birthday!")
         let ocr = (item.text ?? []).map { $0.s.replacingOccurrences(of: #"^[^\p{L}\p{N}"']+|[^\p{L}\p{N}"'!?.)]+$"#, with: "", options: .regularExpression) }
             .filter { Text.wordsOf($0) >= 1 }
-        n.visible_text = ocr.isEmpty ? "" : ocr.prefix(6).map { "\"\($0)\"" }.joined(separator: " ")
-        n.said_in_chat = screen ? ocr.filter { Text.wordsOf($0) >= 3 && !Rx.test(#"^\d{1,2}:\d{2}"#, $0) } : []
+        // private names, listed as the server's describer lists them: a person's name read in the picture (NLTagger) and a chat line's
+        // sender go in redact and out of the notes' own words ("a friend"); a name said in the clip goes in heard_names. The engine then
+        // blurs them in a picture, makes a line that says one a hard break, and swaps what is left for "someone" (lib/cast.mjs).
+        let senders = screen ? ocr.compactMap { Rx.first(Self.sender, in: $0).flatMap { $0[1] } }.filter { !Self.notSenders.contains($0.lowercased()) } : []
+        let redact = Self.unique(senders + ocr.flatMap(Self.personalNames))
+        n.visible_text = ocr.isEmpty ? "" : ocr.prefix(6).map { "\"\(Self.hide($0, redact))\"" }.joined(separator: " ")
+        n.said_in_chat = screen ? ocr.filter { Text.wordsOf($0) >= 3 && !Rx.test(#"^\d{1,2}:\d{2}"#, $0) }.map { Self.hide(Self.dropSender($0, redact), redact) } : []
         n.heard = item.heard
         n.sounds = item.sounds
         let music = (item.sounds ?? []).filter { $0.label == "music" }.map { $0.t1 - $0.t0 }.reduce(0, +)
@@ -141,9 +147,53 @@ public struct LabelNotes: NotesMaking {
                                                 text: ocr.isEmpty ? 0 : 1, sound: laughs ? 2 : shouts ? 1 : 0))
         n.funny_why = laughs ? "laughter heard" : playing ? "playing along to the music" : "cannot tell from labels"
         n.cannot_tell = ["what anyone is doing (scene labels only)", "who is in it", "expressions"]
-        n.unreadable_text = ""; n.redact = []; n.heard_names = []; n.incidental = []; n.comedy = ""
+        n.unreadable_text = ""; n.redact = redact; n.heard_names = Self.unique((item.heard ?? []).flatMap { Self.personalNames($0.text) })
+        n.incidental = []; n.comedy = ""
         n.filter = false; n.censor = []; n.sensitive = false; n.sensitive_why = ""
         return Notes(n, extra: ["made_by": "LabelNotes"])
+    }
+
+    // MARK: - names
+
+    /// A chat line's sender ("Jake: bro where are you", "Sam Quinn: ok"): one to three capitalised words, a colon, a space.
+    static let sender = #"^(\p{Lu}[\p{L}'’.-]*(?: \p{Lu}[\p{L}'’.-]*){0,2})\s*:\s+"#
+    /// Words before a colon that are nobody's name.
+    static let notSenders: Set<String> = ["me", "you", "re", "fwd", "fw", "to", "from", "cc", "subject", "date", "note", "ps", "today", "yesterday", "mom", "dad", "mum"]
+
+    /// The people's names NLTagger finds in a line. A short line alone (a chat's header, a name on a cake) has no sentence around it for
+    /// the tagger, so it is read as a chat line's sender ("<line>: hey, how are you?"): of the frames tried, the one that took no place or
+    /// brand for a name. ponytail: the tagger's guess; a name it does not know stays in the notes (only what is listed is caught later).
+    static func personalNames(_ line: String) -> [String] {
+        let framed = Text.wordsOf(line) <= 3 && line.first?.isUppercase == true
+        let s = framed ? line + ": hey, how are you?" : line, end = s.index(s.startIndex, offsetBy: line.count)
+        let t = NLTagger(tagSchemes: [.nameType])
+        t.string = s
+        var out: [String] = []
+        t.enumerateTags(in: s.startIndex ..< s.endIndex, unit: .word, scheme: .nameType, options: [.omitWhitespace, .omitPunctuation, .joinNames]) { tag, r in
+            if tag == .personalName, r.upperBound <= end { out.append(String(s[r])) }
+            return true
+        }
+        return out
+    }
+
+    /// Every name in `s` (whole, any case) as "a friend", as the engine's enforce() does on the server.
+    static func hide(_ s: String, _ names: [String]) -> String {
+        names.sorted { $0.count > $1.count }.reduce(s) { t, n in
+            t.replacingOccurrences(of: #"(?<![\p{L}\p{N}])"# + NSRegularExpression.escapedPattern(for: n) + #"(?![\p{L}\p{N}])"#, with: "a friend",
+                                   options: [.regularExpression, .caseInsensitive])
+        }
+    }
+
+    /// A chat line without its sender when the sender is a name ("Jake: bro where are you" -> "bro where are you"): the phone draws the
+    /// lines as a thread from "a friend".
+    static func dropSender(_ line: String, _ names: [String]) -> String {
+        guard let m = Rx.first(sender, in: line), let who = m[1], names.contains(who) else { return line }
+        return String(line[m.range.upperBound...])
+    }
+
+    static func unique(_ xs: [String]) -> [String] {
+        var seen = Set<String>()
+        return xs.filter { seen.insert($0).inserted }
     }
 
     /// The most faces seen in a quarter of the sampled frames (at least two of them); one frame alone when there is one.

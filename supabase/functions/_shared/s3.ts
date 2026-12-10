@@ -44,6 +44,15 @@ export async function list(prefix: string, token?: string) {
   };
 }
 
+/** The size of one object, or null when there is none. */
+export async function head(key: string) {
+  const res = await client().fetch(`${bucket()}/${key}`, { method: 'HEAD' });
+  await res.body?.cancel();
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`head ${key}: ${res.status}`);
+  return Number(res.headers.get('content-length'));
+}
+
 /** Deletes one object. Already gone counts as done. */
 export async function remove(key: string) {
   const res = await client().fetch(`${bucket()}/${key}`, { method: 'DELETE' });

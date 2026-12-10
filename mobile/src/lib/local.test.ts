@@ -1,6 +1,6 @@
 // node --test src/lib/: a make on the phone (local.ts), run against fakes of what it imports (the phone's maker, the file
-// system, keep-awake, AppState, storage and the backend), so on phone and words only, saving offline and the upload of a
-// posted remake are checked with no network.
+// system, AppState, storage and the backend), so on phone and words only, saving offline and the upload of a posted
+// remake are checked with no network.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { mock, test } from 'node:test';
@@ -8,7 +8,6 @@ import { mock, test } from 'node:test';
 const FAKES: Record<string, string> = {
   'react-native': 'export const AppState = globalThis.fake.AppState;',
   'expo-file-system': 'export const { File, Directory, Paths } = globalThis.fake;',
-  'expo-keep-awake': 'export const { activateKeepAwakeAsync, deactivateKeepAwake } = globalThis.fake.awake;',
   '@react-native-async-storage/async-storage': 'export default globalThis.fake.AsyncStorage;',
   './localreel': 'export default globalThis.fake.LocalReel;',
   './make': 'export const { dayShots, gather } = globalThis.fake;',
@@ -50,6 +49,7 @@ class Directory {
 type Put = { url: string; method?: string; headers?: Record<string, string> };
 const puts: Put[] = [];
 let putStatus = 200;
+let putHold: Promise<void> | null = null; // a PUT that has not finished yet
 class File {
   uri: string;
   constructor(base: { uri: string } | string, name?: string) {
@@ -76,6 +76,7 @@ class File {
   async upload(url: string, o: { httpMethod?: string; headers?: Record<string, string>; onProgress?: (p: { bytesSent: number }) => void }) {
     puts.push({ url, method: o.httpMethod, headers: o.headers });
     o.onProgress?.({ bytesSent: this.size / 2 });
+    if (putHold) await putHold;
     return { status: putStatus };
   }
 }
@@ -88,8 +89,6 @@ const AppState = {
   addEventListener: (_: string, fn: (s: string) => void) => (listeners.add(fn), { remove: () => listeners.delete(fn) }),
   go: (s: string) => [...listeners].forEach((fn) => fn(s)),
 };
-const awake = new Set<string>();
-const keepAwake = { activateKeepAwakeAsync: async (tag: string) => void awake.add(tag), deactivateKeepAwake: async (tag: string) => void awake.delete(tag) };
 const stored = new Map<string, string>();
 const AsyncStorage = {
   getItem: async (k: string) => stored.get(k) ?? null,
@@ -97,17 +96,19 @@ const AsyncStorage = {
   removeItem: async (k: string) => void stored.delete(k),
 };
 let released = 0;
+let gatherHold: Promise<void> | null = null; // the picks still being got ready
 const gather = (items: { id: string; at: number }[], set: (patch: object) => void) => {
-  set({ ready: { done: items.length, of: items.length } });
+  set({ ready: { done: 0, of: items.length } });
   const files = [...items].sort((a, b) => a.at - b.at).map((i) => ({ id: i.id, uri: `/cache/send/${i.id}`, taken: i.at })); // oldest first, as make.ts gives them
-  return { files: Promise.resolve(files), release: () => void released++ };
+  const ready = (gatherHold ?? Promise.resolve()).then(() => (set({ ready: { done: items.length, of: items.length } }), files));
+  return { files: ready, release: () => void released++ };
 };
 // The day's three as set_job_shots takes them: which pick (n, from 1) is the second shot, and one not picked.
 const dayShots = (_day: string, n: (clip: string) => number | undefined) => [{ words: 'a coffee', n: n('c2') ?? null }, { words: 'a walk', n: n('zz') ?? null }];
 
 // The maker: stages, then for words only the words request and a wait for the app's answer. `hold` keeps it making
 // until let go, or until cancel() or iOS (`interrupt`) stops it.
-type Made = { id: string; files: { uri: string; taken: number }[]; genre: string; way: string; opts: Record<string, string>; awake: boolean };
+type Made = { id: string; files: { uri: string; taken: number }[]; genre: string; way: string; opts: Record<string, string> };
 const made: Made[] = [];
 const answers: (string | null)[] = [];
 const cancels: string[] = [];
@@ -116,6 +117,7 @@ const emit = (event: string, e: object) => events.get(event)?.forEach((fn) => fn
 let hold: Promise<void> | null = null;
 let interrupt: (e: Error) => void = () => {};
 let onStory: ((json: string | null) => void) | null = null;
+let makeError: Error | null = null; // how the module says no, as an Expo module's promise rejects
 const LocalReel = {
   supported: () => null,
   addListener: (event: string, fn: (e: never) => void) => {
@@ -124,7 +126,8 @@ const LocalReel = {
     return { remove: () => events.get(event)!.delete(fn) };
   },
   make: async (id: string, files: Made['files'], genre: string, way: string, opts: Made['opts']) => {
-    made.push({ id, files, genre, way, opts, awake: awake.has(id) });
+    made.push({ id, files, genre, way, opts });
+    if (makeError) throw makeError;
     const stopped = new Promise<never>((_, reject) => (interrupt = reject));
     for (const stage of ['sense', 'notes', 'finishNotes']) emit('stage', { id, stage });
     let writer = 'bank';
@@ -179,14 +182,21 @@ const supabase = {
 const calls: { route: string; body: unknown }[] = [];
 const call = async (route: string, body: unknown) => {
   calls.push({ route, body });
-  if (route === 'media/reel-upload') return { video: { url: 'put/video', headers: { 'x-sig': '1' } }, poster: { url: 'put/poster' } };
+  const b = body as { video_bytes?: number; poster_bytes?: number };
+  if (route === 'media/reel-upload') {
+    return {
+      video: { url: 'put/video', headers: { 'content-type': 'video/mp4', 'content-length': String(b.video_bytes) } },
+      ...(b.poster_bytes ? { poster: { url: 'put/poster', headers: { 'content-type': 'image/jpeg', 'content-length': String(b.poster_bytes) } } } : {}),
+    };
+  }
+  if (route === 'media/reel-stored') return { stored: true };
   throw new Error(`no ${route}`);
 };
 const voiceRelay = async () => ({ voiceUrl: 'https://example.test/functions/v1/voice', token: 'jwt', apikey: 'anon' });
 
-Object.assign(globalThis, { fake: { AppState, File, Directory, Paths, awake: keepAwake, AsyncStorage, LocalReel, gather, dayShots, supabase, call, voiceRelay } });
+Object.assign(globalThis, { fake: { AppState, File, Directory, Paths, AsyncStorage, LocalReel, gather, dayShots, supabase, call, voiceRelay } });
 
-const { makeLocal, onPhone, savePending, uploadOf, watchUploads, writeStory } = await import('./local.ts');
+const { dropGone, makeLocal, onPhone, savePending, sendReel, uploadOf, watchUploads, writeStory } = await import('./local.ts');
 
 const REEL = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const STORY = { plan: { title: 'tuesday' }, usd: 0.04, engine: 'abc123', writer: 'claude' };
@@ -197,11 +207,12 @@ const rpc = (name: string) => rpcs.find((r) => r.name === name)?.args;
 const reset = () => {
   disk.clear();
   stored.clear();
-  awake.clear();
   events.clear();
   listeners.clear();
   puts.length = rpcs.length = calls.length = made.length = answers.length = cancels.length = 0;
   putStatus = 200;
+  putHold = gatherHold = null;
+  makeError = null;
   released = 0;
   hold = null;
   onStory = null;
@@ -224,8 +235,6 @@ test('on phone: the picks go in as gathered, the stages show as the server repor
   const m = made[0];
   assert.deepEqual(m.files.map((f) => f.uri), ['/cache/send/c1', '/cache/send/c2', '/cache/send/c3']);
   assert.deepEqual([m.genre, m.way, m.opts.owner, m.opts.voiceUrl], ['roast', 'phone', 'kon', 'https://example.test/functions/v1/voice']);
-  assert.ok(m.awake, 'the screen is kept awake while it makes');
-  assert.equal(awake.size, 0, 'and let go after');
   assert.equal(released, 1, 'the ready copies are given back');
   const stages = jobs.map((j) => j.stage).filter((s, i, all) => s && s !== all[i - 1]);
   assert.deepEqual(stages, ['describe', 'story', 'voice', 'cut', 'render', 'upload']);
@@ -243,7 +252,7 @@ test('on phone: the picks go in as gathered, the stages show as the server repor
   assert.equal(stored.get('rushes.pending.v1'), '[]');
 });
 
-test('words only: the words go up as the job\'s notes, with the day\'s three, and the story comes back to the phone', async () => {
+test('words only: the words go up as the job\'s notes, with the day\'s three in the same call, and the story comes back to the phone', async () => {
   reset();
   reply.create_words_job = () => ({ data: { id: 'w1', status: 'queued' } });
   jobRow = (id) => ({ data: id === 'w1' ? { status: 'done', story: STORY, reel_id: null } : null, error: null });
@@ -253,7 +262,9 @@ test('words only: the words go up as the job\'s notes, with the day\'s three, an
   const words = rpc('create_words_job')!;
   assert.deepEqual([words.day, words.kind, words.genre], ['2026-12-09', 'daily', 'roast']);
   assert.equal((words.notes as { items: unknown[] }).items.length, 3);
-  assert.deepEqual(rpc('set_job_shots'), { job: 'w1', shots: [{ words: 'a coffee', n: 2 }, { words: 'a walk', n: null }] });
+  assert.deepEqual(words.shots, [{ words: 'a coffee', n: 2 }, { words: 'a walk', n: null }]);
+  assert.ok(!names().includes('set_job_shots'), 'not set after: a worker could have claimed the job by then');
+  assert.ok(!names().includes('cancel_words_job'));
   assert.deepEqual(answers, [JSON.stringify(STORY)]);
   assert.equal(rpc('save_phone_reel')!.job, 'w1', 'the reel made from its story marks the job used');
   assert.equal(rpc('save_phone_reel')!.writer, 'claude');
@@ -269,7 +280,6 @@ test('words only: a daily limit stops the make and is said, with no Try again; n
   assert.equal(cancels.length, 1);
   assert.ok(!names().includes('save_phone_reel'));
   assert.equal(jobs.at(-1)?.noRetry, true);
-  assert.equal(awake.size, 0);
   assert.deepEqual(shelf(), []);
 });
 
@@ -292,7 +302,7 @@ test('words only: no connection, or a server without words only, has the phone w
   assert.equal(rpc('save_phone_reel')!.writer, 'bank');
 });
 
-test('words only: a story that has not come in 90 s is answered with nothing, and the phone writes it', async () => {
+test('words only: a story that has not come in 90 s is answered with nothing and its job canceled, and the phone writes it', async () => {
   reset();
   reply.create_words_job = () => ({ data: { id: 'w2' } });
   jobRow = () => ({ data: { status: 'queued', story: null, reel_id: null }, error: null });
@@ -312,9 +322,20 @@ test('words only: a story that has not come in 90 s is answered with nothing, an
     }
     await asking;
     assert.deepEqual(answer, { json: null, job: null });
+    assert.deepEqual(rpc('cancel_words_job'), { job: 'w2' });
+    assert.equal(stored.get('rushes.words.v1'), undefined);
   } finally {
     mock.timers.reset();
   }
+});
+
+test('words only: a make that stops while its story is written cancels the job', async () => {
+  reset();
+  reply.create_words_job = () => ({ data: { id: 'w4' } });
+  jobRow = () => ({ data: { status: 'running', story: null, reel_id: null }, error: null });
+  const answer = await writeStory(o('words'), ['c1', 'c2', 'c3'], '{"v":1,"items":[]}', () => true);
+  assert.deepEqual(answer, { json: null, job: null });
+  assert.deepEqual(rpc('cancel_words_job'), { job: 'w4' });
 });
 
 test('words only: a story written for these picks whose reel was never saved is used again, not paid for again', async () => {
@@ -358,33 +379,108 @@ test('a reel that could not be saved (offline) is kept with its record, and save
   assert.equal(stored.get('rushes.pending.v1'), '[]');
 });
 
-test('a remake of a posted reel goes up at once, in place of the last make; a failed upload is tried again on the next load', async () => {
+test('a remake of a posted reel goes up at once, after the make; a failed upload is tried again on the next load, which does not wait for it', async () => {
   reset();
   disk.set(`/doc/reels/u1/${REEL}.old.mp4`, 9).set(`/doc/reels/u1/${REEL}.old.jpg`, 9); // the reel's last make
   reply.save_phone_reel = () => ({ data: { id: REEL, local: false } });
+  let let_go = () => {};
+  putHold = new Promise((resolve) => (let_go = resolve));
   putStatus = 500;
-  const job = await (await run('phone', () => false, { kind: 'remake' })).end;
-  assert.equal(job.status, 'done', 'saved: friends see the last upload until this one goes');
+  const { end } = await run('phone', () => false, { kind: 'remake' });
+  const job = await Promise.race([end, sleep(100).then(() => null)]);
+  const going = uploadOf(REEL);
+  let_go();
+  putHold = null;
+  assert.equal(job?.status, 'done', 'saved: the make does not wait on the upload');
+  assert.notEqual(going, null, 'which goes on');
+  await sleep(5);
+  assert.equal(uploadOf(REEL), null);
   const id = made[0].id;
   assert.deepEqual(shelf(), [`${REEL}.${id}.jpg`, `${REEL}.${id}.mp4`]);
-  assert.ok(!names().includes('reel_stored'));
-  assert.equal(JSON.parse(stored.get('rushes.pending.v1')!)[0].upload, true);
+  assert.ok(!calls.some((c) => c.route === 'media/reel-stored'));
+  assert.equal(JSON.parse(stored.get('rushes.pending.v1')!)[0].upload, true, 'friends see the last upload until this one goes');
 
   puts.length = calls.length = 0;
   putStatus = 200;
+  putHold = new Promise((resolve) => (let_go = resolve));
   const seen: (number | null)[] = [];
   const stop = watchUploads(() => seen.push(uploadOf(REEL)));
-  await savePending('u1');
+  const loaded = await Promise.race([savePending('u1').then(() => 'loaded'), sleep(50).then(() => 'waited')]);
+  let_go();
+  assert.equal(loaded, 'loaded', 'a load does not wait on the upload');
+  await sleep(5);
   stop();
-  assert.deepEqual(calls, [{ route: 'media/reel-upload', body: { reel_id: REEL } }]);
-  assert.deepEqual(puts, [
-    { url: 'put/video', method: 'PUT', headers: { 'Content-Type': 'video/mp4', 'x-sig': '1' } },
-    { url: 'put/poster', method: 'PUT', headers: { 'Content-Type': 'image/jpeg' } },
+  assert.deepEqual(calls, [
+    { route: 'media/reel-upload', body: { reel_id: REEL, video_bytes: 4000, poster_bytes: 1000 } },
+    { route: 'media/reel-stored', body: { reel_id: REEL } },
   ]);
-  assert.deepEqual(rpc('reel_stored'), { reel: REEL });
+  assert.deepEqual(puts, [
+    { url: 'put/video', method: 'PUT', headers: { 'content-type': 'video/mp4', 'content-length': '4000' } },
+    { url: 'put/poster', method: 'PUT', headers: { 'content-type': 'image/jpeg', 'content-length': '1000' } },
+  ], 'each with exactly the headers it was given');
   assert.ok(seen.some((s) => s !== null && s > 0 && s < 1), 'the upload is counted as it goes');
   assert.equal(seen.at(-1), null);
   assert.equal(stored.get('rushes.pending.v1'), '[]');
+});
+
+test('a reel whose poster went missing goes up without one', async () => {
+  reset();
+  disk.set(`/doc/reels/u1/${REEL}.m1.mp4`, 4000);
+  await sendReel(REEL, { video: `/doc/reels/u1/${REEL}.m1.mp4`, poster: null });
+  assert.deepEqual(calls[0], { route: 'media/reel-upload', body: { reel_id: REEL, video_bytes: 4000, poster_bytes: 0 } });
+  assert.deepEqual(puts.map((p) => p.url), ['put/video']);
+  assert.equal(calls[1].route, 'media/reel-stored');
+});
+
+test('a reel the server says no to for good is gone, files and record, and said; one it could not reach yet stays', async () => {
+  reset();
+  reply.save_phone_reel = () => ({ error: { message: 'bad_day', code: 'P0001' } });
+  const { jobs, end } = await run('phone');
+  await assert.rejects(end, { message: 'bad_day' });
+  assert.equal(jobs.at(-1)?.kept, undefined, 'not "kept on this phone"');
+  assert.equal(jobs.at(-1)?.noRetry, true, 'and no Try again: the day is too far back');
+  assert.deepEqual(shelf(), []);
+  assert.equal(stored.get('rushes.pending.v1'), '[]');
+
+  reset();
+  reply.save_phone_reel = () => ({ error: { code: 'PGRST202', message: 'Could not find the function' } });
+  await assert.rejects((await run('phone')).end, /couldn't be saved yet/);
+  assert.equal(JSON.parse(stored.get('rushes.pending.v1')!).length, 1, 'a server without save_phone_reel yet: a later load saves it');
+  assert.equal(shelf().length, 2);
+
+  reply.save_phone_reel = () => ({ error: { message: 'bad_day' } });
+  assert.deepEqual(await savePending('u1'), { message: 'bad_day' }, 'a load says why it went');
+  assert.deepEqual(shelf(), []);
+  assert.equal(stored.get('rushes.pending.v1'), '[]');
+  assert.equal(await savePending('u1'), null, 'once');
+});
+
+test('an older make kept offline is saved before a newer one of the same reel, so the newer wins', async () => {
+  reset();
+  reply.save_phone_reel = () => ({ error: { message: 'TypeError: Network request failed' } });
+  await assert.rejects((await run('phone')).end, /couldn't be saved yet/);
+  reply.save_phone_reel = () => ({ data: { id: REEL, local: true } });
+  const job = await (await run('phone')).end;
+  assert.equal(job.reelId, REEL);
+  const [older, newer] = made.map((m) => m.id);
+  assert.deepEqual(rpcs.filter((r) => r.name === 'save_phone_reel').length, 3, 'the older one first, then the newer');
+  assert.deepEqual(shelf(), [`${REEL}.${newer}.jpg`, `${REEL}.${newer}.mp4`], `not ${older}'s`);
+  assert.equal(stored.get('rushes.pending.v1'), '[]');
+  await savePending('u1');
+  assert.deepEqual(shelf(), [`${REEL}.${newer}.jpg`, `${REEL}.${newer}.mp4`], 'and a later load changes nothing');
+});
+
+test('the files of a reel that is gone from the server, or too old to show, are deleted once a day old', () => {
+  reset();
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  const make = (ago: number) => `${(now - ago).toString(36)}ab`;
+  const SHOWN = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const GONE = 'aaaaaaaa-0000-4000-8000-000000000002';
+  const NEW = 'aaaaaaaa-0000-4000-8000-000000000003';
+  const old = make(2 * 86_400_000);
+  for (const f of [`${SHOWN}.${old}.mp4`, `${GONE}.${old}.mp4`, `${GONE}.${old}.jpg`, `${NEW}.${make(60_000)}.mp4`, `${old}.mp4`]) disk.set(`/doc/reels/u1/${f}`, 1);
+  dropGone('u1', new Set([SHOWN]), now);
+  assert.deepEqual(shelf(), [`${old}.mp4`, `${SHOWN}.${old}.mp4`, `${NEW}.${make(60_000)}.mp4`].sort(), 'a reel saved during the load, and one not saved yet, stay');
 });
 
 test('signed out mid-make: the maker is told to stop, and nothing is kept', async () => {
@@ -398,8 +494,28 @@ test('signed out mid-make: the maker is told to stop, and nothing is kept', asyn
   assert.equal(job.status, 'canceled');
   assert.equal(cancels.length, 1);
   assert.ok(!names().includes('save_phone_reel'));
-  assert.equal(awake.size, 0);
   assert.equal(released, 1);
+});
+
+test('signed out while the picks are got ready: nothing more is reported, so the cleared job does not come back', async () => {
+  reset();
+  let out = false;
+  let ready = () => {};
+  gatherHold = new Promise((resolve) => (ready = resolve));
+  const { jobs, end } = await run('phone', () => out);
+  const before = jobs.length;
+  out = true;
+  ready();
+  const job = await end;
+  assert.equal(job.status, 'canceled');
+  assert.equal(jobs.length, before);
+  assert.equal(made.length, 0, 'and the phone does not start making it');
+});
+
+test('the module\'s own words are what the screen shows', async () => {
+  reset();
+  makeError = new Error("Calling the 'make' function has failed\n→ Caused by: Today's voice is used up. Try again tomorrow.");
+  await assert.rejects((await run('phone')).end, { message: "Today's voice is used up. Try again tomorrow." });
 });
 
 test('stopped by iOS after the app left the screen: said so, with Try again', async () => {

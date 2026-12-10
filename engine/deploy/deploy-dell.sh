@@ -16,7 +16,7 @@
 #   - print the API key. scp copies .env as a file; nothing here reads or echoes it.
 #   - touch SharedCut. It only asks SharedCut's health URL before and after and stops if it is not ok.
 #   - write outside C:\Users\konra\rushes-engine and C:\Users\konra\rushes-demo.
-#   - delete anything on the Dell except its own upload archive. Reels, work folders and the
+#   - delete anything on the Dell except its own upload archive and shipped.txt. Reels, work folders and the
 #     downloaded narrator model (inside node_modules) are kept.
 set -euo pipefail
 
@@ -42,7 +42,9 @@ COPYFILE_DISABLE=1 tar -C "$ENGINE" --no-xattrs \
   -czf "$TMP/engine.tgz" .
 remote "New-Item -ItemType Directory -Force $R, $R/cache/desc, $D | Out-Null"
 scp -q "$TMP/engine.tgz" "$HOST:$R/_engine.tgz"
-remote "cd $R; tar.exe -xzf _engine.tgz; if (\$LASTEXITCODE) { exit 1 }; Remove-Item _engine.tgz"
+# shipped.txt names the commit ship-dell.sh sent (rushes.mjs engineSha stamps every reel with it): this working copy is not that commit, so
+# it goes, and reels made by this code are stamped with no commit rather than the wrong one.
+remote "cd $R; tar.exe -xzf _engine.tgz; if (\$LASTEXITCODE) { exit 1 }; Remove-Item _engine.tgz; Remove-Item -ErrorAction SilentlyContinue shipped.txt"
 
 step 'packages'
 # npm ci wipes node_modules, and the 326 MB narrator model is cached inside it, so only run it when needed.

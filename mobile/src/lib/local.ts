@@ -6,7 +6,6 @@
 // supabase/functions/voice), and a reel goes up only when it is posted, or remade while posted (sendReel).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, File, Paths } from 'expo-file-system';
-import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { AppState } from 'react-native';
 
 import type { Job, RollItem } from '@/data/types';
@@ -22,6 +21,10 @@ const STORY_WAIT_MS = 90_000; // words only: our computer has this long to write
 const EXPECT_MS = { words: 60_000, phone: 30_000 };
 const PENDING = 'rushes.pending.v1'; // finished reels not saved or not uploaded yet
 const WORDS = 'rushes.words.v1'; // the last words job, to use again for the same picks
+// What save_phone_reel says no to for good: no later load changes it, so the reel and its record go. Not PGRST* (a server
+// without save_phone_reel yet, a token that ran out) or not_signed_in: a later load saves those.
+const FOR_GOOD = ['bad_day', 'bad_seconds', 'bad_genre', 'bad_kind', 'bad_way', 'too_long', 'blocked_word'];
+const DAY_MS = 86_400_000;
 
 // The maker's stages (LocalReel's ReelMaker, in its order) as the server reports its own (pace.ts STAGE_FLOOR).
 const STAGES: Record<string, string> = {
@@ -82,6 +85,20 @@ export function dropFiles(uid: string, reel: string, but?: string) {
   }
 }
 
+/**
+ * Deletes the files of `uid`'s reels that this load did not bring (`rows`: deleted elsewhere, or older than the reels
+ * shown), once their make is a day old: a reel saved while the load was on its way is not in it yet.
+ */
+export function dropGone(uid: string, rows: Set<string>, now = Date.now()) {
+  const dir = shelf(uid);
+  if (!dir.exists) return;
+  for (const f of dir.list()) {
+    const m = /^([0-9a-f-]{36})\.([0-9a-z]+)\./.exec(f.name);
+    // ponytail: a make id starts with Date.now() in base 36, 8 characters until 2059.
+    if (m && !rows.has(m[1]) && now - parseInt(m[2].slice(0, 8), 36) > DAY_MS) f.delete();
+  }
+}
+
 /** The account `uid` is gone: every reel this phone kept for it, and what was waiting to be saved. Others' stay. */
 export async function dropAll(uid: string) {
   const dir = shelf(uid);
@@ -92,7 +109,7 @@ export async function dropAll(uid: string) {
 
 // ---------- uploading a reel (posting) ----------
 
-type Signed = { url: string; headers?: Record<string, string> };
+type Signed = { url: string; headers: Record<string, string> };
 const sending = new Map<string, number>(); // reel id: the share of its files sent, while it goes up
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((l) => l());
@@ -105,26 +122,32 @@ export const watchUploads = (l: () => void) => {
 export const uploadOf = (reel: string) => sending.get(reel) ?? null;
 
 /**
- * Sends a reel this phone made to our storage (POST /media/reel-upload, then a PUT for the video and one for the
- * poster), then marks it stored (reel_stored): before it is posted, and at once for a remake of a posted one. Throws, in
- * plain words, unless every part went.
+ * Sends a reel this phone made to our storage (POST /media/reel-upload with the files' sizes, then a PUT for the video
+ * and one for the poster, each with exactly the headers it was given), then has it marked stored (POST
+ * /media/reel-stored, which first checks the video is there): before it is posted, and at once for a remake of a posted
+ * one. A reel whose poster went missing goes up without one. Throws, in plain words or the server's code, unless every
+ * part went.
  */
 export async function sendReel(reel: string, files: { video: string; poster: string | null }) {
+  const poster = files.poster ? new File(files.poster) : null;
   const parts = [
-    { file: new File(files.video), type: 'video/mp4', key: 'video' as const },
-    ...(files.poster ? [{ file: new File(files.poster), type: 'image/jpeg', key: 'poster' as const }] : []),
+    { file: new File(files.video), key: 'video' as const },
+    ...(poster?.size ? [{ file: poster, key: 'poster' as const }] : []),
   ];
   const total = parts.reduce((n, p) => n + p.file.size, 0) || 1;
   let before = 0;
   sending.set(reel, 0);
   tell();
   try {
-    const signed = await call<{ video: Signed; poster: Signed }>('media/reel-upload', { reel_id: reel });
-    for (const { file, type, key } of parts) {
-      const res = await file
-        .upload(signed[key].url, {
+    const signed = await call<{ video: Signed; poster?: Signed }>('media/reel-upload', {
+      reel_id: reel, video_bytes: parts[0].file.size, poster_bytes: parts[1]?.file.size ?? 0, // 0: no poster
+    });
+    for (const { file, key } of parts) {
+      const to = signed[key];
+      const res = to && await file
+        .upload(to.url, {
           httpMethod: 'PUT',
-          headers: { 'Content-Type': type, ...signed[key].headers },
+          headers: to.headers,
           onProgress: ({ bytesSent }) => {
             sending.set(reel, Math.min(1, (before + bytesSent) / total));
             tell();
@@ -134,8 +157,7 @@ export async function sendReel(reel: string, files: { video: string; poster: str
       if (!res || res.status < 200 || res.status >= 300) throw new Error("Your reel didn't upload. Check your connection and try again.");
       before += file.size;
     }
-    const { error } = await supabase.rpc('reel_stored', { reel });
-    if (error) throw error;
+    await call('media/reel-stored', { reel_id: reel });
   } finally {
     sending.delete(reel);
     tell();
@@ -163,59 +185,91 @@ async function readPending(): Promise<Pending[]> {
 const writePending = async (change: (list: Pending[]) => Pending[]) =>
   AsyncStorage.setItem(PENDING, JSON.stringify(change(await readPending()))).catch(() => {});
 const remember = (p: Pending) => writePending((list) => [...list.filter((x) => x.make !== p.make), p]);
+const forget =(make: string) => writePending((list) => list.filter((x) => x.make !== make));
 
 /**
- * Saves a finished reel (save_phone_reel), names its files for its id, and sends it up when the row says it is posted.
- * Resolves with the reel's id once saved (also when the upload is still to go: the next load tries it), null when the
- * server did not take it. Never throws; the pending record goes only when all is done.
+ * Saves a finished reel (save_phone_reel) and names its files for its id. Resolves with the reel's id, null when it did
+ * not get through (no connection, a server without save_phone_reel yet: a later load tries again). A no for good
+ * (FOR_GOOD) deletes the reel's files and record and throws the server's code, for the store to put in plain words. A
+ * remake of a posted reel keeps its record (`upload`) until it went up.
  */
-async function settle(p: Pending): Promise<string | null> {
-  if (!p.reel) {
-    const save = () =>
-      Promise.resolve(
-        supabase.rpc('save_phone_reel', {
-          day: p.day, kind: p.kind, genre: p.genre, title: p.title, seconds: p.seconds, music_credit: p.musicCredit,
-          way: p.way, engine: p.engine, writer: p.writer, job: p.job,
-        }),
-      ).catch((e: unknown) => ({ data: null, error: e }));
-    let { data: row, error } = await save();
-    // A words job the server says no to (used by another make, say) must not keep the reel from being saved.
-    if (error && p.job && why(error) !== 'error') {
-      p.job = null;
-      ({ data: row, error } = await save());
-    }
-    if (error || !row?.id) return null;
-    const dir = shelf(p.uid);
+async function save(p: Pending): Promise<string | null> {
+  if (p.reel) return p.reel;
+  const ask = () =>
+    Promise.resolve(
+      supabase.rpc('save_phone_reel', {
+        day: p.day, kind: p.kind, genre: p.genre, title: p.title, seconds: p.seconds, music_credit: p.musicCredit,
+        way: p.way, engine: p.engine, writer: p.writer, job: p.job,
+      }),
+    ).catch((e: unknown) => ({ data: null, error: e }));
+  let { data: row, error } = await ask();
+  // A words job the server says no to (used by another make, say) must not keep the reel from being saved.
+  if (error && p.job && why(error) !== 'error') {
+    p.job = null;
+    ({ data: row, error } = await ask());
+  }
+  const dir = shelf(p.uid);
+  if (error || !row?.id) {
+    if (!FOR_GOOD.includes(why(error))) return null;
     for (const ext of ['mp4', 'jpg']) {
-      const from = new File(dir, `${p.make}.${ext}`);
-      if (from.exists) from.moveSync(new File(dir, `${row.id}.${p.make}.${ext}`), { overwrite: true });
+      const f = new File(dir, `${p.make}.${ext}`);
+      if (f.exists) f.delete();
     }
-    dropFiles(p.uid, row.id, p.make); // what an earlier make of this reel left
-    Object.assign(p, { reel: row.id, upload: !row.local });
-    await remember(p);
-    if (p.job) await dropWords(p.job);
+    await forget(p.make);
+    throw error;
   }
-  if (p.upload) {
-    const files = onPhone(p.uid).get(p.reel!);
-    try {
-      if (files) await sendReel(p.reel!, files);
-    } catch {
-      return p.reel!; // friends see the last upload until a later load sends this one
-    }
+  for (const ext of ['mp4', 'jpg']) {
+    const from = new File(dir, `${p.make}.${ext}`);
+    if (from.exists) from.moveSync(new File(dir, `${row.id}.${p.make}.${ext}`), { overwrite: true });
   }
-  await writePending((list) => list.filter((x) => x.make !== p.make));
+  dropFiles(p.uid, row.id, p.make); // what an earlier make of this reel left
+  Object.assign(p, { reel: row.id, upload: !row.local });
+  await (p.upload ? remember(p) : forget(p.make));
+  if (p.job) await dropWords(p.job);
   return p.reel!;
 }
 
-/** What a make left unsaved (offline) or not sent up, for this account: tried again. On every load. Never throws. */
-export function savePending(uid: string): Promise<void> {
-  return inLine(async () => {
-    for (const p of await readPending()) if (p.uid === uid) await settle(p);
-  }).catch(() => {});
+/** Sends a saved remake of a posted reel up, then forgets its record. A failure leaves the record for the next load
+ * (friends see the last upload until then); a reel gone on the server, or its files gone here, ends it. */
+async function upload(p: Pending) {
+  if (uploadOf(p.reel!) !== null) return; // already going up
+  const files = onPhone(p.uid).get(p.reel!);
+  try {
+    if (files) await sendReel(p.reel!, files);
+  } catch (e) {
+    if (why(e) !== 'not_found') return;
+  }
+  await inLine(() => forget(p.make));
 }
 
-/** Puts a finished reel's files in Documents/reels (out of the caches, which iOS may empty) and saves it. */
-function keep(o: LocalMake, make: string, got: { reel: string; poster: string }, report: Record<string, unknown>, job: string | null) {
+type Saved = string | null | { no: unknown };
+const isNo = (r: Saved | undefined): r is { no: unknown } => !!r && typeof r === 'object';
+
+/**
+ * Saves `uid`'s finished reels still waiting (with `add`, a make just kept, last), in the order they were made: a newer
+ * make of the same reel is saved after an older one, so it wins. Then sends up the remakes of posted ones, not waited
+ * for: a load or a make must not wait on an upload. Resolves with each save's outcome by make.
+ */
+function saveAll(uid: string, add?: Pending): Promise<Map<string, Saved>> {
+  return inLine(async () => {
+    if (add) await remember(add);
+    const list = (await readPending()).filter((p) => p.uid === uid);
+    if (add && !list.some((p) => p.make === add.make)) list.push(add); // storage that would not write
+    const got = new Map<string, Saved>();
+    for (const p of list) got.set(p.make, await save(p).catch((no: unknown) => ({ no })));
+    for (const p of list) if (p.reel && p.upload) void upload(p);
+    return got;
+  });
+}
+
+/** What a make left unsaved (offline) or not sent up, for this account: tried again, on every load. Resolves with a no
+ * for good one of them got (that reel is gone), for the store to say; else null. Never throws. */
+export const savePending = (uid: string): Promise<unknown> =>
+  saveAll(uid).then((got) => [...got.values()].find(isNo)?.no ?? null, () => null);
+
+/** Puts a finished reel's files in Documents/reels (out of the caches, which iOS may empty) and saves it: its id, null
+ * when it did not get through yet. Throws a no for good. */
+async function keep(o: LocalMake, make: string, got: { reel: string; poster: string }, report: Record<string, unknown>, job: string | null) {
   const dir = shelf(o.uid);
   dir.create({ intermediates: true, idempotent: true });
   new File(got.reel).moveSync(new File(dir, `${make}.mp4`), { overwrite: true });
@@ -232,10 +286,9 @@ function keep(o: LocalMake, make: string, got: { reel: string; poster: string },
     // all (the plan did not take) leaves the job's story for another try.
     job: report.writer === 'bank' ? null : job,
   };
-  return inLine(async () => {
-    await remember(p);
-    return settle(p);
-  });
+  const saved = (await saveAll(o.uid, p)).get(make);
+  if (isNo(saved)) throw saved.no;
+  return saved ?? null;
 }
 
 // ---------- words only: the story ----------
@@ -248,6 +301,23 @@ async function dropWords(job: string) {
     if (saved?.job === job) await AsyncStorage.removeItem(WORDS);
   } catch {
     await AsyncStorage.removeItem(WORDS).catch(() => {});
+  }
+}
+
+/** The phone stopped waiting for the story of words job `job` (time out, the make stopped or failed): the server drops
+ * its words and writes no story (cancel_words_job; a job already over is left as it is). */
+async function giveUp(job: string) {
+  await Promise.resolve(supabase.rpc('cancel_words_job', { job })).catch(() => {});
+  await dropWords(job);
+}
+
+/** Before signing out: the story this phone is still waiting for is given up while the session can still say so. */
+export async function stopWords() {
+  try {
+    const saved: WordsJob | null = JSON.parse((await AsyncStorage.getItem(WORDS)) ?? 'null');
+    if (saved?.job) await giveUp(saved.job);
+  } catch {
+    // nothing waiting
   }
 }
 
@@ -266,8 +336,9 @@ async function wait(job: string, until: number, stopped: () => boolean) {
 /**
  * Words only: the story for the phone's words `request`, from our computer, as the JSON to hand the phone, with its
  * job; json null has the phone write it (no story in STORY_WAIT_MS, no connection, the server's own failure). A job
- * for the same picks whose story came but whose reel was never saved is used again, not made again. Throws only a no
- * that is the user's to know (a daily limit, the cap, no consent): the make stops with it.
+ * the phone stops waiting for is canceled (giveUp). A job for the same picks whose story came but whose reel was never
+ * saved is used again, not made again. Throws only a no that is the user's to know (a daily limit, the cap, no
+ * consent): the make stops with it.
  */
 export async function writeStory(o: LocalMake, picks: string[], request: string, stopped: () => boolean): Promise<{ json: string | null; job: string | null }> {
   const until = Date.now() + STORY_WAIT_MS;
@@ -281,7 +352,10 @@ export async function writeStory(o: LocalMake, picks: string[], request: string,
   }
   if (saved && saved.uid === o.uid && saved.day === o.day && saved.kind === o.kind && saved.genre === o.genre && saved.picks === key) {
     const end = await wait(saved.job, until, stopped);
-    if (!end) return none; // still on its way: the phone writes this one, and the story stays for a later try
+    if (!end) {
+      await giveUp(saved.job); // still on its way: the phone writes this one
+      return none;
+    }
     if (end !== 'gone' && end.status === 'done' && end.story && !end.reel_id) return { json: JSON.stringify(end.story), job: saved.job };
   }
   let notes: unknown;
@@ -290,7 +364,9 @@ export async function writeStory(o: LocalMake, picks: string[], request: string,
   } catch {
     return none;
   }
-  const { data: row, error } = await Promise.resolve(supabase.rpc('create_words_job', { day: o.day, kind: o.kind, genre: o.genre, notes }))
+  // Which pick is which of the day's three, as the server way sends them (n: the pick's place, from 1), with the job.
+  const shots = o.kind === 'daily' ? dayShots(o.day, (clip) => (picks.includes(clip) ? picks.indexOf(clip) + 1 : undefined)) : null;
+  const { data: row, error } = await Promise.resolve(supabase.rpc('create_words_job', { day: o.day, kind: o.kind, genre: o.genre, notes, shots }))
     .catch((e: unknown) => ({ data: null, error: e }));
   if (error || !row?.id) {
     // No connection, a server without words only yet, or its own failure: the phone writes it.
@@ -308,11 +384,10 @@ export async function writeStory(o: LocalMake, picks: string[], request: string,
   const job: string = row.id;
   const mine: WordsJob = { uid: o.uid, job, day: o.day, kind: o.kind, genre: o.genre, picks: key };
   await AsyncStorage.setItem(WORDS, JSON.stringify(mine)).catch(() => {});
-  // Which pick is which of the day's three, as the server way sends them (n: the pick's place, from 1).
-  const shots = o.kind === 'daily' ? dayShots(o.day, (clip) => (picks.includes(clip) ? picks.indexOf(clip) + 1 : undefined)) : null;
-  if (shots) await Promise.resolve(supabase.rpc('set_job_shots', { job, shots })).catch(() => {});
   const end = await wait(job, until, stopped);
-  return end && end !== 'gone' && end.status === 'done' && end.story ? { json: JSON.stringify(end.story), job } : none;
+  if (end && end !== 'gone' && end.status === 'done' && end.story) return { json: JSON.stringify(end.story), job };
+  if (!end) await giveUp(job);
+  return none;
 }
 
 // ---------- the make ----------
@@ -321,8 +396,9 @@ export async function writeStory(o: LocalMake, picks: string[], request: string,
  * Makes a reel on the phone: the picks got ready (job 'uploading', with `ready` counts as for best), then the phone
  * makes it (`running`, with its stages as the server's), then it is kept and saved (stage 'upload'). Reports every
  * change through `onUpdate` and resolves with the job done; throws when it could not be made, in words for the screen
- * (a no from the server as it came, for the store to put in plain words). `stopped()` (signed out) cancels it. The
- * screen is kept awake: iOS stops the make soon after the app leaves the screen.
+ * (a no from the server as it came, for the store to put in plain words). `stopped()` (signed out) cancels it, and
+ * from then on nothing more is reported (the store cleared the job). The native module keeps the screen awake while it
+ * makes: iOS stops the make soon after the app leaves the screen.
  */
 export async function makeLocal(o: LocalMake, onUpdate: (job: Job) => void, stopped: () => boolean): Promise<Job> {
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -330,11 +406,14 @@ export async function makeLocal(o: LocalMake, onUpdate: (job: Job) => void, stop
     id, kind: o.kind, status: 'uploading', stage: null, sent: 0, total: 0, skipped: { cloud: 0, big: 0, failed: 0 }, error: null,
     reelId: null, expectMs: EXPECT_MS[o.way], local: true,
   };
-  const set = (patch: Partial<Job>) => onUpdate((job = { ...job, ...patch }));
+  const set = (patch: Partial<Job>) => {
+    job = { ...job, ...patch };
+    if (!stopped()) onUpdate(job);
+  };
   set({});
   const { files, release } = gather(o.items, set); // first, before anything is awaited: it takes what the style screen got ready
-  activateKeepAwakeAsync(id).catch(() => {});
   let away = false; // the app left the screen while it was being made
+  let made = false; // the phone made it: what fails after is the saving
   let refusal: unknown = null; // a no from create_words_job: the make stops with it
   let used: string | null = null; // the words job whose story the phone was given
   let over = false; // the make ended: a story still being waited for is no longer wanted
@@ -344,6 +423,7 @@ export async function makeLocal(o: LocalMake, onUpdate: (job: Job) => void, stop
     if (!LocalReel) throw new Error("This version can't make reels on your phone. Pick where it's made in Profile.");
     const maker = LocalReel;
     const picks = await files;
+    if (stopped()) throw new Error('canceled');
     if (!picks.length) {
       throw new Error(
         job.skipped.cloud ? "Those clips are in iCloud and didn't download. Check your connection, then try again."
@@ -370,7 +450,13 @@ export async function makeLocal(o: LocalMake, onUpdate: (job: Job) => void, stop
       );
     }));
     const relay = await voiceRelay();
-    const got = await maker.make(id, picks.map(({ uri, taken }) => ({ uri, taken })), o.genre, o.way, { owner: o.owner, ...relay });
+    const got = await maker.make(id, picks.map(({ uri, taken }) => ({ uri, taken })), o.genre, o.way, { owner: o.owner, ...relay })
+      .catch((e: unknown) => {
+        // An Expo module's no reads "Calling the 'make' function has failed\n→ Caused by: <its words>": its words alone,
+        // which the module writes for the screen (the voice's).
+        throw new Error(String(e instanceof Error ? e.message : e).split('→ Caused by: ').at(-1));
+      });
+    made = true;
     if (refusal) throw refusal; // made all the same (the cancel came late): a reel the server said no to is not kept
     set({ stage: 'upload' });
     let report: Record<string, unknown> = {};
@@ -388,14 +474,14 @@ export async function makeLocal(o: LocalMake, onUpdate: (job: Job) => void, stop
     return job;
   } catch (e) {
     if (stopped()) return { ...job, status: 'canceled' };
-    const end = refusal ?? (away && !job.kept ? new Error('Your reel stopped when RUSHES left the screen. Try again and keep it open.') : e);
-    if (job.kept || FOR_TODAY.includes(why(end))) set({ noRetry: true });
+    const end = refusal ?? (away && !made ? new Error('Your reel stopped when RUSHES left the screen. Try again and keep it open.') : e);
+    // The day's voice is used up (the native module's own words): trying again today meets the same cap.
+    if (job.kept || FOR_TODAY.includes(why(end)) || String((end as Error)?.message).startsWith("Today's voice is used up")) set({ noRetry: true });
     throw end;
   } finally {
     over = true;
     clearInterval(watch);
     subs.forEach((s) => s.remove());
-    deactivateKeepAwake(id).catch(() => {});
     release();
   }
 }

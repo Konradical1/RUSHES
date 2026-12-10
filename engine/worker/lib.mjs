@@ -490,7 +490,10 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
 export const WORDS_GENRES = ['recap', 'roast'];
 const WORDS_TOP = new Set(['v', 'engine', 'seed', 'owner', 'sfx', 'items']);
 const WORDS_ITEM = new Set(['id', 'n', 'kind', 'origin', 'taken', 'epoch', 'place', 'dur', 'hasAudio', 'lens', 'desc']);
-const EST_USD_STORY = 0.06; // ponytail: mirrors settings.est_usd_story, as handleJob's failure estimate does
+const EST_USD_STORY = 0.06; // ponytail: mirrors settings.est_usd_story, as handleJob's failure estimate does; only when the run left no { usd }
+// The phone waits 90 s for its story, then makes the reel from its own line bank and cancels the job (mobile/src/lib/local.ts STORY_WAIT_MS):
+// a story begun later is paid for and never used.
+const WORDS_LATE_MS = 90_000;
 // The request checked before anything runs: what is wrong with it, or null. Its shape only: the engine keeps just the notes it reads
 // (lib/ai.mjs wordsItem), but a request with a field the contract does not have (a path, frames, a hash) is refused, so a phone that sends
 // more than it promised is found out instead of quietly trimmed.
@@ -518,13 +521,20 @@ export function wordsProblem(notes) {
 }
 
 async function handleWords(job, { db, run, engine, signal }) {
-  const t0 = Date.now(), dir = path.join(engine, 'worker', 'jobs', job.id), stages = {};
+  const t0 = Date.now(), dir = path.join(engine, 'worker', 'jobs', job.id), out = path.join(dir, 'story.json'), stages = {};
   let genre = job.genre, ran = false, why = null; // why: what was wrong with the request, for this machine's log only
   const finish = args => retry(() => rpc(db, 'finish_words', { job: job.id, ...args }).catch(e => { if (!/not_running/.test(e.message)) throw e; }), 5); // as handleJob's finish
   const reportOf = (story = null) => ({
     ...callsOf(story && { story_calls: story.calls, rule_breaks_first_n: story.plan.firstIssues?.length, rule_breaks_left_n: story.plan.issues?.length }),
     claimed_at: new Date(t0).toISOString(), stages: { ...stages, worker_ms: Date.now() - t0 },
   });
+  // Too late (WORDS_LATE_MS): ended with nothing run or spent. Both times are the database's (claim_next stamps claimed_at), so this machine's
+  // clock does not count. created_at, not queued_at: a first try that failed goes back to the queue with a new queued_at, and the phone stopped
+  // waiting all the same (it comes back here once more and fails for good).
+  if (Date.parse(job.claimed_at) - Date.parse(job.created_at) > WORDS_LATE_MS) {
+    await finish({ ok: false, story: null, error: 'too late', usd: null, report: reportOf() });
+    return { job: job.id, ok: false, way: 'words', genre, error: 'too late', usd: null, ms: Date.now() - t0 };
+  }
   try {
     signal?.throwIfAborted();
     why = wordsProblem(job.notes);
@@ -533,7 +543,7 @@ async function handleWords(job, { db, run, engine, signal }) {
     ({ genre, recent } = await genreOf(db, job, id => WORDS_GENRES.includes(id) && Object.hasOwn(styles, id)));
     stages.claim_ms = Date.now() - t0;
     await mkdir(dir, { recursive: true });
-    const input = path.join(dir, 'words.json'), out = path.join(dir, 'story.json'), t = Date.now();
+    const input = path.join(dir, 'words.json'), t = Date.now();
     await writeFile(input, JSON.stringify(job.notes));
     ran = true; // from here the engine may be paying for the writer
     try {
@@ -551,7 +561,9 @@ async function handleWords(job, { db, run, engine, signal }) {
       if (error) throw new Error(error.message);
       return { job: job.id, ok: false, way: 'words', genre, requeued: true, ms: Date.now() - t0 };
     }
-    const error = userSafeError(e), usd = ran ? EST_USD_STORY : null;
+    // What the run says it spent (its story file: the plan's, or a failed story's { usd }), else the estimate.
+    const spent = ran ? await readFile(out, 'utf8').then(s => JSON.parse(s)?.usd).catch(() => null) : null;
+    const error = userSafeError(e), usd = ran ? (Number.isFinite(spent) && spent >= 0 ? spent : EST_USD_STORY) : null;
     await finish({ ok: false, story: null, error, usd, report: reportOf() });
     return { job: job.id, ok: false, way: 'words', genre, error, usd, ms: Date.now() - t0, ...(why && { why }) };
   } finally {

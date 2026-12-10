@@ -18,8 +18,8 @@ import { Roll, Wall } from '@/components/onboarding/Roll';
 import { WayPicture, WAYS } from '@/components/onboarding/Way';
 import { Button, Dot, Press, Text } from '@/components/ui';
 import { previews } from '@/data/previews';
-import { CONSENT, useStore } from '@/data/store';
-import type { Way } from '@/data/types';
+import { CONSENT, useStore, yes } from '@/data/store';
+import type { Me, Way } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { askNotifications } from '@/lib/notify';
 import { capital, whyNot } from '@/lib/localreel';
@@ -99,7 +99,7 @@ export default function Onboarding() {
   // After the username: where reels are made, unless that was picked before (a replay).
   // A saved way this phone can't make reels by is asked again, never made best instead.
   const named = () => go(me.way && !whyNot(me.way) ? PERMISSIONS : WAY);
-  const finish = (also: { aiConsentAt?: string } = {}) => {
+  const finish = (also: Partial<Me> = {}) => {
     Keyboard.dismiss();
     success();
     setMe({ onboarded: true, onboardingPage: 0, replay: false, firstSeen: false, ...also });
@@ -189,7 +189,7 @@ export default function Onboarding() {
 
   // The last question, so Home with it, in the same change: the store looks at the week with AI while onboarding has a
   // yes (store.tsx, for the first reel, which is gone), and that must not start on the way out.
-  const agree = () => finish({ aiConsentAt: new Date().toISOString() });
+  const agree = () => finish(yes('server'));
 
   const allowNotifications = async () => {
     await askNotifications().catch(() => false);

@@ -166,7 +166,7 @@ export function words(scene: Scene, job: Job | null): string {
  */
 export function note(scene: Scene, job: Job | null, late = false): string {
   if (scene === 'ready' || scene === 'failed' || !job) return '';
-  if (job.local) return 'keep RUSHES open. your phone is making it.';
+  if (job.local) return 'Keep RUSHES open. Your phone is making it.';
   if (job.status === 'uploading') return job.total ? 'you can leave. your clips keep sending.' : 'long videos take a while. keep RUSHES open.';
   if (late) return 'taking longer than usual.';
   const ahead = job.position ?? 0; // poll() fills it only while queued

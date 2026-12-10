@@ -125,6 +125,43 @@ final class WordsRequestTests: XCTestCase {
         XCTAssertEqual(ReelMaker(o).net.allowedHosts, ["example.supabase.co"])
         XCTAssertEqual(ReelMaker(MakeOptions()).net.allowedHosts, [])
     }
+
+    /// A roast's voice through the relay is never Apple's stand-in: a relay that cannot be reached fails the make in plain words, and a
+    /// roast with no relay (no session) fails before anything is made.
+    func testRelayVoiceNeverFallsBackToTheStandIn() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("localreel-voice-\(UUID().uuidString.prefix(8))")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        var o = MakeOptions()
+        o.genre = .roast
+        o.voice = "relay"
+        o.relay = VoiceRelay(url: URL(string: "http://relay.test/voice")!) // not https: NetGuard refuses it, as a relay out of reach
+        let maker = ReelMaker(o), ws = Workspace(root: tmp.appendingPathComponent("make"), cache: tmp.appendingPathComponent("cache"))
+        let plan = Plan(PlanFields(beats: [Beat(BeatFields(role: "hook", say: "Off that drum kit", shots: [BeatShot(BeatShotFields(item: "c01", start: 0))]))]))
+        do {
+            let vo = try await maker.speak(plan, ws: ws, run: ReelMaker.Run(maker, ws: ws, onStage: nil))
+            XCTFail("spoken anyway: \(vo)")
+        } catch { XCTAssertEqual("\(error)", "The voice couldn't be reached. Check your connection and try again.") }
+
+        let root = MakeReelTests.store
+        guard support(root: root) == nil else { throw XCTSkip("no engine here: \(support(root: root) ?? "")") }
+        do {
+            _ = try await makeReel(ReelRequest(files: [tmp.appendingPathComponent("none.jpg")], genre: "roast", way: "phone", root: root, work: tmp)) { _, _ in }
+            XCTFail("a roast with no relay was made")
+        } catch { XCTAssertEqual("\(error)", "Sign in again, then try again.") }
+    }
+
+    /// A story from the server is used only inside the bounds the phone renders: 40 beats, holds of 0 to 10 s, lines of 300 characters.
+    func testServerPlanBounds() {
+        func plan(_ n: Int, hold: Double = 2, say: String = "Off that drum kit") -> Plan {
+            Plan(PlanFields(beats: (0 ..< n).map { _ in Beat(BeatFields(role: "setup", say: say, hold: hold, shots: [BeatShot(BeatShotFields(item: "c01", start: 0))])) }))
+        }
+        XCTAssertTrue(ReelMaker.bounded(plan(40, hold: 10)))
+        XCTAssertFalse(ReelMaker.bounded(plan(41)))
+        XCTAssertFalse(ReelMaker.bounded(plan(3, hold: 1e5)))
+        XCTAssertFalse(ReelMaker.bounded(plan(3, hold: -1)))
+        XCTAssertFalse(ReelMaker.bounded(plan(3, hold: .nan)))
+        XCTAssertFalse(ReelMaker.bounded(plan(3, say: String(repeating: "a", count: 301))))
+    }
 }
 
 /// The app's entry end to end on a real roll against the store-safe root (STORE=1 scripts/pack-engine-root.sh): LOCALREEL_ROLL=<folder of
@@ -138,9 +175,10 @@ final class MakeReelTests: XCTestCase {
         return try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: roll), includingPropertiesForKeys: nil, options: .skipsHiddenFiles).sorted { $0.path < $1.path }
     }
 
+    /// A recap: a roast speaks through the relay only, which a test does not call.
     func make(_ way: String, story: (@Sendable (Data) async throws -> Data?)? = nil) async throws -> (ReelResult, [String: JSONValue], URL) {
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("localreel-entry-\(UUID().uuidString.prefix(8))")
-        let r = try await makeReel(ReelRequest(files: try files(), genre: "roast", way: way, owner: "Konrad", seed: 3, root: Self.store, work: work, story: story)) { _, _ in }
+        let r = try await makeReel(ReelRequest(files: try files(), genre: "recap", way: way, owner: "Konrad", root: Self.store, work: work, story: story)) { _, _ in }
         return (r, try JSONDecoder().decode(JSONValue.self, from: r.report).object ?? [:], work)
     }
 
@@ -153,6 +191,8 @@ final class MakeReelTests: XCTestCase {
         XCTAssertEqual(report["way"]?.string, "phone")
         XCTAssertEqual(report["writer"]?.string, "bank")
         XCTAssertEqual(report["network"], [], "a phone make with no relay asks for nothing")
+        XCTAssertEqual(report["extra"]?["seed"]?.int, Int(Date().timeIntervalSince1970 / 86_400), "no seed given: the day number")
+        XCTAssertEqual(report["extra"]?["name"]?.string, "localreel-recap-\(work.lastPathComponent)", "the make's name carries the make id")
         XCTAssertFalse(FileManager.default.fileExists(atPath: work.appendingPathComponent("make").path), "the make's scratch is deleted")
 
         let asked = Asked()

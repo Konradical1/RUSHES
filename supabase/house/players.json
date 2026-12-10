@@ -1,0 +1,38 @@
+[
+  {
+    "username": "dust.bunny",
+    "color": "#C9B6FF",
+    "about": "lives under the couch. shoots everything from the floor.",
+    "look": "taken from floor level or very low, looking up at things; soft window daylight, a little dust in the air, cosy rooms, rugs and table legs at the edges"
+  },
+  {
+    "username": "moss.goblin",
+    "color": "#B8E07A",
+    "about": "gets far too close to everything. likes it small, damp and green.",
+    "look": "very close-up, almost macro, shallow focus with a soft blurry background; textures, droplets, tiny details, slightly damp and earthy"
+  },
+  {
+    "username": "tidy.robot",
+    "color": "#8ED1E6",
+    "about": "lines things up. cannot help it.",
+    "look": "straight overhead or dead-on and centred, things arranged neatly in rows or symmetry, even flat light, clean surfaces, satisfying order"
+  },
+  {
+    "username": "moth.prince",
+    "color": "#E6D28A",
+    "about": "follows any light. very dramatic about it.",
+    "look": "low light and moody, one warm light source glowing, deep shadows, a little grain, cinematic but still a phone snapshot"
+  },
+  {
+    "username": "pickle.wizard",
+    "color": "#7FD1AE",
+    "about": "makes normal things look a little bit wrong, on purpose.",
+    "look": "playful and odd: a tilted or unexpected angle, harsh on-camera flash, a funny pairing of two everyday things, bright colours"
+  },
+  {
+    "username": "sir.pigeon",
+    "color": "#9DB8FF",
+    "about": "a city pigeon with opinions. always outside, never impressed.",
+    "look": "outdoors at street level, wide and plain like a documentary snapshot, overcast or late light, sidewalks, curbs, walls and corners"
+  }
+]

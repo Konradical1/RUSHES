@@ -483,7 +483,7 @@ export async function handleJob(job, { db, s3, run, engine, signal, venc }) {
   }
 }
 
-// THE WORDS WAY (contract section 2; supabase/migrations/20261210000100_three_ways.sql). The job carries the phone's notes on each pick
+// THE WORDS WAY (contract section 2; supabase/migrations/20261210000300_three_ways.sql). The job carries the phone's notes on each pick
 // (jobs.notes) and no file. The engine writes the plan from them (`rushes.mjs script`, text only) and finish_words hands it to the phone,
 // which cuts and renders the reel itself. Nothing is downloaded, rendered, uploaded or pushed; the request and the plan written here go in
 // finally. Only the genres the phone renders.

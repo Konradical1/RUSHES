@@ -1,4 +1,4 @@
-// Where a reel is made (onboarding page 7 before the consent, and Profile > Where it's made): one picture of your
+// Where a reel is made (onboarding page 8 before the permissions, and Profile > Where it's made): one picture of your
 // phone and our computer, and a three-way switch. Each way has its own places for the two and its own four-step loop
 // of what moves between them; the line under the picture says each step as it plays.
 import { Image } from 'expo-image';
@@ -11,7 +11,7 @@ import { CLIPS } from '@/components/onboarding/Pictures';
 import { Press, Text } from '@/components/ui';
 import type { Way } from '@/data/types';
 import { capital, whyNot } from '@/lib/localreel';
-import { FIXED_MAX_SCALE, motion, radius, space, useTheme } from '@/theme';
+import { control, FIXED_MAX_SCALE, motion, radius, space, useTheme, videoChrome } from '@/theme';
 
 type Copy = { name: string; line: string; steps: [string, string, string, string]; facts: [string, string, string] };
 
@@ -22,26 +22,26 @@ type Copy = { name: string; line: string; steps: [string, string, string, string
  */
 export const WAYS: Record<Way, Copy> = {
   server: {
-    name: 'best',
-    line: 'your picks go up to our computer and the AI that writes your reel. the best looking, and the slowest.',
-    steps: ['your picks go up.', 'our computer watches them and writes your reel.', 'your reel comes back.', 'our copies are deleted.'],
-    facts: ['your picks', 'best', 'a few minutes'],
+    name: 'Best',
+    line: 'Your picks go up to our computer and the AI that writes your reel. The best looking, and the slowest.',
+    steps: ['Your picks go up.', 'Our computer watches them and writes your reel.', 'Your reel comes back.', 'Our copies are deleted.'],
+    facts: ['Your picks', 'Best', 'A few minutes'],
   },
   words: {
-    name: 'words only',
-    line: 'your phone describes each pick in a few words. only the words go up. your photos and videos stay.',
-    steps: ['your phone looks at each one.', 'only a few words go up.', 'the story comes back.', 'your phone makes the reel.'],
-    facts: ['a few words', 'good', 'about a minute'],
+    name: 'Words only',
+    line: 'Your phone describes each pick in a few words. Only the words go up. Your photos and videos stay.',
+    steps: ['Your phone looks at each one.', 'Only a few words go up.', 'The story comes back.', 'Your phone makes the reel.'],
+    facts: ['A few words', 'Good', 'About a minute'],
   },
   phone: {
-    name: 'on phone',
-    line: 'your phone does all of it. no photo or video ever leaves it. the quickest, and the plainest.',
-    steps: ['your phone looks at each one.', 'it picks the moments and writes the story.', 'it makes the reel right here.', 'no photo or video left your phone.'],
-    facts: ['no photos', 'plain', 'half a minute'],
+    name: 'On phone',
+    line: 'Your phone does all of it. No photo or video ever leaves it. The quickest, and the plainest.',
+    steps: ['Your phone looks at each one.', 'It picks the moments and writes the story.', 'It makes the reel right here.', 'No photo or video left your phone.'],
+    facts: ['No photos', 'Plain', 'Half a minute'],
   },
 };
 const ORDER: Way[] = ['server', 'words', 'phone'];
-const FACTS = ['leaves your phone', 'looks', 'takes'];
+const FACTS = ['LEAVES YOUR PHONE', 'LOOKS', 'TAKES'];
 // What the phone writes about the demo clips (Pictures.tsx CLIPS).
 const NOTES = ['dog asleep', 'pancakes', 'feet on a desk'];
 
@@ -125,17 +125,22 @@ export function WayPicture({ w, h, way, onPick }: Props) {
         accessibilityLabel={`${copy.name}. ${copy.steps.join(' ')}`}
         style={{ width: W, height: H }}
       >
-        {/* The way between the two. */}
-        {way !== 'phone' &&
-          [0.26, 0.34, 0.42, 0.5, 0.58, 0.66, 0.74].map((t) => (
-            <View key={`${way}${t}`} style={[s.sprite, s.dot, { backgroundColor: colors.textMuted }, pose({ w: 4, h: 4 }, P.x + (C.x - P.x) * t, P.y + (C.y - P.y) * t, 1, 0.5)]} />
-          ))}
+        {/* The way between the two: the middle half of the line from one to the other. */}
+        {way !== 'phone' && (
+          <View
+            key={`path${way}`}
+            style={[
+              s.sprite, { backgroundColor: colors.textMuted },
+              pose({ w: Math.hypot(C.x - P.x, C.y - P.y) * 0.48, h: 2 }, (P.x + C.x) / 2, (P.y + C.y) / 2, 1, 0.5, (Math.atan2(C.y - P.y, C.x - P.x) * 180) / Math.PI),
+            ]}
+          />
+        )}
 
         {/* On the phone: the ring that closes round it. */}
         {way === 'phone' && (
           <Animated.View
             key="ring"
-            style={[s.sprite, s.ring, { borderColor: colors.bulb }, move(), pose({ w: PHONE.h * 1.32, h: PHONE.h * 1.32 }, P.x, P.y, step === 3 ? P.k : P.k * 1.25, step === 3 ? 1 : 0)]}
+            style={[s.sprite, s.ring, { borderColor: colors.accent }, move(), pose({ w: PHONE.h * 1.32, h: PHONE.h * 1.32 }, P.x, P.y, step === 3 ? P.k : P.k * 1.25, step === 3 ? 1 : 0)]}
           />
         )}
 
@@ -144,7 +149,7 @@ export function WayPicture({ w, h, way, onPick }: Props) {
           <SymbolView name="desktopcomputer" size={52} tintColor={busy ? colors.accent : colors.text} />
         </Animated.View>
         <Animated.View style={[s.sprite, s.centre, place, pose(LABEL, C.x, C.y + (PC.h * C.k) / 2 + 12, 1, way === 'phone' ? 0 : 1)]}>
-          <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.2}>our computer</Text>
+          <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.2}>Our computer</Text>
         </Animated.View>
 
         {/* Your phone, with your picks in it. They never leave it: what goes up is a copy, or words. */}
@@ -162,7 +167,7 @@ export function WayPicture({ w, h, way, onPick }: Props) {
           })}
         </Animated.View>
         <Animated.View style={[s.sprite, s.centre, place, pose(LABEL, P.x, P.y + (PHONE.h * P.k) / 2 + 12)]}>
-          <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.2}>your phone</Text>
+          <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.2}>Your phone</Text>
         </Animated.View>
 
         {/* Best: copies of the picks go up, and our copies are deleted at the end. */}
@@ -189,7 +194,7 @@ export function WayPicture({ w, h, way, onPick }: Props) {
           <Animated.View
             key={`scan${way}`}
             style={[
-              s.sprite, s.scan, { backgroundColor: colors.bulb }, move(),
+              s.sprite, s.scan, { backgroundColor: colors.accent }, move(),
               pose({ w: PHONE.w * P.k - 6, h: 3 }, P.x, P.y + (step === 0 || step === 1 ? 44 : -44) * P.k, 1, step === 0 ? 1 : 0),
             ]}
           />
@@ -227,23 +232,23 @@ export function WayPicture({ w, h, way, onPick }: Props) {
         <Animated.View
           key={`reel${way}`}
           style={[
-            s.sprite, s.reel, { borderColor: colors.bulb }, move(),
+            s.sprite, s.reel, { borderColor: colors.text }, move(),
             way === 'server'
               ? step === 1 ? pose(REEL, C.x, C.y, 0.6, 0) : pose(REEL, P.x, P.y, step >= 2 ? P.k : P.k * 0.6, step >= 2 ? 1 : 0)
               : pose(REEL, P.x, P.y, (way === 'words' ? step === 3 : step >= 2) ? P.k : P.k * 0.6, (way === 'words' ? step === 3 : step >= 2) ? 1 : 0),
           ]}
         >
           <Image source={CLIPS[0]} style={StyleSheet.absoluteFill} contentFit="cover" />
-          <SymbolView name="play.fill" size={14} tintColor={colors.bulb} />
+          <SymbolView name="play.fill" size={14} tintColor={videoChrome.text} />
         </Animated.View>
 
         {/* On the phone: nothing left it. */}
         {way === 'phone' && (
           <Animated.View
             key="lock"
-            style={[s.sprite, s.centre, s.badge, { backgroundColor: colors.bulb, borderColor: colors.bulb }, move(120), pose({ w: BADGE, h: BADGE }, P.x, P.y - PHONE.h * 0.66 * P.k, step === 3 ? u : 0.4, step === 3 ? 1 : 0)]}
+            style={[s.sprite, s.centre, s.badge, { backgroundColor: colors.accent, borderColor: colors.accent }, move(120), pose({ w: BADGE, h: BADGE }, P.x, P.y - PHONE.h * 0.66 * P.k, step === 3 ? u : 0.4, step === 3 ? 1 : 0)]}
           >
-            <SymbolView name="lock.fill" size={13} tintColor={colors.bg} />
+            <SymbolView name="lock.fill" size={13} tintColor={colors.onAccent} />
           </Animated.View>
         )}
       </View>
@@ -253,7 +258,8 @@ export function WayPicture({ w, h, way, onPick }: Props) {
         {copy.steps[Math.max(0, step)]}
       </Text>
 
-      <View accessibilityRole="radiogroup" style={[s.switch, { width: W, backgroundColor: colors.surface, borderColor: colors.line }]}>
+      {/* A selected chip is orange with ink words, the others are the fill with the page's text. */}
+      <View accessibilityRole="radiogroup" style={[s.switch, { width: W, backgroundColor: colors.fill }]}>
         <Animated.View style={[s.thumb, { width: seg, backgroundColor: colors.accent }, slide, { transform: [{ translateX: picked * seg }] }]} />
         {ORDER.map((id) => (
           <Press
@@ -265,7 +271,7 @@ export function WayPicture({ w, h, way, onPick }: Props) {
             accessibilityState={{ selected: id === way }}
             style={[s.segment, { width: seg }]}
           >
-            <Text variant="subhead" maxFontSizeMultiplier={1.2} numberOfLines={1} style={[s.strong, { color: id === way ? colors.onAccent : colors.text }]}>
+            <Text variant="button" maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit style={{ color: id === way ? colors.onAccent : colors.text }}>
               {WAYS[id].name}
             </Text>
           </Press>
@@ -275,7 +281,7 @@ export function WayPicture({ w, h, way, onPick }: Props) {
       <View style={[s.facts, { width: W }]}>
         {FACTS.map((label, i) => (
           <View key={label} accessible style={s.fact}>
-            <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.2} style={s.mid}>{label}</Text>
+            <Text variant="label" color="textMuted" maxFontSizeMultiplier={1.2} style={s.mid}>{label}</Text>
             <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={[s.strong, s.mid]}>{copy.facts[i]}</Text>
           </View>
         ))}
@@ -288,9 +294,8 @@ const s = StyleSheet.create({
   room: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: space.s },
   sprite: { position: 'absolute', left: 0, top: 0 },
   centre: { alignItems: 'center', justifyContent: 'center' },
-  dot: { borderRadius: 2 },
-  ring: { borderWidth: 2, borderRadius: 999 },
-  phone: { borderWidth: 2, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: TILE.pitch - TILE.h },
+  ring: { borderWidth: 2, borderRadius: radius.pill },
+  phone: { borderWidth: 2, borderRadius: radius.tile, alignItems: 'center', justifyContent: 'center', gap: TILE.pitch - TILE.h },
   tile: { width: TILE.w, height: TILE.h, borderRadius: 4 },
   badge: { borderRadius: BADGE / 2, borderWidth: StyleSheet.hairlineWidth },
   scan: { borderRadius: 1.5 },
@@ -299,11 +304,13 @@ const s = StyleSheet.create({
   rule: { height: 3, borderRadius: 1.5 },
   reel: { borderWidth: 2, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   step: { textAlign: 'center', minHeight: 40, marginTop: space.s, paddingHorizontal: space.side },
-  switch: { flexDirection: 'row', padding: 4, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
-  thumb: { position: 'absolute', left: 4, top: 4, bottom: 4, borderRadius: radius.pill },
-  segment: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  // A grey pill, control.pill tall: the chips sit inside its padding.
+  switch: { flexDirection: 'row', padding: space.xs, borderRadius: radius.pill },
+  thumb: { position: 'absolute', left: space.xs, top: space.xs, bottom: space.xs, borderRadius: radius.pill },
+  segment: { minHeight: control.pill - space.xs * 2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xs },
   strong: { fontWeight: '600' },
   mid: { textAlign: 'center' },
-  facts: { flexDirection: 'row', marginTop: space.m },
-  fact: { flex: 1, gap: 2 },
+  facts: { flexDirection: 'row', marginTop: space.l },
+  // Values on one line across, under labels of one or two lines.
+  fact: { flex: 1, gap: space.xs, justifyContent: 'flex-end' },
 });

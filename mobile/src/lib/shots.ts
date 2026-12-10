@@ -6,12 +6,12 @@
 export type Rule = {
   color?: string; // one of the judge's colour names fills a fair share of the picture
   labels?: string[]; // any one of these Vision scene labels
-  faces?: number; // at least this many faces
+  faces?: number; // at least this many faces: only the old person shots (`shots.person_rule`); the contest refuses faces
   from?: number; // taken at or after this hour of the day (0 to 23)...
   to?: number; // ...and before this one
 };
 export type Shot = { words: string; rule: Rule | null };
-/** One day's three: a thing, a person, a moment. */
+/** One day's three: a thing, a place, a moment. */
 export type ShotDay = { n: number; shots: [Shot, Shot, Shot] };
 /** What the phone's judge saw in one item. */
 export type Seen = { labels?: string[]; faces?: number | null; colors?: string[] };
@@ -91,5 +91,5 @@ export const toBits = (slots: Slots) => slots.reduce((n, id, i) => n | (id ? 1 <
 export const hasBit = (bits: number, i: number) => (bits & (1 << i)) !== 0;
 export const countBits = (bits: number) => [0, 1, 2].filter((i) => hasBit(bits, i)).length;
 
-/** The morning notification: "something red, someone eating, your view at 3 pm." */
+/** The morning notification: "something red, a window, your 3 pm." */
 export const listed = (day: ShotDay) => `${day.shots.map((s) => s.words).join(', ')}.`;

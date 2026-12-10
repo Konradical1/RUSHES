@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CameraView, useCameraPermissions, useMicrophonePermissions, type CameraType, type CameraViewProps } from 'expo-camera';
 import { Image } from 'expo-image';
-import { useIsFocused } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Alert, AppState, Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, useCompetingGestures, usePinchGesture, useTapGesture } from 'react-native-gesture-handler';
@@ -13,7 +13,9 @@ import { ClipPreview, ClipStack } from '@/components/camera/Clips';
 import { MAX_CLIP_S, MAX_LOCKED_S, Shutter } from '@/components/camera/Shutter';
 import { Caps, Glow, Grain, Poster, Shade } from '@/components/film';
 import { Glass, GlassButton } from '@/components/Glass';
+import { aimed } from '@/components/home/still';
 import { BigWords, Button, Text } from '@/components/ui';
+import { useContest } from '@/data/contest';
 import { useStore } from '@/data/store';
 import { holdAudio, lock, select, shutter, tap } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, videoChrome } from '@/theme';
@@ -120,6 +122,13 @@ export default function CameraScreen() {
   const [before, setBefore] = useState(error); // the failure as it stood when the camera came on screen
   const blink = useSharedValue(0);
   const blinkStyle = useAnimatedStyle(() => ({ opacity: blink.get() }));
+  // Opened for one of today's shots (Home's "Film something red"): the label says which, and the capture goes back to
+  // Home once it is in Photos, where it comes up large to be entered (components/home/still.ts).
+  const { words } = useContest();
+  const aim = focused ? aimed() : null;
+  const backHome = (saved: Promise<void>) => {
+    if (aimed()) saved.then(() => router.navigate('/'));
+  };
 
   const live = focused && appState === 'active';
   // The camera stays mounted and is switched off instead: it runs only while this tab is on screen, the app is in
@@ -205,7 +214,7 @@ export default function CameraScreen() {
     try {
       // Our recorded shutter is the sound of a photo here, so the system's is turned off.
       const photo = await camera.current?.takePictureAsync({ shutterSound: false });
-      if (photo) addClip({ uri: photo.uri, kind: 'photo' });
+      if (photo) backHome(addClip({ uri: photo.uri, kind: 'photo' }));
     } catch {
       Alert.alert("That photo didn't save", 'Try again.');
     } finally {
@@ -228,7 +237,7 @@ export default function CameraScreen() {
     try {
       const clip = await camera.current?.recordAsync({ maxDuration: MAX_LOCKED_S, progressUpdateInterval: 0.25 });
       if (clip) {
-        addClip({ uri: clip.uri, kind: 'video' });
+        backHome(addClip({ uri: clip.uri, kind: 'video' }));
         if (!taught) {
           setTaught(true);
           AsyncStorage.setItem(TAUGHT, '1').catch(() => {});
@@ -420,13 +429,13 @@ export default function CameraScreen() {
               {top}
 
               <View pointerEvents="box-none" style={s.bottom}>
-                {/* The clip about to be shot. Red while it is rolling. */}
+                {/* The clip about to be shot, or the shot it is for. Red while it is rolling. */}
                 <Caps
                   size={24}
                   color={recording ? 'red' : 'bulb'}
-                  accessibilityLabel={recording ? `Recording clip ${clips.length + 1}` : `Clip ${clips.length + 1}`}
+                  accessibilityLabel={aim ? `${recording ? 'Recording' : 'Shooting'} for ${words[aim.slot]}` : recording ? `Recording clip ${clips.length + 1}` : `Clip ${clips.length + 1}`}
                 >
-                  {`clip ${clips.length + 1}`}
+                  {aim ? words[aim.slot] : `clip ${clips.length + 1}`}
                 </Caps>
                 {/* Until the first clip on this phone: how to film one, then how to keep it rolling hands-free. VoiceOver
                     has the shutter's own hint instead. */}

@@ -10,8 +10,15 @@ export type Genre = {
   video?: number /* require() */; // no bundled preview: show a colour card
   poster?: number /* require() */;
 };
-/** `shotsToday`: which of today's three shots they have, as bits (lib/shots.ts); 0 from a server without them. */
-export type User = { id: string; username: string; color: string; streak: number; clipsToday: number; shotsToday: number };
+import type { VotingStyle } from './contest';
+
+/**
+ * `shotsToday`: which of today's three shots they have, as bits (lib/shots.ts); 0 from a server without them.
+ * `points`: the photo contest's lifetime points (closed days added up). `house`: one of the labelled house players.
+ */
+export type User = {
+  id: string; username: string; color: string; streak: number; clipsToday: number; shotsToday: number; points: number; house: boolean;
+};
 /** `key`: a list key that outlives the draft id (set on one you just sent, kept when the server's id replaces it). */
 export type Comment = { id: string; key?: string; userId: string; text: string; at: number };
 export type Reel = {
@@ -51,13 +58,13 @@ export type Way = 'server' | 'words' | 'phone';
 export type Me = {
   id: string; // '' when signed out
   onboarded: boolean; // phone; false again after sign out
-  onboardingPage: number; // phone; 0-based, 0..7
+  onboardingPage: number; // phone; 0-based, 0..8
   devHome?: 'countdown' | 'hour' | 'nine' | 'ready'; // phone; dev tools: Home's clock moved there, today's reel hidden
   devDay?: string; // phone; dev tools: a past day (YYYY-MM-DD, six days back at most) whose roll Home shows and whose reel is made
   replay?: boolean; // phone; dev tools: walking onboarding again while signed in, so it does not skip to Home
   firstSeen?: boolean; // phone; onboarding page 8: the first reel was watched or skipped, so a relaunch shows the friends page
   spentDay?: string; // phone; the day (YYYY-MM-DD) whose daily reel you deleted: its done job still counts, so no new one
-  way?: Way; // phone; where your reels are made (onboarding page 7, Profile); not chosen yet counts as 'server'
+  way?: Way; // phone; where your reels are made (onboarding page 8, Profile); not chosen yet counts as 'server'
   under13Lock: boolean; // phone; an under-13 answer locks the app across relaunches
   username: string; // server; '' until createProfile
   birthday: string | null; // ISO date; the phone's answer until the profile exists, then the server's. Never stored for under 13
@@ -72,6 +79,8 @@ export type Me = {
   // server; the pushes turned off in Profile ('request', 'comment', 'nudge', 'reel'); null or absent until read, or on
   // a server without the column (its switches hide)
   pushOff?: string[] | null;
+  votingStyle?: VotingStyle; // phone; Profile's "Voting style" until Konrad picks one; absent: 'stars'
+  devContest?: boolean; // phone; dev tools: the photo contest runs on pretend players (data/contest-dev.ts), no server
 };
 
 /** A reel being made: gathered and uploaded by the phone, then rendered by the Dell worker; or, `local`, made on the phone. */

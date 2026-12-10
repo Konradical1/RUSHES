@@ -17,6 +17,9 @@ engine/assets/models
 # licensed Splice stems (beds.json entries with stems; the Dell falls back to the tracks in music/ without them)
 **/assets/music-local
 
+# the house players' AI-made pictures (supabase/seed-house.mjs posts them; they live in R2, not in git)
+supabase/house/photos/
+
 # local only
 docs/video-transcripts-local/
 /.claude/

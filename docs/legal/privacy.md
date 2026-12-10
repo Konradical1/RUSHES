@@ -5,13 +5,13 @@ Last updated 9 December 2026.
 
 ## the short version
 
-RUSHES turns the photos and videos from your day into a short reel for you and your friends. You choose where your reel is made, in three ways:
+RUSHES gives everyone the same three photos to take each day and turns the photos and videos from your day into a short reel for you and your friends. A photo you enter for one of the day's three is public: everyone signed in to RUSHES can see it and vote on it, and it goes to Anthropic's AI judge, which scores it. Photos with faces in them can't be entered. You choose where your reel is made, in three ways:
 
 - Best: after you agree, small previews of this week's photos and videos go to Anthropic's AI to find your best moments. To make your reel, the photos and videos in it leave your phone, are made into a reel on our servers with the help of a few AI services, and are deleted once the reel is made, unless you choose to share them with us to help make RUSHES better.
-- Words only: your photos and videos stay on your phone. After you agree, your phone writes a few words about each one in your reel: what it shows, any words in it, what is said in it, and when and roughly where it was taken. Those words go to our computer and to Anthropic's AI, which writes the story, and are deleted once the story is written and your reel is saved. Your phone makes the reel.
+- Words only: the photos and videos in your reel stay on your phone. After you agree, your phone writes a few words about each one: what it shows, any words in it, what is said in it, and when and roughly where it was taken. Those words go to our computer and to Anthropic's AI, which writes the story, and are deleted once your reel is saved, or within a day. Your phone makes the reel.
 - On phone: your phone makes the whole reel. Only the words your reel says leave it, through our computer to the voice service.
 
-Whichever way, when you post a reel, the finished reel is uploaded so your friends can watch it. There are no ads and no tracking. You can delete your account and everything in it from the app at any time.
+Whichever way, a photo you enter for the day's three is uploaded, and when you post a reel, the finished reel is uploaded so your friends can watch it. There are no ads and no tracking. You can delete your account and everything in it from the app at any time.
 
 ## who we are
 
@@ -25,8 +25,11 @@ RUSHES is a small independent app. "We" means the people who run it. You can rea
 - With best, small previews of this week's photos and videos. The app looks through the week on your phone to find your best moments and, after you agree, sends small previews to Anthropic to help pick them. We don't keep the previews. With words only or on phone, your phone picks them on its own and sends no previews.
 - With best, the photos and videos in your reel. They are uploaded only when you make your reel, and only the ones you leave in.
 - With words only, the words your phone writes about each photo and video in your reel: what it shows, any words in it, what is said in it, and when and roughly where it was taken. Never the photos or videos themselves.
-- With words only or on phone, the words your reel says, to be voiced, and how much voice your reels used each day, to keep within our limits.
-- Your reels, and whether you posted them. A reel made on your phone stays on it until you post it: posting uploads the finished reel and its cover picture.
+- With words only or on phone, the words your reel says, to be voiced, and how much voice your reels used each day, to keep within our limits. A line can quote something said in a clip or written in a screenshot.
+- The photos you enter for the day's three, about 1280 pixels on the long side, with when each was taken, which shot it is for, how many times you swapped it, the judge's score and the line it wrote. Before a photo is entered, your phone checks it for faces. That check happens on your phone and sends nothing.
+- Your votes on other people's photos, and how long each photo was on your screen before you voted, so quick taps count less.
+- Your score and rank on each day's board, and your points.
+- Your reels, and whether you posted them. A reel made on your phone stays on it until you post it: its title, length and style are saved to your account when it is made, and posting uploads the finished reel and its cover picture.
 - The comments and likes you leave, your friends and friend requests, the people you block and the reports you send.
 - Which of your friends' reels you watch. When you watch one for 2 seconds, we note it, so that friend can see you watched it.
 - How many photos and videos you have today, so your friends can see who is filming.
@@ -41,19 +44,21 @@ Photos and videos can have the place they were taken saved inside them. Our own 
 
 We use a few other companies to run RUSHES. Each gets only what it needs, and each is bound by its terms with us to protect it.
 
-- Supabase runs our accounts and database: your account, profile, friends, the details of your reels, comments, likes, blocks and reports.
-- Cloudflare R2 stores your profile photo, the photos and videos you upload and the reels made from them, and the reels made on your phone that you post.
+- Supabase runs our accounts and database: your account, profile, friends, the details of your reels and entries, comments, likes, votes, points, blocks and reports.
+- Cloudflare R2 stores your profile photo, the photos you enter, the photos and videos you upload and the reels made from them, and the reels made on your phone that you post.
 - With best, our own computer makes the reel: it downloads your uploads, makes the reel, uploads it and deletes its copies. With words only, it passes your phone's words to Anthropic and keeps the story until your reel is saved. With words only or on phone, it passes the words your reel says to Fish Audio.
-- Anthropic, with best, gets the small previews of your week, to pick your best moments. For your reel it gets still frames from the photos and videos in it, the text of what is said in them and the rough place labels, to write the words of your reel. With words only, it gets only the words your phone wrote, to write the story. On phone, it gets nothing.
+- Anthropic gets each photo you enter and the words of its shot, so its AI judge can score it and write a line about it. With best, it also gets the small previews of your week, to pick your best moments, and for your reel it gets still frames from the photos and videos in it, the text of what is said in them and the rough place labels, to write the words of your reel. With words only, it gets only the words your phone wrote, to write the story. On phone, it gets nothing for your reel.
 - ElevenLabs and Fish Audio get the text your reel says, to turn it into a voice. A reel made on your phone is voiced by Fish Audio only. They don't get your photos or videos.
 - Apple delivers notifications: a friend's nudge, a friend request, a comment on your reel with its first words, and word that your reel is ready or couldn't be made. It gets the notification's words, not your photos or videos.
 - Apple and Google handle signing in. If you use Sign in with Apple, we keep a token from Apple so we can end that sign-in when you delete your account.
 
-Before your photos, or words about them, go to these AI services, the app asks you to agree. If you don't, none are sent and no reel is made that way. On phone asks nothing, because only the words your reel says go out, to be voiced. You can turn off Photos to AI (Words to AI with words only) in Profile at any time, and no more photos or words about them are sent until you agree again.
+Before your photos, or words about them, go to Anthropic, the app asks you to agree. If you don't, none are sent, you can't enter photos and no reel is made that way. On phone asks nothing for your reel, because only the words your reel says go out, to be voiced. You can turn off Photos to AI (Words to AI with words only) in Profile at any time, and no more photos or words about them go to Anthropic until you agree again.
 
 ## who can see what
 
-- Anyone signed in to RUSHES can find your username, colour and streak, unless one of you has blocked the other.
+- Anyone signed in to RUSHES can find your username, colour, streak and points, unless one of you has blocked the other.
+- Anyone signed in to RUSHES can see the photos you enter, vote on them, and see your score, rank and the judge's line on the day's board, with your username, unless one of you has blocked the other. When people vote, they don't see whose photo it is.
+- Nobody sees who voted on what. People see only the points and the rank a photo got.
 - Your profile photo is seen by you, your friends and people you have a friend request with.
 - Only your friends see the reels you post, the comments and likes on them, and how many photos and videos you have today.
 - A reel you haven't posted, or have unposted, is seen only by you.
@@ -64,6 +69,7 @@ Before your photos, or words about them, go to these AI services, the app asks y
 ## how long we keep it
 
 - The small previews used to pick your best moments are not kept by us.
+- The photos you enter are kept with the day's board until you delete your account. A photo you swap out, or one the judge turns down, is deleted straight away.
 - The photos and videos you upload for a reel are deleted once the reel is made. Written notes on what they show and what is said in them are kept on our own computer for up to a day, so making the reel again does not study them twice, and are then deleted.
 - With words only, the words your phone wrote are deleted once the story is written, and the story once your reel is saved, or after a day if it never is.
 - A reel made on your phone is kept on your phone until you delete it or your account.
@@ -76,7 +82,7 @@ Before your photos, or words about them, go to these AI services, the app asks y
 
 ## deleting your account
 
-In the app, go to Profile, then Delete account. It deletes your account, profile, profile photo, reels, comments, likes, friends and everything you uploaded, and the reels kept on that phone, and ends Sign in with Apple for RUSHES. It can't be undone. You can also ask us at konrad@konradfischer.com.
+In the app, go to Profile, then Delete account. It deletes your account, profile, profile photo, reels, the photos you entered, your votes, comments, likes, friends and everything you uploaded, and the reels kept on that phone, and ends Sign in with Apple for RUSHES. It can't be undone. You can also ask us at konrad@konradfischer.com.
 
 ## age
 
@@ -84,7 +90,7 @@ RUSHES is for people 13 and older. If you are under 13, please don't use it. If 
 
 ## your choices and rights
 
-You can change your style, where your reels are made and notifications in Profile, turn off Photos to AI, unpost or delete your reels, delete your comments, block anyone, and delete your account at any time. You can ask us for a copy of your information, or to correct or delete it, by writing to konrad@konradfischer.com. Depending on where you live, laws like the GDPR or the California Consumer Privacy Act may give you more rights, and you can complain to your local data protection authority.
+You can change your style, where your reels are made and notifications in Profile, turn off Photos to AI, swap a photo you entered until the day's board is final, unpost or delete your reels, delete your comments, block anyone, and delete your account at any time. You can ask us for a copy of your information, or to correct or delete it, by writing to konrad@konradfischer.com. Depending on where you live, laws like the GDPR or the California Consumer Privacy Act may give you more rights, and you can complain to your local data protection authority.
 
 ## security
 

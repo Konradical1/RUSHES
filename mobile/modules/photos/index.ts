@@ -51,6 +51,11 @@ type Photos = {
   score?: (ids: string[]) => Promise<Score[]>;
   /** A JPEG of about `px` on the long side of each item, from the picture `score` judged. Absent from an older build. */
   previews?: (ids: string[], px: number) => Promise<Preview[]>;
+  /**
+   * Faces in a picture file (a file:// uri: an entry's photo, components/home/still.ts), counting each at least
+   * `minHeight` of the picture's height (default 0.04). Absent from a build older than the photo contest.
+   */
+  faces?: (uri: string, minHeight?: number) => Promise<number>;
   /** The background upload spike (Profile > dev > Background upload). Null in a build without its extension. */
   syncStatus(): SyncStatus | null;
   /** Turns the extension on or off. Null when done, else why not: none, ios (before 27), access (not Full Access), photos:<n>. */

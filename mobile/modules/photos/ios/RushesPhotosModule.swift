@@ -8,6 +8,7 @@
 // encode:long, encode:big, encode:slow, encode:<n>[:<n>], ...).
 import AVFoundation
 import ExpoModulesCore
+import ImageIO
 import Photos
 import UIKit
 import UniformTypeIdentifiers
@@ -224,6 +225,19 @@ public class RushesPhotosModule: Module {
         p.jpeg = data.base64EncodedString()
         return p
       }
+    }
+
+    // Faces in a picture file: an entry's photo before it is sent (src/components/home/still.ts), which may have none.
+    // Lower than `judge`'s 8% on purpose: a face in the background still counts there. Read the right way up, by the
+    // file's own orientation. Vision's face request looks for human faces: hands, backs and shadows have none.
+    // ponytail: a pet's face may now and then read as one (the design lets pets in); the judge's own check then never sees it.
+    AsyncFunction("faces") { (uri: String, minHeight: Double?) async throws -> Int in
+      guard let url = URL(string: uri), url.isFileURL, let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw fail("file") }
+      let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+      let orientation = (props?[kCGImagePropertyOrientation] as? UInt32).flatMap { CGImagePropertyOrientation(rawValue: $0) } ?? .up
+      let faces = VNDetectFaceRectanglesRequest()
+      try VNImageRequestHandler(url: url, orientation: orientation, options: [:]).perform([faces])
+      return faces.results?.filter { $0.boundingBox.height >= (minHeight ?? 0.04) }.count ?? 0
     }
 
     // The photo as Photos shows it (edits rendered in), in its own format (HEIC, JPEG, PNG...).

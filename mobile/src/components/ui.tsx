@@ -13,7 +13,7 @@ import { reelTime, usePhoto } from '@/data/store';
 import type { User } from '@/data/types';
 import { tap } from '@/lib/feedback';
 import { formatCountdown } from '@/lib/time';
-import { DISPLAY_MAX_SCALE, displayLine, displayType, FIXED_MAX_SCALE, light, motion, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
+import { control, DISPLAY_MAX_SCALE, displayLine, displayType, FIXED_MAX_SCALE, light, motion, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
 
 const isDisplay = (v: TypeVariant) => v.startsWith('display');
 
@@ -113,14 +113,15 @@ const pressDim = {
 type ButtonProps = {
   title: string;
   onPress: () => unknown; // may return a promise: the button takes no presses until it settles
-  variant?: 'main' | 'quiet';
+  variant?: 'main' | 'grey' | 'quiet';
   disabled?: boolean;
   accessibilityHint?: string;
   style?: StyleProp<ViewStyle>;
 };
 
 /**
- * `main`: the one full-width orange pill per screen, 56 pt. `quiet`: plain orange text, 44 pt tap target.
+ * `main`: the one full-width orange pill per screen, 56 pt. `grey`: a full-width grey pill, 48 pt, for the second
+ * thing a card or page offers. `quiet`: plain orange text, 44 pt tap target.
  * Sentence-case titles that say what the button does. While an async `onPress` is pending the button ignores presses
  * and a spinner stands in for its title, in the same box; a synchronous one can be pressed again at once, so make the
  * action safe to repeat.
@@ -129,7 +130,8 @@ export function Button({ title, onPress, variant = 'main', disabled = false, acc
   const { colors } = useTheme();
   const [pending, setPending] = useState(false);
   const main = variant === 'main';
-  const ink = main ? colors.onAccent : colors.accentText;
+  const grey = variant === 'grey';
+  const ink = main ? colors.onAccent : grey ? colors.text : colors.accentText;
 
   const press = () => {
     const result = onPress();
@@ -146,7 +148,7 @@ export function Button({ title, onPress, variant = 'main', disabled = false, acc
       accessibilityLabel={title}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ busy: pending }}
-      style={[main ? [s.main, { backgroundColor: colors.accent }] : s.quiet, pending && !disabled && s.pending, style]}
+      style={[main ? [s.main, { backgroundColor: colors.accent }] : grey ? [s.grey, { backgroundColor: colors.fill }] : s.quiet, pending && !disabled && s.pending, style]}
     >
       {/* Still laid out while the spinner shows, so the button keeps its size. */}
       <RNText maxFontSizeMultiplier={FIXED_MAX_SCALE} style={[s.label, { color: ink }, pending && s.hidden]}>
@@ -458,12 +460,13 @@ Countdown.width = (text: string, size: number) => size * [...text].reduce((em, c
 Countdown.height = (size: number) => Math.ceil(size * DIGIT_HEIGHT);
 
 const s = StyleSheet.create({
-  main: { minHeight: 56, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl, paddingVertical: space.s, alignSelf: 'stretch' },
+  grey: { minHeight: control.pill, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl, paddingVertical: space.s, alignSelf: 'stretch' },
+  main: { minHeight: control.main, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl, paddingVertical: space.s, alignSelf: 'stretch' },
   quiet: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.m },
   disabled: { opacity: 0.4 },
   pending: { opacity: 1 },
   hidden: { opacity: 0 },
-  label: { fontSize: type.body.fontSize, lineHeight: type.body.lineHeight, fontWeight: '600', textAlign: 'center' },
+  label: { ...type.button, textAlign: 'center' },
   words: { flexDirection: 'row', flexWrap: 'wrap' },
   dotted: { flexDirection: 'row', alignItems: 'flex-end' },
   row: { flexDirection: 'row' },

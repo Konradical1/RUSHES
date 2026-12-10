@@ -1,16 +1,16 @@
-// Pieces shared by the Friends tab, onboarding's friends page, a friend's page, Profile, Privacy and Terms.
+// Pieces shared by the Friends tab, a friend's page, Profile, Privacy and Terms.
 import { Stack, useIsFocused, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Alert, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { Caps, Poster, Shade, Streak, StyleTag } from '@/components/film';
-import { BigWords, Press, Text } from '@/components/ui';
+import { Poster, Shade } from '@/components/film';
+import { Press, Text } from '@/components/ui';
 import { useReels, useStore, type Relation, type Store } from '@/data/store';
 import type { Reel, User } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { isoDate } from '@/lib/rules';
-import { radius, space, type, useTheme } from '@/theme';
+import { control, radius, space, type, useTheme } from '@/theme';
 
 /** True at the accessibility text sizes, where rows stack their controls under the label instead of squeezing it. */
 export const useStackedRows = () => useWindowDimensions().fontScale >= 1.5;
@@ -43,12 +43,12 @@ export function useSearch(q: string) {
   return found;
 }
 
-/** The search box: a pill with a magnifying glass. The caret is the orange dot. */
+/** The search box: a grey pill with a magnifying glass. The caret is orange. */
 export function SearchField({ value, onChangeText, style }: { value: string; onChangeText: (t: string) => void; style?: StyleProp<ViewStyle> }) {
   const { colors } = useTheme();
   return (
-    <View style={[s.search, { backgroundColor: colors.surface, borderColor: colors.line }, style]}>
-      <SymbolView name="magnifyingglass" size={16} weight="medium" tintColor={colors.textMuted} />
+    <View style={[s.search, { backgroundColor: colors.fill }, style]}>
+      <SymbolView name="magnifyingglass" size={17} weight="semibold" tintColor={colors.textMuted} />
       <TextInput
         value={value}
         onChangeText={onChangeText}
@@ -139,16 +139,20 @@ export function Status({ children, label }: { children: string; label: string })
   );
 }
 
-// A heading grows as iOS's own 22 pt Title 2 does (58 pt at the largest size), so it stays bigger than the body text
-// under it (53 pt there). The display cap is for big words on screens that cannot scroll; these screens scroll.
-const HEADING_SCALE = 58 / 22;
+// A heading grows as iOS's own 28 pt Title 1 does (58 pt at the largest size), so it stays bigger than the body text under it.
+const HEADING_SCALE = 58 / type.heading.fontSize;
 
-/** A section heading: the display face, lowercase, with a quiet count after it when there is one (5, "2 of 7"). */
+// Small words stay lowercase in a title unless they come first. The rest of each word is left as written ("AI").
+const SMALL = new Set(['a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'in', 'nor', 'of', 'on', 'or', 'the', 'to', 'with']);
+const titleCase = (words: string) => words.replace(/\S+/g, (w, at: number) => (at > 0 && SMALL.has(w) ? w : w[0].toUpperCase() + w.slice(1)));
+
+/** A section heading in Title Case ("new on your reels" reads "New on Your Reels"), with a quiet count after it when there is one (5, "2 of 7"). */
 export function Heading({ children, count }: { children: string; count?: number | string }) {
+  const title = titleCase(children);
   return (
-    <View accessible accessibilityRole="header" accessibilityLabel={count === undefined ? children : `${children}, ${count}`} style={s.heading}>
-      <Text variant="displaySmall" maxFontSizeMultiplier={HEADING_SCALE} style={s.headingText}>{children}</Text>
-      {count !== undefined && <Text variant="displaySmall" color="textMuted" maxFontSizeMultiplier={HEADING_SCALE} style={s.headingText}>{count}</Text>}
+    <View accessible accessibilityRole="header" accessibilityLabel={count === undefined ? title : `${title}, ${count}`} style={s.heading}>
+      <Text variant="heading" maxFontSizeMultiplier={HEADING_SCALE}>{title}</Text>
+      {count !== undefined && <Text variant="heading" color="textMuted" maxFontSizeMultiplier={HEADING_SCALE}>{count}</Text>}
     </View>
   );
 }
@@ -156,8 +160,8 @@ export function Heading({ children, count }: { children: string; count?: number 
 type ChipProps = { title: string; onPress: () => void; disabled?: boolean; haptic?: boolean; accessibilityLabel: string };
 
 /**
- * Small pill for row actions (Add, Accept, Nudge, Unblock), the same everywhere: an orange outline and orange words, so
- * it reads as something to tap (4.8:1 on cream). 36 pt plus hitSlop makes a 44 pt target. A finished state is <Status>.
+ * Small pill for row actions (Add, Accept, Nudge, Unblock), the same everywhere: a grey pill with ink words. 36 pt plus
+ * hitSlop makes a 44 pt target. A finished state is <Status>.
  */
 export function Chip({ title, onPress, disabled, haptic, accessibilityLabel }: ChipProps) {
   const { colors } = useTheme();
@@ -168,20 +172,48 @@ export function Chip({ title, onPress, disabled, haptic, accessibilityLabel }: C
       haptic={haptic}
       hitSlop={4}
       accessibilityLabel={accessibilityLabel}
-      style={[s.chip, { borderColor: colors.accentText }]}
+      style={[s.chip, { backgroundColor: colors.fill }]}
     >
-      <Text variant="subhead" color="accentText" maxFontSizeMultiplier={1.4} style={s.semibold}>{title}</Text>
+      <Text variant="button" maxFontSizeMultiplier={1.4} style={s.chipText}>{title}</Text>
     </Press>
   );
 }
 
-/** A name in the display face with the streak under it, a plain number of days. */
-export function NameAndStreak({ name, streak }: { name: string; streak: number }) {
+/** The small mark of a house player (an account RUSHES runs so the board is never empty): two masks, a character. */
+export function HouseMark({ size = 17, color }: { size?: number; color?: string }) {
+  const { colors } = useTheme();
+  return <SymbolView name="theatermasks.fill" size={size} weight="semibold" tintColor={color ?? colors.textMuted} accessibilityLabel="House player" />;
+}
+
+/**
+ * A name, then two plain stats side by side: the streak (days in a row) and the lifetime points from the closed contest
+ * days. A house player says so under its name, with its mark beside it, and has no streak.
+ */
+export function NameAndStreak({ name, streak, points = 0, house = false }: { name: string; streak: number; points?: number; house?: boolean }) {
   const days = `${streak} ${streak === 1 ? 'day' : 'days'}`;
+  const total = `${points.toLocaleString('en-US')} ${points === 1 ? 'point' : 'points'}`;
+  const said = [name, house ? 'house player' : streak ? `${days} in a row` : null, total].filter(Boolean).join(', ');
   return (
-    <View accessible accessibilityRole="header" accessibilityLabel={streak ? `${name}, ${days} in a row` : name} style={s.name}>
-      <Text variant="displayMedium" numberOfLines={1} adjustsFontSizeToFit>{name}</Text>
-      {streak > 0 ? <Streak days={streak} size={22} /> : <Text variant="subhead" color="textMuted">no streak yet.</Text>}
+    <View accessible accessibilityRole="header" accessibilityLabel={said} style={s.name}>
+      <View style={s.nameRow}>
+        <Text variant="hero" numberOfLines={1} adjustsFontSizeToFit style={s.shrink}>{name}</Text>
+        {house && <HouseMark size={22} />}
+      </View>
+      {house && <Text variant="subhead" color="textMuted">House player</Text>}
+      <View style={s.stats}>
+        {!house && <Stat value={String(streak)} label={streak === 1 ? 'DAY IN A ROW' : 'DAYS IN A ROW'} />}
+        <Stat value={points.toLocaleString('en-US')} label={points === 1 ? 'POINT' : 'POINTS'} />
+      </View>
+    </View>
+  );
+}
+
+/** A number in the display face with a caps label under it. */
+function Stat({ value, label }: { value: string; label: string }) {
+  return (
+    <View>
+      <Text variant="displaySmall" style={s.statNumber}>{value}</Text>
+      <Text variant="label" color="textMuted">{label}</Text>
     </View>
   );
 }
@@ -249,6 +281,7 @@ if (__DEV__) {
     const rows = billed(Array.from({ length: n }, (_, i) => i));
     console.assert(rows.flat().length === n && rows.every((r, i) => r.length >= 1 && r.length <= 3 && (i === 0 || r.length > 1)), `billed(${n})`);
   }
+  console.assert(titleCase('the app made by AI on a day') === 'The App Made by AI on a Day', 'titleCase');
 }
 
 /**
@@ -290,11 +323,9 @@ function ReelPoster({ reel, width, top }: { reel: Reel; width: number; top: bool
     >
       <Poster source={reel.posterUrl} tilt={top ? -1.5 : 0} still style={{ width }}>
         <Shade />
-        {/* The top poster's title already names its style, so it carries no tag. */}
-        {!top && <StyleTag id={reel.style} style={s.tag} />}
         <View style={s.credits}>
-          {top && <BigWords words={`${g.name}.`.split(' ')} size={Math.round(width * 0.15)} dot={g.color} />}
-          <Caps size={top ? 20 : 15} color="bulb">{when}</Caps>
+          <Text variant={top ? 'title' : 'button'} numberOfLines={top ? 2 : 1} adjustsFontSizeToFit maxFontSizeMultiplier={1.4}>{g.name}</Text>
+          <Text variant={top ? 'subhead' : 'caption'} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.4}>{when}</Text>
         </View>
       </Poster>
     </Press>
@@ -303,8 +334,9 @@ function ReelPoster({ reel, width, top }: { reel: Reel; width: number; top: bool
 
 /**
  * A text from docs/legal as the app shows it, under a header with Back (onboarding opens it too). Blocks are split by
- * blank lines: "# " is the big words, "## " a heading, "> " the draft note, lines starting "- " a list (each line its
- * own bullet, wrapping under its words, not under the dot); the rest are paragraphs. An email address opens Mail.
+ * blank lines: "# " is the page's title (Title Case, its full stop dropped), "## " a heading, "> " the draft note,
+ * lines starting "- " a list (each line its own bullet, wrapping under its words, not under the dot); the rest are
+ * paragraphs. An email address opens Mail.
  */
 export function Legal({ title, text }: { title: string; text: string }) {
   const { colors } = useTheme();
@@ -316,7 +348,7 @@ export function Legal({ title, text }: { title: string; text: string }) {
         .split(/\n\s*\n/)
         .map((block, i) =>
           block.startsWith('# ') ? (
-            <BigWords key={i} words={block.slice(2).split(' ')} variant="displayMedium" style={s.legalTitle} />
+            <Text key={i} variant="hero" accessibilityRole="header" style={s.legalTitle}>{titleCase(block.slice(2).replace(/\.$/, ''))}</Text>
           ) : block.startsWith('## ') ? (
             <Heading key={i}>{block.slice(3)}</Heading>
           ) : block.startsWith('> ') ? (
@@ -354,26 +386,30 @@ function withMail(text: string) {
 }
 
 const s = StyleSheet.create({
-  heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space.s, marginTop: space.xl, marginBottom: space.m },
-  headingText: { fontSize: 22 },
+  heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space.s, marginTop: space.xl, marginBottom: space.s },
   semibold: { fontWeight: '600' },
   chip: {
-    minHeight: 36, minWidth: 44, borderRadius: radius.pill, borderWidth: 1.5, paddingHorizontal: space.l, alignItems: 'center', justifyContent: 'center',
+    minHeight: control.chip, minWidth: 44, borderRadius: radius.pill, paddingHorizontal: space.l, alignItems: 'center', justifyContent: 'center',
   },
+  chipText: { fontSize: type.subhead.fontSize, lineHeight: type.subhead.lineHeight },
   status: { paddingHorizontal: space.l, paddingVertical: space.s },
   search: {
-    flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, marginTop: space.m, marginBottom: space.xs,
-    paddingHorizontal: space.l, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: control.pill, marginTop: space.m, marginBottom: space.xs,
+    paddingHorizontal: space.l, borderRadius: radius.pill,
   },
+  // Only the size: a line height on a one-line TextInput pushes its words off centre on iOS.
   searchInput: { flex: 1, fontSize: type.body.fontSize, paddingVertical: space.s },
-  name: { alignItems: 'flex-start', gap: space.s, paddingTop: space.l },
+  name: { alignItems: 'flex-start', gap: space.xs, paddingTop: space.l },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.s, maxWidth: '100%' },
+  shrink: { flexShrink: 1 },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.xxl, rowGap: space.m, marginTop: space.m },
+  statNumber: { fontSize: type.heading.fontSize },
   error: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s, borderRadius: radius.card, paddingLeft: space.l, paddingVertical: space.s },
   errorText: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
   dismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   wall: { gap: GAP },
   wallRow: { flexDirection: 'row', justifyContent: 'center', gap: GAP },
-  tag: { position: 'absolute', top: space.s, left: space.s },
-  credits: { position: 'absolute', left: space.s, right: space.s, bottom: space.s, gap: space.xs },
+  credits: { position: 'absolute', left: space.s, right: space.s, bottom: space.s },
   legal: { paddingHorizontal: space.side, paddingTop: space.l, paddingBottom: space.xxl },
   legalTitle: { marginBottom: space.s },
   p: { marginTop: space.m },

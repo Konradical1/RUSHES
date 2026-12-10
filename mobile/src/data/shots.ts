@@ -47,7 +47,8 @@ async function start() {
     n: r.n,
     shots: [
       { words: r.thing, rule: r.thing_rule as Rule | null },
-      { words: r.person, rule: r.person_rule as Rule | null },
+      // A place took "a person"'s slot; a server without the place column still has the person words.
+      { words: r.place ?? r.person, rule: (r.place ? r.place_rule : r.person_rule) as Rule | null },
       { words: r.moment, rule: r.moment_rule as Rule | null },
     ],
   }));
@@ -57,6 +58,12 @@ async function start() {
 
 /** The three for a date (YYYY-MM-DD). Also for the week of morning notifications. */
 export const shotsOn = (day: string, list = state.list): ShotDay => list[dayIndex(day, list.length)];
+
+/** The list, current: a screen outside Home (the contest's Board) re-renders when the server's arrives. */
+export function useShotList(): ShotDay[] {
+  useEffect(() => void start(), []);
+  return useSyncExternalStore(subscribe, () => state.list);
+}
 
 /** The list as the phone last had it, for code outside React (notify.ts): the server's when it was ever read, else the app's own. */
 export async function keptList(): Promise<ShotDay[]> {
@@ -75,14 +82,13 @@ const FILMING_MS = 10 * 60_000;
 export const filmFor = (slot: number) => void (filming = { slot, since: Date.now() });
 
 const judging = new Set<string>(); // ids with the judge now, so two screens never ask twice
-let told = ''; // the last `day:bits` sent to the server
 
 /**
  * Today's three and where you are with them. `clips`: the clip in each slot, or null. `got`: how many friends have
  * each. Calling it also keeps the slots up to date: new clips go to the phone's judge, and what fits is put in.
  */
 export function useShots() {
-  const { me, roll, friends, hasProfile } = useStore();
+  const { roll, friends } = useStore();
   const { ready, list, mine, seen } = useSyncExternalStore(subscribe, get, get);
   const day = roll.day;
   const today = useMemo(() => roll.items.filter((i) => isoDate(new Date(i.at)) === day), [roll.items, day]);
@@ -131,16 +137,8 @@ export function useShots() {
     if (next !== get().mine) set({ mine: next });
   }, [three, ids, seen, day, mine]);
 
-  // Friends see how many you have (days.shots), never the clips. Only for the real today, not a dev day.
+  // Friends' rings (days.shots) count contest entries now: the server writes them on enter, not the phone from the roll.
   const bits = mine.day === day ? toBits(mine.slots) : 0;
-  useEffect(() => {
-    const key = `${day}:${bits}`;
-    if (!me.id || !hasProfile || day !== isoDate(new Date()) || mine.day !== day || told === key) return;
-    told = key;
-    supabase.from('days').upsert({ user_id: me.id, day, shots: bits }).then(({ error }) => {
-      if (error) told = ''; // a server without the column yet, or offline: tried again at the next change
-    });
-  }, [me.id, hasProfile, day, bits, mine.day]);
 
   const byId = useMemo(() => new Map(today.map((i) => [i.id, i])), [today]);
   const clips = mine.slots.map((id) => (id && byId.get(id)) || null) as (RollItem | null)[];

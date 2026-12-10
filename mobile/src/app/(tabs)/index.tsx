@@ -5,18 +5,18 @@ import Animated, { useReducedMotion, withSpring, withTiming } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
-import { Grain, Streak } from '@/components/film';
 import { Glass } from '@/components/Glass';
 import { DayPage, useDay } from '@/components/home/DayPage';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Problem, ReelPage } from '@/components/home/ReelPage';
-import { Countdown } from '@/components/ui';
+import { Countdown, Text } from '@/components/ui';
+import { useContest } from '@/data/contest';
 import { useReels, useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
 import { tap } from '@/lib/feedback';
-import { motion, OnVideo, radius, space, statusBar, useTheme, videoChrome } from '@/theme';
+import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, statusBar, useTheme, videoChrome } from '@/theme';
 
-type Page = 'day' | Reel;
+type Page = 'day' | 'reel' | Reel;
 
 /** The bottom safe area under the floating tab bar (iOS 26 and later), in case the first frame is told less. */
 const TAB_BAR = 83;
@@ -33,6 +33,7 @@ export default function Home() {
   const pulling = usePull(refresh);
   const reels = useReels();
   const { reel: mine, making } = useDay();
+  const { open } = useContest();
   const { height, fontScale } = useWindowDimensions();
   const navigation = useNavigation();
   const reduced = useReducedMotion();
@@ -54,8 +55,10 @@ export default function Home() {
   // useReels() is newest day first. The server only sends friends' reels once they are posted; the postedAt check
   // is for yours.
   const friends = reels.filter((r) => r.userId !== me.id && r.postedAt !== null);
-  const pages: Page[] = ['day', ...friends];
-  const reelOnTop = !!mine && !making; // page 1 is your reel, not your day
+  // While the contest is open your day stays page 1 once the reel is made (its three shots live there), the reel page 2.
+  const split = !!mine && !making && open;
+  const pages: Page[] = split ? ['day', 'reel', ...friends] : ['day', ...friends];
+  const reelOnTop = !!mine && !making && !split; // page 1 is your reel, not your day
   const onVideo = index > 0 || reelOnTop;
   const toggleMute = () => setMuted((m) => !m);
 
@@ -90,23 +93,22 @@ export default function Home() {
       </SafeAreaView>
       {/* A text size change while the app is open left the pager unable to scroll until relaunch (iOS 27
           simulator, native tabs). Remounting it on that change, on the same page, keeps it working. */}
-      {/* What a pull shows behind page 1 when that is your day, in the day's colour and grain: the screen itself is ink, for the
+      {/* What a pull shows behind page 1 when that is your day, in the day's colour: the screen itself is ink, for the
           reels. All of it when there is nothing below the day, the top half when a pull at the far end shows reels' ink. */}
-      {!reelOnTop && (
-        <View style={[s.behind, pages.length > 1 && s.behindTop, { backgroundColor: colors.bg }]}>
-          <Grain />
-        </View>
-      )}
+      {!reelOnTop && <View style={[s.behind, pages.length > 1 && s.behindTop, { backgroundColor: colors.bg }]} />}
       <Animated.FlatList
         key={fontScale}
         initialScrollIndex={mount.index}
         ref={list}
         data={pages}
-        keyExtractor={(p) => (p === 'day' ? 'day' : p.id)}
+        keyExtractor={(p) => (typeof p === 'string' ? p : p.id)}
         renderItem={({ item, index: i }) => {
           const near = Math.abs(i - index) <= 1;
-          return item === 'day' ? (
-            <DayPage height={height} insets={insets} near={near} active={index === 0} muted={muted} onToggleMute={toggleMute} friendsBelow={pages.length > 1} onRoll={setRolling} />
+          return typeof item === 'string' ? (
+            <DayPage
+              height={height} insets={insets} near={near} active={i === index} muted={muted} onToggleMute={toggleMute} friendsBelow={pages.length > i + 1} onRoll={setRolling}
+              only={split ? item : undefined} onSeeReel={() => list.current?.scrollToOffset({ offset: height, animated: !reduced })}
+            />
           ) : (
             <ReelPage reel={item} height={height} insets={insets} near={near} active={i === index} muted={muted} onToggleMute={toggleMute} />
           );
@@ -128,7 +130,7 @@ export default function Home() {
         style={[{ height }, pulling.held]}
       />
       <PullMascot {...pulling} top={insets.top} ink={reelOnTop ? videoChrome.text : colors.text} />
-      {index > 0 && (
+      {index > 0 && pages[index] !== 'reel' && (
         <Animated.View entering={reduced ? undefined : pillIn} exiting={reduced ? undefined : pillOut} pointerEvents="box-none" style={[s.pillRow, { top: insets.top + space.xs }]}>
           <DayPill streak={user(me.id)?.streak ?? 0} onPress={() => list.current?.scrollToOffset({ offset: 0, animated: !reduced })} />
         </Animated.View>
@@ -157,15 +159,16 @@ function pillOut() {
  * answers the finger itself, and Press's scale (or its fade with Reduce Motion) would fight it.
  */
 function DayPill({ streak, onPress }: { streak: number; onPress: () => void }) {
+  const days = `${streak} ${streak === 1 ? 'day' : 'days'}`;
   return (
     <Pressable onPressIn={tap} onPress={onPress} accessibilityRole="button" accessibilityLabel="Back to your day" accessibilityHint="Shows your clips and the time until your reel">
       <OnVideo>
         <Glass interactive style={s.pill}>
-          <Countdown size={17} />
+          <Countdown size={17} color={videoChrome.text} />
           {streak > 0 && (
             <>
               <View style={s.divider} />
-              <Streak days={streak} size={15} />
+              <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} accessibilityLabel={`${days} in a row`}>{days}</Text>
             </>
           )}
         </Glass>

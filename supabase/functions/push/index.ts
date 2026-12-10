@@ -102,7 +102,7 @@ Deno.serve(async (req) => {
       if (!(await isService())) return json({ error: 'not_allowed' }, 403);
       const r = body.record ?? {};
       if (!env('MODERATOR_ID')) return json({ sent: 0 });
-      const what = r.comment_id ? 'a comment' : r.reel_id ? 'a reel' : 'an account';
+      const what = r.entry_id ? 'a photo' : r.comment_id ? 'a comment' : r.reel_id ? 'a reel' : 'an account';
       return json({ sent: await send(admin, env('MODERATOR_ID'), null, 'new report.', `${what}: ${r.reason ?? 'no reason given'}`, { type: 'report' }) });
     }
 

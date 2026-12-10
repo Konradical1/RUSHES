@@ -1,4 +1,4 @@
-// Three ways to make a reel (20261210000100_three_ways.sql): words jobs, reels made on the phone, the voice relay's caps.
+// Three ways to make a reel (20261210000300_three_ways.sql): words jobs, reels made on the phone, the voice relay's caps.
 // The database cases run twice in PGlite: on the migrations as the live database has them (every file but
 // 20261205000001_inbox.sql, held back on purpose) and on every file, as the other tests do. Then the media, account and
 // voice functions' own index.ts on the live set, with stand-ins only at their edges: the Supabase client (rpc and the few

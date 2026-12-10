@@ -52,7 +52,7 @@ module.exports = {
         'expo-splash-screen',
         {
           // The logo, 124 pt wide, on the theme's ground: the launch animation starts as this picture (SPLASH in brand.tsx).
-          backgroundColor: '#F6EFE4',
+          backgroundColor: '#FAF8F5',
           image: './assets/images/splash.png',
           imageWidth: 124,
           dark: { backgroundColor: '#14110F', image: './assets/images/splash-dark.png' },

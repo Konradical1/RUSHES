@@ -20,6 +20,9 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     [fonts.display]: require('../../assets/fonts/Nunito-Black.ttf'),
     [fonts.billing]: require('../../assets/fonts/LeagueGothic-Regular.ttf'),
+    [fonts.title]: require('../../assets/fonts/PlusJakartaSans_800ExtraBold.ttf'),
+    [fonts.strong]: require('../../assets/fonts/PlusJakartaSans_700Bold.ttf'),
+    [fonts.label]: require('../../assets/fonts/PlusJakartaSans_600SemiBold.ttf'),
   });
   return (
     <StoreProvider>

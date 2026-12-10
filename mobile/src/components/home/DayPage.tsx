@@ -20,7 +20,7 @@ import {
 } from '@/components/home/ReelPage';
 import { ReelVideo } from '@/components/ReelVideo';
 import { Avatar, BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
-import { codeWords, useContest, type Slot } from '@/data/contest';
+import { codeWords, troubleWords, useContest, type Slot } from '@/data/contest';
 import { filmFor, useShots } from '@/data/shots';
 import { DEV_TOOLS, reelTime, useReels, useStore } from '@/data/store';
 import type { Job, Reel } from '@/data/types';
@@ -65,10 +65,16 @@ export function useDay() {
 // Dev tools (Profile > dev > Home shows): the time of day each choice moves the clock to, in minutes.
 const DEV_CLOCK = { countdown: 15 * 60, hour: 20 * 60 + 40, nine: 20 * 60 + 59 + 50 / 60, ready: 21 * 60 + 30 };
 
-/** Page 1 of Home: your day (the big picture, the timeline to 9 pm, Make my reel), the reel being made, or your reel once it exists. */
-export function DayPage(props: Props) {
+/**
+ * Page 1 of Home: your day (the big picture, the timeline to 9 pm, Make my reel), the reel being made, or your reel once
+ * it exists. `only`: while the contest is open Home shows your day and your reel as two pages, so the three shots stay
+ * reachable after the reel is made; `onSeeReel` then takes the day's button down to the reel.
+ */
+export function DayPage({ only, onSeeReel, ...props }: Props & { only?: 'day' | 'reel'; onSeeReel?: () => void }) {
   const { reel, making } = useDay();
-  return reel && !making ? <MyReel reel={reel} {...props} /> : <Day {...props} making={making} />;
+  const showReel = only ? only === 'reel' : !!reel && !making;
+  return showReel && reel ? <MyReel reel={reel} {...props} />
+    : <Day {...props} making={making} onSeeReel={reel && !making ? onSeeReel : undefined} />;
 }
 
 // ---------- your day ----------
@@ -94,7 +100,7 @@ const underHeight = (scale: number) => Math.max(44, Math.ceil(type.subhead.lineH
  * worked out from the window, and the deck takes what the rest leaves, so the page fits an iPhone SE and the cards
  * grow with a taller phone.
  */
-function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & { making: boolean }) {
+function Day({ height, insets, active, friendsBelow, making, onRoll, onSeeReel }: Props & { making: boolean; onSeeReel?: () => void }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const { me, roll, friends, addFromRoll, loaded, error } = useStore();
@@ -108,6 +114,8 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
   const why = (i: number) => {
     const c = cards[i];
     return !live ? codeWords('closed')
+      // Your entries didn't load: entering now could swap out one you can't see.
+      : contest.failed ? troubleWords(contest.failed)
       : c.pending?.state === 'sending' ? 'that one is still on its way.'
       : c.entry && !c.entry.swapsLeft ? codeWords('no_swaps')
       : null;
@@ -142,7 +150,7 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
   const spent = !making && me.spentDay === roll.day;
   const seeing = roll.access === 'all' || roll.access === 'limited';
   // Clips to make it from, and nothing in the way: after 9 the page lights up (see useLit).
-  const primed = !making && !spent && roll.items.length > 0 && seeing;
+  const primed = !making && !spent && !onSeeReel && roll.items.length > 0 && seeing;
   const ready = primed && !early;
   const lit = useLit(ready, awake);
   const glow = width * 1.5;
@@ -204,7 +212,7 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
   const onOpen = (i: number) => {
     if (mode.open) return mode.slotTap(i);
     const c = cards[i];
-    if (!c.pending && (!c.entry || c.entry.status === 'refused') && !why(i)) mode.show(i);
+    if (!c.pending && (!c.entry || c.entry.status === 'refused' || c.entry.hidden || c.entry.stalled) && !why(i)) mode.show(i);
   };
   // Never blocked, but asked: the reel is better with the three in it.
   const makeEarly = () =>
@@ -261,6 +269,8 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
             accessibilityHint="Opens the camera; what you take next comes back here to enter for this shot"
             style={s.grow}
           />
+        ) : onSeeReel ? (
+          <Button title="See your reel" onPress={onSeeReel} accessibilityHint="Your reel of today is the next page down" style={s.grow} />
         ) : !roll.items.length ? (
           // With limited access nothing new shows up until it is picked, so an empty day needs the picker, not the camera.
           roll.access === 'limited'

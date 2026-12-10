@@ -11,12 +11,13 @@ import { DayPage, useDay } from '@/components/home/DayPage';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Problem, ReelPage } from '@/components/home/ReelPage';
 import { Countdown } from '@/components/ui';
+import { useContest } from '@/data/contest';
 import { useReels, useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
 import { tap } from '@/lib/feedback';
 import { motion, OnVideo, radius, space, statusBar, useTheme, videoChrome } from '@/theme';
 
-type Page = 'day' | Reel;
+type Page = 'day' | 'reel' | Reel;
 
 /** The bottom safe area under the floating tab bar (iOS 26 and later), in case the first frame is told less. */
 const TAB_BAR = 83;
@@ -33,6 +34,7 @@ export default function Home() {
   const pulling = usePull(refresh);
   const reels = useReels();
   const { reel: mine, making } = useDay();
+  const { open } = useContest();
   const { height, fontScale } = useWindowDimensions();
   const navigation = useNavigation();
   const reduced = useReducedMotion();
@@ -54,8 +56,10 @@ export default function Home() {
   // useReels() is newest day first. The server only sends friends' reels once they are posted; the postedAt check
   // is for yours.
   const friends = reels.filter((r) => r.userId !== me.id && r.postedAt !== null);
-  const pages: Page[] = ['day', ...friends];
-  const reelOnTop = !!mine && !making; // page 1 is your reel, not your day
+  // While the contest is open your day stays page 1 once the reel is made (its three shots live there), the reel page 2.
+  const split = !!mine && !making && open;
+  const pages: Page[] = split ? ['day', 'reel', ...friends] : ['day', ...friends];
+  const reelOnTop = !!mine && !making && !split; // page 1 is your reel, not your day
   const onVideo = index > 0 || reelOnTop;
   const toggleMute = () => setMuted((m) => !m);
 
@@ -102,11 +106,14 @@ export default function Home() {
         initialScrollIndex={mount.index}
         ref={list}
         data={pages}
-        keyExtractor={(p) => (p === 'day' ? 'day' : p.id)}
+        keyExtractor={(p) => (typeof p === 'string' ? p : p.id)}
         renderItem={({ item, index: i }) => {
           const near = Math.abs(i - index) <= 1;
-          return item === 'day' ? (
-            <DayPage height={height} insets={insets} near={near} active={index === 0} muted={muted} onToggleMute={toggleMute} friendsBelow={pages.length > 1} onRoll={setRolling} />
+          return typeof item === 'string' ? (
+            <DayPage
+              height={height} insets={insets} near={near} active={i === index} muted={muted} onToggleMute={toggleMute} friendsBelow={pages.length > i + 1} onRoll={setRolling}
+              only={split ? item : undefined} onSeeReel={() => list.current?.scrollToOffset({ offset: height, animated: !reduced })}
+            />
           ) : (
             <ReelPage reel={item} height={height} insets={insets} near={near} active={i === index} muted={muted} onToggleMute={toggleMute} />
           );
@@ -128,7 +135,7 @@ export default function Home() {
         style={[{ height }, pulling.held]}
       />
       <PullMascot {...pulling} top={insets.top} ink={reelOnTop ? videoChrome.text : colors.text} />
-      {index > 0 && (
+      {index > 0 && pages[index] !== 'reel' && (
         <Animated.View entering={reduced ? undefined : pillIn} exiting={reduced ? undefined : pillOut} pointerEvents="box-none" style={[s.pillRow, { top: insets.top + space.xs }]}>
           <DayPill streak={user(me.id)?.streak ?? 0} onPress={() => list.current?.scrollToOffset({ offset: 0, animated: !reduced })} />
         </Animated.View>

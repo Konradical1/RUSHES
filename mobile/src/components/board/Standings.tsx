@@ -13,7 +13,7 @@ import { Caps, Poster, Shade } from '@/components/film';
 import { Chip } from '@/components/friends/pieces';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Avatar, BigWords, Press, Text } from '@/components/ui';
-import { KINDS, useBoard, type BoardRow, type Slot } from '@/data/contest';
+import { KINDS, troubleWords, useBoard, type BoardRow, type Slot } from '@/data/contest';
 import { success } from '@/lib/feedback';
 import { radius, space, useTheme } from '@/theme';
 import { around, ordinal } from './maths';
@@ -76,7 +76,7 @@ export function Standings({ slot, words, width, height, active, stamp, open, onO
           )}
         </View>
         {locked && open && <LockedLine />}
-        {!rows.length && <Text color="textMuted" style={s.empty}>{loading ? 'getting the board…' : 'nobody yet. be the first.'}</Text>}
+        {!rows.length && <Text color="textMuted" style={s.empty}>{loading ? 'getting the board…' : board.failed ? troubleWords(board.failed) : 'nobody yet. be the first.'}</Text>}
         {rows.length > 0 && <Podium rows={rows.slice(0, 3)} width={width} final={final} onOpen={show} />}
         {rows.slice(3).map((r) => (
           <Row key={r.userId} row={r} onOpen={show} />

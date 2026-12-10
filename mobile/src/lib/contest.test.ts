@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { aiScore, bonus, closesAt, contestDay, isOpen, photoAvg, takenToday, timeToClose, voteScore, type CastVote } from './contest.ts';
+import { aiScore, bonus, closesAt, contestDay, isOpen, photoAvg, resultsAt, takenToday, timeToClose, voteScore, type CastVote } from './contest.ts';
 
 // The vectors of the contract (§1e); supabase/tests/contest.test.mjs asserts the same ones against the SQL.
 
@@ -77,4 +77,13 @@ test('taken today means today in New York', () => {
   const now = Date.parse('2026-12-10T01:00:00Z'); // 20:00 on the 9th in New York, 17:00 in San Francisco
   assert.equal(takenToday(Date.parse('2026-12-09T05:00:00Z'), now), true); // midnight New York
   assert.equal(takenToday(Date.parse('2026-12-09T04:59:00Z'), now), false); // 23:59 the night before
+});
+
+test('results are in: at the close for the West, at 9 pm local for New York and east', () => {
+  const close = Date.parse('2026-12-11T02:00:00Z'); // 21:00 New York, 10 December
+  assert.equal(resultsAt(Date.parse('2026-12-11T05:00:00Z')), close); // 21:00 in SF: the board went final at 18:00 there
+  assert.equal(resultsAt(Date.parse('2026-12-11T03:00:00Z')), close); // 21:00 in Denver
+  assert.equal(resultsAt(close), close); // 21:00 in New York
+  assert.equal(resultsAt(Date.parse('2026-12-10T21:00:00Z')), Date.parse('2026-12-10T21:00:00Z')); // London: before the close
+  assert.equal(resultsAt(Date.parse('2026-07-11T04:00:00Z')), Date.parse('2026-07-11T01:00:00Z')); // SF in summer, EDT
 });

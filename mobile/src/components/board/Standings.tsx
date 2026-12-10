@@ -3,7 +3,6 @@
 // have entered, names and scores show but the photos stay locked.
 import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
 import { router, useIsFocused } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AccessibilityInfo, StyleSheet, View, type HostInstance } from 'react-native';
 
@@ -60,7 +59,6 @@ export function Standings({ slot, words, width, board, active, stamp, open, acti
       {final && rows[0] && (
         <Text color="textMuted" style={s.said}>{won ? 'You won this one. Take a bow.' : `${rows[0].username} takes it.`}</Text>
       )}
-      {locked && open && <LockedLine />}
       {!rows.length && <Text color="textMuted" style={s.said}>{loading ? 'Getting the board…' : board.failed ? troubleWords(board.failed) : 'Nobody yet. Be the first.'}</Text>}
       {rows.length > 0 && <Podium rows={rows.slice(0, 3)} width={width} onOpen={show} />}
       {!!action && <View style={s.action}>{action}</View>}
@@ -107,17 +105,6 @@ function Floating({ children }: { children: ReactNode }) {
     </GlassView>
   ) : (
     <View style={[s.float, s.solid, { backgroundColor: colors.surface, borderColor: colors.line }, !isDark && shadow]}>{children}</View>
-  );
-}
-
-/** Before you have entered: why the photos are hidden. The page's main button is the way in. */
-function LockedLine() {
-  const { colors } = useTheme();
-  return (
-    <View style={s.locked}>
-      <SymbolView name="lock.fill" size={15} weight="semibold" tintColor={colors.textMuted} />
-      <Text variant="subhead" color="textMuted" style={s.grow}>Photos unlock when you enter one.</Text>
-    </View>
   );
 }
 
@@ -216,7 +203,6 @@ const s = StyleSheet.create({
   content: { paddingHorizontal: space.side, paddingTop: space.l },
   said: { marginBottom: space.l },
   grow: { flex: 1 },
-  locked: { flexDirection: 'row', alignItems: 'center', gap: space.s, marginBottom: space.l },
   podium: { flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-end', gap: space.m, marginBottom: space.xl },
   frame: { flex: 1, borderRadius: radius.card, overflow: 'hidden' },
   // Nunito's line starts 0.1 em above its digits' tops: from here they stand about space.m in.

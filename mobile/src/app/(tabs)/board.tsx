@@ -1,12 +1,12 @@
-// The Board tab: today's contest. Four pages to swipe between, overall and one per shot, picked with the chips; a pill
-// saying when it closes (9 pm New York time), then "final"; the Vote button on each page under the top three. Voting
+// The Board tab: today's contest. Four pages to swipe between, overall and one per shot, picked with the chips; beside
+// them how long is left before it closes (9 pm New York time), then "Final"; the Vote button on each page under the top three. Voting
 // and a photo seen large open over this tab in place (components/board/Voting.tsx and Viewer.tsx), not as screens of
 // their own.
 import { router, useFocusEffect, useNavigation } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
-import Animated, { useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import { useCallback, useEffect, useState } from 'react';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, scrollTo, useDerivedValue, useReducedMotion, useSharedValue, withSpring, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -23,7 +23,7 @@ import { Button, Press, Text, useNow } from '@/components/ui';
 import { KINDS, useBoard, useContest, type Slot } from '@/data/contest';
 import { useStore } from '@/data/store';
 import { select } from '@/lib/feedback';
-import { control, defaultChannel, FIXED_MAX_SCALE, radius, space, statusBar, useTheme } from '@/theme';
+import { control, defaultChannel, FIXED_MAX_SCALE, motion, radius, space, statusBar, type, useTheme } from '@/theme';
 
 const PAGES: (Slot | null)[] = [null, 0, 1, 2];
 
@@ -36,6 +36,7 @@ export default function Board() {
   const contest = useContest();
   const pager = useAnimatedRef<Animated.ScrollView>();
   const page = useSharedValue(0); // the pager's place, in pages
+  const jump = useSharedValue(-1); // the chip just tapped: the orange goes there at once, ahead of the pager's glide
   const [index, setIndex] = useState(0);
   const [pinned, setPinned] = useState(0);
   const myBits = useMyBits();
@@ -61,8 +62,14 @@ export default function Board() {
     setIndex(i);
     select();
   };
-  const onScroll = useAnimatedScrollHandler((e) => {
-    page.set(e.contentOffset.x / width);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      page.set(e.contentOffset.x / width);
+      if (jump.get() >= 0 && Math.abs(page.get() - jump.get()) < 0.01) jump.set(-1); // the pager caught up with the chip
+    },
+    onBeginDrag: () => {
+      jump.set(-1);
+    },
   });
   useAnimatedReaction(
     () => Math.min(3, Math.max(0, Math.round(page.get()))),
@@ -70,7 +77,10 @@ export default function Board() {
       if (was !== null && i !== was) scheduleOnRN(turned, i);
     },
   );
-  const go = (i: number) => pager.current?.scrollTo({ x: i * width, animated: !reduced });
+  const go = (i: number) => {
+    jump.set(i);
+    pager.current?.scrollTo({ x: i * width, animated: !reduced });
+  };
   // Board pressed while Board is showing: back to Overall at the top, with nothing open over it.
   const whole = useAnimatedRef<Animated.ScrollView>();
   useTabAgain('board', () => {
@@ -115,11 +125,10 @@ export default function Board() {
               </Press>
             }
           />
-          <View style={s.titleRow}>
-            <Text variant="heading" accessibilityRole="header" maxFontSizeMultiplier={FIXED_MAX_SCALE}>Leaderboard</Text>
+          <View style={s.row}>
+            <Chips chips={chips} index={index} page={page} jump={jump} pager={pager} span={width} onPick={go} />
             <Closes to={contest.closesAt} open={contest.open} onFinal={final} />
           </View>
-          <Chips chips={chips} index={index} onPick={go} />
 
           <Animated.ScrollView
             ref={pager}
@@ -181,84 +190,152 @@ export default function Board() {
 }
 
 /**
- * When the board goes final (9 pm New York time, shown in the phone's own time) and how long is left; then "final".
- * Re-renders every second, so it is a leaf of its own. `onFinal` runs when it turns final while you look.
+ * How long is left before the board goes final (9 pm New York time), as one big number at the end of the chips' row;
+ * then "Final". VoiceOver hears the whole of it. Re-renders every second, so it is a leaf of its own. `onFinal` runs
+ * when it turns final while you look.
  */
 function Closes({ to, open, onFinal }: { to: number; open: boolean; onFinal: () => void }) {
-  const { colors } = useTheme();
   const now = useNow();
   const final = !open || now >= to;
   useEffect(() => {
     if (final && open) onFinal(); // the clock got there first: ask the server, which closes the day on that read
   }, [final]);
+  if (final) {
+    return (
+      <Text variant="button" accessibilityLabel="Final. New three at midnight, New York time" maxFontSizeMultiplier={FIXED_MAX_SCALE}>
+        Final
+      </Text>
+    );
+  }
   const at = new Date(to).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return (
-    <View
-      accessible
-      accessibilityRole={final ? undefined : 'timer'}
-      accessibilityLabel={final ? undefined : `Closes at ${at}, ${timeLeft(to - now, true)} left`}
-      style={[s.pill, { backgroundColor: colors.fill }]}
-    >
-      <SymbolView name="clock" size={14} weight="semibold" tintColor={colors.textMuted} />
-      <Text variant="caption" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.shrink}>
-        {final ? 'Final · new three at midnight, New York time' : `Closes at ${at} · ${timeLeft(to - now)} left`}
-      </Text>
+    <View accessible accessibilityRole="timer" accessibilityLabel={`Closes at ${at}, ${timeLeft(to - now, true)} left`} style={s.closes}>
+      <Text variant="displaySmall" allowFontScaling={false} style={s.digits}>{timeLeft(to - now).split(' ')[0]}</Text>
+      <Text variant="caption" color="textMuted" allowFontScaling={false}>left</Text>
     </View>
   );
 }
 
 type Chip = { title: string; said: string };
 
-/** Overall and one chip per shot; the page in view is the orange one. Tap one to go there; the row keeps it in view. */
-function Chips({ chips, index, onPick }: { chips: Chip[]; index: number; onPick: (i: number) => void }) {
+const SHORT = ['All', '1', '2', '3'];
+const SHUT = control.chip; // a shut chip is a circle
+const SPRING = motion.object; // read here: a worklet that reads `motion` copies all of it
+const SQUEEZE = 0.22; // how much smaller the orange is half way between two places
+
+/**
+ * One track for the four pages, built like a sliding door. "All", 1, 2, 3 are written on the track and never move:
+ * each where it sits when its page is left of the one in view, and again where it sits when right of it. The orange
+ * chip slides over them one place a page, so it covers the one it lands on and uncovers the one it leaves. Its own
+ * words ride inside it like a small pager. It is on a spring: it chases the pager's scroll under a swipe and goes
+ * straight to a tapped chip, squeezes narrower between two places and lands a little wide before it settles. Only the
+ * orange changes size; the words keep theirs, and nothing is laid out again.
+ */
+function Chips({ chips, index, page, jump, pager, span, onPick }: {
+  chips: Chip[]; index: number; page: SharedValue<number>; jump: SharedValue<number>;
+  /** The pager and one page's width, to turn the pages from here. */
+  pager: AnimatedRef<Animated.ScrollView>; span: number; onPick: (i: number) => void;
+}) {
   const { colors } = useTheme();
-  const reduced = useReducedMotion();
-  const strip = useRef<ScrollViewInstance>(null);
-  const xs = useRef<number[]>([]);
-  useEffect(() => {
-    strip.current?.scrollTo({ x: Math.max(0, (xs.current[index] ?? 0) - space.side), animated: !reduced });
-  }, [index]);
+  const [width, setWidth] = useState(0);
+  const last = chips.length - 1;
+  const open = width - space.xs * 2 - SHUT * last;
+  const at = useDerivedValue(() => withSpring(Math.min(last, Math.max(0, jump.get() >= 0 ? jump.get() : page.get())), SPRING));
+  // Smallest half way between two places; the spring carries it past full size as it lands.
+  const size = useDerivedValue(() => withSpring(1 - SQUEEZE * Math.sin(Math.PI * Math.abs(at.get() - Math.round(at.get()))), SPRING));
+  // Narrower about its own middle, never shorter; the words inside are pushed back so they stay where they were.
+  const thumb = useAnimatedStyle(() => ({
+    width: open * size.get(),
+    transform: [{ translateX: at.get() * SHUT + (open * (1 - size.get())) / 2 }],
+  }));
+  const steady = useAnimatedStyle(() => ({ transform: [{ translateX: (-open * (1 - size.get())) / 2 }] }));
+  // Drag along the track and the orange goes with the finger, point for point, turning the pages under it; let go
+  // and it settles on the nearest.
+  const from = useSharedValue(0);
+  const pan = usePanGesture({
+    activeOffsetX: [-space.s, space.s],
+    failOffsetY: [-space.l, space.l],
+    onActivate: () => {
+      from.set(page.get());
+      jump.set(-1);
+    },
+    onUpdate: (e) => {
+      scrollTo(pager, Math.min(last, Math.max(0, from.get() + e.translationX / SHUT)) * span, 0, false);
+    },
+    onDeactivate: () => {
+      const to = Math.round(Math.min(last, Math.max(0, page.get())));
+      jump.set(to);
+      scrollTo(pager, to * span, 0, true);
+    },
+  });
+  const words = useAnimatedStyle(() => ({ transform: [{ translateX: -at.get() * open }] }));
   return (
-    <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={s.chipsView} contentContainerStyle={s.chips}>
-      {chips.map((chip, i) => {
-        const on = index === i;
-        return (
-          <Press
-            key={i}
-            onPress={() => onPick(i)}
-            onLayout={(e) => {
-              xs.current[i] = e.nativeEvent.layout.x;
-            }}
-            hitSlop={4}
-            accessibilityRole="tab"
-            accessibilityLabel={chip.said}
-            accessibilityState={{ selected: on }}
-            style={[s.chip, { backgroundColor: on ? colors.accent : colors.fill }]}
-          >
-            <Text variant="subhead" color={on ? 'onAccent' : 'text'} numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.semibold}>
-              {chip.title}
-            </Text>
-          </Press>
-        );
-      })}
-    </ScrollView>
+    <GestureDetector gesture={pan}>
+      <View
+        accessibilityRole="tablist"
+        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+        style={[s.track, { backgroundColor: colors.fill }]}
+      >
+        {width > 0 && (
+          <>
+            <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
+              {SHORT.map((short, i) => [
+                i < last && <Short key={`l${i}`} left={space.xs + i * SHUT} title={short} />,
+                i > 0 && <Short key={`r${i}`} left={space.xs + open + (i - 1) * SHUT} title={short} />,
+              ])}
+              <Animated.View style={[s.thumb, { backgroundColor: colors.accent }, thumb]}>
+                <Animated.View style={[{ width: open }, steady]}>
+                  <Animated.View style={[s.words, words]}>
+                    {chips.map((chip, i) => (
+                      <View key={i} style={[s.word, { width: open }]}>
+                        <Text variant="subhead" color="onAccent" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.semibold}>
+                          {chip.title}
+                        </Text>
+                      </View>
+                    ))}
+                  </Animated.View>
+                </Animated.View>
+              </Animated.View>
+            </View>
+            <View style={s.taps}>
+              {chips.map((chip, i) => (
+                <Press
+                  key={i}
+                  onPress={() => onPick(i)}
+                  accessibilityRole="tab"
+                  accessibilityLabel={chip.said}
+                  accessibilityState={{ selected: index === i }}
+                  style={{ width: index === i ? open : SHUT }}
+                />
+              ))}
+            </View>
+          </>
+        )}
+      </View>
+    </GestureDetector>
+  );
+}
+
+/** A shut chip's name, written on the track. */
+function Short({ left, title }: { left: number; title: string }) {
+  return (
+    <View style={[s.short, { left }]}>
+      <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.semibold}>{title}</Text>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
   root: { flex: 1 },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
-  titleRow: {
-    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.s,
-    paddingHorizontal: space.side, marginTop: space.l,
-  },
-  pill: {
-    flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: control.chip, paddingHorizontal: space.m,
-    borderRadius: radius.pill, flexShrink: 1,
-  },
-  shrink: { flexShrink: 1 },
-  chipsView: { flexGrow: 0, marginTop: space.l },
-  chips: { paddingHorizontal: space.side, gap: space.s, paddingVertical: space.xs },
-  chip: { height: control.chip, borderRadius: radius.pill, paddingHorizontal: space.l, justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.side, marginTop: space.l },
+  track: { flex: 1, height: control.chip + space.xs * 2, borderRadius: radius.pill, overflow: 'hidden' },
+  thumb: { position: 'absolute', left: space.xs, top: space.xs, height: control.chip, borderRadius: radius.pill, overflow: 'hidden' },
+  words: { flexDirection: 'row', height: control.chip },
+  word: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.m },
+  short: { position: 'absolute', top: space.xs, width: control.chip, height: control.chip, alignItems: 'center', justifyContent: 'center' },
+  taps: { ...StyleSheet.absoluteFill, flexDirection: 'row', padding: space.xs },
+  closes: { alignItems: 'flex-end' },
+  digits: { fontSize: type.title.fontSize },
   semibold: { fontWeight: '600' },
 });

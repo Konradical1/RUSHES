@@ -28,7 +28,8 @@ module.exports = {
     scheme: 'rushes',
     userInterfaceStyle: 'automatic',
     ios: {
-      bundleIdentifier: 'com.konradfischer.rushes',
+      // RUSHES_BUNDLE_ID: a test build under its own id installs beside the real app on the shared simulator.
+      bundleIdentifier: process.env.RUSHES_BUNDLE_ID || 'com.konradfischer.rushes',
       appleTeamId: 'QH96BJ4G7W', // Kyle Fischer's team, where the App ID and Sign in with Apple live
       // App Store Connect refuses a build number it has seen: set a new one for every upload.
       buildNumber: process.env.RUSHES_BUILD ?? '1',

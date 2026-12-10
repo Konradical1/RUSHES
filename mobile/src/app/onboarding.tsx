@@ -15,7 +15,7 @@ import { Grain } from '@/components/film';
 import { Judge, Podium, Three } from '@/components/onboarding/Contest';
 import { Buzz, Credit, Opening, Rating, Stage } from '@/components/onboarding/Pictures';
 import { Roll, Wall } from '@/components/onboarding/Roll';
-import { WayPicture, WAYS } from '@/components/onboarding/Way';
+import { WayPicture } from '@/components/onboarding/Way';
 import { Button, Dot, Press, Text } from '@/components/ui';
 import { previews } from '@/data/previews';
 import { CONSENT, useStore, yes } from '@/data/store';
@@ -332,7 +332,7 @@ export default function Onboarding() {
       case WAY:
         return (
           <>
-            <Words title="Where It's Made" line={WAYS[way].line} lines={3} />
+            <Words title="Where It's Made" />
             <Stage>{(w, h) => <WayPicture w={w} h={h} way={way} onPick={setWay} />}</Stage>
           </>
         );

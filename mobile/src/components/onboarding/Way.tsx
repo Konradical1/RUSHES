@@ -1,6 +1,6 @@
 // Where a reel is made (onboarding page 8 before the permissions, and Profile > Where it's made): one picture of your
-// phone and our computer, and a three-way switch. Each way has its own places for the two and its own four-step loop
-// of what moves between them; the line under the picture says each step as it plays.
+// phone and our server, and the three ways as rows under it. Each way has its own places for the two and its own
+// four-step loop of what moves between them; the line under the picture says each step as it plays.
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
@@ -11,43 +11,41 @@ import { CLIPS } from '@/components/onboarding/Pictures';
 import { Press, Text } from '@/components/ui';
 import type { Way } from '@/data/types';
 import { capital, whyNot } from '@/lib/localreel';
-import { control, FIXED_MAX_SCALE, motion, radius, space, useTheme, videoChrome } from '@/theme';
+import { motion, radius, space, useTheme, videoChrome } from '@/theme';
 
-type Copy = { name: string; line: string; steps: [string, string, string, string]; facts: [string, string, string] };
+type Copy = { name: string; line: string; steps: [string, string, string, string] };
 
 /**
- * The three ways, in the order of the switch. One this phone can't make a reel by (localreel.ts whyNot: not in this
+ * The three ways, in the order of the rows, each named by where the reel is made. `line` is its row's sentence: what
+ * leaves your phone, how it looks, how long it takes. One this phone can't make a reel by (localreel.ts whyNot: not in this
  * build, or not on this phone) shows, but can't be chosen, and says why. Every sentence here is a promise: keep it true
  * to docs/legal/privacy.md and to what the maker does.
  */
 export const WAYS: Record<Way, Copy> = {
   server: {
-    name: 'Best',
-    line: 'Your picks go up to our computer and the AI that writes your reel. The best looking, and the slowest.',
-    steps: ['Your picks go up.', 'Our computer watches them and writes your reel.', 'Your reel comes back.', 'Our copies are deleted.'],
-    facts: ['Your picks', 'Best', 'A few minutes'],
+    name: 'Our server',
+    line: 'Your photos and videos go to our server. The best looking. A few minutes.',
+    steps: ['Your picks go up.', 'Our server watches them and writes your reel.', 'Your reel comes back.', 'Our copies are deleted.'],
   },
   words: {
     name: 'Words only',
-    line: 'Your phone describes each pick in a few words. Only the words go up. Your photos and videos stay.',
+    line: 'Your phone describes each one, and only those words go to our server. Good looking. About a minute.',
     steps: ['Your phone looks at each one.', 'Only a few words go up.', 'The story comes back.', 'Your phone makes the reel.'],
-    facts: ['A few words', 'Good', 'About a minute'],
   },
   phone: {
-    name: 'On phone',
-    line: 'Your phone does all of it. No photo or video ever leaves it. The quickest, and the plainest.',
+    name: 'Your phone',
+    line: 'No photo or video leaves your phone, only the words your reel says. The plainest. Half a minute.',
     steps: ['Your phone looks at each one.', 'It picks the moments and writes the story.', 'It makes the reel right here.', 'No photo or video left your phone.'],
-    facts: ['No photos', 'Plain', 'Half a minute'],
   },
 };
 const ORDER: Way[] = ['server', 'words', 'phone'];
-const FACTS = ['LEAVES YOUR PHONE', 'LOOKS', 'TAKES'];
 // What the phone writes about the demo clips (Pictures.tsx CLIPS).
 const NOTES = ['dog asleep', 'pancakes', 'feet on a desk'];
 
+const ROWS = 310; // the step's line and three rows of a name over two lines
 const STEP_MS = 2000;
 const MOVE_MS = 850;
-const PLACE_MS = 300; // the phone and the computer taking a way's places: started by a tap
+const PLACE_MS = 300; // the phone and the server taking a way's places: started by a tap
 const PHONE = { w: 58, h: 100 };
 const TILE = { w: 40, h: 26, pitch: 30 };
 const CHIP = { w: 96, h: 22 };
@@ -57,7 +55,7 @@ const PC = { w: 64, h: 56 };
 const BADGE = 26;
 const LABEL = { w: 120, h: 18 };
 
-// Where the two stand, as parts of the picture's width and height, and how big. On the phone there is no computer.
+// Where the two stand, as parts of the picture's width and height, and how big. On the phone there is no server.
 const PLACES: Record<Way, { phone: [number, number, number]; pc: [number, number, number] }> = {
   server: { phone: [0.17, 0.5, 1], pc: [0.82, 0.36, 1] },
   words: { phone: [0.2, 0.46, 1.15], pc: [0.85, 0.66, 0.72] },
@@ -78,11 +76,10 @@ const BOTH: ('transform' | 'opacity')[] = ['transform', 'opacity'];
 const move = (delay = 0) =>
   ({ transitionProperty: BOTH, transitionDuration: [MOVE_MS, 180], transitionDelay: delay, transitionTimingFunction: motion.easeCss });
 const place = { transitionProperty: BOTH, transitionDuration: PLACE_MS, transitionTimingFunction: motion.easeCss };
-const slide = { transitionProperty: 'transform', transitionDuration: motion.screenMs, transitionTimingFunction: motion.easeCss } as const;
 
 type Props = { w: number; h: number; way: Way; onPick: (way: Way) => void };
 
-/** The picture, the step being played in words, the switch and the three facts. Fills the room it is given. */
+/** The picture, the step being played in words, and the three ways as rows. Fills the room it is given. */
 export function WayPicture({ w, h, way, onPick }: Props) {
   const { colors } = useTheme();
   // The step of the loop, kept with the way it belongs to: a new way starts at rest (-1) in the same render.
@@ -106,16 +103,14 @@ export function WayPicture({ w, h, way, onPick }: Props) {
 
   const copy = WAYS[way];
   const W = w - space.side * 2;
-  const H = Math.max(140, h - 190); // the picture: what the line, the switch and the facts leave
+  const H = Math.max(140, h - ROWS); // the picture: what the step's line and the three rows leave
   const u = Math.min(1.6, H / 190, W / 260); // everything in the picture grows with its room
   const [px, py, pk] = PLACES[way].phone;
   const [cx, cy, ck] = PLACES[way].pc;
   const P = { x: px * W, y: py * H, k: pk * u };
   const C = { x: cx * W, y: cy * H, k: ck * u };
   const home = (i: number) => P.y + (i - 1) * TILE.pitch * P.k;
-  const busy = (way === 'server' || way === 'words') && step === 1; // the computer at work
-  const seg = (W - 8) / 3;
-  const picked = ORDER.indexOf(way);
+  const busy = (way === 'server' || way === 'words') && step === 1; // the server at work
 
   return (
     <View style={s.room}>
@@ -144,12 +139,12 @@ export function WayPicture({ w, h, way, onPick }: Props) {
           />
         )}
 
-        {/* Our computer. */}
+        {/* Our server. */}
         <Animated.View style={[s.sprite, s.centre, place, pose(PC, C.x, C.y, C.k * (busy ? 1.14 : 1), way === 'phone' ? 0 : 1)]}>
-          <SymbolView name="desktopcomputer" size={52} tintColor={busy ? colors.accent : colors.text} />
+          <SymbolView name="server.rack" size={52} tintColor={busy ? colors.accent : colors.text} />
         </Animated.View>
         <Animated.View style={[s.sprite, s.centre, place, pose(LABEL, C.x, C.y + (PC.h * C.k) / 2 + 12, 1, way === 'phone' ? 0 : 1)]}>
-          <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.2}>Our computer</Text>
+          <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.2}>Our server</Text>
         </Animated.View>
 
         {/* Your phone, with your picks in it. They never leave it: what goes up is a copy, or words. */}
@@ -228,7 +223,7 @@ export function WayPicture({ w, h, way, onPick }: Props) {
           </Animated.View>
         )}
 
-        {/* The reel: it comes back from our computer, or is made on the phone. */}
+        {/* The reel: it comes back from our server, or is made on the phone. */}
         <Animated.View
           key={`reel${way}`}
           style={[
@@ -258,33 +253,33 @@ export function WayPicture({ w, h, way, onPick }: Props) {
         {copy.steps[Math.max(0, step)]}
       </Text>
 
-      {/* A selected chip is orange with ink words, the others are the fill with the page's text. */}
-      <View accessibilityRole="radiogroup" style={[s.switch, { width: W, backgroundColor: colors.fill }]}>
-        <Animated.View style={[s.thumb, { width: seg, backgroundColor: colors.accent }, slide, { transform: [{ translateX: picked * seg }] }]} />
-        {ORDER.map((id) => (
-          <Press
-            key={id}
-            onPress={() => onPick(id)}
-            accessibilityRole="radio"
-            accessibilityLabel={WAYS[id].name}
-            accessibilityHint={whyNot(id) ? `${capital(whyNot(id)!)}. ${WAYS[id].line}` : WAYS[id].line}
-            accessibilityState={{ selected: id === way }}
-            style={[s.segment, { width: seg }]}
-          >
-            <Text variant="button" maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit style={{ color: id === way ? colors.onAccent : colors.text }}>
-              {WAYS[id].name}
-            </Text>
-          </Press>
-        ))}
-      </View>
-
-      <View style={[s.facts, { width: W }]}>
-        {FACTS.map((label, i) => (
-          <View key={label} accessible style={s.fact}>
-            <Text variant="label" color="textMuted" maxFontSizeMultiplier={1.2} style={s.mid}>{label}</Text>
-            <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={[s.strong, s.mid]}>{copy.facts[i]}</Text>
-          </View>
-        ))}
+      {/* The three ways: plain rows with a hairline between, the chosen one ticked in orange. One this phone can't
+          make reels by says why first. */}
+      <View accessibilityRole="radiogroup" style={{ width: W }}>
+        {ORDER.map((id, i) => {
+          const no = whyNot(id);
+          const on = id === way;
+          return (
+            <Press
+              key={id}
+              onPress={() => onPick(id)}
+              accessibilityRole="radio"
+              accessibilityLabel={WAYS[id].name}
+              accessibilityHint={no ? `${capital(no)}. ${WAYS[id].line}` : WAYS[id].line}
+              accessibilityState={{ selected: on }}
+              style={[s.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line }]}
+            >
+              <View style={s.rowWords}>
+                <Text variant="button" maxFontSizeMultiplier={1.2}>{WAYS[id].name}</Text>
+                <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.2}>
+                  {no && <Text variant="caption" maxFontSizeMultiplier={1.2} style={s.strong}>{capital(no)}. </Text>}
+                  {WAYS[id].line}
+                </Text>
+              </View>
+              <SymbolView name={on ? 'checkmark.circle.fill' : 'circle'} size={24} tintColor={on ? colors.accent : colors.textMuted} />
+            </Press>
+          );
+        })}
       </View>
     </View>
   );
@@ -304,13 +299,7 @@ const s = StyleSheet.create({
   rule: { height: 3, borderRadius: 1.5 },
   reel: { borderWidth: 2, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   step: { textAlign: 'center', minHeight: 40, marginTop: space.s, paddingHorizontal: space.side },
-  // A grey pill, control.pill tall: the chips sit inside its padding.
-  switch: { flexDirection: 'row', padding: space.xs, borderRadius: radius.pill },
-  thumb: { position: 'absolute', left: space.xs, top: space.xs, bottom: space.xs, borderRadius: radius.pill },
-  segment: { minHeight: control.pill - space.xs * 2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xs },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m },
+  rowWords: { flex: 1, gap: space.xs },
   strong: { fontWeight: '600' },
-  mid: { textAlign: 'center' },
-  facts: { flexDirection: 'row', marginTop: space.l },
-  // Values on one line across, under labels of one or two lines.
-  fact: { flex: 1, gap: space.xs, justifyContent: 'flex-end' },
 });

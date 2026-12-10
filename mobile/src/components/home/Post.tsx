@@ -102,7 +102,7 @@ export function usePost(reel: Reel) {
     try {
       if (!(await AsyncStorage.getItem(TOLD).catch(() => '1'))) {
         const go = await new Promise<boolean>((resolve) =>
-          Alert.alert('Post this reel?', 'Posting sends the finished reel to our computer so your friends can watch it.', [
+          Alert.alert('Post this reel?', 'Posting sends the finished reel to our server so your friends can watch it.', [
             { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
             { text: 'Post', onPress: () => resolve(true) },
           ], { onDismiss: () => resolve(false) }),

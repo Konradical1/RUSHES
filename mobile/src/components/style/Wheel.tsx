@@ -210,7 +210,7 @@ export function Wheel({ genres, pos, height, at, onCentre, only }: WheelProps) {
 
   const genre = at > 0 ? genres[at - 1] : undefined;
   const line = at === 0 ? NOTHING : (genre?.line ?? '');
-  const tag = genre ? (only && !only.includes(genre.id) ? 'needs best' : genre.voiced ? 'voiced' : 'music only') : null;
+  const tag = genre ? (only && !only.includes(genre.id) ? 'needs our server' : genre.voiced ? 'voiced' : 'music only') : null;
   const name = genre?.name ?? 'surprise me';
 
   return (

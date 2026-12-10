@@ -238,7 +238,7 @@ export default function StyleScreen() {
           ) : !clips && !weekly ? (
             <Button title="Add clips" onPress={addFromRoll} accessibilityHint="Picks photos and videos from your camera roll for this reel" />
           ) : needsBest ? (
-            <Button title={`${picked!.name} needs best`} disabled onPress={() => {}} accessibilityHint="Made on your phone, only Recap and Roast can be picked" />
+            <Button title={`${picked!.name} needs our server`} disabled onPress={() => {}} accessibilityHint="Made on your phone, only Recap and Roast can be picked" />
           ) : (
             <Button
               title={picked ? `Go with ${picked.name}` : 'Surprise me'}

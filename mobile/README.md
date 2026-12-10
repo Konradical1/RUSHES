@@ -50,7 +50,7 @@ committed. Change `.env` and the native project needs a new prebuild (the Google
 
 ## The reel maker on the phone (words only, on phone)
 
-**Off unless asked for:** only a prebuild run with `RUSHES_LOCALREEL=1` links the maker in. Without it the app has no `LocalReel` module and only "best" can be chosen (`app.config.js`).
+**On unless turned off:** every prebuild links the maker in. A prebuild run with `RUSHES_LOCALREEL=0` leaves it out: the app then has no `LocalReel` module and only "our server" can be chosen (`app.config.js`).
 
 The LocalReel Swift package (`localreel/`, its own README) is linked straight to the app target, as RUSHES Lab links
 it, and `native/LocalReelModule.swift` is the Expo module over it (`LocalReel`, used by `src/lib/localreel.ts`). It

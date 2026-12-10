@@ -4,10 +4,10 @@ const googleIos = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
 // The background upload spike (plugins/with-photos-upload.js): only a build prebuilt with RUSHES_BG_SYNC=1 gets the
 // PhotoKit extension and the App Group, which need their own App ID and the group on the Apple team first.
 const bgSync = process.env.RUSHES_BG_SYNC === '1';
-// The on-phone reel maker (words only, on phone): only a build prebuilt with RUSHES_LOCALREEL=1 links the LocalReel
-// package and compiles native/LocalReelModule.swift. Without it the app has no such module, src/lib/localreel.ts finds
-// none, and only "best" can be chosen. Off by default until a make has passed on a phone.
-const localReel = process.env.RUSHES_LOCALREEL === '1';
+// The on-phone reel maker (words only, your phone): the prebuild links the LocalReel package and compiles
+// native/LocalReelModule.swift, so all three ways can be picked. A prebuild with RUSHES_LOCALREEL=0 leaves it out
+// (no node or ffmpeg at hand, say): src/lib/localreel.ts then finds no module and only "our server" can be chosen.
+const localReel = process.env.RUSHES_LOCALREEL !== '0';
 // A release build without the server settings would ship a sign-in page with nothing to sign in to: stop it instead.
 // Xcode sets CONFIGURATION for the build phases that read this file (expo-constants' app.config, the JS bundle).
 if (process.env.CONFIGURATION === 'Release' && !(process.env.EXPO_PUBLIC_SUPABASE_URL && process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY)) {

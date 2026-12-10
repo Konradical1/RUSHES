@@ -317,7 +317,7 @@ export default function Profile() {
               {notifValue}
             </Text>
           </Row>
-          <Row label="Where it's made" chevron onPress={() => router.push('/way')} hint="On our computer, from words only, or on your phone">
+          <Row label="Where it's made" chevron onPress={() => router.push('/way')} hint="On our server, from words only, or on your phone">
             <Text color="textMuted">{WAYS[me.way ?? 'server'].name}</Text>
           </Row>
           <Row label={toAi}>

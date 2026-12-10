@@ -65,7 +65,7 @@ function Spike() {
   }, [refill]);
 
   const flip = async (on: boolean, cellular: boolean) => {
-    if (on && !best) return Alert.alert("It didn't switch", "Your reels are made on your phone: no photo is sent. Pick best in Profile, Where it's made.");
+    if (on && !best) return Alert.alert("It didn't switch", "Your reels are made on your phone: no photo is sent. Pick our server in Profile, Where it's made.");
     // The server hands out slots only to someone who said yes to send as you go (profile_private.prepare_at).
     if (on && !me.prepareAt) await setMe({ prepareAt: new Date().toISOString() });
     const why = Photos.syncSet(on, cellular);

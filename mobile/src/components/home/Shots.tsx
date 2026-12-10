@@ -309,9 +309,10 @@ function Wanted({ index, words, ghost, got, h, t, live, open, canPick, note, onS
       <Animated.View pointerEvents={open ? 'none' : 'box-none'} style={[s.wantedFoot, fine]}>
         {!!line && <Text variant="subhead" color="textMuted" numberOfLines={3} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{line}</Text>}
         {canPick && (
-          <Press haptic={false} onPress={() => onShoot(index)} accessibilityLabel="Shoot" accessibilityHint="Opens the camera" style={[s.pick, { backgroundColor: colors.fill }]}>
-            <SymbolView name="camera" size={20} weight="semibold" tintColor={colors.text} />
-            <Text variant="button" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={FIXED_MAX_SCALE}>Shoot</Text>
+          <Press haptic={false} onPress={() => onShoot(index)} accessibilityLabel="Shoot" accessibilityHint="Opens the camera" style={[s.pick, { backgroundColor: colors.text }]}>
+            {/* Ink, not the grey pill: grey goes soft against the picture behind the card. */}
+            <SymbolView name="camera" size={20} weight="semibold" tintColor={colors.surface} />
+            <Text variant="button" numberOfLines={1} style={{ color: colors.surface }} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={FIXED_MAX_SCALE}>Shoot</Text>
           </Press>
         )}
       </Animated.View>

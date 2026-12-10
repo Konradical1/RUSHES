@@ -1,8 +1,11 @@
 // The Board tab: today's contest. Four pages to swipe between, overall and one per shot, picked with the chips; beside
-// them how long is left before it closes (9 pm New York time), then "Final"; the Vote button on each page under the top three. Voting
+// them how long is left before it closes (9 pm New York time), then "Final". At the foot, over the board, the Vote button and
+// a round button that scrolls to your row on the page in view. Voting
 // and a photo seen large open over this tab in place (components/board/Voting.tsx and Viewer.tsx), not as screens of
 // their own.
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect, useNavigation } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -12,7 +15,7 @@ import { SafeAreaView } from 'react-native-screens/experimental';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { timeLeft } from '@/components/board/maths';
-import { Pinned, Standings } from '@/components/board/Standings';
+import { Standings } from '@/components/board/Standings';
 import { Viewer, type Opened } from '@/components/board/Viewer';
 import { Voting } from '@/components/board/Voting';
 import { Header, useTabAgain } from '@/components/chrome';
@@ -38,9 +41,12 @@ export default function Board() {
   const page = useSharedValue(0); // the pager's place, in pages
   const jump = useSharedValue(-1); // the chip just tapped: the orange goes there at once, ahead of the pager's glide
   const [index, setIndex] = useState(0);
-  const [pinned, setPinned] = useState(0);
+  const [foot, setFoot] = useState(0); // the Vote bar's height: the board's bottom padding
+  const [pagerY, setPagerY] = useState(0); // where the pages start in the whole scroll
+  const [seen, setSeen] = useState(0); // the whole scroll's height on screen
+  const [mineY, setMineY] = useState<(number | null)[]>([null, null, null, null]); // your row's place on each page
   const myBits = useMyBits();
-  // One board per page, held here: the whole tab pulls to refresh the page in view, and your row floats over all of it.
+  // One board per page, held here: the whole tab pulls to refresh the page in view.
   const boards = [useBoard(PAGES[0]), useBoard(PAGES[1]), useBoard(PAGES[2]), useBoard(PAGES[3])];
   const pulling = usePull(() => boards[index].refresh());
   const pullLogo = usePullLogo(pulling);
@@ -89,6 +95,13 @@ export default function Board() {
     go(0);
     whole.current?.scrollTo({ y: 0, animated: !reduced });
   });
+  // Your row on the page in view, scrolled to the middle of what shows above the Vote bar.
+  const mine = mineY[index];
+  const toMine = () => {
+    if (mine === null) return;
+    select();
+    whole.current?.scrollTo({ y: Math.max(0, pagerY + mine - (seen - foot) / 2 + 32), animated: !reduced });
+  };
   const final = () => {
     contest.refresh();
     setStamp((n) => n + 1);
@@ -101,9 +114,9 @@ export default function Board() {
     return { title: words || KINDS[slot], said: words ? `${KINDS[slot]}: ${words}` : KINDS[slot] };
   });
   const vote = !contest.open ? null : contest.unlocked ? (
-    <Button title="Vote" onPress={() => setVoting(true)} />
+    <Button title="Vote" onPress={() => setVoting(true)} style={s.grow} />
   ) : (
-    <Button title="Enter a photo to vote" onPress={() => router.navigate('/')} />
+    <Button title="Enter a photo to vote" onPress={() => router.navigate('/')} style={s.grow} />
   );
 
   return (
@@ -114,7 +127,8 @@ export default function Board() {
           onScroll={pulling.onScroll}
           style={[s.root, pulling.held]}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: pinned + space.xl }}
+          onLayout={(e) => setSeen(e.nativeEvent.layout.height)}
+          contentContainerStyle={{ paddingBottom: foot + space.xl }}
         >
           <Header
             logo={pullLogo.logo}
@@ -137,6 +151,7 @@ export default function Board() {
             showsHorizontalScrollIndicator={false}
             onScroll={onScroll}
             scrollEventThrottle={16}
+            onLayout={(e) => setPagerY(e.nativeEvent.layout.y)}
           >
             {PAGES.map((slot, i) => (
               <Standings
@@ -148,20 +163,26 @@ export default function Board() {
                 active={index === i}
                 stamp={stamp}
                 open={contest.open}
-                action={vote}
+                onMine={(y) => setMineY((was) => (was[i] === y ? was : was.map((v, j) => (j === i ? y : v))))}
                 onOpen={(row, from, label) => setOpened({ row, from, label, rows: boards[i].rows })}
               />
             ))}
           </Animated.ScrollView>
         </Animated.ScrollView>
-        <Pinned
-          slot={slot}
-          words={slot === null ? '' : contest.words[slot]}
-          board={boards[index]}
-          open={contest.open}
-          onOpen={(row, from, label) => setOpened({ row, from, label, rows: boards[index].rows })}
-          onHeight={setPinned}
-        />
+        {(!!vote || mine !== null) && (
+          <View pointerEvents="box-none" onLayout={(e) => setFoot(e.nativeEvent.layout.height)} style={s.foot}>
+            {/* The board fades out under the bar rather than stopping at a line. */}
+            <LinearGradient pointerEvents="none" colors={[`${colors.bg}00`, colors.bg]} style={s.fade} />
+            <View style={[s.bar, { backgroundColor: colors.bg }]}>
+              {vote}
+              {mine !== null && (
+                <Press onPress={toMine} accessibilityLabel="Jump to you" accessibilityHint="Scrolls the board to your row" style={[s.jump, { backgroundColor: colors.fill }]}>
+                  <SymbolView name="scope" size={24} weight="medium" tintColor={colors.text} />
+                </Press>
+              )}
+            </View>
+          </View>
+        )}
       </SafeAreaView>
       <Grain />
       {/* Pull down anywhere to refresh the page in view: the header's logo drops into the gap under the status bar. */}
@@ -334,6 +355,11 @@ const s = StyleSheet.create({
   short: { position: 'absolute', top: space.xs, width: control.chip, height: control.chip, alignItems: 'center', justifyContent: 'center' },
   taps: { ...StyleSheet.absoluteFill, flexDirection: 'row', padding: space.xs },
   closes: { alignItems: 'flex-end' },
+  foot: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  fade: { height: space.xl },
+  bar: { flexDirection: 'row', gap: space.m, justifyContent: 'flex-end', paddingHorizontal: space.side, paddingBottom: space.s },
+  jump: { width: control.main, height: control.main, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  grow: { flex: 1 },
   digits: { fontSize: type.title.fontSize },
   semibold: { fontWeight: '600' },
 });

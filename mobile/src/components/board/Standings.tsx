@@ -1,17 +1,17 @@
-// One page of the Board: the top three as photo cards (first in the middle, larger), the Vote button, everyone else in
-// plain rows; your own row floats over the bottom of the screen (Pinned). Global: everyone who entered today. Before you
-// have entered, names and scores show but the photos stay locked.
-import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
-import { router, useIsFocused } from 'expo-router';
-import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { AccessibilityInfo, StyleSheet, View, type HostInstance } from 'react-native';
+// One page of the Board: the top three as photo cards (first in the middle, larger), then everyone else in plain rows,
+// right under them. Your own place is marked where it is: an orange ring on your card, or an orange wash on your row
+// (the Board tab's jump button scrolls to it). Global: everyone who entered today. Before you have entered, names and
+// scores show but the photos stay locked.
+import { useIsFocused } from 'expo-router';
+import { Fragment, useEffect, useRef, type RefObject } from 'react';
+import { StyleSheet, View, type HostInstance } from 'react-native';
 
 import { Card } from '@/components/chrome';
 import { Shade } from '@/components/film';
-import { Avatar, Button, Press, Text } from '@/components/ui';
+import { Avatar, Press, Text } from '@/components/ui';
 import { KINDS, troubleWords, type BoardRow, type Slot, type useBoard } from '@/data/contest';
 import { success } from '@/lib/feedback';
-import { FIXED_MAX_SCALE, OnVideo, radius, shadow, space, useTheme } from '@/theme';
+import { FIXED_MAX_SCALE, OnVideo, radius, space, useTheme } from '@/theme';
 import { ordinal } from './maths';
 import { HouseMark, Thumb } from './parts';
 import type { Rect } from './Viewer';
@@ -28,21 +28,25 @@ type Props = {
   stamp: number;
   /** Entries are still taken today. */
   open: boolean;
-  /** The page's one main button (Vote), under the top three. */
-  action: ReactNode;
+  /** Where your row sits on this page, from its top (or null: not in the rows below the top three). */
+  onMine: (y: number | null) => void;
   onOpen: (row: BoardRow, from: Rect | null, label: string) => void;
 };
 
 const THUMB = { width: 40, height: 50 };
 const ASPECT = 1.5; // a top-three card's height to its width
 
-export function Standings({ slot, words, width, board, active, stamp, open, action, onOpen }: Props) {
+export function Standings({ slot, words, width, board, active, stamp, onMine, onOpen }: Props) {
   const { colors } = useTheme();
   const focused = useIsFocused();
   const cheered = useRef(false);
   const { rows, locked, final, loading } = board;
   const show: Open = (row, from) => onOpen(row, from, labelOf(slot, words));
   const won = final && !!rows[0]?.isMe;
+  const meAt = rows.findIndex((r) => r.isMe);
+  useEffect(() => {
+    if (meAt < 3) onMine(null); // in the top three, or not on it: nothing to jump to below the podium
+  }, [meAt]);
 
   useEffect(() => {
     if (active && focused) board.refresh();
@@ -61,11 +65,17 @@ export function Standings({ slot, words, width, board, active, stamp, open, acti
       )}
       {!rows.length && <Text color="textMuted" style={s.said}>{loading ? 'Getting the board…' : board.failed ? troubleWords(board.failed) : 'Nobody yet. Be the first.'}</Text>}
       {rows.length > 0 && <Podium rows={rows.slice(0, 3)} width={width} onOpen={show} />}
-      {!!action && <View style={s.action}>{action}</View>}
       {rows.slice(3).map((r, i) => (
         <Fragment key={r.userId}>
-          {i > 0 && <View style={[s.hairline, { backgroundColor: colors.line }]} />}
-          <Row row={r} onOpen={show} />
+          {/* No line against your row's wash. */}
+          {i > 0 && !r.isMe && !rows[i + 2]?.isMe && <View style={[s.hairline, { backgroundColor: colors.line }]} />}
+          {r.isMe ? (
+            <View onLayout={(e) => onMine(e.nativeEvent.layout.y)} style={[s.mine, { backgroundColor: `${colors.accent}1F` }]}>
+              <Row row={r} onOpen={show} />
+            </View>
+          ) : (
+            <Row row={r} onOpen={show} />
+          )}
         </Fragment>
       ))}
     </View>
@@ -74,50 +84,6 @@ export function Standings({ slot, words, width, board, active, stamp, open, acti
 
 /** What a page's photos are of, for the viewer. */
 const labelOf = (slot: Slot | null, words: string) => (slot === null ? 'their best shot today' : words ? `${KINDS[slot]}: ${words}` : KINDS[slot]);
-
-/** Your own row for the page in view, floating over the bottom of the screen while the board scrolls under it. */
-export function Pinned({ slot, words, board, open, onOpen, onHeight }: Pick<Props, 'slot' | 'words' | 'board' | 'open' | 'onOpen'> & { onHeight: (h: number) => void }) {
-  const show: Open = (row, from) => onOpen(row, from, labelOf(slot, words));
-  return (
-    <View pointerEvents="box-none" onLayout={(e) => onHeight(e.nativeEvent.layout.height)} style={s.pinned}>
-      <Floating>{board.mine ? <Row row={board.mine} onOpen={show} /> : <NotOn slot={slot} open={open} />}</Floating>
-    </View>
-  );
-}
-
-const glassAvailable = isGlassEffectAPIAvailable();
-
-/**
- * Liquid glass in the page's own scheme (Glass.tsx's is tuned dark, for video). With no glass API or with Reduce
- * Transparency on, a surface with a hairline edge, and by day the one shadow. Never fade it with opacity.
- */
-function Floating({ children }: { children: ReactNode }) {
-  const { colors, isDark } = useTheme();
-  const [reduceTransparency, setReduceTransparency] = useState(false);
-  useEffect(() => {
-    AccessibilityInfo.isReduceTransparencyEnabled().then(setReduceTransparency, () => {});
-    const sub = AccessibilityInfo.addEventListener('reduceTransparencyChanged', setReduceTransparency);
-    return () => sub.remove();
-  }, []);
-  return glassAvailable && !reduceTransparency ? (
-    <GlassView colorScheme={isDark ? 'dark' : 'light'} style={s.float}>
-      {children}
-    </GlassView>
-  ) : (
-    <View style={[s.float, s.solid, { backgroundColor: colors.surface, borderColor: colors.line }, !isDark && shadow]}>{children}</View>
-  );
-}
-
-/** Your floating row when you have nothing on this page. */
-function NotOn({ slot, open }: { slot: Slot | null; open: boolean }) {
-  const words = !open ? 'No photo from you today.' : slot === null ? "You're not on the board yet." : 'No photo from you for this one yet.';
-  return (
-    <View style={s.notOn}>
-      <Text color="textMuted" style={s.grow}>{words}</Text>
-      {open && <Button variant="quiet" title="Enter" accessibilityHint="Enter a photo, on Home" onPress={() => router.navigate('/')} />}
-    </View>
-  );
-}
 
 /** Opens the photo from wherever `ref` is on screen, so the viewer can grow it out of that spot. */
 function opener(ref: RefObject<HostInstance | null>, row: BoardRow, onOpen: Open) {
@@ -136,7 +102,7 @@ function Row({ row, onOpen }: { row: BoardRow; onOpen: Open }) {
   const thumb = useRef<HostInstance>(null);
   return (
     <Press onPress={opener(thumb, row, onOpen)} accessibilityLabel={said(row)} accessibilityHint="Shows the photo" style={s.row}>
-      <Text color="textMuted" style={[s.rank, s.digits]}>{row.rank}</Text>
+      <Text color={row.isMe ? 'accentText' : 'textMuted'} style={[s.rank, s.digits, row.isMe && s.bold]}>{row.rank}</Text>
       <Avatar user={{ id: row.userId, username: row.username, color: row.color }} size={36} />
       <View style={s.who}>
         <View style={s.nameLine}>
@@ -171,11 +137,12 @@ function Podium({ rows, width, onOpen }: { rows: BoardRow[]; width: number; onOp
 
 /** One of the top three: the photo, its place as a plain number, whose and the points over a shade at the foot. */
 function Step({ row, w, onOpen }: { row: BoardRow; w: number; onOpen: Open }) {
+  const { colors } = useTheme();
   const frame = useRef<HostInstance>(null);
   const seen = !!row.entryId && !!row.uri;
   return (
     <Press onPress={opener(frame, row, onOpen)} accessibilityLabel={said(row)} accessibilityHint="Shows the photo">
-      <Card style={{ width: w, height: Math.round(w * ASPECT) }}>
+      <Card style={[{ width: w, height: Math.round(w * ASPECT) }, row.isMe && { borderWidth: 3, borderColor: colors.accent }]}>
         <View ref={frame} collapsable={false} style={s.frame}>
           {/* Dark whatever the mode: the rank and name over it are cream, so a locked card must not be a pale block. */}
           <OnVideo>
@@ -202,13 +169,11 @@ function Step({ row, w, onOpen }: { row: BoardRow; w: number; onOpen: Open }) {
 const s = StyleSheet.create({
   content: { paddingHorizontal: space.side, paddingTop: space.l },
   said: { marginBottom: space.l },
-  grow: { flex: 1 },
   podium: { flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-end', gap: space.m, marginBottom: space.xl },
   frame: { flex: 1, borderRadius: radius.card, overflow: 'hidden' },
   // Nunito's line starts 0.1 em above its digits' tops: from here they stand about space.m in.
   place: { position: 'absolute', top: space.l, left: space.m },
   foot: { position: 'absolute', left: space.m, right: space.m, bottom: space.m },
-  action: { marginBottom: space.l },
   hairline: { height: StyleSheet.hairlineWidth },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 64, paddingVertical: space.s },
   rank: { width: 32 },
@@ -217,8 +182,5 @@ const s = StyleSheet.create({
   nameLine: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   bold: { fontWeight: '600' },
   shrink: { flexShrink: 1 },
-  pinned: { position: 'absolute', left: space.s, right: space.s, bottom: space.s },
-  float: { borderRadius: radius.card, paddingHorizontal: space.m },
-  solid: { borderWidth: StyleSheet.hairlineWidth },
-  notOn: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 64 },
+  mine: { marginHorizontal: -space.m, paddingHorizontal: space.m, borderRadius: radius.tile },
 });

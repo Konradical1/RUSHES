@@ -495,11 +495,12 @@ export function useBoard(slot: Slot | null) {
  * ponytail: read off the three shot boards, which list the top 100 per shot; someone below that shows blank. A
  * day_shots(who) function if the boards ever outgrow it.
  */
-export function useDayShots(userId: string): ('none' | 'locked' | { uri: string | null })[] {
+export type DayShot = 'none' | 'locked' | { uri: string | null; row: BoardRow };
+export function useDayShots(userId: string): DayShot[] {
   const boards = [useBoard(0), useBoard(1), useBoard(2)];
   return boards.map((b) => {
     const row = b.rows.find((r) => r.userId === userId);
-    return !row ? 'none' : row.entryId ? { uri: row.uri } : 'locked';
+    return !row ? 'none' : row.entryId ? { uri: row.uri, row } : 'locked';
   });
 }
 

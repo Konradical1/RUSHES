@@ -2,12 +2,13 @@
 import { Stack, useIsFocused, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Image } from 'expo-image';
-import { useEffect, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Alert, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, Alert, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Poster, Shade } from '@/components/film';
 import { Press, Text } from '@/components/ui';
-import type { Trophies } from '@/data/contest';
+import type { Rect } from '@/components/board/Viewer';
+import type { DayShot, Trophies } from '@/data/contest';
 import { useReels, useStore, type Relation, type Store } from '@/data/store';
 import type { Reel, User } from '@/data/types';
 import { success } from '@/lib/feedback';
@@ -289,28 +290,46 @@ export function BestPhotos({ trophies, mine }: { trophies: Trophies | null; mine
   );
 }
 
-/** Their three today, one card per shot: the photo, a lock until you enter one, or a blank card with the shot's words. */
-export function TodayShots({ shots, words }: { shots: ('none' | 'locked' | { uri: string | null })[]; words: readonly string[] }) {
-  const { colors } = useTheme();
+/**
+ * Their three today, one card per shot: the photo (a tap opens it big, out of the card), a lock until you enter one,
+ * or a blank card with the shot's words.
+ */
+export function TodayShots({ shots, words, onOpen }: { shots: DayShot[]; words: readonly string[]; onOpen: (slot: number, from: Rect | null) => void }) {
   return (
     <>
       <Heading>today's three</Heading>
       <View style={s.todayRow}>
         {shots.map((x, i) => (
-          <View
-            key={i}
-            accessible
-            accessibilityRole="image"
-            accessibilityLabel={`${words[i]}, ${x === 'none' ? 'not shot yet' : x === 'locked' ? 'enter one to see it' : 'shot'}`}
-            style={[s.today, { backgroundColor: colors.fill }]}
-          >
-            {typeof x === 'object' && x.uri && <Image source={{ uri: x.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />}
-            {x === 'locked' && <SymbolView name="lock.fill" size={18} weight="semibold" tintColor={colors.textMuted} />}
-            {x === 'none' && <Text variant="subhead" color="textMuted" numberOfLines={3} style={s.todayWords}>{words[i]}</Text>}
-          </View>
+          <TodayCard key={i} shot={x} words={words[i]} onOpen={(from) => onOpen(i, from)} />
         ))}
       </View>
     </>
+  );
+}
+
+function TodayCard({ shot, words, onOpen }: { shot: DayShot; words: string; onOpen: (from: Rect | null) => void }) {
+  const { colors } = useTheme();
+  const ref = useRef<HostInstance>(null);
+  const label = `${words}, ${shot === 'none' ? 'not shot yet' : shot === 'locked' ? 'enter one to see it' : 'shot'}`;
+  const card = (
+    <View ref={ref} style={[s.today, { backgroundColor: colors.fill }]}>
+      {typeof shot === 'object' && shot.uri && <Image source={{ uri: shot.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />}
+      {shot === 'locked' && <SymbolView name="lock.fill" size={18} weight="semibold" tintColor={colors.textMuted} />}
+      {shot === 'none' && <Text variant="subhead" color="textMuted" numberOfLines={3} style={s.todayWords}>{words}</Text>}
+    </View>
+  );
+  if (typeof shot !== 'object' || !shot.uri) {
+    return <View accessible accessibilityRole="image" accessibilityLabel={label} style={s.todayCell}>{card}</View>;
+  }
+  return (
+    <Press
+      accessibilityLabel={label}
+      accessibilityHint="Opens the photo"
+      style={s.todayCell}
+      onPress={() => (ref.current ? ref.current.measureInWindow((x, y, w, h) => onOpen({ x, y, w, h })) : onOpen(null))}
+    >
+      {card}
+    </Press>
   );
 }
 
@@ -514,7 +533,8 @@ const s = StyleSheet.create({
   trophy: { width: '32.4%', aspectRatio: 1, borderRadius: radius.tile, overflow: 'hidden' },
   trophyScore: { position: 'absolute', left: space.s, bottom: space.xs },
   todayRow: { flexDirection: 'row', gap: space.xs },
-  today: { flex: 1, aspectRatio: 3 / 4, borderRadius: radius.tile, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  todayCell: { flex: 1 },
+  today: { aspectRatio: 3 / 4, borderRadius: radius.tile, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   todayWords: { textAlign: 'center', paddingHorizontal: space.s },
   error: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s, borderRadius: radius.card, paddingLeft: space.l, paddingVertical: space.s },
   errorText: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },

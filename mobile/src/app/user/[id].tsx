@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react';
 import { ActionSheetIOS, Alert, ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { Viewer, type Opened } from '@/components/board/Viewer';
 import { Grain } from '@/components/film';
 import { BestPhotos, cancelRequest, ErrorLine, ProfileTop, ReelsWall, TodayShots } from '@/components/friends/pieces';
 import { reportOrBlock } from '@/components/home/moderation';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Ringed } from '@/components/home/Shots';
 import { Button, Text } from '@/components/ui';
-import { useBestShots, useContest, useDayShots } from '@/data/contest';
+import { KINDS, useBestShots, useContest, useDayShots } from '@/data/contest';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
 import { dark, space, useTheme } from '@/theme';
@@ -36,6 +37,7 @@ export default function UserPage() {
   const header = useHeaderHeight();
   const today = useDayShots(id); // their three today
   const { words } = useContest();
+  const [opened, setOpened] = useState<Opened | null>(null); // one of today's three, big
 
   // Someone met in search or suggestions, or opened from a link: their card, streak and all, once the app has loaded.
   const known = !!u;
@@ -150,7 +152,16 @@ export default function UserPage() {
           trophies={trophies}
         />
         <ErrorLine style={s.error} />
-        {!isMe && <TodayShots shots={today} words={words} />}
+        {!isMe && (
+          <TodayShots
+            shots={today}
+            words={words}
+            onOpen={(i, from) => {
+              const x = today[i];
+              if (typeof x === 'object') setOpened({ row: x.row, rows: [x.row], from, label: `${KINDS[i]}: ${words[i]}` });
+            }}
+          />
+        )}
         <BestPhotos trophies={trophies} mine={isMe} />
         {action && <View style={s.action}>{action}</View>}
         <View style={s.wall}>
@@ -168,6 +179,7 @@ export default function UserPage() {
       <Grain />
       {/* Pull down to refresh: the logo, in the gap the pull opens under the header. */}
       <PullMascot {...pulling} top={header} />
+      {opened && <Viewer opened={opened} onClosed={() => setOpened(null)} />}
     </>
   );
 }

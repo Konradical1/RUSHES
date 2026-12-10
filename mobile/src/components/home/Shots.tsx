@@ -19,7 +19,7 @@ import { Shade } from '@/components/film';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
 import { GAP, kindOf, type Drag } from './Roll';
 import { FINAL, useEntered, type Entered } from './still';
-import { codeWords, refusedWords, useContest, type Entry } from '@/data/contest';
+import { codeWords, refusedWords, useBestShots, useBoard, useContest, type BestShot, type Entry, type Slot } from '@/data/contest';
 import { useStore } from '@/data/store';
 import type { User } from '@/data/types';
 import { fail, land, select, success } from '@/lib/feedback';
@@ -44,6 +44,11 @@ export const rowOf = (width: number, h: number) => {
 
 /** What an empty card needs besides its words: its padding, the kind, the friends' line and Shoot. */
 const WANTED_ROOM = 160;
+
+/** The picture behind an empty card's words: blurred, and faint enough that the words still read as on a plain card. */
+const GHOST = { blur: 40, opacity: 0.28 };
+/** With no photo of yours or a friend's to put there: the app's own demo pictures, one a shot, which blurred are only a wash of colour. */
+const STAND_INS = [require('../../../assets/clips/clip2.jpg'), require('../../../assets/clips/clip4.jpg'), require('../../../assets/clips/clip3.jpg')];
 
 /** What a card's buttons ask for: pick a new photo for it, send the failed one again, or leave the failed one be. */
 export type CardAct = 'swap' | 'retry' | 'drop';
@@ -86,6 +91,17 @@ export function ShotDeck({ h, words, cards, got, friends, awake, live, front, on
   const seen = useSharedValue(first);
   const swiping = useSharedValue(false);
   useEffect(() => onFront(first), []);
+
+  // Behind each empty card, one of your own best from another day: of that kind if you have one, else one no other card has.
+  const { me } = useStore();
+  const { day } = useContest();
+  const best = useBestShots(me.id);
+  const ghosts = useMemo(() => {
+    const old = (best?.shots ?? []).filter((b) => b.uri && b.day !== day);
+    const own = [0, 1, 2].map((i) => old.find((b) => b.slot === i) ?? null);
+    const spare = old.filter((b) => !own.includes(b));
+    return own.map((b) => b ?? spare.shift() ?? null);
+  }, [best, day]);
 
   const show = useCallback((i: number) => {
     swiping.set(false);
@@ -157,7 +173,7 @@ export function ShotDeck({ h, words, cards, got, friends, awake, live, front, on
         >
           {words.map((wd, i) => (
             <ShotCard
-              key={i} index={i} words={wd} card={cards[i]} got={got(i)} x={x} step={step} w={card} h={h}
+              key={i} index={i} words={wd} card={cards[i]} ghost={ghosts[i]} got={got(i)} x={x} step={step} w={card} h={h}
               awake={awake && !open && i === front} live={live} onPick={pick} onShoot={onShoot} onAct={onAct}
               width={width} t={t} k={row.k} target={space.side + row.w / 2 + i * (row.w + GAP)} open={open} picked={open && picking === i} drag={drag}
             />
@@ -175,7 +191,7 @@ function said(ph: Phase, entry: Entry | null) {
 }
 
 type CardProps = {
-  index: number; words: string; card: Entered; got: number; x: SharedValue<number>; step: number; w: number; h: number;
+  index: number; words: string; card: Entered; ghost: BestShot | null; got: number; x: SharedValue<number>; step: number; w: number; h: number;
   /** In front and on screen: a score counts up now. */
   awake: boolean; live: boolean; onPick: (i: number) => void; onShoot: (i: number) => void; onAct: (i: number, act: CardAct) => void;
   /** The window's width; the roll's `t`; the card's scale and centre in the row; and the roll's own state. */
@@ -187,7 +203,7 @@ type CardProps = {
  * in: the photo fills the card, "sending." and "judging." over it (the dot hops) until its score counts up, with the
  * judge's line under it.
  */
-const ShotCard = memo(function ShotCard({ index, words, card, got, x, step, w, h, awake, live, onPick, onShoot, onAct, width, t, k, target, open, picked, drag }: CardProps) {
+const ShotCard = memo(function ShotCard({ index, words, card, ghost, got, x, step, w, h, awake, live, onPick, onShoot, onAct, width, t, k, target, open, picked, drag }: CardProps) {
   const { colors, isDark } = useTheme(); // the page's: the card itself sits on the page
   const ph = phase(card.entry, card.pending);
   const place = useAnimatedStyle(() => {
@@ -247,7 +263,7 @@ const ShotCard = memo(function ShotCard({ index, words, card, got, x, step, w, h
         <Animated.View style={[s.card, bg, pop]}>
           {empty ? (
             <Wanted
-              index={index} words={words} got={got} h={h} t={t} live={live} open={open} onShoot={onShoot}
+              index={index} words={words} ghost={ghost} got={got} h={h} t={t} live={live} open={open} onShoot={onShoot}
               canPick={live && (ph !== 'refused' || !!card.entry?.swapsLeft)}
               note={ph === 'refused' ? refusedWords(card.entry?.refused ?? '', !!card.entry?.swapsLeft) : null}
             />
@@ -264,19 +280,20 @@ const ShotCard = memo(function ShotCard({ index, words, card, got, x, step, w, h
 });
 
 type WantedProps = {
-  index: number; words: string; got: number; h: number; t: SharedValue<number>; live: boolean; open: boolean;
+  index: number; words: string; ghost: BestShot | null; got: number; h: number; t: SharedValue<number>; live: boolean; open: boolean;
   /** A photo can go in now: Shoot shows. */
   canPick: boolean; note: string | null; onShoot: (i: number) => void;
 };
 
 /** A shot with nothing in: its kind, its words as big as the card takes, and the way in (the button films; the card opens today's roll). */
-function Wanted({ index, words, got, h, t, live, open, canPick, note, onShoot }: WantedProps) {
+function Wanted({ index, words, ghost, got, h, t, live, open, canPick, note, onShoot }: WantedProps) {
   const { colors } = useTheme();
   const line = note ?? (!live ? 'Closed for today.' : got ? `${got} ${got === 1 ? 'friend is' : 'friends are'} in.` : null);
   // The small print is too small to read in the row: it goes as the card shrinks.
   const fine = useAnimatedStyle(() => ({ opacity: 1 - Math.min(1, t.get() * 2) }));
   return (
     <View style={s.wanted}>
+      <Ghost slot={index as Slot} own={ghost} />
       <View style={s.wantedTop}>
         <Animated.View style={fine}>
           <Text variant="body" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{kindOf(index)}</Text>
@@ -299,6 +316,25 @@ function Wanted({ index, words, got, h, t, live, open, canPick, note, onShoot }:
         )}
       </Animated.View>
     </View>
+  );
+}
+
+/**
+ * Behind an empty card's words, blurred and faint: a friend's photo for this shot today (the server hands those out
+ * once one of yours is judged; until then their rows come without a picture), else one of your own from another day,
+ * else the shot's stand-in.
+ */
+function Ghost({ slot, own }: { slot: Slot; own: BestShot | null }) {
+  const { friends } = useStore();
+  const theirs = useBoard(slot).rows.find((r) => r.uri && !r.isMe && friends.some((f) => f.id === r.userId));
+  const id = theirs?.entryId ?? own?.id;
+  const uri = theirs?.uri ?? own?.uri;
+  return (
+    <Image
+      pointerEvents="none" accessible={false}
+      source={uri ? { uri, cacheKey: uri.startsWith('http') && id ? `entry-${id}` : undefined } : STAND_INS[slot]}
+      blurRadius={GHOST.blur} contentFit="cover" transition={motion.swapMs} style={[StyleSheet.absoluteFill, { opacity: GHOST.opacity }]}
+    />
   );
 }
 

@@ -19,8 +19,6 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { importPKCS8, SignJWT } from 'npm:jose@6.2.17';
 
-import { isService } from '../_shared/service.ts';
-
 const env = (name: string) => Deno.env.get(name) ?? '';
 const ANON_KEY = env('SUPABASE_ANON_KEY') || JSON.parse(env('SUPABASE_PUBLISHABLE_KEYS') || '{}').default;
 const SERVICE_KEY = env('SUPABASE_SERVICE_ROLE_KEY') || JSON.parse(env('SUPABASE_SECRET_KEYS') || '{}').default;
@@ -82,8 +80,12 @@ Deno.serve(async (req) => {
     const last = new URL(req.url).pathname.split('/').pop();
     const route = last !== 'push' ? last : body.table === 'reports' ? 'report' : body.table ? 'event' : last;
 
+    // The service role, whichever form of its key the caller holds: only it can read push_tokens.
+    const isService = async () =>
+      !(await createClient(env('SUPABASE_URL'), token, { auth: { persistSession: false } }).from('push_tokens').select('token').limit(1)).error;
+
     if (route === 'job') {
-      if (!isService(token)) return json({ error: 'not_allowed' }, 403);
+      if (!(await isService())) return json({ error: 'not_allowed' }, 403);
       const { data: job, error } = await admin.from('jobs').select('user_id, status, reel_id, kind').eq('id', body.job).maybeSingle();
       if (error) throw error;
       if (!job) return json({ error: 'not_found' }, 404);
@@ -97,7 +99,7 @@ Deno.serve(async (req) => {
     }
 
     if (route === 'report') {
-      if (!isService(token)) return json({ error: 'not_allowed' }, 403);
+      if (!(await isService())) return json({ error: 'not_allowed' }, 403);
       const r = body.record ?? {};
       if (!env('MODERATOR_ID')) return json({ sent: 0 });
       const what = r.entry_id ? 'a photo' : r.comment_id ? 'a comment' : r.reel_id ? 'a reel' : 'an account';
@@ -105,7 +107,7 @@ Deno.serve(async (req) => {
     }
 
     if (route === 'event') {
-      if (!isService(token)) return json({ error: 'not_allowed' }, 403);
+      if (!(await isService())) return json({ error: 'not_allowed' }, 403);
       const r = body.record ?? {};
       // A friendship row is inserted only for a new request (one the other side had sent already is updated instead).
       // ponytail: asking, taking it back and asking again pushes each time; the one asked can block. A per-pair gap if

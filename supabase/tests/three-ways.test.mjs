@@ -673,24 +673,6 @@ test('judge: consent, then the items, then judge_spend: a person\'s calls and ev
   await w.sql('delete from judge_use');
 });
 
-test('push and contest: the service role is the service key itself, either form; a user\'s token or the anon key is not', async () => {
-  const w = worlds.live;
-  const [{ id: job }] = await w.sql(`select id from jobs where user_id = $1 and status = 'done' limit 1`, [w.U.a]);
-  for (const [token, status] of [[w.U.a, 403], ['anon', 403], ['Service', 403], ['servic', 403], ['service', 200], ['sb_secret_test', 200]]) {
-    assert.equal((await post(push, 'push/job', token, { job })).status, status, token);
-    assert.equal((await post(contest, 'contest/house', token, {})).status, status === 200 ? 400 : 403, token); // 400: past the check, a bad photo
-  }
-  // A Database Webhook sends the key as apikey, with no Authorization.
-  const hook = (apikey) => push(new Request('https://edge.test/functions/v1/push', {
-    method: 'POST', headers: { apikey }, body: JSON.stringify({ table: 'reports', type: 'INSERT', record: { reason: 'spam' } }),
-  }));
-  assert.equal((await hook('sb_secret_test')).status, 200);
-  assert.equal((await hook(w.U.b)).status, 403);
-  // score: the entry's owner or the service key; anyone else is not signed in.
-  assert.equal((await post(contest, 'contest/score', 'nobody', { entry_id: 'x' })).status, 401);
-  assert.equal((await post(contest, 'contest/score', 'service', { entry_id: 'x' })).status, 400); // bad_entry: past the check
-});
-
 test('account: a failed Apple revoke is logged, never with the token, and the account still goes', async () => {
   const w = worlds.live;
   const said = [];

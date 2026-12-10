@@ -3,8 +3,8 @@
 --    voice_use and voice_spend are the voice relay's (20261210000300_three_ways.sql).
 -- 2. job_position also fails the caller's running job once its heartbeat has stopped for 10 minutes.
 -- 3. create_job's shared daily sum counts an upload only while it is younger than 15 minutes.
--- 4. push_tokens and nudges: nothing but their functions and the service role (the push and contest functions now tell
---    the service key by comparing it, not by whether push_tokens can be read).
+-- 4. push_tokens and nudges: nothing but their functions and the service role (the push and contest functions tell
+--    the service key by whether it can read push_tokens, so this revoke is what keeps a signed-in user out).
 -- Applies the same with 20261205000001_inbox.sql and without it (the live database has not got it): see 3.
 
 -- 1. The judge (functions/judge), counted in calls per UTC day. A first reel's look is up to 8 calls (150 previews, 20 a

@@ -1,8 +1,10 @@
-// A board photo, large, over the Board tab rather than a screen of its own: it grows out of the thumbnail that was
-// tapped, with where it stands (big), whose it is and the judge's line under it. Swipe up or down for the next or last
+// A board photo, full screen, over the Board tab rather than a screen of its own: it grows out of the thumbnail that
+// was tapped, with where it stands (big), whose it is and the judge's line under it. Swipe up or down for the next or last
 // person on that board, like a feed; swipe it left or right (or tap around it) and it closes. Report and Block sit
 // behind the "…".
+import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -16,7 +18,7 @@ import { reportPhoto } from '@/components/home/moderation';
 import { Avatar, Button, Press, Text } from '@/components/ui';
 import { codeWords, useContest, type BoardRow } from '@/data/contest';
 import { useStore } from '@/data/store';
-import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, videoChrome } from '@/theme';
+import { FIXED_MAX_SCALE, motion, OnVideo, space, videoChrome } from '@/theme';
 import { HouseMark, Thumb } from './parts';
 
 /** A box in window points. */
@@ -32,6 +34,10 @@ const SIDE = 90; // dragged this far sideways, or flicked, it closes
 const TURN = 0.18; // dragged this share of the screen up or down, or flicked, the page turns
 const FLICK = 700;
 const BAR = 52; // the top bar under the status bar
+const TAB_BAR = 83; // the floating tab bar stays over the photo: the words sit above it
+// The fade under the words: strips that blur more toward the bottom (there is no blur mask to make it smooth), with a
+// dark gradient over them that hides the steps.
+const STRIPS = [4, 8, 14, 20, 28, 36];
 
 /** Mounted when a photo opens; grows itself in, and calls `onClosed` once it has gone (`changed`: reported or blocked). */
 export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (changed: boolean) => void }) {
@@ -166,17 +172,14 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
   const { width, height } = useWindowDimensions();
   const safe = useSafeAreaInsets();
   const { unlocked, open: contestOpen } = useContest();
-  const [aspect, setAspect] = useState(4 / 5);
   const seen = !!row.entryId && !!row.uri;
+  const fade = height * 0.45;
 
-  // As wide as the screen allows and no taller than 50% of it, so the big place and the words fit under it.
-  const w = Math.min(width - 2 * space.side, height * 0.5 * aspect);
-  const h = w / aspect;
-  const box = { x: (width - w) / 2, y: safe.top + BAR, w, h };
-  // From the open box to the thumbnail: the move and the scale. Kept between renders, as the styles read it.
+  // The photo fills the screen, edge to edge, like a feed. From it to the thumbnail: the move and the scale, kept
+  // between renders, as the styles read it.
   const g = useMemo(
-    () => (from ? { dx: from.x + from.w / 2 - (box.x + w / 2), dy: from.y + from.h / 2 - (box.y + h / 2), k: from.w / w } : null),
-    [from, box.x, box.y, w, h],
+    () => (from ? { dx: from.x + from.w / 2 - width / 2, dy: from.y + from.h / 2 - height / 2, k: from.w / width } : null),
+    [from, width, height],
   );
 
   const page = useAnimatedStyle(() => ({ transform: [{ translateY: (i - pos.get()) * height }, { translateX: x.get() }] }));
@@ -199,12 +202,11 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
   const facts = [`${row.score.toLocaleString()} pts`, label].join(' · ');
   return (
     <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, page]}>
-      <Animated.View pointerEvents="none" style={[s.box, { left: box.x, top: box.y, width: w, height: h }, photo]}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, s.box, photo]}>
         {seen ? (
           <Image
             source={{ uri: row.uri!, cacheKey: `entry-${row.entryId}` }}
             contentFit="cover"
-            onLoad={(e) => e.source.width && e.source.height && setAspect(e.source.width / e.source.height)}
             accessibilityLabel={`${row.isMe ? 'your' : `${row.username}'s`} photo for ${label}`}
             style={StyleSheet.absoluteFill}
           />
@@ -213,8 +215,19 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
         )}
       </Animated.View>
 
-      <Animated.View pointerEvents="box-none" style={[s.words, { top: box.y + h + space.m, left: box.x, width: w }, chrome]}>
-        <View style={s.top}>
+      {/* Dark at the top for the bar, and a blurred, darkened fade at the bottom for the words. */}
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, chrome]}>
+        <LinearGradient colors={[`${videoChrome.bg}99`, `${videoChrome.bg}00`]} style={[s.top, { height: safe.top + BAR + 40 }]} />
+        <View style={[s.fade, { height: fade }]}>
+          {STRIPS.map((n, k) => (
+            <BlurView key={k} tint="dark" intensity={n} style={{ position: 'absolute', left: 0, right: 0, top: (fade * (k + 1)) / (STRIPS.length + 1), bottom: 0 }} />
+          ))}
+          <LinearGradient colors={[`${videoChrome.bg}00`, `${videoChrome.bg}B3`, `${videoChrome.bg}F2`]} locations={[0, 0.45, 1]} style={StyleSheet.absoluteFill} />
+        </View>
+      </Animated.View>
+
+      <Animated.View pointerEvents="box-none" style={[s.words, { bottom: TAB_BAR + space.l }, chrome]}>
+        <View style={s.head}>
           <Text variant="displayMedium" accessibilityLabel={`number ${row.rank}`} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.place}>{`#${row.rank}`}</Text>
           <View style={s.about}>
             <Press onPress={visit} accessibilityLabel={`${row.username}${row.house ? ', house player' : ''}`} accessibilityHint="Opens their page" style={s.who}>
@@ -245,14 +258,16 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
 
 const s = StyleSheet.create({
   scrim: { backgroundColor: videoChrome.bg },
-  box: { position: 'absolute', borderRadius: radius.card, overflow: 'hidden', backgroundColor: videoChrome.surface },
+  box: { overflow: 'hidden', backgroundColor: videoChrome.surface },
+  top: { position: 'absolute', left: 0, right: 0, top: 0 },
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   bar: { position: 'absolute', left: space.side - 12, right: space.side - 12, height: BAR, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  words: { position: 'absolute', gap: space.s }, // under the photo, its edges lined up with the photo's
+  words: { position: 'absolute', left: space.side, right: space.side, gap: space.s }, // over the photo's foot, above the tab bar
   who: { flexDirection: 'row', alignItems: 'center', gap: space.s, alignSelf: 'flex-start', minHeight: 44 },
   name: { fontWeight: '600', flexShrink: 1 },
   line: { gap: space.s, marginTop: space.s },
-  top: { flexDirection: 'row', alignItems: 'center', gap: space.m },
+  head: { flexDirection: 'row', alignItems: 'center', gap: space.m },
   place: { flexShrink: 0, transform: [{ translateY: 10 }] }, // Nunito's pull-up leaves the digits ~10 pt high (measured on the phone): this centres them on the name and points
   about: { flex: 1, gap: 2 },
 });

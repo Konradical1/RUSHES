@@ -17,10 +17,11 @@ import { Channels } from '@/components/onboarding/Channels';
 import { Buzz, Credit, Opening, Rating, Stage } from '@/components/onboarding/Pictures';
 import { FirstReel } from '@/components/onboarding/FirstReel';
 import { Making, Picks, Roll, Wall } from '@/components/onboarding/Roll';
+import { WayPicture, WAYS } from '@/components/onboarding/Way';
 import { Avatar, BigWords, Button, Press, Text, type Mascot } from '@/components/ui';
 import { previews } from '@/data/previews';
 import { CONSENT, useReels, useStore, type Relation } from '@/data/store';
-import type { Job, RollItem, Style, User } from '@/data/types';
+import type { Job, RollItem, Style, User, Way } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { askNotifications } from '@/lib/notify';
 import { DAY_ITEMS, isoDate, isUnder13, MAX_ITEMS, usernameProblem } from '@/lib/rules';
@@ -87,6 +88,7 @@ export default function Onboarding() {
   const [name, setName] = useState('');
   const [free, setFree] = useState<boolean | null | 'checking'>(); // the username check; undefined while there is nothing to check
   const [liked, setLiked] = useState<Style[]>(me.likedStyles);
+  const [way, setWay] = useState<Way>(me.way ?? 'server'); // page 7: the way shown, saved by "Use this"
   const [why, setWhy] = useState(false); // page 7: "Not now" was pressed once
   const [asked, setAsked] = useState<boolean | null>(null); // notifications were answered (on this phone, ever); null until known
   const kept = !!me.firstSeen; // page 8: the reel was watched, or skipped (saved, so a relaunch shows the friends page)
@@ -102,8 +104,10 @@ export default function Onboarding() {
   const canRead = roll.access === 'all' || roll.access === 'limited';
   const first = reels.find((r) => r.userId === me.id && r.kind === 'first');
   // Without photos there is nothing to agree to yet: 'empty' says how to let rushes see them.
+  // Where it's made comes first: what there is to agree to depends on it.
   const consent =
-    !me.aiConsentAt && canRead ? (why ? 'why' : 'ask')
+    !me.way && !job ? 'way'
+    : !me.aiConsentAt && canRead ? (why ? 'why' : 'ask')
     : job?.status === 'failed' || job?.status === 'canceled' ? 'failed'
     : job ? 'making'
     : canRead && (roll.weekCount || roll.first?.length) ? 'ready' : 'empty';
@@ -121,7 +125,8 @@ export default function Onboarding() {
     setPage(next);
     setMe({ onboardingPage: next });
   };
-  const back = () => go(page - 1);
+  // From the consent and the picks, back is the way picker again.
+  const back = () => (page === 6 && me.way ? setMe({ way: undefined }) : go(page - 1));
   const finish = () => {
     Keyboard.dismiss();
     success();
@@ -368,6 +373,13 @@ export default function Onboarding() {
         );
       case 6:
         switch (consent) {
+          case 'way':
+            return (
+              <>
+                <Words words={["where it's", 'made.']} line={WAYS[way].line} />
+                <Stage>{(w, h) => <WayPicture w={w} h={h} way={way} onPick={setWay} />}</Stage>
+              </>
+            );
           case 'ask':
           case 'why':
             return (
@@ -550,6 +562,9 @@ export default function Onboarding() {
         );
       case 6:
         switch (consent) {
+          case 'way':
+            // A way the app cannot make a reel by yet can be looked at, not chosen.
+            return <Button title={WAYS[way].ready ? 'Use this' : 'Coming soon'} disabled={!WAYS[way].ready} onPress={settled(() => setMe({ way }))} />;
           case 'ask':
           case 'why':
             return (

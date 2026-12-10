@@ -45,6 +45,7 @@ Fish community voices: Fish's terms put the rights on whoever uploaded the voice
 | asset | where | licence | status |
 |---|---|---|---|
 | fight card graphics (match-up tags, VS plate, UNDERCARD label, round and result bands), 2026-12-08 rework | drawn by `engine/lib/genres/fight.mjs` with the engine's own fonts | ours; a fight announcer is an archetype, no league, show or person is named or copied; no new sound, voice, font or picture | ok |
+| "where it's made" page (onboarding page 7, Profile), 2026-12-09 | drawn by `mobile/src/components/onboarding/Way.tsx` from plain shapes, Apple's SF Symbols (desktopcomputer, trash, lock, play) and the demo clips already in `mobile/assets/clips/` | ours; SF Symbols are Apple's, for use in apps on Apple platforms; no new sound, voice, font, picture or name | ok |
 | Family Guy character PNGs | `engine/assets/characters-local/` | Fox / Disney | **blocked**, genre removed; delete the folder |
 | light leaks (45) | `engine/assets/leaks-local/`, from SharedCut's transitions | cut from "supplied compilation reels" | **unknown**: who made the reels and under what licence? |
 | fonts | `engine/assets/fonts/` | SIL OFL 1.1, licence files beside them (TikTok Sans is OFL too) | ok |

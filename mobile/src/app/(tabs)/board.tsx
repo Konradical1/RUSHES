@@ -117,7 +117,6 @@ export default function Board() {
           contentContainerStyle={{ paddingBottom: pinned + space.xl }}
         >
           <Header
-            label={contest.pretend ? 'Pretend photo contest' : "Today's photo contest"}
             logo={pullLogo.logo}
             right={
               <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>

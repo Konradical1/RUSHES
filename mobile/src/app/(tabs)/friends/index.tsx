@@ -83,7 +83,6 @@ export default function Friends() {
           contentContainerStyle={s.content}
         >
           <Header
-            label="Friends"
             logo={pullLogo.logo}
             right={
               <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>

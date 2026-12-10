@@ -43,28 +43,28 @@ export type VotingStyle = 'stars' | 'duel';
 export type VoteCard = { key: string; slot: Slot; words: string; a: { id: string; uri: string | null }; b: { id: string; uri: string | null } | null };
 
 const WORDS: Record<string, string> = {
-  face: 'no faces in this one, try another.',
-  unsafe: "we can't take that one. try another.",
-  not_a_photo: 'that looks like a screenshot. one you took, please.',
-  not_today: "that one's not from today.",
-  no_swaps: 'three swaps is the limit. this one stays.',
-  closed: "today's closed. new three at midnight, New York time.",
-  no_consent: 'say yes to the AI judge first.',
-  locked: 'enter one to unlock voting.',
-  voted: 'you voted on that one.',
-  own: "that one's yours.",
-  not_found: "that photo's gone.",
-  judge_failed: 'the judge blinked. try again.',
-  no_photo: "the upload didn't finish. try again.",
-  not_open: 'the contest opens soon.',
+  face: 'No faces in this one, try another.',
+  unsafe: "We can't take that one. Try another.",
+  not_a_photo: 'That looks like a screenshot. One you took, please.',
+  not_today: "That one's not from today.",
+  no_swaps: 'Three swaps is the limit. This one stays.',
+  closed: "Today's closed. New three at midnight, New York time.",
+  no_consent: 'Say yes to the AI judge first.',
+  locked: 'Enter one to unlock voting.',
+  voted: 'You voted on that one.',
+  own: "That one's yours.",
+  not_found: "That photo's gone.",
+  judge_failed: 'The judge blinked. Try again.',
+  no_photo: "The upload didn't finish. Try again.",
+  not_open: 'The contest opens soon.',
 };
 /** A server refusal (or a judge's) in the app's words. */
-export const codeWords = (code: string): string => WORDS[code] ?? "that didn't work. try again.";
+export const codeWords = (code: string): string => WORDS[code] ?? "That didn't work. Try again.";
 /** A load that failed, in place of an empty state that would say something untrue ("nobody yet", "all caught up"). */
-export const troubleWords = (code: string): string => (code === 'not_open' ? WORDS.not_open : "can't reach RUSHES. pull to try again.");
+export const troubleWords = (code: string): string => (code === 'not_open' ? WORDS.not_open : "Can't reach RUSHES. Pull to try again.");
 /** A refused entry's card. With no swap left, nothing to try: just what happened. */
 export const refusedWords = (code: string, canSwap: boolean): string =>
-  canSwap ? codeWords(code) : `${{ face: 'no faces in this one.', unsafe: "we can't take that one.", not_a_photo: 'that looks like a screenshot.' }[code] ?? "that one didn't go in."} that was the last swap for today.`;
+  canSwap ? codeWords(code) : `${{ face: 'No faces in this one.', unsafe: "We can't take that one.", not_a_photo: 'That looks like a screenshot.' }[code] ?? "That one didn't go in."} That was the last swap for today.`;
 const codeOf = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String(e.message) : String(e)).trim();
 
 // ---------- the rows the server's functions return ----------

@@ -38,6 +38,9 @@ const q = (who, text, params = []) =>
     return (await tx.query(text, params)).rows;
   });
 const at = (iso) => sql(`select set_config('rushes.now', $1, false)`, [iso]);
+/** The clock on by `ms`: a vote is looked at no longer than the time since the voter's last one (private.look). */
+const tick = (ms = 1000) =>
+  sql(`select set_config('rushes.now', (current_setting('rushes.now')::timestamptz + $1 * interval '1 millisecond')::text, false)`, [ms]);
 
 const D1 = '2026-12-10'; // shot list row 13
 const MORNING = '2026-12-10T15:00:00Z'; // 10 am in New York
@@ -45,15 +48,15 @@ const TAKEN = '2026-12-10T14:00:00Z'; // 9 am there
 const CLOSED = '2026-12-11T02:30:00Z'; // 21:30 there, D1 still
 
 const enter = (who, slot, taken = TAKEN) => q(U[who], 'select * from enter($1, $2)', [slot, taken]).then((r) => r[0]);
-const score = (id, parts = [7, 6, 5, 8], line = 'a fine one.', refused = null) =>
-  q('service', 'select score_entry($1, $2, $3, $4, $5, $6, $7) as s', [id, ...parts, line, refused]).then((r) => r[0].s);
+const score = (id, parts = [7, 6, 5, 8], line = 'a fine one.', refused = null, key = null) =>
+  q('service', 'select score_entry($1, $2, $3, $4, $5, $6, $7, $8) as s', [id, ...parts, line, refused, key]).then((r) => r[0].s);
 const ready = async (who, slot, parts) => {
   const { entry_id } = await enter(who, slot);
   assert.equal(await score(entry_id, parts), 'scored');
   return entry_id;
 };
-const stars = (who, id, n, look = 1000) => q(U[who], 'select vote_stars($1, $2, $3)', [id, n, look]);
-const duel = (who, w, l, look = 1000) => q(U[who], 'select vote_duel($1, $2, $3)', [w, l, look]);
+const stars = async (who, id, n, look = 1000) => (await tick(), q(U[who], 'select vote_stars($1, $2, $3)', [id, n, look]));
+const duel = async (who, w, l, look = 1000) => (await tick(), q(U[who], 'select vote_duel($1, $2, $3)', [w, l, look]));
 const board = (who, slot = null) => q(U[who], 'select * from board($1)', [slot]);
 const myDay = (who) => q(U[who], 'select * from my_day()');
 const keys = async (who, ids) => (await q(U[who], 'select * from entry_keys($1)', [ids])).map((r) => r.id).sort();
@@ -62,6 +65,10 @@ const row = async (id) => (await sql('select to_jsonb(e) as j from entries e whe
 const bits = async (who) => (await sql('select shots from days where user_id = $1 and day = private.today($1)', [U[who]]))[0]?.shots;
 const bonusOf = async (who, day) => (await sql('select private.bonus($1, $2) as n', [who, day]))[0].n;
 const points = async () => Object.fromEntries((await sql('select id, points from profiles')).map((r) => [r.id, r.points]));
+/** Lifetime points as they should stand: every closed day's scores, added up. */
+const owed = async () => Object.fromEntries((await sql(`select p.id, coalesce(sum(e.score), 0)::int as n from profiles p
+  left join (entries e join contest_days c on c.day = e.day and c.closed_at is not null) on e.user_id = p.id group by p.id`))
+  .map((r) => [r.id, r.n]));
 
 before(async () => {
   await db.exec(PRELUDE);
@@ -94,11 +101,13 @@ test('the four tables are closed to the app, the functions open to whom the cont
   }
   const app = ['public.enter(integer,timestamp with time zone)', 'public.vote_stars(uuid,integer,integer)',
     'public.vote_duel(uuid,uuid,integer)', 'public.next_votes(text,integer)', 'public.board(integer)', 'public.my_day()',
-    'public.entry_keys(uuid[])', 'public.report(uuid,uuid,uuid,text,uuid)'];
-  const worker = ['public.score_entry(uuid,integer,integer,integer,integer,text,text)', 'public.shot_words(date,integer)'];
+    'public.entry_keys(uuid[])', 'public.report(uuid,uuid,uuid,text,uuid)', 'public.reupload(uuid)'];
+  const worker = ['public.score_entry(uuid,integer,integer,integer,integer,text,text,text)', 'public.claim_judge(uuid)',
+    'public.shot_words(date,integer)'];
   const nobody = ['private.contest_now()', 'private.contest_day()', 'private.contest_closes(date)', 'private.contest_open()',
     'private.shot_n(date)', 'private.unlocked(uuid,date)', 'private.bonus(uuid,date)', 'private.open_day(date)',
-    'private.close_day(date)', 'private.settle()', 'private.voting(uuid)', 'private.votable(uuid,date,uuid)'];
+    'private.close_day(date)', 'private.settle()', 'private.voting(uuid)', 'private.votable(uuid,date,uuid)',
+    'private.recount(uuid[])', 'private.shut(uuid,date)', 'private.look(uuid,integer)', 'private.unhide_entry(uuid)'];
   for (const fn of [...app, ...worker, ...nobody]) {
     const [g] = await sql(`select has_function_privilege('anon', $1, 'execute') as anon,
                                   has_function_privilege('authenticated', $1, 'execute') as app,
@@ -194,6 +203,46 @@ test('score_entry: the service role only; parts clamped, the line cut to 90, jud
   r = await row(S.a2);
   assert.deepEqual([r.fits, r.creative, r.ai, r.line], [10, 0, 234, null]);
   assert.equal(await score(crypto.randomUUID()), null); // swapped out while it was being judged
+});
+
+test('claim_judge: one look at a time, three at most, only with consent; reupload only before the judge; the judged key kept', async () => {
+  const { entry_id: id, photo_key: key } = await enter('d', 1);
+  const claim = (x = id) => q('service', 'select claim_judge($1) as c', [x]).then((r) => r[0].c);
+  const reupload = (who) => q(U[who], 'select * from reupload($1)', [id]).then((r) => r[0].photo_key);
+  await assert.rejects(q(U.d, 'select claim_judge($1)', [id]), /permission denied/);
+  assert.equal(await reupload('d'), key); // the upload failed: the same key again, no swap used
+  assert.equal((await q(U.d, 'select * from reupload($1)', [id]))[0].swaps_left, 3);
+  await assert.rejects(reupload('a'), /not_found/); // not a's
+  assert.equal((await row(id)).swaps, 0);
+
+  assert.equal(await claim(), 'go');
+  await assert.rejects(reupload('d'), /not_found/); // the judge has the photo now
+  assert.equal(await claim(), 'busy'); // a second call meanwhile pays for nothing
+  for (const want of ['go', 'go', 'spent']) {
+    await tick(121_000);
+    assert.equal(await claim(), want);
+  }
+  await sql('update entries set judge_calls = 0, judging_at = null where id = $1', [id]);
+  await sql('update profile_private set ai_consent_at = null where id = $1', [U.d]); // Photos to AI turned off
+  assert.equal(await claim(), 'no_consent');
+  await sql('update profile_private set ai_consent_at = now() where id = $1', [U.d]);
+
+  // What voters see from now on is what the judge saw; a line with a blocked word is not shown to anyone.
+  await sql(`insert into private.blocked_words (word) values ('zorblax')`);
+  const ok = `entries/${U.d}/${id}.ok.jpg`;
+  assert.equal(await score(id, [5, 5, 5, 5], 'such a zorblax.', null, ok), 'scored');
+  const r = await row(id);
+  assert.deepEqual([r.photo_key, r.line, r.status], [ok, null, 'scored']);
+  assert.equal(await claim(), 'done');
+  assert.equal(await claim(crypto.randomUUID()), 'done');
+  await assert.rejects(reupload('d'), /not_found/);
+  // A refusal keeps the upload key (its photo leaves the bucket).
+  const { entry_id: bad } = await enter('d', 2);
+  assert.equal(await score(bad, [5, 5, 5, 5], 'x', 'face', 'entries/x.ok.jpg'), 'refused');
+  assert.equal((await row(bad)).photo_key, `entries/${U.d}/${bad}.jpg`);
+  // Taken out again, so the tests below see the day as it was.
+  await sql('delete from entries where id = any($1)', [[id, bad]]);
+  await sql(`delete from private.blocked_words where word = 'zorblax'`);
 });
 
 test('enter one to unlock: till then no photo on the board, no keys and no voting', async () => {
@@ -312,6 +361,14 @@ test('the queue: friends first, then the fewest votes; never your own, voted, bl
     assert.equal((await row(x.b)).slot, x.slot);
     assert.equal(x.words, words[x.slot]);
   }
+});
+
+test('a vote counts as looked at no longer than the time since the voter\'s last one reached the server', async () => {
+  const [x, y] = (await queue('c')).map((r) => r.a);
+  await stars('c', x, 4, 5000); // a second after c's last vote
+  await q(U.c, 'select vote_stars($1, $2, $3)', [y, 2, 5000]); // the same instant: a script, whatever it says
+  const looks = await sql('select entry_id, look_ms from votes where voter = $1 and entry_id = any($2)', [U.c, [x, y]]);
+  assert.deepEqual(Object.fromEntries(looks.map((r) => [r.entry_id, r.look_ms])), { [x]: 1000, [y]: 0 });
 });
 
 test('the bonus: the contract\'s vectors, from vote rows as they stand; the votes points too', async () => {
@@ -457,6 +514,8 @@ test('close: the first read after 21:00 fixes every bonus and adds the day to po
   await board('a');
   assert.deepEqual(await sql('select closed_at from contest_days'), [{ closed_at: null }]);
   assert.deepEqual(await points(), before);
+  await at('2026-12-11T01:59:50Z'); // 20:59:50: b's last shot goes in, and the judge answers after the close
+  const late = (await enter('b', 2, '2026-12-11T01:59:00Z')).entry_id;
 
   await at(CLOSED);
   await assert.rejects(enter('a', 1, '2026-12-11T02:00:00Z'), /closed/); // refused, and its close went back with it
@@ -477,6 +536,15 @@ test('close: the first read after 21:00 fixes every bonus and adds the day to po
   await sql('select private.settle()');
   assert.deepEqual(await points(), after);
   assert.deepEqual(await q(U.a, 'select points, house from profile_cards where id = $1', [U.h1]), [{ points: after[U.h1], house: true }]);
+
+  // Whatever moves a closed day's score moves points with it: a late verdict, a photo put back after reports.
+  assert.equal(await score(late), 'scored');
+  assert.equal((await points())[U.b], after[U.b] + (await row(late)).score);
+  await sql('select private.unhide_entry($1)', [S.a2]);
+  assert.equal((await row(S.a2)).hidden_at, null);
+  assert.deepEqual(await sql('select count(*)::int as n from reports where entry_id = $1 and handled_at is null', [S.a2]), [{ n: 0 }]);
+  assert.equal((await points())[U.a], after[U.a] + (await row(S.a2)).score);
+  assert.deepEqual(await points(), await owed());
 });
 
 test('after 21:00 entering and voting are closed, but for a dev account, which enters anything from the last 24 hours', async () => {
@@ -487,8 +555,15 @@ test('after 21:00 entering and voting are closed, but for a dev account, which e
   assert.equal((await row(dv.entry_id)).day, D1);
   await score(dv.entry_id);
   assert.ok((await queue('dev')).length > 0);
+  const was = await points();
   await stars('dev', S.a0, 5);
-  assert.equal((await points())[U.dev], 0); // the day is closed: its points went on at 21:00
+  // The day is closed, so what the dev account moves goes straight onto points: theirs, and a's for the vote.
+  assert.ok((await points())[U.dev] > 0);
+  assert.notEqual((await points())[U.a], was[U.a]);
+  assert.deepEqual(await points(), await owed());
+  const swap = await enter('dev', 0, '2026-12-10T03:00:00Z'); // a swap takes the old photo's points away
+  assert.equal(swap.swaps_left, 2);
+  assert.deepEqual(await points(), await owed());
 });
 
 test('the next day starts empty, and what build 7 reads is as it was', async () => {

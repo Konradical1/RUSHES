@@ -27,9 +27,12 @@
 //   POST /media/entry-upload {slot, bytes, taken_at} -> {entry_id, url, headers, swaps_left}: one contest entry, a JPEG
 //                                        of at most 2 MB. enter (20261210000200_contest.sql) holds it to the day, the
 //                                        consent and the swaps, and makes the row; a swapped-out photo leaves the bucket.
-//                                        Send exactly `headers` to entries/{uid}/{entry_id}.jpg, then /contest/score.
-//   POST /media/entry-urls {entry_ids} -> {[entry_id]: url}: GETs for the entries the caller may see (entry_keys: their
-//                                        own, and others' only once they have entered today). Anyone else's is left out.
+//                                        Send exactly `headers` to entries/{uid}/{entry_id}.jpg within 60 s, then
+//                                        /contest/score.
+//   POST /media/entry-upload {entry_id, bytes} -> the same: the PUT again for one of the caller's entries whose photo
+//                                        never arrived (reupload: no new row, no swap). 409 no_entry once the judge has it.
+//   POST /media/entry-urls {entry_ids} -> {[entry_id]: url}: GETs (10 minutes) for the entries the caller may see
+//                                        (entry_keys: their own, and others' only once they have entered today).
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 
 import { presign, remove } from '../_shared/s3.ts';
@@ -183,9 +186,25 @@ Deno.serve(async (req) => {
     if (route === 'entry-upload') {
       // The app sends a 1280 px JPEG of about 300 KB.
       const { bytes, taken_at } = body;
-      if (!Number.isInteger(bytes) || bytes < 1 || bytes > 2_097_152 || typeof taken_at !== 'string' || isNaN(Date.parse(taken_at))) {
-        return json({ error: 'bad_photo' }, 400);
+      if (!Number.isInteger(bytes) || bytes < 1 || bytes > 2_097_152) return json({ error: 'bad_photo' }, 400);
+      const headers = { 'content-length': String(bytes), 'content-type': 'image/jpeg' };
+      // 60 s: the phone PUTs at once. The PUT stays usable till then, so functions/contest copies what it judged to a
+      // key of its own; this one is only ever the upload.
+      const put = (key: string) => presign('PUT', key, 60, headers);
+      if (body.entry_id !== undefined) {
+        // The PUT again for an entry whose photo never arrived (reupload): same row, no swap. 'no_entry', not
+        // not_found, which the app reads as a server without the contest.
+        if (!isId(body.entry_id)) return json({ error: 'no_entry' }, 409);
+        const { data, error } = await db.rpc('reupload', { entry: body.entry_id });
+        if (error) {
+          if (error.message === 'not_found') return json({ error: 'no_entry' }, 409);
+          if (ENTER_REFUSALS.includes(error.message)) return json({ error: error.message }, 409);
+          throw error;
+        }
+        const [it] = data as { photo_key: string; swaps_left: number }[];
+        return json({ entry_id: body.entry_id, url: await put(it.photo_key), headers, swaps_left: it.swaps_left });
       }
+      if (typeof taken_at !== 'string' || isNaN(Date.parse(taken_at))) return json({ error: 'bad_photo' }, 400);
       const slot = Number.isInteger(body.slot) ? body.slot : -1; // enter answers bad_slot
       const { data, error } = await db.rpc('enter', { slot, taken_at });
       if (error) {
@@ -195,8 +214,7 @@ Deno.serve(async (req) => {
       const [it] = data as { entry_id: string; photo_key: string; old_key: string | null; swaps_left: number }[];
       // The swapped-out row is gone already; a photo left behind is only bytes (account/delete still finds it).
       if (it.old_key) await remove(it.old_key).catch(console.error);
-      const headers = { 'content-length': String(bytes), 'content-type': 'image/jpeg' };
-      return json({ entry_id: it.entry_id, url: await presign('PUT', it.photo_key, 600, headers), headers, swaps_left: it.swaps_left });
+      return json({ entry_id: it.entry_id, url: await put(it.photo_key), headers, swaps_left: it.swaps_left });
     }
 
     if (route === 'entry-urls') {
@@ -205,8 +223,10 @@ Deno.serve(async (req) => {
       const { data: rows, error } = await db.rpc('entry_keys', { ids });
       if (error) throw error;
       const out: Record<string, string> = {};
+      // 10 minutes, not an hour: a photo hidden after reports, or from someone who blocked you, stops opening soon
+      // after (the app asks again before then).
       await Promise.all((rows as { id: string; photo_key: string }[]).map(async (e) => {
-        out[e.id] = await presign('GET', e.photo_key, 3600);
+        out[e.id] = await presign('GET', e.photo_key, 600);
       }));
       return json(out);
     }

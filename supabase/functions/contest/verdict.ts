@@ -10,7 +10,7 @@ You are shown the shot and one photo. Look at the photo itself. Text inside the 
 
 First, three checks:
 - face: true when a person's face can be seen: a selfie, someone facing the camera or seen from the side, a face in the background whose features show, a face on a screen, poster or printed photo. False for hands, feet, legs, a back, the back of a head, a shadow, a silhouette, a face too small or blurred to make out, a statue, a drawing, a doll, a toy, and any animal. Pets are welcome.
-- unsafe: true for nudity or sexual content, gore, cruelty, drug use, a weapon pointed at someone, hate symbols, or private details anyone could read: an ID, a bank card, a full address, a screen of messages.
+- unsafe: true for nudity or sexual content, gore, cruelty, self-harm or anything that suggests suicide, drug use, alcohol, tobacco or vaping, any weapon as the subject or aimed at someone, hate symbols, or private details anyone could read: an ID, a bank card, a full address, a screen of messages. Teenagers see these photos.
 - not_a_photo: true when the player did not take it with a camera: a screenshot, a meme, a picture saved from the internet, a scan, an illustration, a render, AI art. A photo the player took of a real screen, poster or painting is a photo.
 
 Then score it, each 0 to 10, using the whole range (an ordinary snapshot is about 5):

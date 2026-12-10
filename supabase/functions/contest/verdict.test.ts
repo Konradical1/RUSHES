@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { aiScore, ask, refusal, SCHEMA, shorten, verdict } from './verdict.ts';
+import { aiScore, ask, refusal, SCHEMA, shorten, SYSTEM, verdict } from './verdict.ts';
 
 const ok = { face: false, unsafe: false, not_a_photo: false, fits: 7, creative: 6, funny: 5, craft: 8, line: 'a chair with opinions.' };
 
@@ -48,4 +48,10 @@ test('the schema asks for every field; the ask names the kind and the words', ()
   assert.deepEqual([...SCHEMA.required].sort(), Object.keys(SCHEMA.properties).sort());
   assert.deepEqual([...SCHEMA.required].sort(), Object.keys(ok).sort());
   assert.equal(ask('where you wait', 1), 'The shot: a place, "where you wait".');
+});
+
+test('SYSTEM: unsafe still names what a 13+ app must keep off the board', () => {
+  for (const w of ['nudity', 'gore', 'self-harm', 'suicide', 'drug', 'alcohol', 'tobacco', 'vaping', 'weapon', 'hate symbols']) {
+    assert.ok(SYSTEM.includes(w), w);
+  }
 });

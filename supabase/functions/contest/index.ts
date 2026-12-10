@@ -1,15 +1,17 @@
 // The photo contest's AI judge (docs/superpowers/specs/2026-12-09-photo-contest-design.md): Claude Haiku scores each
 // entry against the day's shot once its photo is in the bucket. The words, schema and checks are in verdict.ts.
 //   POST /contest/score {entry_id}  the entry's owner, or the service key. Judges the stored photo, never one the phone
-//        sends, so what is scored is what voters see; score_entry keeps the four parts and the line. A face, something
-//        unsafe or a screenshot refuses the entry and its photo leaves the bucket. An entry already judged answers as it
-//        stands. -> {status, refused, ai, fits, creative, funny, craft, line}
-//        401 not_signed_in, 400 bad_entry, 404 not_found (not yours), 409 no_photo, 429 too_many (the daily cap),
-//        502 judge_failed (the entry stays 'scoring': call again), 500 server.
+//        sends, and once it passes copies those very bytes to entries/{uid}/{id}.ok.jpg, a key no phone holds a PUT
+//        for, so what voters see is what was judged; score_entry keeps that key, the four parts and the line. A face,
+//        something unsafe or a screenshot refuses the entry and its photo leaves the bucket. claim_judge first, so a
+//        call already out, three calls spent or consent withdrawn costs nothing. An entry already judged, or with the
+//        judge right now, answers as it stands. -> {status, refused, ai, fits, creative, funny, craft, line}
+//        401 not_signed_in, 400 bad_entry, 404 not_found (not yours), 409 no_photo, 409 no_consent (Photos to AI is
+//        off), 429 too_many (three calls spent), 502 judge_failed (the entry stays 'scoring': call again), 500 server.
 //   POST /contest/house {user_id, n, slot, jpeg (base64)}  the service key only (supabase/seed-house.mjs): judges one
 //        house player's picture for shot row n, keeps it at house/{user_id}/{n}-{slot}.jpg and in house_photos.
 //        -> {ai, line}; 409 refused when a check fails.
-// Nothing else is kept: the photo is read for the call and dropped; only the scores and the line are stored.
+// Nothing else is kept: the photo goes to Haiku for the call only; the scores, the line and the judged copy are stored.
 import Anthropic from 'npm:@anthropic-ai/sdk@1.14.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 
@@ -24,10 +26,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BYTES = 2_097_152; // what media/entry-upload lets in; the phone sends about 1280 px, 300 KB
 const MAX_BASE64 = 2_800_000; // the same 2 MB, as base64 characters
 const COLUMNS = 'id, user_id, day, slot, photo_key, status, refused, ai, fits, creative, funny, craft, line';
-// enter allows 3 entries and 9 swaps a day; twice that leaves room for retries after a 502.
-// ponytail: counted per isolate, so a cold start forgets it; a judged count on entries if anyone ever loops on 502.
-const DAILY_CALLS = 24;
-const calls = new Map<string, number>(); // `${user_id}:${day}` -> judge calls
 
 const anthropic = new Anthropic({ apiKey: env('ANTHROPIC_API_KEY'), maxRetries: 2, timeout: 30_000 });
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -98,12 +96,17 @@ Deno.serve(async (req) => {
       if (noWords) throw noWords;
       if (!words) throw new Error(`no shot words for ${e.day} slot ${e.slot}`);
 
-      if (user) {
-        const key = `${user.id}:${e.day}`;
-        const n = calls.get(key) ?? 0;
-        if (n >= DAILY_CALLS) return json({ error: 'too_many' }, 429);
-        calls.set(key, n + 1);
-      }
+      const reread = async () => {
+        const { data: now, error: notRead } = await admin.from('entries').select(COLUMNS).eq('id', e.id).maybeSingle();
+        if (notRead) throw notRead;
+        return now ? json(state(now)) : json({ error: 'not_found' }, 404); // swapped out meanwhile
+      };
+      // Only once the photo is there, so a failed upload still has its reupload (which needs no call taken yet).
+      const { data: claim, error: notClaimed } = await admin.rpc('claim_judge', { entry: e.id });
+      if (notClaimed) throw notClaimed;
+      if (claim === 'no_consent') return json({ error: 'no_consent' }, 409);
+      if (claim === 'spent') return json({ error: 'too_many' }, 429);
+      if (claim !== 'go') return reread(); // 'busy': another call has it; 'done': judged or swapped out
       let v: Verdict | null;
       try {
         v = await judge(words, e.slot, base64(bytes));
@@ -112,17 +115,29 @@ Deno.serve(async (req) => {
         console.error(err); // down, busy after the SDK's own retries, or the picture turned away
         v = null;
       }
-      if (!v) return json({ error: 'judge_failed' }, 502);
+      if (!v) {
+        // Free for the next call at once (claim_judge still counts this one toward the three).
+        await admin.from('entries').update({ judging_at: null }).eq('id', e.id);
+        return json({ error: 'judge_failed' }, 502);
+      }
       const refused = refusal(v);
+      // A pass: the bytes judged go to a key no phone can write, as the upload's PUT stays usable till it expires.
+      const ok = refused ? null : `entries/${e.user_id}/${e.id}.ok.jpg`;
+      if (ok) {
+        const headers = { 'content-type': 'image/jpeg' };
+        const put = await fetch(await presign('PUT', ok, 60, headers), { method: 'PUT', headers, body: bytes });
+        await put.body?.cancel();
+        if (!put.ok) throw new Error(`put ${ok}: ${put.status}`);
+      }
       const { data: status, error: notSaved } = await admin.rpc('score_entry', {
-        entry: e.id, fits: v.fits, creative: v.creative, funny: v.funny, craft: v.craft, line: v.line, refused,
+        entry: e.id, fits: v.fits, creative: v.creative, funny: v.funny, craft: v.craft, line: v.line, refused, key: ok,
       });
       if (notSaved) throw notSaved;
-      // By the answer, not the verdict: a second call that judged it first may have scored it already.
-      if (status === 'refused') await remove(e.photo_key);
-      const { data: now, error: notRead } = await admin.from('entries').select(COLUMNS).eq('id', e.id).maybeSingle();
-      if (notRead) throw notRead;
-      return now ? json(state(now)) : json({ error: 'not_found' }, 404); // swapped out while it was being judged
+      // The upload key goes either way: refused, or its judged copy is what voters see now. A row swapped out meanwhile
+      // (null) takes the copy with it; account/delete sweeps entries/{uid}/ for anything left.
+      if (status === 'refused' || status === 'scored') await remove(e.photo_key);
+      if (ok && status !== 'scored') await remove(ok);
+      return reread();
     }
 
     if (route === 'house') {

@@ -267,7 +267,12 @@ export function WayPicture({ w, h, way, onPick }: Props) {
               accessibilityLabel={WAYS[id].name}
               accessibilityHint={no ? `${capital(no)}. ${WAYS[id].line}` : WAYS[id].line}
               accessibilityState={{ selected: on }}
-              style={[s.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line }]}
+              style={[
+                s.row,
+                i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+                // Our server is the one to pick: a faint orange wash behind its row.
+                id === 'server' && [s.pick, { backgroundColor: `${colors.accent}1F` }],
+              ]}
             >
               <View style={s.rowWords}>
                 <Text variant="button" maxFontSizeMultiplier={1.2}>{WAYS[id].name}</Text>
@@ -301,5 +306,6 @@ const s = StyleSheet.create({
   step: { textAlign: 'center', minHeight: 40, marginTop: space.s, paddingHorizontal: space.side },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m },
   rowWords: { flex: 1, gap: space.xs },
+  pick: { marginHorizontal: -space.s, paddingHorizontal: space.s, borderRadius: radius.tile },
   strong: { fontWeight: '600' },
 });

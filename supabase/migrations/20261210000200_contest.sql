@@ -369,10 +369,16 @@ declare
   ok boolean := score_entry.refused is null;
   said text := nullif(left(trim(score_entry.line), 90), '');
   s text;
+  uid uuid;
+  sl int;
 begin
   if not ok and score_entry.refused not in ('face', 'unsafe', 'not_a_photo') then raise exception 'bad_refused'; end if;
-  select e.status into s from public.entries e where e.id = score_entry.entry for update;
+  select e.status, e.user_id, e.slot into s, uid, sl from public.entries e where e.id = score_entry.entry for update;
   if s is distinct from 'scoring' then return s; end if;
+  -- A refused photo is no shot in (a swap deleted the one before it): its part of the friends' ring goes dark again.
+  if not ok then
+    update public.days x set shots = x.shots & ~(1 << sl)::smallint where x.user_id = uid and x.day = private.today(uid);
+  end if;
   update public.entries e set
     status = case when ok then 'scored' else 'refused' end,
     refused = score_entry.refused,

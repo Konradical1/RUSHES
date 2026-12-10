@@ -9,8 +9,8 @@
 // a JPEG of at most 2 MB, made by supabase/house/make-pictures.mjs: AI-made with no people in them, gitignored
 // (docs/licensing/assets.md).
 // Run it after both contest migrations and the contest function are deployed (the judge reads the shot's words
-// from the live shots table), and before anyone opens the app that day: open_day fills a day's house entries only
-// when it first opens the day, so a picture seeded later waits for the next time its row comes round.
+// from the live shots table). Any time is fine: every contest call runs open_day, which adds a house picture still
+// missing from today's entries, so one seeded mid-day comes in at the next call.
 //
 //   node supabase/seed-house.mjs --check     checks players.json and the pictures, touches nothing
 //   SUPABASE_URL=https://<ref>.supabase.co SUPABASE_SERVICE_ROLE_KEY=... node supabase/seed-house.mjs [--redo]

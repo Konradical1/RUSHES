@@ -319,6 +319,7 @@ test('a swap: a new row whose votes start from zero, the old votes count no more
   assert.equal(s2.swaps_left, 1);
   assert.equal(await score(s2.entry_id, [7, 6, 5, 8], 'a face.', 'face'), 'refused');
   assert.deepEqual([(await row(s2.entry_id)).ai, (await row(s2.entry_id)).score], [0, 0]);
+  assert.equal(await bits('a'), 4); // a refused photo is no shot in: the thing's part of a's ring goes dark
   const s3 = await enter('a', 0);
   assert.equal(s3.swaps_left, 0);
   await assert.rejects(enter('a', 0), /no_swaps/);

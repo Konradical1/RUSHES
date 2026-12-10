@@ -193,10 +193,11 @@ test('finish_job: a failure is queued again once, then failed', async () => {
   assert.equal((await q('service', `select * from claim_job('w1')`))[0].id, null);
 });
 
-test('suggest_friends: friends of friends only, never a stranger, blocked or pending', async () => {
+test('suggest_friends: friends of friends first, then others (20261210000700_suggest_others.sql); never yourself, a friend, blocked or pending', async () => {
   const ids = (await q(U.a, 'select * from suggest_friends()')).map((r) => r.id);
   assert.equal(ids[0], U.d); // via b
-  for (const k of ['a', 'b', 'c', 'e', 'f']) assert.ok(!ids.includes(U[k]), `${k} suggested`);
+  assert.ok(ids.includes(U.c), 'c, a stranger, fills the list');
+  for (const k of ['a', 'b', 'e', 'f']) assert.ok(!ids.includes(U[k]), `${k} suggested`);
 });
 
 test('search_users: matches anywhere or with a typo, and people you likely know come first', async () => {
@@ -267,6 +268,13 @@ test('create_job: an upload in progress counts toward the daily cap; retrying an
   const [retry] = await job('e'); // the app quit mid-upload: e's own unfinished one is canceled before the sum
   assert.equal(retry.status, 'uploading');
   assert.equal((await sql('select status from jobs where id = $1', [first.id]))[0].status, 'canceled');
+  // An upload holds its estimate for 15 minutes only (20261210003000_launch_hardening.sql): then f's fits.
+  await sql(`update jobs set created_at = greatest(now() - interval '14 minutes', date_trunc('day', now(), 'UTC')) where id = $1`, [retry.id]);
+  await assert.rejects(job('f'), /daily_cap/);
+  await sql(`update jobs set created_at = now() - interval '16 minutes' where id = $1`, [retry.id]);
+  const [late] = await job('f');
+  await sql(`update jobs set created_at = now() where id = $1`, [retry.id]);
+  await sql(`delete from jobs where id = $1`, [late.id]);
   await limits(0.02, 0.06, 7);
 });
 
@@ -749,6 +757,13 @@ test('nudge: friends only, once per friend every few hours, a few a day; push to
   await q(U.a, 'select save_push_token($1, true)', [tok]);
   await q(U.b, 'select save_push_token($1, false)', [tok]); // the phone signed in to b: b's now
   assert.deepEqual(await sql('select user_id, sandbox from push_tokens'), [{ user_id: U.b, sandbox: false }]);
+  for (const t of ['push_tokens', 'nudges']) {
+    for (const role of ['anon', 'authenticated']) {
+      const [g] = await sql(`select has_table_privilege($1, $2, 'select') or has_table_privilege($1, $2, 'insert')
+                                    or has_table_privilege($1, $2, 'update') or has_table_privilege($1, $2, 'delete') as granted`, [role, `public.${t}`]);
+      assert.equal(g.granted, false, `${role} on ${t}`);
+    }
+  }
   await assert.rejects(q(U.b, 'select * from push_tokens'), /permission denied/);
   await q(U.a, 'select drop_push_token($1)', [tok]); // not a's to drop
   await q(U.b, 'select drop_push_token($1)', [tok]);

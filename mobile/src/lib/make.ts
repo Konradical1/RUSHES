@@ -759,8 +759,9 @@ export async function poll(job: Job, onUpdate: Update, stopped: () => boolean): 
   const until = Date.now() + POLL_MAX_MS;
   while (job.id && !finished(job.status) && !stopped()) {
     await sleep(POLL_MS);
-    // First, so a job it fails for waiting too long (20261209000300_stuck_jobs.sql) reads as failed just below.
-    const ahead = job.status === 'queued' ? (await supabase.rpc('job_position', { job: job.id })).data : null;
+    // First, so a job it fails for waiting too long (20261209000300_stuck_jobs.sql) or for a worker that stopped
+    // (20261210003000_launch_hardening.sql) reads as failed just below.
+    const ahead = job.status === 'queued' || job.status === 'running' ? (await supabase.rpc('job_position', { job: job.id })).data : null;
     const { data } = await supabase.from('jobs').select('status, stage, error, reel_id').eq('id', job.id).maybeSingle();
     // No row or no network: ask again on the next tick.
     if (!data || stopped()) continue;

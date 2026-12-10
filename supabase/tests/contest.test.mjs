@@ -74,6 +74,9 @@ before(async () => {
   await db.exec(PRELUDE);
   const dir = new URL('../migrations/', import.meta.url);
   for (const f of readdirSync(dir).sort()) await db.exec(readFileSync(new URL(f, dir), 'utf8'));
+  // The two launch switches (20261210001000_late_entries.sql, 20261210002000_board_open.sql) ship on; these tests check
+  // the rules with both off, as the switches' own comments say to turn them off.
+  await sql(`update settings set value = 'false' where key in ('contest_late', 'board_open')`);
   await at(MORNING);
   for (const [k, id] of Object.entries(U)) {
     await sql('insert into auth.users (id) values ($1)', [id]);
@@ -303,7 +306,7 @@ test('a duel: the winner gets a 5, the loser a 1, as two rows against each other
   await assert.rejects(duel('b', S.h2_0, S.h1_0), /voted/);
 });
 
-test('a swap: a new row whose votes start from zero, the old votes count no more, 3 swaps a shot, refused ones too', async () => {
+test('a swap: a new row whose votes start from zero, the old votes count no more, 3 swaps a shot; replacing a refused photo is free', async () => {
   const s1 = await enter('a', 0);
   assert.deepEqual([s1.old_key, s1.swaps_left], [S.a0key, 2]);
   assert.notEqual(s1.entry_id, S.a0);
@@ -321,10 +324,13 @@ test('a swap: a new row whose votes start from zero, the old votes count no more
   assert.deepEqual([(await row(s2.entry_id)).ai, (await row(s2.entry_id)).score], [0, 0]);
   assert.equal(await bits('a'), 4); // a refused photo is no shot in: the thing's part of a's ring goes dark
   const s3 = await enter('a', 0);
-  assert.equal(s3.swaps_left, 0);
-  await assert.rejects(enter('a', 0), /no_swaps/);
+  assert.equal(s3.swaps_left, 1); // a refused photo is no photo: its replacement keeps the count (20261210000600_free_refusals.sql)
   await score(s3.entry_id);
-  S.a0 = s3.entry_id;
+  const s4 = await enter('a', 0);
+  assert.equal(s4.swaps_left, 0);
+  await assert.rejects(enter('a', 0), /no_swaps/);
+  await score(s4.entry_id);
+  S.a0 = s4.entry_id;
   assert.equal(await bits('a'), 5);
   assert.equal((await sql('select count(*)::int as n from entries where user_id = $1 and slot = 0', [U.a]))[0].n, 1);
 });

@@ -3,6 +3,8 @@
 // picture and not only how sharp it is.
 //   POST /judge {items: [{jpeg (base64, about 384 px), kind: 'photo' | 'video', seconds}]}  up to MAX_ITEMS a call
 //     -> {items: [{interest 0-10, junk}]} in the same order; junk: a screenshot, a meme, a receipt, a note...
+//   401 not_signed_in, 403 no_consent, 400 bad_items, 429 judge_cap (judge_spend: the caller's or everyone's calls for
+//   the UTC day; the phone then picks by its own judge alone).
 // Only for someone who said yes to AI consent (the words in mobile/src/data/store.tsx CONSENT say previews go to
 // Anthropic). Nothing is stored: the previews live only for the call.
 import Anthropic from 'npm:@anthropic-ai/sdk@1.14.0';
@@ -12,9 +14,11 @@ const env = (name: string) => Deno.env.get(name) ?? '';
 const ANON_KEY = env('SUPABASE_ANON_KEY') || JSON.parse(env('SUPABASE_PUBLISHABLE_KEYS') || '{}').default;
 const SERVICE_KEY = env('SUPABASE_SERVICE_ROLE_KEY') || JSON.parse(env('SUPABASE_SECRET_KEYS') || '{}').default;
 const MAX_ITEMS = 25;
-const MAX_JPEG = 200_000; // base64 characters: a 384 px preview is about 30 000
-// ponytail: no per-person daily cap; a call is about $0.001 (Haiku 5.5, 25 previews). Count calls per day if anyone
-// ever calls it in a loop.
+// Base64 characters. The phone sends 384 px at JPEG quality 0.6 (RushesPhotosModule previews): about 21 000 to 30 000
+// for a 9:16 picture and up to about 51 000 for a busy square one (sips at quality 60 on mobile/assets/clips), and
+// Photos' fast resize may hand back a little more than 384 px (about 78 000 at 512 px). One item over this refuses the
+// whole call, so it keeps that margin.
+const MAX_JPEG = 100_000;
 
 const anthropic = new Anthropic({ apiKey: env('ANTHROPIC_API_KEY'), maxRetries: 2, timeout: 30_000 });
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -67,6 +71,10 @@ Deno.serve(async (req) => {
 
     const items: Item[] = (await req.json().catch(() => ({}))).items;
     if (!Array.isArray(items) || !items.length || items.length > MAX_ITEMS || !items.every(valid)) return json({ error: 'bad_items' }, 400);
+    // Counted before it is sent, as Anthropic bills a call that then fails too.
+    const { data: ok, error: notCounted } = await admin.rpc('judge_spend', { uid: user.id });
+    if (notCounted) throw notCounted;
+    if (ok !== true) return json({ error: 'judge_cap' }, 429);
 
     const content: Anthropic.ContentBlockParam[] = items.flatMap((i, n) => [
       { type: 'text' as const, text: `${n + 1}: ${i.kind === 'video' ? `video, ${Math.round(i.seconds ?? 0)} s` : 'photo'}` },

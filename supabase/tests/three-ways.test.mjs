@@ -1,8 +1,11 @@
-// Three ways to make a reel (20261210000300_three_ways.sql): words jobs, reels made on the phone, the voice relay's caps.
+// Three ways to make a reel (20261210000300_three_ways.sql): words jobs, reels made on the phone, the voice relay's caps;
+// and the launch hardening (20261210003000_launch_hardening.sql): the judge's caps, job_position on a stopped worker,
+// create_job's 15-minute uploads.
 // The database cases run twice in PGlite: on the migrations as the live database has them (every file but
-// 20261205000001_inbox.sql, held back on purpose) and on every file, as the other tests do. Then the media, account and
-// voice functions' own index.ts on the live set, with stand-ins only at their edges: the Supabase client (rpc and the few
-// table calls they make, run as the caller's role), the bucket's HTTP under the real _shared/s3.ts, and Fish Audio.
+// 20261205000001_inbox.sql, held back on purpose) and on every file, as the other tests do. Then the media, account,
+// voice, judge, push and contest functions' own index.ts on the live set, with stand-ins only at their edges: the
+// Supabase client (rpc and the few table calls they make, run as the caller's role), the bucket's HTTP under the real
+// _shared/s3.ts, Fish Audio, Apple's revoke and Anthropic.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -333,6 +336,68 @@ for (const [name, label] of [['live', 'live set (no inbox)'], ['all', 'every mig
     await w.sql(`update settings set value = '400000' where key = 'voice_bytes_per_day'`);
     await w.sql('delete from voice_use');
   });
+
+  // 20261210003000_launch_hardening.sql from here on.
+  test(`${label}: judge_spend counts calls per person and for everyone, per UTC day, and counts nothing it refuses`, async () => {
+    const w = worlds[name];
+    const spend = async (who) => (await w.q('service', 'select judge_spend($1) as ok', [who]))[0].ok;
+    assert.deepEqual((await w.sql(`select key, value from settings where key like 'judge_calls_%' order by key`)).map((s) => [s.key, s.value]),
+      [['judge_calls_per_day', 3000], ['judge_calls_per_user', 40]]);
+    await assert.rejects(w.q(w.U.a, 'select judge_spend($1)', [w.U.a]), /permission denied/);
+    await w.sql(`update settings set value = '2' where key = 'judge_calls_per_user'`);
+    await w.sql(`update settings set value = '3' where key = 'judge_calls_per_day'`);
+    assert.deepEqual([await spend(w.U.a), await spend(w.U.a), await spend(w.U.a)], [true, true, false]);
+    assert.deepEqual([await spend(w.U.b), await spend(w.U.b)], [true, false]); // everyone's 3
+    assert.equal(await spend(crypto.randomUUID()), false);
+    assert.deepEqual((await w.sql('select user_id, calls from judge_use order by calls desc')).map((u) => [u.user_id, u.calls]), [[w.U.a, 2], [w.U.b, 1]]);
+    await assert.rejects(w.q(w.U.a, 'select * from judge_use'), /permission denied/);
+    await w.sql('update judge_use set day = day - 1');
+    assert.equal(await spend(w.U.a), true); // a new UTC day
+    await w.sql(`update settings set value = '40' where key = 'judge_calls_per_user'`);
+    await w.sql(`update settings set value = '3000' where key = 'judge_calls_per_day'`);
+    await w.sql('delete from judge_use');
+  });
+
+  test(`${label}: job_position fails the caller's own job queued 30 minutes, or running with a heartbeat 10 minutes old, in the same words`, async () => {
+    const w = worlds[name];
+    const late = 'That took too long. Try again later.';
+    const pos = (who, id) => w.q(w.U[who], 'select job_position($1) as n', [id]);
+    const row = async (id) => (await w.sql('select status, error, finished_at is not null as over from jobs where id = $1', [id]))[0];
+    // d's server job: the Dell claimed it in the claim test and never finished it. The worker beats every minute.
+    for (const [mins, status] of [[9, 'running'], [11, 'failed']]) {
+      await w.sql('update jobs set claimed_at = now() - make_interval(mins => $2) where id = $1', [jobs.d, mins]);
+      await assert.rejects(pos('a', jobs.d), /not_found/); // only its owner's call fails it
+      assert.equal((await row(jobs.d)).status, 'running');
+      assert.equal((await pos('d', jobs.d))[0].n, 0);
+      assert.deepEqual(await row(jobs.d), status === 'running' ? { status, error: null, over: false } : { status, error: late, over: true });
+    }
+    const [j] = await w.q(w.U.b, `select * from create_job(private.today(auth.uid()), 'first', 'auto', $1::jsonb)`,
+      [JSON.stringify([{ n: 1, ext: 'jpg', kind: 'photo', taken_at: '2026-12-01T10:00:00Z', bytes: 1000 }])]);
+    await w.q(w.U.b, 'select queue_job($1)', [j.id]);
+    for (const [mins, status] of [[29, 'queued'], [31, 'failed']]) {
+      await w.sql('update jobs set queued_at = now() - make_interval(mins => $2) where id = $1', [j.id, mins]);
+      await pos('b', j.id);
+      assert.deepEqual(await row(j.id), status === 'queued' ? { status, error: null, over: false } : { status, error: late, over: true });
+    }
+  });
+
+  test(`${label}: create_job's shared sum holds an upload's estimate for its first 15 minutes only`, async () => {
+    const w = worlds[name];
+    for (const k of ['e', 'f']) await w.sql('update profile_private set ai_consent_at = now() where id = $1', [w.U[k]]);
+    const make = (who) => w.q(w.U[who], `select * from create_job(private.today(auth.uid()), 'daily', 'auto', $1::jsonb)`,
+      [JSON.stringify([{ n: 1, ext: 'jpg', kind: 'photo', taken_at: '2026-12-01T10:00:00Z', bytes: 1000 }])]);
+    // Room for one more one-item job: 2 cents for the item and 6 for the story.
+    await w.sql(`update settings set value = to_jsonb(private.spent_today() + 0.08) where key = 'daily_usd_cap'`);
+    const [held] = await make('e');
+    assert.equal(held.status, 'uploading');
+    // 14 minutes old, or as old as today in UTC is when that is less (a job of yesterday counts toward no cap of today).
+    await w.sql(`update jobs set created_at = greatest(now() - interval '14 minutes', date_trunc('day', now(), 'UTC')) where id = $1`, [held.id]);
+    await assert.rejects(make('f'), /daily_cap/);
+    await w.sql(`update jobs set created_at = now() - interval '16 minutes' where id = $1`, [held.id]);
+    assert.equal((await make('f'))[0].status, 'uploading');
+    await w.sql(`delete from jobs where user_id = any($1::uuid[])`, [[w.U.e, w.U.f]]);
+    await w.sql(`update settings set value = '7' where key = 'daily_usd_cap'`);
+  });
 }
 
 // The functions. Stand-ins: modules a Deno function imports, the Supabase client acting as the caller its token names (or
@@ -340,7 +405,15 @@ for (const [name, label] of [['live', 'live set (no inbox)'], ['all', 'every mig
 // answers 404 here, which remove() must take as done), and fetch to Fish.
 const FAKES = {
   'npm:@supabase/supabase-js@2.119.0': 'export const createClient = (...a) => globalThis.fake.createClient(...a);',
-  'npm:jose@6.2.17': 'export const importPKCS8 = async () => null; export class SignJWT {}',
+  'npm:jose@6.2.17': `export const importPKCS8 = async () => null;
+    export class SignJWT {
+      setProtectedHeader() { return this; } setIssuer() { return this; } setIssuedAt() { return this; }
+      setExpirationTime() { return this; } setAudience() { return this; } setSubject() { return this; } async sign() { return 'jwt'; }
+    }`,
+  'npm:@anthropic-ai/sdk@1.14.0': `export default class Anthropic {
+    static APIError = class APIError extends Error {};
+    messages = { create: (...a) => globalThis.fake.anthropic(...a) };
+  }`,
   'npm:aws4fetch@1.0.20': `export class AwsClient {
     async sign(url, init) { return { url: url + '&signed=' + encodeURIComponent(JSON.stringify(init.headers)) }; }
     fetch(url, init) { return globalThis.fake.bucket(String(url), init); }
@@ -354,6 +427,9 @@ registerHooks({
 const ENV = {
   SUPABASE_URL: 'https://db.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service', FISH_API_KEY: 'fish-test',
   S3_ENDPOINT: 'https://r2.test', S3_BUCKET: 'media', S3_REGION: 'auto', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's',
+  // The service key's other form (a named secret key), and Sign in with Apple on, for account/delete's revoke.
+  SUPABASE_SECRET_KEYS: JSON.stringify({ default: 'sb_secret_test' }), ANTHROPIC_API_KEY: 'sk-test',
+  APPLE_TEAM_ID: 'TEAM', APPLE_KEY_ID: 'KEY', APPLE_P8: 'p8', APPLE_CLIENT_ID: 'com.test.rushes',
 };
 const objects = new Map(); // bucket key -> bytes
 const deletes = []; // [key, status]
@@ -378,17 +454,32 @@ const from = (w, who, table) => {
   return b;
 };
 const fish = { calls: [], answers: [] }; // answers: [status, body, headers] in turn
+const apple = { calls: [], answers: [] }; // answers: [status, body], or an Error to throw, in turn
+const claude = { calls: [] }; // what the judge sent Anthropic
 const realFetch = globalThis.fetch;
 let served;
 Object.assign(globalThis, {
   Deno: { env: { get: (k) => ENV[k] }, serve: (h) => { served = h; } },
   fetch: async (url, init) => {
+    if (String(url).startsWith('https://appleid.apple.com/')) {
+      apple.calls.push({ url: String(url), form: Object.fromEntries(new URLSearchParams(String(init.body))) });
+      const a = apple.answers.shift() ?? [200, ''];
+      if (a instanceof Error) throw a;
+      return new Response(a[1], { status: a[0] });
+    }
     if (String(url) !== 'https://api.fish.audio/v1/tts') return realFetch(url, init);
     fish.calls.push({ headers: init.headers, body: JSON.parse(init.body) });
     const [status, body, headers] = fish.answers.shift() ?? [200, new Uint8Array([0xff, 0xfb, 1, 2]), {}];
     return new Response(body, { status, headers });
   },
   fake: {
+    // Each picture rated 12 (the function holds it to 10), none junk.
+    anthropic: async (params) => {
+      claude.calls.push(params);
+      const n = params.messages[0].content.filter((b) => b.type === 'image').length;
+      const items = Array.from({ length: n }, (_, i) => ({ n: i + 1, what: 'a dog on a sofa', interest: 12, junk: false }));
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ items }) }], usage: { input_tokens: 10, output_tokens: 5 } };
+    },
     createClient: (_url, key, o) => {
       const w = worlds.live;
       const who = key === 'service' ? 'service' : o?.global?.headers?.Authorization?.replace(/^Bearer /, '');
@@ -426,6 +517,9 @@ const serve = async (path) => { await import(path); return served; };
 const media = await serve('../functions/media/index.ts');
 const account = await serve('../functions/account/index.ts');
 const voice = await serve('../functions/voice/index.ts');
+const judge = await serve('../functions/judge/index.ts');
+const push = await serve('../functions/push/index.ts');
+const contest = await serve('../functions/contest/index.ts');
 const post = async (fn, route, token, body) => {
   const res = await fn(new Request(`https://edge.test/functions/v1/${route}`, {
     method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body ?? {}),
@@ -549,6 +643,58 @@ test('voice: the Dell\'s voice, model and speed for roast, 402 asks the free mod
     assert.deepEqual([capped.status, capped.body.error, fish.calls.length], [429, 'voice_cap', 0]);
     await w.sql(`update settings set value = '8000' where key = 'voice_bytes_per_user'`);
     assert.ok(said.length >= 2 && said.every((s) => !s.includes('champion')), said.join('\n'));
+  } finally {
+    console.error = log;
+  }
+});
+
+test('judge: consent, then the items, then judge_spend: a person\'s calls and everyone\'s per UTC day; a capped call never reaches Anthropic', async () => {
+  const w = worlds.live;
+  const items = (n = 2, jpeg = 'x'.repeat(100)) => ({ items: Array.from({ length: n }, () => ({ jpeg, kind: 'photo' })) });
+  const call = async (token, body = items()) => { const res = await post(judge, 'judge', token, body); return [res.status, res.body.error ?? res.body.items]; };
+  assert.equal((await call(null))[0], 401);
+  assert.deepEqual(await call(w.U.c), [403, 'no_consent']); // a yes to words only
+  for (const body of [{ items: [] }, items(26), items(1, 'x'.repeat(100_001)), { items: [{ jpeg: 'x', kind: 'gif' }] }]) {
+    assert.deepEqual(await call(w.U.d, body), [400, 'bad_items']);
+  }
+  assert.equal((await call(w.U.d, items(1, 'x'.repeat(100_000))))[0], 200); // MAX_JPEG itself passes
+  assert.equal((await w.sql('select calls from judge_use where user_id = $1', [w.U.d]))[0].calls, 1); // bad items counted nothing
+  await w.sql(`update settings set value = '2' where key = 'judge_calls_per_user'`);
+  claude.calls.length = 0;
+  assert.deepEqual(await call(w.U.d), [200, [{ interest: 10, junk: false }, { interest: 10, junk: false }]]);
+  assert.deepEqual(await call(w.U.d), [429, 'judge_cap']); // d's 2
+  assert.equal(claude.calls.length, 1);
+  await w.sql(`update settings set value = '3' where key = 'judge_calls_per_day'`);
+  assert.equal((await call(w.U.a))[0], 200);
+  assert.deepEqual(await call(w.U.b), [429, 'judge_cap']); // everyone's 3
+  assert.equal(claude.calls.length, 2);
+  await w.sql(`update settings set value = '40' where key = 'judge_calls_per_user'`);
+  await w.sql(`update settings set value = '3000' where key = 'judge_calls_per_day'`);
+  await w.sql('delete from judge_use');
+});
+
+test('account: a failed Apple revoke is logged, never with the token, and the account still goes', async () => {
+  const w = worlds.live;
+  const said = [];
+  const log = console.error;
+  console.error = (...a) => said.push(a.map(String).join(' '));
+  try {
+    for (const [k, answer] of [['g', [500, 'apple is down']], ['h', new Error('network down')]]) {
+      const id = crypto.randomUUID();
+      await w.sql('insert into auth.users (id) values ($1)', [id]);
+      await w.q(id, `select create_profile($1, '2000-01-01', 'America/Los_Angeles')`, [`way.${k}`]);
+      await w.sql(`update profile_private set apple_refresh_token = 'rt-secret-token' where id = $1`, [id]);
+      w.ids.add(id);
+      apple.calls.length = 0;
+      apple.answers.push(answer);
+      assert.deepEqual((await post(account, 'account/delete', id)).body, { deleted: true }, k);
+      assert.deepEqual(apple.calls.map((c) => [c.url, c.form.token, c.form.token_type_hint]),
+        [['https://appleid.apple.com/auth/revoke', 'rt-secret-token', 'refresh_token']]);
+      assert.equal((await w.sql('select count(*)::int as n from profiles where id = $1', [id]))[0].n, 0);
+      w.ids.delete(id);
+    }
+    assert.ok(said.some((s) => s.includes('500')) && said.some((s) => s.includes('network down')), said.join('\n'));
+    assert.ok(said.every((s) => !s.includes('rt-secret-token')), said.join('\n'));
   } finally {
     console.error = log;
   }

@@ -213,7 +213,7 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
         )}
       </Animated.View>
 
-      <Animated.View pointerEvents="box-none" style={[s.words, { top: box.y + h + space.m }, chrome]}>
+      <Animated.View pointerEvents="box-none" style={[s.words, { top: box.y + h + space.m, left: box.x, width: w }, chrome]}>
         <View style={s.top}>
           <Text variant="displayMedium" accessibilityLabel={`number ${row.rank}`} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.place}>{`#${row.rank}`}</Text>
           <View style={s.about}>
@@ -248,11 +248,11 @@ const s = StyleSheet.create({
   box: { position: 'absolute', borderRadius: radius.card, overflow: 'hidden', backgroundColor: videoChrome.surface },
   bar: { position: 'absolute', left: space.side - 12, right: space.side - 12, height: BAR, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  words: { position: 'absolute', left: space.side, right: space.side, gap: space.s },
+  words: { position: 'absolute', gap: space.s }, // under the photo, its edges lined up with the photo's
   who: { flexDirection: 'row', alignItems: 'center', gap: space.s, alignSelf: 'flex-start', minHeight: 44 },
   name: { fontWeight: '600', flexShrink: 1 },
   line: { gap: space.s, marginTop: space.s },
   top: { flexDirection: 'row', alignItems: 'center', gap: space.m },
-  place: { flexShrink: 0 },
+  place: { flexShrink: 0, transform: [{ translateY: 10 }] }, // Nunito's pull-up leaves the digits ~10 pt high (measured on the phone): this centres them on the name and points
   about: { flex: 1, gap: 2 },
 });

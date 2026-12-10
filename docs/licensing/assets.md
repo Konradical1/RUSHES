@@ -48,6 +48,8 @@ Fish community voices: Fish's terms put the rights on whoever uploaded the voice
 | Family Guy character PNGs | `engine/assets/characters-local/` | Fox / Disney | **blocked**, genre removed; delete the folder |
 | light leaks (45) | `engine/assets/leaks-local/`, from SharedCut's transitions | cut from "supplied compilation reels" | **unknown**: who made the reels and under what licence? |
 | fonts | `engine/assets/fonts/` | SIL OFL 1.1, licence files beside them (TikTok Sans is OFL too) | ok |
+| house players' pictures, photo contest, 2026-12-09 | `supabase/house/photos/` (gitignored for size), posted by `supabase/seed-house.mjs` to R2 `house/` | made with OpenAI's image tool through Codex on Konrad's ChatGPT plan; the [OpenAI Terms of Use](https://openai.com/policies/terms-of-use/) assign the output to the user, commercial use allowed, no credit. The prompt is kept in `supabase/house/make-pictures.mjs`: it names no person, artist, brand or franchise and asks for no people, no text and no logos; each picture is looked at by eye and the contest judge refuses faces | ok, as long as the app labels them: "House player" on the profile and a mark on the board row, and the pictures are said to be AI-made, never passed off as someone's photo |
+| house players' names and personalities (dust.bunny, moss.goblin, tidy.robot, moth.prince, pickle.wizard, sir.pigeon) | `supabase/house/players.json` | our own: everyday words and archetypes, no character, mascot or name from a show, game, book or brand, no human-looking names | ok |
 
 ## models and tools
 
@@ -61,6 +63,7 @@ Fish community voices: Fish's terms put the rights on whoever uploaded the voice
 | Claude Haiku looking at week previews (`supabase/functions/judge`), 2026-12-08 | commercial API terms; users agree to it in the consent words | ok |
 | Apple Push Notification service (`supabase/functions/push`: nudges, reel ready), 2026-12-08; iOS default sound, our own words | Apple Developer Program terms | ok |
 | The day's three shots, 2026-12-09 (`supabase/migrations/20261210000000_shots.sql`, `mobile/src/lib/shots.ts`): the shot list is our own words; clips are recognised on the phone by Apple Vision's scene labels and faces and our own colour count; no third-party asset, character or voice | our own; Apple SDK, on-device | ok |
+| Claude Haiku judging photo contest entries (`supabase/functions/contest`), 2026-12-09: scores each entry and the house players' pictures, refuses faces, unsafe pictures and screenshots, writes the one-line verdict | commercial API terms (already used); entries are public to all users and sent to Anthropic, which the new consent, privacy and terms words say | ok |
 | ffmpeg (Homebrew build) | LGPL/GPL, run as a separate program, not shipped in the app | ok |
 
 ## not allowed, whatever the tool says

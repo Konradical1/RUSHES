@@ -24,6 +24,12 @@
 //   POST /media/photo-urls {user_ids} -> {[user_id]: {url, at}}: GETs for the pictures of the caller, their friends and
 //                                        anyone with a friend request either way, not blocked, that have one; `at` is
 //                                        photo_at, to cache by. Anyone else is left out.
+//   POST /media/entry-upload {slot, bytes, taken_at} -> {entry_id, url, headers, swaps_left}: one contest entry, a JPEG
+//                                        of at most 2 MB. enter (20261210000200_contest.sql) holds it to the day, the
+//                                        consent and the swaps, and makes the row; a swapped-out photo leaves the bucket.
+//                                        Send exactly `headers` to entries/{uid}/{entry_id}.jpg, then /contest/score.
+//   POST /media/entry-urls {entry_ids} -> {[entry_id]: url}: GETs for the entries the caller may see (entry_keys: their
+//                                        own, and others' only once they have entered today). Anyone else's is left out.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 
 import { presign, remove } from '../_shared/s3.ts';
@@ -38,6 +44,8 @@ const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || JSON.parse(Deno.env.get('S
 
 // What inbox_sign and inbox_slots refuse with; anything else is a server error.
 const INBOX_REFUSALS = ['inbox_off', 'no_consent', 'no_prepare', 'bad_item', 'too_big', 'bad_day', 'inbox_full', 'daily_cap', 'signed', 'failed', 'dropped'];
+// What enter refuses with.
+const ENTER_REFUSALS = ['not_signed_in', 'no_profile', 'bad_slot', 'no_consent', 'closed', 'not_today', 'no_swaps'];
 
 type Item = { n: number; ext: string; bytes: number };
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -168,6 +176,37 @@ Deno.serve(async (req) => {
       const out: Record<string, { url: string; at: string }> = {};
       await Promise.all(rows.map(async (p) => {
         out[p.id] = { url: await presign('GET', `photos/${p.id}.jpg`, 3600), at: p.photo_at };
+      }));
+      return json(out);
+    }
+
+    if (route === 'entry-upload') {
+      // The app sends a 1280 px JPEG of about 300 KB.
+      const { bytes, taken_at } = body;
+      if (!Number.isInteger(bytes) || bytes < 1 || bytes > 2_097_152 || typeof taken_at !== 'string' || isNaN(Date.parse(taken_at))) {
+        return json({ error: 'bad_photo' }, 400);
+      }
+      const slot = Number.isInteger(body.slot) ? body.slot : -1; // enter answers bad_slot
+      const { data, error } = await db.rpc('enter', { slot, taken_at });
+      if (error) {
+        if (ENTER_REFUSALS.includes(error.message)) return json({ error: error.message }, 409);
+        throw error;
+      }
+      const [it] = data as { entry_id: string; photo_key: string; old_key: string | null; swaps_left: number }[];
+      // The swapped-out row is gone already; a photo left behind is only bytes (account/delete still finds it).
+      if (it.old_key) await remove(it.old_key).catch(console.error);
+      const headers = { 'content-length': String(bytes), 'content-type': 'image/jpeg' };
+      return json({ entry_id: it.entry_id, url: await presign('PUT', it.photo_key, 600, headers), headers, swaps_left: it.swaps_left });
+    }
+
+    if (route === 'entry-urls') {
+      const ids = Array.isArray(body.entry_ids) ? body.entry_ids.filter(isId).slice(0, 100) : [];
+      if (!ids.length) return json({});
+      const { data: rows, error } = await db.rpc('entry_keys', { ids });
+      if (error) throw error;
+      const out: Record<string, string> = {};
+      await Promise.all((rows as { id: string; photo_key: string }[]).map(async (e) => {
+        out[e.id] = await presign('GET', e.photo_key, 3600);
       }));
       return json(out);
     }

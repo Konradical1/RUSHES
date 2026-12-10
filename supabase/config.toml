@@ -1,8 +1,8 @@
 # Supabase CLI config. Only what differs from the defaults; the hosted project's own settings live in the dashboard.
 project_id = "rushes"
 
-# Both functions check the caller's token themselves (auth.getUser), so the gateway's own JWT check is off: it does not
-# know the newer asymmetric signing keys.
+# Every function checks the caller's token itself (auth.getUser, or the service key), so the gateway's own JWT check is
+# off: it does not know the newer asymmetric signing keys.
 [functions.media]
 verify_jwt = false
 
@@ -13,4 +13,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.push]
+verify_jwt = false
+
+[functions.contest]
 verify_jwt = false

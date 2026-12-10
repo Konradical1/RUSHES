@@ -3,8 +3,8 @@
 //                                    revoke it. Call it after create_profile (the token lives in profile_private); the
 //                                    code lasts 5 minutes. Without the four APPLE_* secrets it does nothing.
 //   POST /account/delete             revokes that token, deletes the caller's objects under raw/{uid}/, reels/{uid}/,
-//                                    keep/{uid}/ (clips they shared) and photos/{uid}.jpg, then the auth user; every row goes
-//                                    with it (on delete cascade).
+//                                    keep/{uid}/ (clips they shared), entries/{uid}/ (contest photos) and photos/{uid}.jpg,
+//                                    then the auth user; every row goes with it (on delete cascade).
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { importPKCS8, SignJWT } from 'npm:jose@6.2.17';
 
@@ -80,7 +80,7 @@ Deno.serve(async (req) => {
       }
       // Media first: if this throws, the account is still there to try again, with no objects left orphaned.
       // ponytail: a reel the worker uploads during this call can outlive it; a nightly sweep of unknown uids if it ever matters.
-      for (const prefix of [`raw/${user.id}/`, `reels/${user.id}/`, `keep/${user.id}/`]) {
+      for (const prefix of [`raw/${user.id}/`, `reels/${user.id}/`, `keep/${user.id}/`, `entries/${user.id}/`]) {
         let next: string | undefined;
         do {
           const page = await list(prefix, next);

@@ -11,6 +11,7 @@ import { ClipPoster } from '@/components/camera/Clips';
 import { Caps, Grain, Poster, Shade } from '@/components/film';
 import { Chip, ErrorLine, Heading, NameAndStreak, ReelsWall, useStackedRows } from '@/components/friends/pieces';
 import { Avatar, BigWords, Press, Text } from '@/components/ui';
+import { useVotingStyle, type VotingStyle } from '@/data/contest';
 import { CONSENT, DEV_TOOLS, usePhoto, useReels, useStore, type DevRun } from '@/data/store';
 import type { Me } from '@/data/types';
 import * as feedback from '@/lib/feedback';
@@ -23,7 +24,7 @@ const FRAME_GAP = space.s;
 const PHOTO = 88; // your picture at the top, in pt
 const PICK: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 };
 const CONTACT = 'konrad@konradfischer.com'; // as in the Privacy Policy and Terms
-const PAGES = ['What it is', 'Age', 'Sign in', 'Username', 'Last 7 days', 'Style', 'Consent', 'First reel'];
+const PAGES = ['Why shoot', 'Three shots', 'The judge', 'The board', 'Age', 'Sign in', 'Username', 'Permissions'];
 /** What turning on send as you go (rules.ts PREPARE_DAY) agrees to. The worker deletes what went ahead from 3 am the
  * day after it was taken (inbox_trash), used in a reel or not; nothing holds the upload to Wi-Fi. */
 const SEND_AHEAD =
@@ -42,6 +43,7 @@ export default function Profile() {
   const { width } = useWindowDimensions();
   const { me, setMe, setUsername, user, clips, genres, loaded, error, blocked, unblock, signOut, deleteAccount, devMake, refresh } = useStore();
   const reels = useReels();
+  const [voting, setVoting] = useVotingStyle();
   const [notif, setNotif] = useState<Notifications.NotificationPermissionsStatus | null>(null);
   const [reminders, setRemindersShown] = useState(true);
   const [deleting, setDeleting] = useState(false);
@@ -199,7 +201,7 @@ export default function Profile() {
       <View style={s.pad}>
         <BigWords words={['profile.']} variant="displayMedium" />
         <PhotoButton />
-        <NameAndStreak name={me.username} streak={user(me.id)?.streak ?? 0} />
+        <NameAndStreak name={me.username} streak={user(me.id)?.streak ?? 0} points={user(me.id)?.points ?? 0} house={!!user(me.id)?.house} />
         <ErrorLine style={s.error} />
 
         <Heading count={mine.length || undefined}>your reels</Heading>
@@ -277,6 +279,20 @@ export default function Profile() {
               </Picker>
             </Host>
           </Row>
+          {/* Both ways of voting are built until one is picked: one photo and 1 to 5 stars, or two photos and a tap. */}
+          <Row label="Voting style">
+            <Host matchContents colorScheme={isDark ? 'dark' : 'light'} alignment="trailing">
+              <Picker
+                label="Voting style"
+                selection={voting}
+                onSelectionChange={(style: VotingStyle) => setVoting(style)}
+                modifiers={[pickerStyle('menu'), tint(colors.textMuted)]}
+              >
+                <SwiftText modifiers={[tag('stars')]}>Stars</SwiftText>
+                <SwiftText modifiers={[tag('duel')]}>This or that</SwiftText>
+              </Picker>
+            </Host>
+          </Row>
           <Row
             label="Notifications"
             chevron
@@ -292,7 +308,7 @@ export default function Profile() {
               value={!!me.aiConsentAt}
               onValueChange={photosToAi}
               accessibilityLabel="Photos to AI"
-              accessibilityHint="Lets rushes send previews of your photos and videos to AI to make your reels"
+              accessibilityHint="Lets the AI judge score your entries, and lets rushes send previews of your photos and videos to AI to make your reels"
             />
           </Row>
           {PREPARE_DAY && !!me.aiConsentAt && (
@@ -306,7 +322,7 @@ export default function Profile() {
         </Group>
         {notif?.status === 'denied' && (
           <Text variant="caption" color="textMuted" style={s.footer}>
-            Notifications are off, so you won't hear when your day is ready. Tap Notifications to turn them on in Settings.
+            Notifications are off, so you won't hear today's three or the results. Tap Notifications to turn them on in Settings.
           </Text>
         )}
 
@@ -331,7 +347,7 @@ export default function Profile() {
                 value={reminders}
                 onValueChange={turnReminders}
                 accessibilityLabel="Daily reminders"
-                accessibilityHint="A reminder to film in the day, and one at 9 pm"
+                accessibilityHint="Today's three at 9 am, and the results at 9 pm"
               />
             </Row>
           </Group>
@@ -349,6 +365,15 @@ export default function Profile() {
 
         {DEV_TOOLS && (
           <Group title="dev">
+            {/* The contest with made-up players and local scores (data/contest-dev.ts): nothing is sent. */}
+            <Row label="Pretend contest">
+              <Switch
+                value={!!me.devContest}
+                onValueChange={(on) => void setMe({ devContest: on })}
+                accessibilityLabel="Pretend contest"
+                accessibilityHint="Home and the Board show made-up players, and entries are scored on this phone"
+              />
+            </Row>
             <Row label="Replay onboarding" onPress={() => setMe({ onboarded: false, onboardingPage: 0, replay: true, firstSeen: false })} />
             <Row
               label="Onboarding from page…"

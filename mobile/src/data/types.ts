@@ -10,8 +10,15 @@ export type Genre = {
   video?: number /* require() */; // no bundled preview: show a colour card
   poster?: number /* require() */;
 };
-/** `shotsToday`: which of today's three shots they have, as bits (lib/shots.ts); 0 from a server without them. */
-export type User = { id: string; username: string; color: string; streak: number; clipsToday: number; shotsToday: number };
+import type { VotingStyle } from './contest';
+
+/**
+ * `shotsToday`: which of today's three shots they have, as bits (lib/shots.ts); 0 from a server without them.
+ * `points`: the photo contest's lifetime points (closed days added up). `house`: one of the labelled house players.
+ */
+export type User = {
+  id: string; username: string; color: string; streak: number; clipsToday: number; shotsToday: number; points: number; house: boolean;
+};
 /** `key`: a list key that outlives the draft id (set on one you just sent, kept when the server's id replaces it). */
 export type Comment = { id: string; key?: string; userId: string; text: string; at: number };
 export type Reel = {
@@ -63,6 +70,8 @@ export type Me = {
   // server; the pushes turned off in Profile ('request', 'comment', 'nudge', 'reel'); null or absent until read, or on
   // a server without the column (its switches hide)
   pushOff?: string[] | null;
+  votingStyle?: VotingStyle; // phone; Profile's "Voting style" until Konrad picks one; absent: 'stars'
+  devContest?: boolean; // phone; dev tools: the photo contest runs on pretend players (data/contest-dev.ts), no server
 };
 
 /** A reel being made: gathered and uploaded by the phone, then rendered by the Dell worker. */

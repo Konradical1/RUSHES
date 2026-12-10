@@ -11,17 +11,22 @@ import Animated, {
 import { Glow, Grain, Shade, Streak, StyleTag } from '@/components/film';
 import { Wordmark } from '@/components/brand';
 import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
-import { GAP, Ghost, RollPanel, useRoll } from '@/components/home/Roll';
-import { castHeight, FriendRings, Pips, rowOf, ShotDeck } from '@/components/home/Shots';
+import { GAP, Ghost, RollPanel, useRoll, type Entering } from '@/components/home/Roll';
+import { EnterPanel } from '@/components/home/Scrubber';
+import { castHeight, FriendRings, Pips, rowOf, ShotDeck, type CardAct } from '@/components/home/Shots';
+import { aimAt, aimed, drop, retry, send, unaim, useEntered, type Still } from '@/components/home/still';
 import {
   Action, FirstComment, MusicCredit, NOT_LOADED, Pill, Reactions, SeenBy, useLoad, useNote, useOwnReel, type Insets,
 } from '@/components/home/ReelPage';
 import { ReelVideo } from '@/components/ReelVideo';
 import { Avatar, BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
+import { codeWords, useContest, type Slot } from '@/data/contest';
 import { filmFor, useShots } from '@/data/shots';
 import { DEV_TOOLS, reelTime, useReels, useStore } from '@/data/store';
 import type { Job, Reel } from '@/data/types';
 import { success, tap } from '@/lib/feedback';
+import { entryBits } from '@/lib/frames';
+import { countBits, hasBit } from '@/lib/shots';
 import { useMaking } from '@/lib/making';
 import { defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, type, useTheme, videoChrome } from '@/theme';
 
@@ -81,18 +86,32 @@ const COLUMN = Math.ceil(Countdown.width('00:00:00', DIGITS)) + 4;
 const underHeight = (scale: number) => Math.max(44, Math.ceil(type.subhead.lineHeight * scale) + space.xs + Math.ceil(DIGITS * 1.2 * Math.min(scale, DISPLAY_MAX_SCALE)));
 
 /**
- * Your day as three shots: the deck of today's three (a thing, a person, a moment; a card takes your clip once you
- * have it), under it the countdown to 9 pm, how far you are and the way into today's camera roll, then your friends in
- * their rings, then the button: Film the shot in front until you have all three (or it is 9), Make my reel after.
- * A reel can be made at any time; before the three are in, the app asks first. While a reel is being made, the
- * countdown gives way to how far it has got. Every height is worked out from the window, and the deck takes what the
- * rest leaves, so the page fits an iPhone SE and the cards grow with a taller phone.
+ * Your day as three shots, the day's photo contest: the deck of today's three (a thing, a place, a moment; a card
+ * takes the photo you enter for it, then its score and the judge's line), under it the countdown to 9 pm, how many
+ * are in and the way into today's camera roll, then your friends in their rings, then the button: Film the shot in
+ * front until all three are in (or it is 9), Make my reel after. A reel can be made at any time; before the three are
+ * in, the app asks first. While a reel is being made, the countdown gives way to how far it has got. Every height is
+ * worked out from the window, and the deck takes what the rest leaves, so the page fits an iPhone SE and the cards
+ * grow with a taller phone.
  */
 function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & { making: boolean }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const { me, roll, friends, addFromRoll, loaded, error } = useStore();
-  const shots = useShots();
+  const shots = useShots(); // the reel's picks: a clip entered for a shot is that shot in tonight's reel too
+  const contest = useContest();
+  const cards = useEntered(contest.mine);
+  // In for a shot: sent or on its way, not refused. The pips, your ring and the Film button go by it.
+  const bits = entryBits(cards.map((c) => (c.pending?.state === 'sending' ? { status: 'scoring' } : c.entry)));
+  const live = contest.open; // a dev build stays open after 9 pm New York, as the server does for a dev account
+  /** Why a shot takes no photo now, or null. */
+  const why = (i: number) => {
+    const c = cards[i];
+    return !live ? codeWords('closed')
+      : c.pending?.state === 'sending' ? 'that one is still on its way.'
+      : c.entry && !c.entry.swapsLeft ? codeWords('no_swaps')
+      : null;
+  };
   const [front, setFront] = useState(0);
   const focused = useIsFocused();
   // On screen: the page in front and Home not under another tab or screen. The slow loops pause otherwise.
@@ -109,7 +128,15 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
   // Today's camera roll opens in this page: the cards go to a row where the deck's top was, the grid comes up under it.
   const row = rowOf(width, viewer);
   const deckTop = insets.top + TOP + space.xs;
-  const mode = useRoll(shots, [0, 1, 2].map((i) => ({ x: space.side + i * (row.w + GAP), y: deckTop, w: row.w, h: row.h })), onRoll);
+  const mode = useRoll({
+    words: contest.words,
+    // The grid tags a clip with the shot it went in for (the reel's pick for a shot you have in).
+    slotOf: (id) => shots.clips.findIndex((c, i) => c?.id === id && hasBit(bits, i)),
+    why,
+    zones: [0, 1, 2].map((i) => ({ x: space.side + i * (row.w + GAP), y: deckTop, w: row.w, h: row.h })),
+    onChange: onRoll,
+  });
+  const panelTop = deckTop + row.h + space.m;
   const early = isEarly(to);
   // You deleted this day's reel: its done job still counts on the server, so no other is made of it.
   const spent = !making && me.spentDay === roll.day;
@@ -119,12 +146,12 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
   const ready = primed && !early;
   const lit = useLit(ready, awake);
   const glow = width * 1.5;
-  // The shot the main button films: the one in front, or the next you have not got.
-  const three = shots.three?.shots;
-  const next = !three ? -1 : !shots.clips[front] ? front : shots.clips.findIndex((c) => !c);
-  const left = 3 - shots.done;
+  // The shot the main button films: the one in front, or the next with nothing in.
+  const wants = (i: number) => !hasBit(bits, i) && !why(i);
+  const next = wants(front) ? front : [0, 1, 2].findIndex(wants);
+  const left = 3 - countBits(bits);
   // Before 9 with shots to go, the main button films; Make my reel is the small one beside it.
-  const filming = !!three && next >= 0 && !ready;
+  const filming = next >= 0 && !ready;
   // The style pick opens by growing its button out of this one, so it is told where this one is on the screen.
   const action = useRef<ComponentRef<typeof View>>(null);
   const open = () => {
@@ -150,8 +177,34 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
     );
   };
   const film = (slot: number) => {
-    filmFor(slot);
+    filmFor(slot); // tonight's reel: the next clip is this shot
+    aimAt(slot as Slot); // the contest: the capture comes back here, up large for this shot
     router.navigate('/camera');
+  };
+  // A capture made for a shot (above, or the roll's "Shoot it now") arrives in the roll: up large here, to be entered.
+  useEffect(() => {
+    const a = aimed();
+    const got = a && [...shots.today].reverse().find((i) => i.at >= a.since);
+    if (!a || !got) return;
+    unaim();
+    mode.enter(a.slot, got);
+  }, [shots.today]);
+  // "Enter it": the reel takes the clip as that shot, the roll goes back down, and the card shows it sending.
+  const enter = (at: Entering, still: Still) => {
+    shots.put(at.slot, at.item.id);
+    mode.hide();
+    void send(at.slot, still, at.item.at);
+  };
+  const onAct = (i: number, act: CardAct) => {
+    if (act === 'retry') return void retry(i as Slot);
+    if (act === 'drop' || cards[i].pending?.state === 'failed') drop(i as Slot);
+    if (act === 'swap') mode.show(i);
+  };
+  // A tap on a card: one with nothing in opens today's roll for it; one with a photo in keeps it (Swap is on the card).
+  const onOpen = (i: number) => {
+    if (mode.open) return mode.slotTap(i);
+    const c = cards[i];
+    if (!c.pending && (!c.entry || c.entry.status === 'refused') && !why(i)) mode.show(i);
   };
   // Never blocked, but asked: the reel is better with the three in it.
   const makeEarly = () =>
@@ -164,33 +217,28 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
         { text: 'Cancel', style: 'cancel' as const },
       ],
     );
-  const words = three?.[next]?.words ?? '';
+  const words = contest.words[next] ?? '';
 
   return (
     <View style={[s.page, { height, backgroundColor: colors.bg, paddingTop: insets.top }]}>
       {ready && <ReadyGlow lit={lit} size={glow} awake={awake} style={{ left: (width - glow) / 2, top: insets.top + TOP + space.xs + viewer / 2 - glow / 2 }} />}
       <TopBar />
-      {three ? (
-        <ShotDeck
-          h={viewer} shots={three} clips={shots.clips} got={shots.got} friends={friends.length} awake={awake} front={front} onFront={setFront}
-          onOpen={(i) => (mode.open ? mode.slotTap(i) : mode.show(shots.clips[i] ? null : i))}
-          t={mode.t} open={mode.open} picking={mode.picking} drag={mode.drag}
-        />
-      ) : (
-        <View style={{ height: viewer, marginTop: space.xs }} />
-      )}
+      <ShotDeck
+        h={viewer} words={contest.words} cards={cards} got={shots.got} friends={friends.length} awake={awake} live={live} front={front} onFront={setFront}
+        onOpen={onOpen} onAct={onAct} t={mode.t} open={mode.open} picking={mode.picking} drag={mode.drag}
+      />
       <View style={[s.under, { height: under }]}>
         <View style={s.grow}>
           {making ? <Progress awake={awake} />
             : !seeing ? <AccessNote />
             : <Hero spent={spent} empty={!roll.items.length} primed={primed} onClock={setTo} />}
         </View>
-        {!!three && <Pips bits={shots.bits} front={front} />}
+        <Pips bits={bits} front={front} />
         <Press onPress={() => mode.show()} accessibilityLabel="Today's camera roll" accessibilityHint="Shows every clip from today and which shot each is" style={s.hit}>
           <SymbolView name="square.grid.2x2.fill" size={24} tintColor={colors.text} />
         </Press>
       </View>
-      {making ? <MakingNote height={cast} /> : <FriendRings height={cast} bits={shots.bits} below={friendsBelow} />}
+      {making ? <MakingNote height={cast} /> : <FriendRings height={cast} bits={bits} below={friendsBelow} />}
       <View ref={action} style={s.action}>
         {/* navigate, not push: a second tap before the next screen is up finds it there instead of opening another. */}
         {making ? (
@@ -210,7 +258,7 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
           <Button
             title={words.length > 24 ? `Film shot ${next + 1}` : `Film ${words}`}
             onPress={() => film(next)}
-            accessibilityHint="Opens the camera; the next clip you take is this shot"
+            accessibilityHint="Opens the camera; what you take next comes back here to enter for this shot"
             style={s.grow}
           />
         ) : !roll.items.length ? (
@@ -235,7 +283,11 @@ function Day({ height, insets, active, friendsBelow, making, onRoll }: Props & {
           </Press>
         ) : null}
       </View>
-      <RollPanel mode={mode} shots={shots} top={deckTop + row.h + space.m} height={height} bottom={insets.bottom} />
+      <RollPanel mode={mode} today={shots.today} words={contest.words} top={panelTop} height={height} bottom={insets.bottom} />
+      <EnterPanel
+        entering={mode.entering} words={contest.words} now={cards.map((c) => c.entry)} top={panelTop} height={height} bottom={insets.bottom}
+        onBack={mode.back} onEnter={enter}
+      />
       <Ghost held={mode.held} drag={mode.drag} />
       <Grain />
     </View>

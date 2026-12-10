@@ -11,11 +11,12 @@
  *   signInWithApple()        Sign in with Apple; resolves false when cancelled or refused. Signing in sets me.termsAt
  *   signInWithGoogle()       the same with Google
  *   devSignIn?(email, pw)    __DEV__ builds only (undefined otherwise): password sign-in for a seeded test account
- *   signOut()                signs out; this phone forgets your onboarding and goes back to page 1 (the age card)
+ *   signOut()                signs out; this phone forgets your onboarding and goes back to the age card (AGE_PAGE)
  *   deleteAccount()          deletes your account, rows and media on the server, then signs out; false when it failed
  *   setPhoto(uri | null)     your profile picture: a square photo from the picker (made 512 px and uploaded), or null to
  *                            remove it; false when it failed. Everyone's pictures: usePhoto(id), which <Avatar> reads
- *   me                       you (Me in types.ts): this phone's onboarding state merged with your server profile
+ *   me                       you (Me in types.ts): this phone's onboarding state merged with your server profile;
+ *                            me.votingStyle and me.devContest are the photo contest's, phone only
  *   setMe(patch)             merges and saves; style, likedStyles, termsAt, aiConsentAt, prepareAt, pushOff also go to the server. Resolves false
  *                            (and puts them back) when the server refused. Never pass a birthday for someone under 13
  *   hasProfile               signed in: whether you have a profile yet; null while that is being read
@@ -24,7 +25,8 @@
  *   createProfile(username)  creates your profile (lowercased) with me.birthday and this phone's time zone; false when refused (true when it exists already)
  *   setUsername(name)        changes your username (lowercased; once a month); shows at once, put back if refused. Resolves
  *                            null when done, else why in plain words
- *   user(id)                 anyone the app has seen, by id; user(me.id) is you, with clipsToday from your roll
+ *   user(id)                 anyone the app has seen, by id; user(me.id) is you, with clipsToday from your roll; points and
+ *                            house (a labelled house player) are the photo contest's
  *   friends                  your friends, minus blocked users
  *   requests                 people asking to be your friend
  *   sent                     ids of people you asked, still waiting
@@ -80,8 +82,10 @@
  *   loadGenres()             the styles alone, for a screen that has none (that load failed); false when they still didn't come
  *
  * useReels(): your reels and your friends' posted ones from the last 14 days, newest day first, minus blocked users'
- * and reported ones, and muted friends' (useReels(true) keeps those). reelTime(now): the next 21:00 in epoch ms. COMMENT_MAX: 300. CONSENT: the AI consent words.
- * Notifications are not in the store: askNotifications() from '@/lib/notify' asks and schedules (onboarding page 7);
+ * and reported ones, and muted friends' (useReels(true) keeps those). reelTime(now): the next 21:00 in epoch ms. COMMENT_MAX: 300.
+ * CONSENT: the AI consent words (entries are public and judged by AI; the reel's previews). AGE_PAGE: onboarding's age page.
+ * The photo contest is not in the store either: useContest(), enter(), useBoard(), useVotes() from '@/data/contest'.
+ * Notifications are not in the store: askNotifications() from '@/lib/notify' asks and schedules (onboarding's permissions page);
  * the store reschedules the week on every launch and return to the front.
  * Reel, like, comment and friend actions show at once and are put back if the server refuses; every failure lands in
  * `error`. Load order on launch: session, profile, then genres, friends, requests, reels, then their video links.
@@ -95,7 +99,7 @@ import { addListener } from 'expo-media-library';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
-import { bestOf, forget, judge, lookAt, make, poll, sendDay } from '@/lib/make';
+import { bestOf, forget, make, poll, sendDay } from '@/lib/make';
 import { cancelWeek, dropPush, scheduleWeek } from '@/lib/notify';
 import { nextReelTime } from '@/lib/time';
 import * as roll from '@/lib/roll';
@@ -109,12 +113,13 @@ import type { Comment, Genre, Job, Me, Reel, RollItem, Style, User } from './typ
 const KEY = 'rushes.me.v2';
 export const COMMENT_MAX = 300;
 export const CAPTION_MAX = 100; // the server's cap too (20261209000400_own_reel.sql)
-/** What saying yes to AI consent agrees to: onboarding page 7, and Home for anyone who skipped it there. */
+/** What saying yes to AI consent agrees to: onboarding's permissions page, and Home for anyone who skipped it there. */
 export const CONSENT =
-  "to make your reel, small previews of this week's photos go to Anthropic to find your best moments, and the ones picked go to our server and to the AI services that write and voice it: Anthropic, ElevenLabs and Fish Audio. your clips are deleted once the reel is made.";
+  "your entries are public: everyone on RUSHES can see and vote on them, and each one goes to Anthropic, whose AI judge scores it. to make your reel, small previews of this week's photos go to Anthropic to find your best moments, and the ones picked go to our server and to the AI services that write and voice it: Anthropic, ElevenLabs and Fish Audio. your clips are deleted once the reel is made.";
 const REEL_DAYS = 14;
 const URL_MAX_AGE = 50 * 60_000; // presigned links last an hour; ask again ten minutes early
-const AGE_PAGE = 1; // onboarding page 2, "how old are you": where a signed-out phone starts again
+/** Onboarding page 5, "how old are you": where a signed-out phone starts again. */
+export const AGE_PAGE = 4;
 
 export type Relation = 'none' | 'friend' | 'requested' | 'incoming';
 type Person = Pick<User, 'id' | 'username' | 'color'>;
@@ -306,7 +311,10 @@ const links = new Map<string, { video: string; poster: string; at: number }>();
 const viewed = new Set<string>();
 
 // Rows arrive untyped (no generated database types); these turn them into the app's shapes.
-const toUser = (r: any): User => ({ id: r.id, username: r.username, color: r.color ?? defaultChannel, streak: r.streak ?? 0, clipsToday: r.clips_today ?? 0, shotsToday: r.shots_today ?? 0 });
+const toUser = (r: any): User => ({
+  id: r.id, username: r.username, color: r.color ?? defaultChannel, streak: r.streak ?? 0, clipsToday: r.clips_today ?? 0, shotsToday: r.shots_today ?? 0,
+  points: r.points ?? 0, house: !!r.house, // 0 and false from a server without the contest
+});
 const toGenre = (r: any): Genre => ({
   id: r.id, name: r.name ?? r.id, line: r.line ?? null, color: r.color ?? channel[r.id] ?? defaultChannel, voiced: !!r.voiced, ...previews[r.id],
 });
@@ -678,19 +686,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => photos.remove();
   }, [canRead]);
 
-  // In onboarding, the week is judged on the phone (make.ts judge) as soon as it is read; once you said yes to AI
-  // consent the server looks at it too (lookAt), and the best of it become the first reel's picks, to review before
-  // the make. Only what is new is judged again; picks already made stay.
-  useEffect(() => {
-    if (local.onboarded || !week.length) return;
-    if (!local.aiConsentAt) return void judge(week);
-    let live = true;
-    lookAt(week).then(() => live && setFirst((p) => p ?? bestOf(week.filter((i) => !leftOut.current.has(i.id)), DAY_ITEMS)));
-    return () => {
-      live = false;
-    };
-  }, [local.onboarded, local.aiConsentAt, week]);
-
   // Friends see "filming today" from your day's count.
   const startOfToday = new Date().setHours(0, 0, 0, 0);
   const today = week.filter((i) => i.at >= startOfToday);
@@ -989,7 +984,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setLocal((l) => ({ ...l, commentsSeenAt: newest }));
     },
     blocked: blockedIds.map(
-      (id) => people[id] ?? { id, username: blockedCards[id]?.username ?? 'someone', color: blockedCards[id]?.color ?? defaultChannel, streak: 0, clipsToday: 0, shotsToday: 0 },
+      (id) => people[id] ?? { id, username: blockedCards[id]?.username ?? 'someone', color: blockedCards[id]?.color ?? defaultChannel, streak: 0, clipsToday: 0, shotsToday: 0, points: 0, house: false },
     ),
     block: (id) => {
       if (!uid || blockedIds.includes(id)) return;

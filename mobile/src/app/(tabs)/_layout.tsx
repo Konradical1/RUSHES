@@ -15,7 +15,7 @@ const muted = Platform.OS === 'ios' ? DynamicColorIOS({ light: light.textMuted, 
 
 export default function TabsLayout() {
   // The status bar is an option of the root stack's (tabs) screen. Home sets it itself (light only over
-  // video); the camera is always dark, so light text; Friends follows the system.
+  // video); the camera is always dark, so light text; Board and Friends follow the system.
   const navigation = useNavigation();
   const path = usePathname();
   const { requests } = useStore();
@@ -27,7 +27,7 @@ export default function TabsLayout() {
   const idle = onCamera ? dark.textMuted : muted;
   useEffect(() => {
     if (path === '/camera') navigation.setOptions(statusBar('light'));
-    else if (path.startsWith('/friends')) navigation.setOptions(statusBar('auto'));
+    else if (path.startsWith('/friends') || path.startsWith('/board')) navigation.setOptions(statusBar('auto'));
   }, [navigation, path]);
 
   return (
@@ -43,6 +43,10 @@ export default function TabsLayout() {
       <NativeTabs.Trigger name="camera" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Label>Camera</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="camera.fill" md="photo_camera" />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="board" disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Label>Board</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="trophy.fill" md="leaderboard" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="friends" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Label>Friends</NativeTabs.Trigger.Label>

@@ -103,7 +103,7 @@ function firstFrame(video: number | string) {
 }
 
 /** Frames at the given times (s, from the video's length), or none if it can't be read. */
-function grab(video: number | string, at: (duration: number) => number[], maxWidth: number) {
+function grab(video: number | string, at: (duration: number) => number[], maxWidth: number, maxHeight?: number) {
   const player = createVideoPlayer(video);
   const settled = (status: string) => status === 'readyToPlay' || status === 'error';
   // Wait for the item to load: before that, iOS has nothing to read a frame from and returns none.
@@ -116,10 +116,17 @@ function grab(video: number | string, at: (duration: number) => number[], maxWid
       }
     });
   })
-    .then(() => player.generateThumbnailsAsync(at(player.duration || 0), { maxWidth }))
+    .then(() => player.generateThumbnailsAsync(at(player.duration || 0), { maxWidth, maxHeight }))
     .catch((): VideoThumbnail[] => [])
     .finally(() => player.release());
 }
+
+/**
+ * One frame of a video at `seconds` (kept a moment short of its end, where none can be read), at most `px` on its long
+ * side: an entry's photo from one of today's videos (home/still.ts). Null if it can't be read. Not kept.
+ */
+export const frameAt = (video: string, seconds: number, px: number) =>
+  grab(video, (d) => [Math.max(0, Math.min(seconds, d - 0.1))], px, px).then(([f]) => f ?? null);
 
 const strips = new Map<string, Promise<VideoThumbnail[]>>();
 

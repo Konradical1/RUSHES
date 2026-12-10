@@ -1,4 +1,4 @@
-// Pieces shared by the Friends tab, onboarding's friends page, a friend's page, Profile, Privacy and Terms.
+// Pieces shared by the Friends tab, a friend's page, Profile, Privacy and Terms.
 import { Stack, useIsFocused, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
@@ -175,13 +175,32 @@ export function Chip({ title, onPress, disabled, haptic, accessibilityLabel }: C
   );
 }
 
-/** A name in the display face with the streak under it, a plain number of days. */
-export function NameAndStreak({ name, streak }: { name: string; streak: number }) {
+/** The small mark of a house player (an account RUSHES runs so the board is never empty): two masks, a character. */
+export function HouseMark({ size = 17 }: { size?: number }) {
+  const { colors } = useTheme();
+  return <SymbolView name="theatermasks.fill" size={size} tintColor={colors.textMuted} accessibilityLabel="House player" />;
+}
+
+/**
+ * A name in the display face, then the streak (a plain number of days) and the lifetime points from the closed contest
+ * days. A house player says so, with its mark, where the streak would be.
+ */
+export function NameAndStreak({ name, streak, points = 0, house = false }: { name: string; streak: number; points?: number; house?: boolean }) {
   const days = `${streak} ${streak === 1 ? 'day' : 'days'}`;
+  const total = `${points.toLocaleString('en-US')} ${points === 1 ? 'point' : 'points'}`;
+  const said = [name, house ? 'house player' : streak ? `${days} in a row` : null, total].filter(Boolean).join(', ');
   return (
-    <View accessible accessibilityRole="header" accessibilityLabel={streak ? `${name}, ${days} in a row` : name} style={s.name}>
-      <Text variant="displayMedium" numberOfLines={1} adjustsFontSizeToFit>{name}</Text>
-      {streak > 0 ? <Streak days={streak} size={22} /> : <Text variant="subhead" color="textMuted">no streak yet.</Text>}
+    <View accessible accessibilityRole="header" accessibilityLabel={said} style={s.name}>
+      <View style={s.nameRow}>
+        <Text variant="displayMedium" numberOfLines={1} adjustsFontSizeToFit style={s.shrink}>{name}</Text>
+        {house && <HouseMark size={22} />}
+      </View>
+      <View style={s.tally}>
+        {house ? <Caps size={22} color="textMuted">House player</Caps>
+          : streak > 0 ? <Streak days={streak} size={22} />
+          : <Text variant="subhead" color="textMuted">no streak yet.</Text>}
+        <Caps size={22}>{total}</Caps>
+      </View>
     </View>
   );
 }
@@ -367,6 +386,9 @@ const s = StyleSheet.create({
   },
   searchInput: { flex: 1, fontSize: type.body.fontSize, paddingVertical: space.s },
   name: { alignItems: 'flex-start', gap: space.s, paddingTop: space.l },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.s, maxWidth: '100%' },
+  shrink: { flexShrink: 1 },
+  tally: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space.l, rowGap: space.s },
   error: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s, borderRadius: radius.card, paddingLeft: space.l, paddingVertical: space.s },
   errorText: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
   dismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

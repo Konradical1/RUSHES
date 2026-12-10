@@ -1,22 +1,16 @@
-// The camera-roll pictures of onboarding: Roll (page 7, and page 5 with photos off), Wall (page 5), Picks (page 7: the
-// first reel's picks to review) and Making (page 7 while the first reel is made). Photos are read here, shown here and
-// kept nowhere.
-import { LinearGradient } from 'expo-linear-gradient';
+// The camera-roll pictures of onboarding: Wall (page 8 while it asks for photos) and Roll (page 8 with photos off,
+// and beside the AI consent). Photos are read here, shown here and kept nowhere.
 import { AssetField, Query } from 'expo-media-library';
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { SymbolView } from 'expo-symbols';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
-  Easing, FadeIn, FadeOut, LinearTransition, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
-  type SharedValue,
+  useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
 
 import { Caps, Poster, Shade } from '@/components/film';
-import { Press } from '@/components/ui';
-import type { RollItem } from '@/data/types';
 import { shutter } from '@/lib/feedback';
-import { motion, radius, space, useTheme, videoChrome } from '@/theme';
-import { CLIPS, landing } from './Pictures';
+import { motion, space, useTheme, videoChrome } from '@/theme';
+import { landing } from './Pictures';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const LAUNDRY = require('../../../assets/clips/clip4.jpg');
@@ -110,7 +104,7 @@ export function Roll({ w, h, photos }: Box & { photos: 'allowed' | 'denied' }) {
   );
 }
 
-// ---------- page 5: the dot opens into your week ----------
+// ---------- page 8: the dot opens into your week ----------
 
 const GAP = 6;
 const SEED = 44;
@@ -182,146 +176,9 @@ export function Wall({ w, h, allowed }: Box & { allowed: boolean }) {
   );
 }
 
-// ---------- page 7: the picks, to review ----------
-
-const PICKS_GAP = 8;
-const PICKS_COLS = 3; // big enough to tell one moment from another; the rest scrolls
-
-/**
- * The first reel's picks, three across, oldest first: a tap on one leaves it out (the store puts the next best in its
- * place), the + tile opens iOS's photo picker. Scrolls when there are more than fit.
- */
-export function Picks({ items, onLeaveOut, onAdd, canAdd }: { items: RollItem[]; onLeaveOut: (id: string) => void; onAdd: () => void; canAdd: boolean }) {
-  const { colors } = useTheme();
-  // The screen's width, not the stage's: the stage is measured while the page cuts in, smaller than it ends up.
-  const { width } = useWindowDimensions();
-  const tw = Math.floor((width - space.side * 2 - PICKS_GAP * (PICKS_COLS - 1)) / PICKS_COLS);
-  const tile = { width: tw, aspectRatio: 3 / 4 }; // Poster's own 9:16 would win over a height
-  const clear = `${colors.bg}00`;
-  return (
-    <View style={s.fill}>
-      <ScrollView contentContainerStyle={s.picks} showsVerticalScrollIndicator={false}>
-        {items.map((item) => (
-          <Animated.View key={item.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
-            <Press
-              onPress={() => onLeaveOut(item.id)}
-              accessibilityLabel={`${item.kind === 'video' ? 'Video' : 'Photo'} from ${new Date(item.at).toLocaleDateString(undefined, { weekday: 'long' })}`}
-              accessibilityHint="Leaves it out of your reel"
-            >
-              {/* No shadow: three across, the shadows run together and the scroll edge cuts them. */}
-              <Poster source={item.id} style={[tile, s.flat]} />
-              <View style={s.out}>
-                <SymbolView name="xmark" size={12} weight="bold" tintColor={videoChrome.text} />
-              </View>
-              {item.kind === 'video' && (
-                <View style={s.video}>
-                  <SymbolView name="play.fill" size={11} tintColor={videoChrome.text} />
-                </View>
-              )}
-            </Press>
-          </Animated.View>
-        ))}
-        {canAdd && (
-          <Animated.View layout={LinearTransition}>
-            <Press onPress={onAdd} accessibilityLabel="Add photos or videos" style={[tile, s.plus, { borderColor: colors.accent }]}>
-              <SymbolView name="plus" size={26} weight="semibold" tintColor={colors.accent} />
-            </Press>
-          </Animated.View>
-        )}
-      </ScrollView>
-      {/* The grid fades into the page at its edges instead of being cut. */}
-      <LinearGradient colors={[colors.bg, clear]} pointerEvents="none" style={[s.edgeFade, { top: 0 }]} />
-      <LinearGradient colors={[clear, colors.bg]} pointerEvents="none" style={[s.edgeFade, { bottom: 0 }]} />
-    </View>
-  );
-}
-
-// ---------- page 7: photos fly into the dot ----------
-
-// Where each photo waits beside the dot, in points from the centre of a 390 x 480 room, and its tilt (Making.dc.html).
-const SLOTS = [
-  { x: -128, y: -150, tilt: -8 }, { x: 124, y: -160, tilt: 6 }, { x: -138, y: 40, tilt: 5 },
-  { x: 134, y: 30, tilt: -6 }, { x: -70, y: 168, tilt: -3 }, { x: 84, y: 170, tilt: 7 },
-];
-const SIT_MS = 720; // a photo lands and sits this long, then is pulled in; the next lands GONE_MS later
-const GONE_MS = 280;
-const PULL = { duration: 400, easing: Easing.bezier(0.6, 0, 0.9, 0.5) }; // slow away, fast in
-const GULP = 1.28;
-
-/** `exiting` for a photo pulled into the dot `dx`, `dy` away, which gulps as it arrives. */
-const pull = (dx: number, dy: number, gulp: SharedValue<number>) => () => {
-  'worklet';
-  return {
-    initialValues: { transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] },
-    animations: { transform: [{ translateX: withTiming(dx, PULL) }, { translateY: withTiming(dy, PULL) }, { scale: withTiming(0.14, PULL) }] },
-    callback: (finished: boolean) => {
-      'worklet';
-      if (finished) gulp.set(withSequence(withTiming(GULP, { duration: 120 }), withTiming(1, { duration: 220 })));
-    },
-  };
-};
-
-/**
- * While the first reel is made: a big orange dot, and the week's photos landing beside it one a second and being
- * pulled in, a gulp each, round and round for as long as the making takes. The bundled stills stand in if no photo can
- * be read. With Reduce Motion, the dot over a small stack of them.
- */
-export function Making({ w, h }: Box) {
-  const { colors } = useTheme();
-  const reduced = useReducedMotion();
-  const week = useWeek(true, 12);
-  const [beat, setBeat] = useState(0); // even: photo beat / 2 sits beside the dot; odd: it has gone in
-  const gulp = useSharedValue(1);
-
-  useEffect(() => {
-    if (reduced || !week) return;
-    const next = setTimeout(() => setBeat((b) => b + 1), beat % 2 ? GONE_MS : SIT_MS);
-    return () => clearTimeout(next);
-  }, [beat, week, reduced]);
-
-  const gulping = useAnimatedStyle(() => ({ transform: [{ scale: gulp.get() }] }));
-  const photos: (string | number)[] = week?.length ? week : CLIPS;
-  const k = Math.min(w / 390, h / 480);
-  const tw = 72 * k;
-  const th = (tw * 16) / 9;
-  const dot = 56 * k;
-  const i = Math.floor(beat / 2);
-  const slot = SLOTS[i % SLOTS.length];
-
-  return (
-    <View style={s.fill} accessible accessibilityRole="image" accessibilityLabel="Your photos going into your reel.">
-      {reduced && photos.slice(0, 3).map((p, j) => (
-        <Poster key={j} source={p} style={[s.slot, { width: tw, left: (w - tw) / 2 + (j - 1) * tw * 0.6, top: (h - th) / 2 }]} />
-      ))}
-      {!reduced && week && beat % 2 === 0 && (
-        <Animated.View
-          key={beat}
-          entering={landing()}
-          exiting={pull(-slot.x * k, -slot.y * k, gulp)}
-          style={[s.slot, { left: w / 2 + slot.x * k - tw / 2, top: h / 2 + slot.y * k - th / 2 }]}
-        >
-          <Poster source={photos[i % photos.length]} tilt={slot.tilt} style={{ width: tw }} />
-        </Animated.View>
-      )}
-      <Animated.View
-        style={[s.seed, { width: dot, height: dot, borderRadius: dot / 2, left: (w - dot) / 2, top: (h - dot) / 2 }, { backgroundColor: colors.accent, shadowColor: colors.accent }, gulping]}
-      />
-    </View>
-  );
-}
-
 const s = StyleSheet.create({
   fill: { flex: 1 },
   slot: { position: 'absolute' },
-  picks: { flexDirection: 'row', flexWrap: 'wrap', gap: PICKS_GAP, paddingHorizontal: space.side, paddingTop: space.m, paddingBottom: space.xl },
-  flat: { shadowOpacity: 0 },
-  out: {
-    position: 'absolute', top: space.s, right: space.s, width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: `${videoChrome.bg}B3`,
-  },
-  video: { position: 'absolute', left: space.s, bottom: space.s },
-  edgeFade: { position: 'absolute', left: 0, right: 0, height: space.m },
-  plus: { borderWidth: 2, borderStyle: 'dashed', borderRadius: radius.poster, alignItems: 'center', justifyContent: 'center' },
   seed: { position: 'absolute', shadowOpacity: 0.5, shadowRadius: 22, shadowOffset: { width: 0, height: 0 } },
   top: { position: 'absolute', left: 0, right: 0, top: space.l, alignItems: 'center' },
   bottom: { position: 'absolute', left: space.m, right: space.m, bottom: space.l, gap: space.s },

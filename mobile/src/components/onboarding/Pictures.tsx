@@ -1,5 +1,6 @@
-// The live pictures of onboarding: Opening (page 1, the whole screen), Rating (the under-13 lock), Credit (pages 3
-// and 4) and Buzz (pages 7 and 8). (Roll.tsx has the camera-roll pictures of pages 5 and 7, Channels page 6, FirstReel page 8.)
+// The live pictures of onboarding: Opening (page 1, the whole screen), Rating (the under-13 lock), Credit (pages 6
+// and 7) and Buzz (page 8, notifications). Contest.tsx has the contest's pictures (pages 2 to 4) and Roll.tsx the camera
+// roll's (page 8). Channels, FirstReel and Roll's Picks and Making were the first reel's pages, gone from onboarding.
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -60,8 +61,8 @@ type Box = { w: number; h: number };
 const MARK = 240; // the wordmark's width over the reel; a logo, so not scaled with Dynamic Type
 
 /**
- * Page 1, the whole screen: the nature-doc preview, full bleed, with the wordmark, the line and Get started at its
- * foot. The launch animation (Launch) covers it at first and lands RUSHES on the wordmark here as it clears; the reel
+ * Page 1, the whole screen: the nature-doc preview, full bleed, with the wordmark, the line (why you would shoot at
+ * all) and Get started at its foot. The launch animation (Launch) covers it at first and lands RUSHES on the wordmark here as it clears; the reel
  * starts then, and the line and the button fade in. Muted until the speaker is tapped (video sound ignores the silent
  * switch, so a first launch must not make any).
  */
@@ -108,7 +109,7 @@ export function Opening({ onStart }: { onStart: () => void }) {
           <View style={s.foot}>
             <Wordmark width={MARK} launch />
             <Animated.View style={late}>
-              <Text maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>every night, your day as a short reel.</Text>
+              <Text maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>a quiet camera roll? here's a reason to shoot.</Text>
             </Animated.View>
           </View>
           <Animated.View pointerEvents={open ? 'auto' : 'none'} style={late}>
@@ -170,7 +171,7 @@ export function Rating({ w, h, strip }: Box & { strip: [label: string, value: st
   );
 }
 
-// ---------- page 7: the 9 pm nudge ----------
+// ---------- page 8: the 9 pm results ----------
 
 // A fan, back to front: the two at the back sit 0.6 of a phone to each side, a little lower, tilted away. On a wide
 // phone their outer edges may run off the screen, like the stacks on Home.
@@ -181,7 +182,7 @@ const PHONES = [
 ];
 
 /**
- * Three lock screens at 9 pm, fanned, and the nightly notification across all of them: you and your friends get it
+ * Three lock screens at 9 pm, fanned, and the nightly results across all of them: you and your friends get them
  * together. It lands with a haptic as the page does, and the phones shake once (not with Reduce Motion). Sized by the
  * room's height, so a tall phone gets tall lock screens.
  */
@@ -199,7 +200,7 @@ export function Buzz({ w, h }: Box) {
   const phoneH = (phoneW * 16) / 9;
 
   return (
-    <View style={s.centre} accessible accessibilityLabel="A notification from RUSHES at 9 pm on three phones: your day is ready.">
+    <View style={s.centre} accessible accessibilityLabel="A notification from RUSHES at 9 pm on three phones: results are in.">
       <Animated.View style={[{ width: phoneW, height: phoneH }, shaking]}>
         {PHONES.map((p, i) => (
           <Poster key={i} source={p.wallpaper} tilt={p.tilt} style={[s.phone, { width: phoneW, left: p.x * phoneW, top: p.y * phoneH }]}>
@@ -221,14 +222,14 @@ export function Buzz({ w, h }: Box) {
             <Text variant="subhead" maxFontSizeMultiplier={1.3} style={s.strong}>rushes</Text>
             <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3}>now</Text>
           </View>
-          <Text variant="subhead" maxFontSizeMultiplier={1.3}>your day is ready.</Text>
+          <Text variant="subhead" maxFontSizeMultiplier={1.3}>results are in.</Text>
         </View>
       </Animated.View>
     </View>
   );
 }
 
-// ---------- page 4: the name on the poster ----------
+// ---------- pages 6 and 7: the name on the poster ----------
 
 /** A poster with the username being typed printed across its foot. */
 export function Credit({ name, height, source }: { name: string; height: number; source: number }) {

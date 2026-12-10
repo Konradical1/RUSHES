@@ -49,24 +49,25 @@ function App({ fontsReady }: { fontsReady: boolean }) {
 
   // A tapped notification opens its page: "your reel is ready." that reel, once the store has it (the app may have been
   // away the whole make); a comment that reel's comments, a friend request the Friends tab, each after a reload so it is
-  // there; a nudge or the daily "film what you're doing" the camera. "your day is ready." and a failed make stay on Home.
-  // In onboarding the first reel's page shows it instead (onboarding.tsx).
+  // there; a nudge or the daily "film what you're doing" the camera; the 9 pm "results are in." the Board, which loads
+  // its own. "today's three." and a failed make stay on Home.
   const tapped = Notifications.useLastNotificationResponse();
   useEffect(() => {
     const { type, reelId } = pushData(tapped?.notification);
     const toCamera = type === 'nudge' || type === 'film';
+    const toBoard = type === 'results';
     const open =
       toCamera ? () => router.navigate('/camera')
+      : toBoard ? () => router.navigate('/board')
       : type === 'reel' && reelId ? () => router.push({ pathname: '/reel/[id]', params: { id: reelId, sound: '1' } })
       : type === 'comment' && reelId ? () => router.push({ pathname: '/comments/[reelId]', params: { reelId } })
       : type === 'request' ? () => router.navigate('/friends')
       : null;
     if (!ready || !open) return;
-    // Opened once, not again on the next render or launch. In onboarding the reel's page shows it; left here, it would
-    // open again on Home right after Done.
+    // Opened once, not again on the next render or launch, nor on Home right after onboarding's last page.
     Notifications.clearLastNotificationResponse();
     if (!inApp) return;
-    if (toCamera) open();
+    if (toCamera || toBoard) open();
     else refresh().finally(open);
   }, [tapped, inApp, ready]);
 

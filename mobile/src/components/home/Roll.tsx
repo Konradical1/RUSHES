@@ -1,11 +1,12 @@
 // Today's camera roll, as a state of Home rather than a screen over it: the three shot cards shrink into a row across
 // the top (Shots.tsx moves them, by `t`) and every clip of today comes up from below as a grid. Hold a clip and it
-// lifts from where it sits; carry it onto a shot and it settles into the card. A clip dragged out of a shot and let go
-// anywhere else is not that shot. A tap does the same through a question, for anyone who never finds the drag. Opened
-// from an empty shot's card, a tap on a clip fills that shot.
+// lifts from where it sits; carry it onto a shot and it settles into the card, and comes up large to be entered for
+// that shot (Scrubber.tsx: a video's frame is picked there). A tap does the same, through a question when no shot was
+// asked for. Opened from an empty shot's card (or its Swap), a tap on a clip enters it for that shot. A clip that can't
+// go in (not from today's contest day, a screenshot) stands dimmed, and a tap on it says why.
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
@@ -16,18 +17,22 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { ClipImage } from '@/components/ClipImage';
 import { Caps } from '@/components/film';
 import { Button, Press, Text } from '@/components/ui';
-import { filmFor, type useShots } from '@/data/shots';
-import { useStore } from '@/data/store';
+import { aimAt } from './still';
+import { codeWords, type Slot } from '@/data/contest';
+import { filmFor } from '@/data/shots';
+import { DEV_TOOLS, useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
-import { land, select, tap } from '@/lib/feedback';
+import { takenToday } from '@/lib/contest';
+import { fail, land, select, tap } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, motion, radius, space, useTheme, videoChrome } from '@/theme';
 
 export const GAP = space.s;
 const HOLD_MS = 170; // a finger held this long picks the clip up
 const LIFT = 1.06; // how much bigger a clip is in the hand
 const SETTLE_MS = 170; // a clip let go: into the shot, or back where it was
+const NOTE_MS = 3000; // how long the bar says why a clip can't go in
 const OBJECT = motion.object; // on its own: a worklet that reads `motion` copies all of it
-const OPEN = Easing.bezier(0.2, 0.8, 0.2, 1);
+export const OPEN = Easing.bezier(0.2, 0.8, 0.2, 1);
 
 export type Zone = { x: number; y: number; w: number; h: number };
 /** What is in the hand: a clip, and the shot it came out of (-1: from the grid). */
@@ -44,17 +49,38 @@ export type Drag = {
   /** Let go: `to` is the shot it was over, -1 for nowhere, -2 for nothing changes. Acts once the clip has settled. */
   settle: (held: Held, to: number) => void;
 };
-type Shots = ReturnType<typeof useShots>;
+/** A clip up large, to be entered for a shot. */
+export type Entering = { slot: Slot; item: RollItem };
 export type RollMode = ReturnType<typeof useRoll>;
 
-/** The camera roll's state for Home. `zones`: where the three shots sit when it is open. `onChange`: it opened or closed. */
-export function useRoll(shots: Shots, zones: Zone[], onChange?: (open: boolean) => void) {
+/** Why a clip can't be entered at all, or null. Dev tools let any day's clip try: the server lets a dev account past. */
+export const refusal = (item: RollItem) =>
+  item.screen ? codeWords('not_a_photo') : !DEV_TOOLS && !takenToday(item.at, Date.now()) ? codeWords('not_today') : null;
+
+type RollProps = {
+  /** Today's three. */
+  words: readonly string[];
+  /** The shot a clip of the grid is in for (-1: none). */
+  slotOf: (id: string) => number;
+  /** Why a shot takes no photo now (closed, no swaps left, one on its way), or null. */
+  why: (slot: number) => string | null;
+  /** Where the three shots sit when the roll is open (window points). */
+  zones: Zone[];
+  /** It opened or closed. */
+  onChange?: (open: boolean) => void;
+};
+
+/** The camera roll's state for Home, and the clip being entered over it. */
+export function useRoll({ words, slotOf, why, zones, onChange }: RollProps) {
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(false); // the grid is not built until it is first asked for
-  // The shot a tap on a clip fills: the one it was opened for, or an empty one tapped since.
+  // The shot a tap on a clip goes in for: the one it was opened for, or one tapped since.
   const [picking, setPicking] = useState<number | null>(null);
   const [held, setHeld] = useState<Held | null>(null);
+  const [entering, setEntering] = useState<Entering | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const noteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const t = useSharedValue(0); // 0 Home, 1 the camera roll
   const ox = useSharedValue(0), oy = useSharedValue(0), ow = useSharedValue(0), oh = useSharedValue(0);
   const dx = useSharedValue(0), dy = useSharedValue(0), sc = useSharedValue(1), op = useSharedValue(0);
@@ -63,34 +89,52 @@ export function useRoll(shots: Shots, zones: Zone[], onChange?: (open: boolean) 
   const zs = useSharedValue<Zone[]>(zones);
   const key = zones.map((z) => `${z.x},${z.y},${z.w},${z.h}`).join();
   useEffect(() => zs.set(zones), [key]);
-  useEffect(() => () => onChange?.(false), []); // the page went (your reel took its place) with the roll open
+  useEffect(() => () => {
+    clearTimeout(noteTimer.current);
+    onChange?.(false); // the page went (your reel took its place) with the roll open
+  }, []);
 
-  const three = shots.three.shots;
   const go = (to: 0 | 1) => t.set(reduced ? to : withTiming(to, { duration: to ? 420 : 340, easing: OPEN }));
-  const show = (slot: number | null = null) => {
-    select();
-    setPicking(slot);
+  const rise = () => {
     setShown(true);
     setOpen(true);
     onChange?.(true);
     go(1);
   };
+  /** The bar says why, for a moment, with the failure haptic. */
+  const say = (words: string) => {
+    fail();
+    clearTimeout(noteTimer.current);
+    setNote(words);
+    noteTimer.current = setTimeout(() => setNote(null), NOTE_MS);
+  };
+  const show = (slot: number | null = null) => {
+    select();
+    setPicking(slot);
+    setEntering(null);
+    rise();
+  };
   const hide = () => {
     setPicking(null);
+    setEntering(null);
     setOpen(false);
     onChange?.(false);
     go(0);
   };
+  /** The clip comes up large for that shot (opening the roll under it if it was closed: a capture from the camera). */
+  const enter = (slot: number, item: RollItem) => {
+    const no = why(slot) ?? refusal(item);
+    if (!open) rise(); // a capture from the camera arrives with the roll closed: its bar says why, if it can't go in
+    if (no) return say(no);
+    land();
+    setPicking(slot);
+    setEntering({ slot: slot as Slot, item });
+  };
+  /** From the clip up large back to the grid. */
+  const back = () => setEntering(null);
   const act = (h: Held, to: number) => {
     setHeld(null);
-    if (to >= 0) {
-      land();
-      shots.put(to, h.item.id);
-      setPicking((p) => (p === to ? null : p));
-    } else if (h.from >= 0 && to === -1) {
-      select();
-      shots.take(h.from); // let go anywhere else: it is not that shot
-    }
+    if (to >= 0) enter(to, h.item);
   };
   const drag: Drag = {
     ox, oy, ow, oh, dx, dy, sc, op, over, live, zones: zs,
@@ -100,37 +144,30 @@ export function useRoll(shots: Shots, zones: Zone[], onChange?: (open: boolean) 
     },
     settle: (h, to) => void setTimeout(() => act(h, to), reduced ? 0 : SETTLE_MS),
   };
-  const slotOf = (id: string) => shots.clips.findIndex((c) => c?.id === id);
   /** A tap on a clip in the grid. */
   const choose = (item: RollItem) => {
-    if (picking !== null) {
-      land();
-      shots.put(picking, item.id);
-      return setPicking(null);
-    }
-    const at = slotOf(item.id);
+    if (picking !== null) return enter(picking, item);
+    const no = refusal(item);
+    if (no) return say(no);
+    const takes = words.map((w, i) => ({ w, i })).filter(({ i }) => !why(i));
+    if (!takes.length) return say(why(0) ?? codeWords('closed'));
     Alert.alert('Which shot is this?', undefined, [
-      ...three.map((sh, i) => ({
-        text: i === at ? `${sh.words} (now)` : sh.words,
-        onPress: () => {
-          if (i === at) return;
-          land();
-          shots.put(i, item.id);
-        },
-      })),
-      ...(at >= 0 ? [{ text: 'None of them', style: 'destructive' as const, onPress: () => shots.take(at) }] : []),
+      ...takes.map(({ w, i }) => ({ text: w, onPress: () => enter(i, item) })),
       { text: 'Cancel', style: 'cancel' as const },
     ]);
   };
-  /** A tap on a shot's card while the roll is open. */
+  /** A tap on a shot's card while the roll is open: the next clip goes in for that one (or the clip up large does). */
   const slotTap = (i: number) => {
-    if (!shots.clips[i]) return setPicking(picking === i ? null : i);
-    Alert.alert(`Not “${three[i].words}”?`, 'The clip stays in your day. Only the shot is emptied.', [
-      { text: 'Take it out', style: 'destructive', onPress: () => shots.take(i) },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    const no = why(i);
+    if (no) return say(no);
+    select();
+    if (entering) {
+      setPicking(i);
+      return setEntering({ ...entering, slot: i as Slot });
+    }
+    setPicking(picking === i ? null : i);
   };
-  return { open, shown, picking, held, t, drag, show, hide, choose, slotTap, slotOf };
+  return { open, shown, picking, held, entering, note, t, drag, show, hide, enter, back, choose, slotTap, slotOf };
 }
 
 /**
@@ -229,18 +266,25 @@ export function Ghost({ held, drag }: { held: Held | null; drag: Drag }) {
 }
 
 /** The grid of today's clips, rising from the bottom of the page to just under the row of shots (`top`). */
-export function RollPanel({ mode, shots, top, height, bottom }: { mode: RollMode; shots: Shots; top: number; height: number; bottom: number }) {
+export function RollPanel({ mode, today, words, top, height, bottom }: { mode: RollMode; today: RollItem[]; words: readonly string[]; top: number; height: number; bottom: number }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const { roll } = useStore();
-  const { open, shown, picking, held, t, drag } = mode;
+  const { open, shown, picking, held, note, t, drag } = mode;
   const h = height - top;
   const rise = useAnimatedStyle(() => ({ opacity: Math.min(1, t.get() * 1.6), transform: [{ translateY: (1 - t.get()) * h }] }));
-  const three = shots.three.shots;
-  const clips = shown ? [...shots.today].reverse() : []; // newest first
+  const clips = shown ? [...today].reverse() : []; // newest first
   const cell = (width - 2 * space.side - 2 * GAP) / 3;
   const seeing = roll.access === 'all' || roll.access === 'limited';
-  const hint = picking !== null ? `tap the clip that is “${three[picking].words}”.` : clips.length ? 'hold a clip and drag it onto a shot.' : 'today.';
+  const hint = note ?? (picking !== null ? `pick your “${words[picking]}”.` : clips.length ? 'tap a photo or video for a shot, or drag it onto one.' : 'today.');
+  const film = () => {
+    if (picking !== null) {
+      filmFor(picking); // the reel's shot too
+      aimAt(picking as Slot); // the capture comes back here, up large for this shot
+    }
+    mode.hide();
+    router.navigate('/camera');
+  };
   return (
     <Animated.View
       pointerEvents={open ? 'auto' : 'none'}
@@ -249,20 +293,25 @@ export function RollPanel({ mode, shots, top, height, bottom }: { mode: RollMode
       style={[s.panel, { top, height: h, backgroundColor: colors.bg }, rise]}
     >
       <View style={s.bar}>
-        <Text variant="subhead" color="textMuted" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.grow}>{hint}</Text>
+        <Text
+          variant="subhead" color={note ? 'text' : 'textMuted'} numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}
+          accessibilityLiveRegion="polite" style={s.grow}
+        >
+          {hint}
+        </Text>
         <Press onPress={mode.hide} accessibilityLabel="Close today's camera roll" style={s.hit}>
           <SymbolView name="xmark" size={20} weight="bold" tintColor={colors.text} />
         </Press>
       </View>
       <ScrollView scrollEnabled={!held} contentContainerStyle={[s.grid, { paddingBottom: bottom + space.xl }]} showsVerticalScrollIndicator={false}>
         {clips.map((c) => (
-          <Cell key={c.id} item={c} w={cell} slot={mode.slotOf(c.id)} lifted={held?.item.id === c.id} drag={drag} onPress={() => mode.choose(c)} />
+          <Cell key={c.id} item={c} w={cell} slot={mode.slotOf(c.id)} out={!!refusal(c)} lifted={held?.item.id === c.id} drag={drag} onPress={() => mode.choose(c)} />
         ))}
         {!clips.length && (
           <View style={s.empty}>
             <Text variant="body" color="textMuted" style={s.centre}>
               {roll.access === 'none' ? "RUSHES can't see your photos."
-                : roll.access === 'undetermined' ? "today's photos and videos show here. they stay on your phone until you make a reel."
+                : roll.access === 'undetermined' ? "today's photos and videos show here. they stay on your phone until you enter one or make a reel."
                 : 'nothing from today yet.'}
             </Text>
           </View>
@@ -270,17 +319,11 @@ export function RollPanel({ mode, shots, top, height, bottom }: { mode: RollMode
         <View style={s.more}>
           {roll.access === 'undetermined' ? <Button title="Show today's camera roll" onPress={roll.askAccess} />
             : roll.access === 'none' ? <Button title="Open Settings" onPress={() => Linking.openSettings()} />
-            : roll.access === 'limited' ? <Button title="Pick more photos" onPress={roll.pickMore} />
+            : roll.access === 'limited' ? <Button variant={clips.length ? 'quiet' : 'main'} title="Pick more photos" onPress={roll.pickMore} />
             : null}
-          {seeing && !clips.length && (
-            <Button
-              title="Film something"
-              onPress={() => {
-                if (picking !== null) filmFor(picking);
-                mode.hide();
-                router.navigate('/camera');
-              }}
-            />
+          {/* Shooting it now is the other way in: the main button with nothing to pick from, a quiet one under the grid. */}
+          {seeing && (picking !== null || !clips.length) && (
+            <Button variant={clips.length || roll.access === 'limited' ? 'quiet' : 'main'} title={picking !== null ? 'Shoot it now' : 'Film something'} onPress={film} accessibilityHint="Opens the camera" />
           )}
         </View>
       </ScrollView>
@@ -288,19 +331,19 @@ export function RollPanel({ mode, shots, top, height, bottom }: { mode: RollMode
   );
 }
 
-type CellProps = { item: RollItem; w: number; slot: number; lifted: boolean; drag: Drag; onPress: () => void };
+type CellProps = { item: RollItem; w: number; slot: number; out: boolean; lifted: boolean; drag: Drag; onPress: () => void };
 
-/** One of today's clips. In a shot: an orange edge and the shot's number. */
-function Cell({ item, w, slot, lifted, drag, onPress }: CellProps) {
+/** One of today's clips. In for a shot: an orange edge and the shot's number. One that can't go in stands dimmed. */
+function Cell({ item, w, slot, out, lifted, drag, onPress }: CellProps) {
   const { colors } = useTheme();
   const time = new Date(item.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return (
-    <Draggable held={{ item, from: -1 }} drag={drag}>
+    <Draggable held={{ item, from: -1 }} drag={drag} enabled={!out}>
       <Press
         onPress={onPress}
-        accessibilityLabel={`${item.kind === 'video' ? 'video' : 'photo'}, ${time}${slot >= 0 ? `, shot ${slot + 1}` : ''}`}
-        accessibilityHint="Says which shot it is"
-        style={[s.cell, { width: w, height: w * 1.25, opacity: lifted ? 0.25 : 1 }, slot >= 0 && { borderColor: colors.accent, borderWidth: 2 }]}
+        accessibilityLabel={`${item.kind === 'video' ? 'video' : 'photo'}, ${time}${slot >= 0 ? `, in for shot ${slot + 1}` : ''}${out ? ', can’t be entered' : ''}`}
+        accessibilityHint={out ? undefined : 'Enters it for a shot'}
+        style={[s.cell, { width: w, height: w * 1.25, opacity: lifted ? 0.25 : out ? 0.4 : 1 }, slot >= 0 && { borderColor: colors.accent, borderWidth: 2 }]}
       >
         <ClipImage item={item} style={StyleSheet.absoluteFill} />
         {item.kind === 'video' && (

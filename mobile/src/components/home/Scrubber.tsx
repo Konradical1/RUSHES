@@ -1,0 +1,270 @@
+// The step between picking a clip for a shot and its photo going in, in place over today's camera roll in Home
+// (Roll.tsx): the clip comes up large. A video gets a strip of its frames under it; the handle scrubs the video to the
+// moment to enter, ticking at each frame it crosses. "Enter it" makes the photo (still.ts), looks for faces on the
+// phone, and hands it to Home to send. The first time, it says that entries are public; without the AI judge's yes,
+// it asks for that first. A face is refused here, kindly, and the clip stays up to try another moment.
+import { useEvent } from 'expo';
+import { Image } from 'expo-image';
+import { SymbolView } from 'expo-symbols';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { useEffect, useState } from 'react';
+import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+
+import { ClipImage } from '@/components/ClipImage';
+import { Caps } from '@/components/film';
+import { useFilmstrip } from '@/components/ReelVideo';
+import { Button, Press, Text } from '@/components/ui';
+import { OPEN, type Entering } from './Roll';
+import { stillOf, useToldPublic, type Still } from './still';
+import { codeWords, KINDS, type Entry } from '@/data/contest';
+import { CONSENT, useStore } from '@/data/store';
+import type { RollItem } from '@/data/types';
+import { MAX_SWAPS } from '@/lib/contest';
+import { fail, select } from '@/lib/feedback';
+import { timeAt } from '@/lib/frames';
+import { FIXED_MAX_SCALE, radius, space, useTheme, videoChrome } from '@/theme';
+
+const FRAMES = 8; // frames along the strip; the handle ticks at each
+const STRIP = 56;
+const HANDLE = 40;
+const START = 0.5; // the handle starts on a clip's middle, where the reel's judge looks too: the first frame is rarely the moment
+
+type Props = {
+  entering: Entering | null;
+  words: readonly string[];
+  /** What is in each shot now: a swap starts its votes over, and says how many swaps are left. */
+  now: readonly (Entry | null)[];
+  /** Where the panel sits: from `top` to the bottom of the page (`height`), clear of the tab bar (`bottom`). */
+  top: number;
+  height: number;
+  bottom: number;
+  onBack: () => void;
+  onEnter: (entering: Entering, still: Still) => void;
+};
+
+/** The clip up large over the grid: it rises in, and goes back down to the grid with the close button. */
+export function EnterPanel({ entering, words, now, top, height, bottom, onBack, onEnter }: Props) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const h = height - top;
+  const e = useSharedValue(0);
+  const [kept, setKept] = useState(entering); // still drawn while it goes back down
+  useEffect(() => {
+    if (entering) setKept(entering);
+    else if (reduced) setKept(null);
+    const to = entering ? 1 : 0;
+    e.set(reduced ? to : withTiming(to, { duration: entering ? 380 : 300, easing: OPEN }, (done) => {
+      if (done && !to) scheduleOnRN(setKept, null);
+    }));
+  }, [entering]);
+  const rise = useAnimatedStyle(() => ({ opacity: Math.min(1, e.get() * 1.8), transform: [{ translateY: (1 - e.get()) * h * 0.4 }] }));
+  const at = entering ?? kept;
+  return (
+    <Animated.View
+      pointerEvents={entering ? 'auto' : 'none'}
+      accessibilityElementsHidden={!entering}
+      importantForAccessibility={entering ? 'auto' : 'no-hide-descendants'}
+      style={[s.panel, { top, height: h, paddingBottom: bottom + space.l, backgroundColor: colors.bg }, rise]}
+    >
+      {at && <Body key={at.item.id} at={at} words={words[at.slot]} now={now[at.slot] ?? null} onBack={onBack} onEnter={onEnter} />}
+    </Animated.View>
+  );
+}
+
+type BodyProps = { at: Entering; words: string; now: Entry | null; onBack: () => void; onEnter: (entering: Entering, still: Still) => void };
+
+function Body({ at, words, now, onBack, onEnter }: BodyProps) {
+  const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const { me, setMe } = useStore();
+  const [told, tell] = useToldPublic();
+  const [problem, setProblem] = useState<string | null>(null);
+  const { item, slot } = at;
+  const video = item.kind === 'video';
+  const p = useSharedValue(START); // the handle, 0 to 1 along the strip
+  const seconds = (item.duration ?? 0) / 1000;
+  const swapping = !!now && now.status !== 'refused';
+  const left = now?.swapsLeft ?? MAX_SWAPS;
+
+  // "Enter it": the photo made and looked at here, then handed over to be sent.
+  const go = async (consented = false): Promise<void> => {
+    setProblem(null);
+    if (!me.aiConsentAt && !consented) return askConsent();
+    const still = await stillOf(item, video ? timeAt(p.get(), seconds) : undefined).catch(() => null);
+    if (!still) return refuse(codeWords(''));
+    if (still.faces) return refuse(codeWords('face'));
+    tell();
+    onEnter(at, still);
+  };
+  const refuse = (words: string) => {
+    fail();
+    setProblem(words);
+  };
+  // Entries go to the AI judge: the same yes onboarding and Profile ask for, asked here for anyone who said not yet.
+  const askConsent = () =>
+    Alert.alert('One thing first', CONSENT, [
+      { text: 'Not now', style: 'cancel' },
+      {
+        text: 'I agree',
+        onPress: () => {
+          void setMe({ aiConsentAt: new Date().toISOString() }).then((ok) => {
+            if (ok) void go(true);
+          });
+        },
+      },
+    ]);
+
+  const line = problem
+    ?? (told === false ? 'entries are public: everyone on RUSHES can see yours and vote on it.'
+      : swapping ? `a swap starts its votes over. ${left} ${left === 1 ? 'swap' : 'swaps'} left today.`
+      : video ? 'slide along the strip to pick the moment.'
+      : 'the AI judge scores it at once. votes add up until 9 pm New York time.');
+  return (
+    <>
+      <View style={s.bar}>
+        <View style={s.grow}>
+          <Caps size={15} color="textMuted" maxFontSizeMultiplier={1}>{`${slot + 1} of 3 · ${KINDS[slot]}`}</Caps>
+          <Text variant="title" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.words}>
+            {words}
+          </Text>
+        </View>
+        <Press onPress={onBack} accessibilityLabel="Back to today's clips" style={s.hit}>
+          <SymbolView name="xmark" size={20} weight="bold" tintColor={colors.text} />
+        </Press>
+      </View>
+      {video ? (
+        <Moving item={item} p={p} seconds={seconds} width={width - 2 * space.side} />
+      ) : (
+        <View style={[s.stage, { backgroundColor: colors.surface }]}>
+          <ClipImage item={item} contentFit="contain" style={StyleSheet.absoluteFill} />
+        </View>
+      )}
+      <View style={s.foot}>
+        <Text
+          variant="subhead" color={problem ? 'text' : 'textMuted'} numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}
+          accessibilityLiveRegion="polite" style={problem ? s.problem : undefined}
+        >
+          {line}
+        </Text>
+        <Button title={swapping ? 'Swap it in' : 'Enter it'} onPress={() => go()} disabled={told === null} accessibilityHint={`Sends it in for ${words}`} />
+      </View>
+    </>
+  );
+}
+
+/**
+ * A video up large, held still on the handle's moment, with the strip of its frames under it. The picture is the
+ * player itself, scrubbed: it shows exactly the frame that will go in.
+ */
+function Moving({ item, p, seconds, width }: { item: RollItem; p: SharedValue<number>; seconds: number; width: number }) {
+  const { colors } = useTheme();
+  const player = useVideoPlayer(item.uri, (pl) => {
+    pl.muted = true;
+    pl.scrubbingModeOptions = { scrubbingModeEnabled: true }; // smooth seeks while the handle moves
+  });
+  const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const [drawn, setDrawn] = useState(false);
+  const length = () => seconds || player.duration || 0;
+  const seek = (v: number) => {
+    player.currentTime = timeAt(v, length());
+  };
+  useEffect(() => {
+    if (status === 'readyToPlay') seek(p.get());
+  }, [status]);
+  return (
+    <>
+      <View style={[s.stage, { backgroundColor: colors.surface }]}>
+        {/* The clip's first frame until the player has one of its own. */}
+        {!drawn && <ClipImage item={item} contentFit="contain" style={StyleSheet.absoluteFill} />}
+        <VideoView
+          player={player} contentFit="contain" nativeControls={false} allowsVideoFrameAnalysis={false}
+          onFirstFrameRender={() => setDrawn(true)} style={[StyleSheet.absoluteFill, !drawn && s.hidden]}
+        />
+      </View>
+      <Strip uri={item.uri} p={p} width={width} seconds={length()} onSeek={seek} />
+    </>
+  );
+}
+
+/** Puts the handle under the finger (`x` along a strip `travel` + HANDLE wide), ticking at each frame it crosses; returns where it is, 0 to 1. */
+function place(x: number, travel: number, p: SharedValue<number>, tick: SharedValue<number>) {
+  'worklet';
+  const v = Math.min(1, Math.max(0, (x - HANDLE / 2) / travel));
+  p.set(v);
+  const f = Math.min(FRAMES - 1, Math.floor(v * FRAMES));
+  if (f !== tick.get()) {
+    tick.set(f);
+    scheduleOnRN(select);
+  }
+  return v;
+}
+
+/** The video's frames in a row, and the handle on the moment that goes in. Touch anywhere on it to jump there. */
+function Strip({ uri, p, width, seconds, onSeek }: { uri: string; p: SharedValue<number>; width: number; seconds: number; onSeek: (v: number) => void }) {
+  const frames = useFilmstrip(uri, FRAMES);
+  const travel = width - HANDLE;
+  const tick = useSharedValue(Math.floor(START * FRAMES));
+  const [said, setSaid] = useState(START); // where VoiceOver last heard it was
+  const pan = usePanGesture({
+    minDistance: 0,
+    onBegin: (e) => {
+      scheduleOnRN(onSeek, place(e.x, travel, p, tick));
+    },
+    onUpdate: (e) => {
+      scheduleOnRN(onSeek, place(e.x, travel, p, tick));
+    },
+    onFinalize: () => {
+      scheduleOnRN(setSaid, p.get());
+    },
+  });
+  const handle = useAnimatedStyle(() => ({ transform: [{ translateX: p.get() * travel }] }));
+  const nudge = (by: number) => {
+    const v = Math.min(1, Math.max(0, p.get() + by));
+    p.set(v);
+    onSeek(v);
+    setSaid(v);
+  };
+  return (
+    <GestureDetector gesture={pan}>
+      <View
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel="The moment to enter"
+        accessibilityValue={{ text: `${timeAt(said, seconds).toFixed(1)} of ${seconds.toFixed(1)} seconds` }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={(e) => nudge(e.nativeEvent.actionName === 'increment' ? 1 / FRAMES : -1 / FRAMES)}
+        style={[s.strip, { width }]}
+      >
+        <View style={s.frames}>
+          {Array.from({ length: FRAMES }, (_, i) => (
+            <Image key={i} source={frames?.[i] ?? null} style={s.frame} contentFit="cover" />
+          ))}
+        </View>
+        <Animated.View pointerEvents="none" style={[s.handle, handle]} />
+      </View>
+    </GestureDetector>
+  );
+}
+
+const s = StyleSheet.create({
+  grow: { flex: 1 },
+  panel: { position: 'absolute', left: 0, right: 0, paddingHorizontal: space.side, gap: space.m },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 44, marginRight: -12 },
+  words: { marginTop: space.xs },
+  hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  stage: { flex: 1, borderRadius: radius.card, overflow: 'hidden' },
+  hidden: { opacity: 0 },
+  strip: { height: STRIP, alignSelf: 'center', marginVertical: space.xs },
+  frames: { ...StyleSheet.absoluteFill, flexDirection: 'row', borderRadius: radius.poster, overflow: 'hidden', backgroundColor: videoChrome.surface },
+  frame: { flex: 1 },
+  // Cream with a shadow: it reads over any frame, and in light mode against the cream page it still has its edge.
+  handle: {
+    position: 'absolute', left: 0, top: -4, width: HANDLE, height: STRIP + 8, borderRadius: radius.poster, borderWidth: 3,
+    borderColor: videoChrome.text, shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+  },
+  foot: { gap: space.m },
+  problem: { fontWeight: '600' },
+});

@@ -91,7 +91,8 @@ export default function UserPage() {
       { text: 'Remove', style: 'destructive', onPress: () => removeFriend(id) },
     ]);
 
-  const action = isMe ? null : isFriend ? (
+  // A house player is run by RUSHES and never answers a friend request, so it gets none.
+  const action = isMe || u?.house ? null : isFriend ? (
     <Button variant="quiet" title="Remove friend" onPress={unfriend} style={s.quiet} />
   ) : asksYou ? (
     <View style={s.row}>
@@ -133,7 +134,7 @@ export default function UserPage() {
         <View style={s.photo}>
           <Avatar user={{ id, username: name, color: u?.color ?? defaultChannel }} size={88} />
         </View>
-        <NameAndStreak name={name} streak={u?.streak ?? 0} />
+        <NameAndStreak name={name} streak={u?.streak ?? 0} points={u?.points ?? 0} house={!!u?.house} />
         <ErrorLine style={s.error} />
         {action && <View style={s.action}>{action}</View>}
         <View style={s.wall}>
@@ -141,7 +142,9 @@ export default function UserPage() {
             <ReelsWall reels={theirs} />
           ) : (
             <Text color="textMuted">
-              {loading ? 'getting their reels…' : isFriend || isMe ? 'no reels in the last two weeks.' : "you'll see their reels once you're friends."}
+              {loading ? 'getting their reels…'
+                : u?.house ? 'house players enter every day, so the board is never empty. their photos are made by AI. no reels.'
+                : isFriend || isMe ? 'no reels in the last two weeks.' : "you'll see their reels once you're friends."}
             </Text>
           )}
         </View>

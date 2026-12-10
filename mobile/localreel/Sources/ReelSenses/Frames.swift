@@ -52,6 +52,13 @@ enum Frames {
         return fit(t, w, h, flip: flip)
     }
 
+    /// The picture file itself at full size, turned upright by its own orientation: what a photo's text is read from.
+    static func whole(_ file: URL) -> See.Picture? {
+        guard let src = CGImageSourceCreateWithURL(file as CFURL, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let o = ((CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])?[kCGImagePropertyOrientation] as? UInt32) ?? 1
+        return .oriented(img, CGImagePropertyOrientation(rawValue: o) ?? .up)
+    }
+
     /// One frame of a clip at `t` (exact, as `ffmpeg -ss t -i clip -frames:v 1`), upright and fit to `bound`. nil: no picture there.
     static func grab(_ gen: AVAssetImageGenerator, at t: Double, size: (Int, Int), flip: Bool = false) async -> CGImage? {
         guard let (img, _) = try? await gen.image(at: CMTime(seconds: t, preferredTimescale: 60000)) else { return nil }

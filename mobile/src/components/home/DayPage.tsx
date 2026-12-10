@@ -180,8 +180,10 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
   const pick = () => {
     const n = roll.picked.length;
     if (n >= FEW_CLIPS) return open();
+    // The style pick opens after the picker whatever came back: a cancel or nothing new must not drop you on Home.
     const add = async () => {
-      if (await addFromRoll()) open();
+      await addFromRoll();
+      open();
     };
     Alert.alert(
       n ? `Only ${n} ${n === 1 ? 'clip' : 'clips'} today` : 'Nothing from today yet',
@@ -294,11 +296,10 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
             <Button title={early ? 'Make it early' : 'Make my reel'} onPress={pick} disabled={waiting} accessibilityHint="Pick a style first" />
           </View>
         )}
-        {filming && primed ? (
-          // The reel is never locked: the small button makes it now, after asking once.
-          <Press onPress={makeEarly} disabled={waiting} accessibilityLabel="Make my reel now" accessibilityHint={`${left} of today's three shots to go`} style={[s.add, { backgroundColor: colors.fill }]}>
-            <SymbolView name="film.stack" size={24} weight="semibold" tintColor={colors.text} />
-          </Press>
+        {filming && !making && !spent && !onSeeReel && seeing ? (
+          // The reel is never locked, even with nothing in the roll yet: this makes it now, after asking once. In words,
+          // not an icon: it is the way to the app's reel before 9 pm, so it must read as one (App Review, 2026-12-10).
+          <Button variant="grey" title="Make now" onPress={makeEarly} disabled={waiting} accessibilityHint={`Makes your reel now. ${left} of today's three shots to go`} style={s.makeNow} />
         ) : !making && seeing && !spent && !filming && roll.items.length > 0 ? (
           <Press onPress={() => router.navigate('/camera')} accessibilityLabel="Open camera" accessibilityHint="Film something for today's reel" style={[s.add, { backgroundColor: colors.fill }]}>
             <SymbolView name="plus" size={24} weight="semibold" tintColor={colors.text} />
@@ -618,6 +619,7 @@ const s = StyleSheet.create({
   halo: { ...StyleSheet.absoluteFill, borderRadius: radius.pill, borderWidth: 2 },
   haloStill: { opacity: 0.6, transform: [{ scaleX: 1.03 }, { scaleY: 1.2 }] },
   // The second thing to do beside the main button: a grey circle.
+  makeNow: { paddingHorizontal: space.l },
   add: { width: BUTTON, height: BUTTON, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   cast: { flexDirection: 'row', alignItems: 'center', gap: space.m, marginTop: space.l },
   // Under the deck: the countdown, the pager's dots in the middle and the way into today's camera roll.

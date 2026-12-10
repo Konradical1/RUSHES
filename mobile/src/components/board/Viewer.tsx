@@ -2,7 +2,6 @@
 // was tapped, with where it stands (big), whose it is and the judge's line under it. Swipe up or down for the next or last
 // person on that board, like a feed; swipe it left or right (or tap around it) and it closes. Report and Block sit
 // behind the "…".
-import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
@@ -35,9 +34,10 @@ const TURN = 0.18; // dragged this share of the screen up or down, or flicked, t
 const FLICK = 700;
 const BAR = 52; // the top bar under the status bar
 const TAB_BAR = 83; // the floating tab bar stays over the photo: the words sit above it
-// The fade under the words: strips that blur more toward the bottom (there is no blur mask to make it smooth), with a
-// dark gradient over them that hides the steps.
-const STRIPS = [4, 8, 14, 20, 28, 36];
+// The fade under the words: strips of the photo that blur more toward the bottom (there is no blur mask to make it
+// smooth), with a dark gradient over them that hides the steps. Each is the photo blurred once, as it loads, not a live
+// blur: six live BlurViews a page, three pages moving under the finger, made swiping choppy on the phone.
+const STRIPS = [2, 4, 7, 10, 14, 18];
 
 /** Mounted when a photo opens; grows itself in, and calls `onClosed` once it has gone (`changed`: reported or blocked). */
 export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (changed: boolean) => void }) {
@@ -213,15 +213,28 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
         ) : (
           <Thumb id={null} uri={null} color={row.color} style={StyleSheet.absoluteFill} />
         )}
+        {/* In the photo's own box, so they line up with it as it grows in; shown with the words. */}
+        {seen && (
+          <Animated.View style={[StyleSheet.absoluteFill, chrome]}>
+            {STRIPS.map((r, k) => {
+              const top = height - fade + (fade * (k + 1)) / (STRIPS.length + 1);
+              return (
+                <View key={k} style={[s.strip, { top }]}>
+                  <Image
+                    source={{ uri: row.uri!, cacheKey: `entry-${row.entryId}` }} blurRadius={r} contentFit="cover"
+                    style={{ position: 'absolute', left: 0, right: 0, top: -top, height }}
+                  />
+                </View>
+              );
+            })}
+          </Animated.View>
+        )}
       </Animated.View>
 
       {/* Dark at the top for the bar, and a blurred, darkened fade at the bottom for the words. */}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, chrome]}>
         <LinearGradient colors={[`${videoChrome.bg}99`, `${videoChrome.bg}00`]} style={[s.top, { height: safe.top + BAR + 40 }]} />
         <View style={[s.fade, { height: fade }]}>
-          {STRIPS.map((n, k) => (
-            <BlurView key={k} tint="dark" intensity={n} style={{ position: 'absolute', left: 0, right: 0, top: (fade * (k + 1)) / (STRIPS.length + 1), bottom: 0 }} />
-          ))}
           <LinearGradient colors={[`${videoChrome.bg}00`, `${videoChrome.bg}B3`, `${videoChrome.bg}F2`]} locations={[0, 0.45, 1]} style={StyleSheet.absoluteFill} />
         </View>
       </Animated.View>
@@ -261,6 +274,7 @@ const s = StyleSheet.create({
   box: { overflow: 'hidden', backgroundColor: videoChrome.surface },
   top: { position: 'absolute', left: 0, right: 0, top: 0 },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  strip: { position: 'absolute', left: 0, right: 0, bottom: 0, overflow: 'hidden' },
   bar: { position: 'absolute', left: space.side - 12, right: space.side - 12, height: BAR, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   words: { position: 'absolute', left: space.side, right: space.side, gap: space.s }, // over the photo's foot, above the tab bar

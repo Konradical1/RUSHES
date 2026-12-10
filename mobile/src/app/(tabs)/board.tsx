@@ -150,7 +150,7 @@ export default function Board() {
                 stamp={stamp}
                 open={contest.open}
                 action={vote}
-                onOpen={(row, from, label) => setOpened({ row, from, label })}
+                onOpen={(row, from, label) => setOpened({ row, from, label, rows: boards[i].rows })}
               />
             ))}
           </Animated.ScrollView>
@@ -160,7 +160,7 @@ export default function Board() {
           words={slot === null ? '' : contest.words[slot]}
           board={boards[index]}
           open={contest.open}
-          onOpen={(row, from, label) => setOpened({ row, from, label })}
+          onOpen={(row, from, label) => setOpened({ row, from, label, rows: boards[index].rows })}
           onHeight={setPinned}
         />
       </SafeAreaView>
@@ -169,8 +169,7 @@ export default function Board() {
       <PullMascot {...pulling} top={safe.top} from={pullLogo.from} />
       {opened && (
         <Viewer
-          key={opened.row.entryId ?? opened.row.userId}
-          opened={opened}
+                    opened={opened}
           onClosed={(changed) => {
             setOpened(null);
             if (changed) setStamp((n) => n + 1); // someone blocked, a photo reported: the page drops them

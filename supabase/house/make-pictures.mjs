@@ -52,7 +52,7 @@ let spent = false; // the plan's image limit: stop starting threads
 function make({ p, n, shots }) {
   return new Promise((done) => {
     const cwd = mkdtempSync(join(tmpdir(), 'house-'));
-    const c = spawn('codex', ['exec', '--skip-git-repo-check', '-s', 'read-only', '--json', '--', ask(p, shots)], { cwd });
+    const c = spawn('codex', ['exec', '--skip-git-repo-check', '-s', 'read-only', '--json', '--', ask(p, shots)], { cwd, stdio: ['ignore', 'pipe', 'pipe'] }); // codex exec waits on an open stdin
     let out = '';
     c.stdout.on('data', (d) => (out += d));
     c.on('close', () => {

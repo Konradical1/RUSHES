@@ -24,7 +24,7 @@ export const SHOTS: ShotDay[] = [
   // 13 to 19: the first week out, Thu 2026-12-10 to Wed 2026-12-16. The things and moments are Konrad's (2026-12-09); the
   // places came with the contest. Day one is all three found by the phone.
   { n: 13, shots: [{ words: 'something red', rule: { color: 'red' } }, { words: 'a window', rule: { labels: ['window'] } }, { words: 'your 3 pm', rule: { from: 15, to: 16 } }] },
-  { n: 14, shots: [{ words: 'something taped together', rule: null }, { words: 'a way up', rule: { labels: ['stairs', 'escalator', 'elevator'] } }, { words: 'the weekend starting', rule: { from: 12, to: 24 } }] },
+  { n: 14, shots: [{ words: 'your shoes', rule: null }, { words: 'favorite chill spot', rule: null }, { words: 'the weekend starting', rule: { from: 12, to: 24 } }] },
   { n: 15, shots: [{ words: 'your shoes', rule: { labels: ['shoes', 'footwear', 'sneaker', 'boot', 'sandal', 'loafer', 'high_heel', 'sock'] } }, { words: 'a quiet corner', rule: null }, { words: 'something loud', rule: null }] },
   { n: 16, shots: [{ words: 'the oldest thing here', rule: null }, { words: 'somewhere green', rule: { labels: ['garden', 'park', 'grass', 'tree', 'plant', 'decorative_plant', 'foliage', 'forest'] } }, { words: 'the last light', rule: { from: 16, to: 19 } }] },
   { n: 17, shots: [{ words: "what's on your desk", rule: null }, { words: 'where you wait', rule: null }, { words: 'your first step outside', rule: { to: 12, labels: ['outdoor', 'sky', 'street', 'sidewalk', 'road', 'driveway', 'garden', 'parking_lot'] } }] },

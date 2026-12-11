@@ -12,7 +12,10 @@ import { readFileSync, readdirSync, statSync, existsSync, mkdirSync, mkdtempSync
 import { spawn, execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
-import { SHOTS } from '../../mobile/src/lib/shots-list.ts';
+import { SHOTS as LIST } from '../../mobile/src/lib/shots-list.ts';
+
+// keep-fresh.mjs hands over the live words (HOUSE_SHOTS, a JSON file in the list's shape); empty words are skipped.
+const SHOTS = process.env.HOUSE_SHOTS ? JSON.parse(readFileSync(process.env.HOUSE_SHOTS, 'utf8')) : LIST;
 
 const LAUNCH = 13;
 const KINDS = ['a thing', 'a place', 'a moment'];
@@ -25,7 +28,7 @@ const file = (p, n, slot) => join(here, 'photos', p.username, `${n}-${slot}.jpg`
 const jobs = [];
 for (const day of SHOTS.filter((d) => d.n >= first && d.n <= last)) {
   players.forEach((p, i) => {
-    const slots = [0, 1, 2].filter((s) => (day.n === LAUNCH || s !== (i + day.n) % 3) && !existsSync(file(p, day.n, s)));
+    const slots = [0, 1, 2].filter((s) => (day.n === LAUNCH || s !== (i + day.n) % 3) && !existsSync(file(p, day.n, s)) && day.shots[s].words);
     if (slots.length) jobs.push({ p, n: day.n, shots: slots.map((slot) => ({ slot, words: day.shots[slot].words })) });
   });
 }

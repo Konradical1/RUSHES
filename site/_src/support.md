@@ -4,7 +4,7 @@ Something not working, or a question this page doesn't answer? Email konrad@konr
 
 ## get the app
 
-On your iPhone, open rushes.day/get. RUSHES is in beta on TestFlight: it asks you to install Apple's TestFlight app first, then RUSHES. A beta build stops working 90 days after it comes out, so update RUSHES in TestFlight when a new one is there.
+On your iPhone, open rushes.day/get. RUSHES is free on the App Store.
 
 ## signing in
 

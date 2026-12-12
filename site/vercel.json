@@ -3,7 +3,7 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "redirects": [
-    { "source": "/get", "destination": "https://testflight.apple.com/join/jk2trFs6", "permanent": false },
+    { "source": "/get", "destination": "https://apps.apple.com/us/app/rushes-three-shots-every-day/id6842667731", "permanent": false },
     { "source": "/(.*)", "has": [{ "type": "host", "value": "www.rushes.day" }], "destination": "https://rushes.day/$1", "permanent": true }
   ],
   "headers": [

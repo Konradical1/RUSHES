@@ -38,4 +38,4 @@ Nunito, by the Nunito Project Authors, and Plus Jakarta Sans, by the Plus Jakart
 
 ## trademarks
 
-Apple, the Apple logo, iPhone, App Store and TestFlight are trademarks of Apple Inc., registered in the U.S. and other countries.
+Apple, the Apple logo, iPhone and App Store are trademarks of Apple Inc., registered in the U.S. and other countries.

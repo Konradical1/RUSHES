@@ -778,6 +778,8 @@ is a selected state and is always orange. The footer's logo dot is always orange
 
 ## 6. The call to action, now and at launch
 
+**Live since 2026-12-12:** `/get` goes to https://apps.apple.com/us/app/rushes-three-shots-every-day/id6842667731, pages are `data-store="live"`, the beta words are deleted and the buttons say "Download on the App Store" (still the orange button, not Apple's badge). What follows is how it was before.
+
 **The constant is `/get`.** Every Join button and both QR codes point to `https://rushes.day/get`, which `vercel.json`
 redirects (307, `permanent: false`):
 

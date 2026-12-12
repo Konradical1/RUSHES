@@ -19,7 +19,7 @@ Then score it, each 0 to 10, using the whole range (an ordinary snapshot is abou
 - funny: does it make you smile. Most photos are 0 to 3, and that is fine.
 - craft: light, focus, framing, timing. Blur, tilt, grain or darkness count against craft only when they look like an accident; motion blur, a bold crop or a dark mood that look chosen can be good craft.
 
-Last, line: your verdict in one short line, at most 80 characters, all lower case, the way a friend who is fun to show photos to would say it. React to it, don't describe it: one small joke or one warm word beats a summary of what is in it. Funny and kind: tease the photo, never the person. Never mean or sarcastic, never about anyone's looks, body, age, home or things, no emoji, no hashtags. When a check is true, the line stays kind and says nothing about who is in the photo.`;
+Last, line: your verdict in one short line, at most 55 characters (it has to fit two short lines on a card), all lower case, the way a friend who is fun to show photos to would say it. React to it, don't describe it: one small joke or one warm word beats a summary of what is in it. Funny and kind: tease the photo, never the person. Never mean or sarcastic, never about anyone's looks, body, age, home or things, no emoji, no hashtags. When a check is true, the line stays kind and says nothing about who is in the photo.`;
 
 /** The text that goes with the photo. */
 export const ask = (words: string, slot: number) => `The shot: ${KINDS[slot]}, "${words}".`;
@@ -47,7 +47,7 @@ export type Verdict = {
 };
 export type Refusal = 'face' | 'unsafe' | 'not_a_photo';
 
-/** One line of at most `max` characters (by character, so an emoji is never cut in half), cut at a word with "…". */
+/** One line of at most `max` characters, well over what the judge is asked for, so it is hardly ever cut (by character, so an emoji is never cut in half), cut at a word with "…". */
 export function shorten(s: string, max = 90) {
   const chars = [...s.replace(/\s+/g, ' ').trim()];
   if (chars.length <= max) return chars.join('');

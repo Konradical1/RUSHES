@@ -2,7 +2,6 @@
 // was tapped, with where it stands (big), whose it is and the judge's line under it. Swipe up or down for the next or last
 // person on that board, like a feed; swipe it left or right (or tap around it) and it closes. Report and Block sit
 // behind the "…".
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -18,7 +17,8 @@ import { Avatar, Button, Press, Text } from '@/components/ui';
 import { codeWords, useContest, type BoardRow } from '@/data/contest';
 import { useStore } from '@/data/store';
 import { FIXED_MAX_SCALE, motion, OnVideo, space, videoChrome } from '@/theme';
-import { HouseMark, Thumb } from './parts';
+import { HouseMark, Photo, Thumb } from './parts';
+import { placeIn } from './place';
 
 /** A box in window points. */
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -34,10 +34,9 @@ const TURN = 0.18; // dragged this share of the screen up or down, or flicked, t
 const FLICK = 700;
 const BAR = 52; // the top bar under the status bar
 const TAB_BAR = 83; // the floating tab bar stays over the photo: the words sit above it
-// The fade under the words: strips of the photo that blur more toward the bottom (there is no blur mask to make it
-// smooth), with a dark gradient over them that hides the steps. Each is the photo blurred once, as it loads, not a live
-// blur: six live BlurViews a page, three pages moving under the finger, made swiping choppy on the phone.
-const STRIPS = [2, 4, 7, 10, 14, 18];
+// The dark under the words comes in over RISE above them, and slowly at first, so it has no edge to see.
+const RISE = 140;
+const DARK = { colors: ['00', '14', '4D', 'A6', 'D9', 'F2'].map((a) => `${videoChrome.bg}${a}`) as [string, string, ...string[]], locations: [0, 0.15, 0.32, 0.52, 0.75, 1] as [number, number, ...number[]] };
 
 /** Mounted when a photo opens; grows itself in, and calls `onClosed` once it has gone (`changed`: reported or blocked). */
 export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (changed: boolean) => void }) {
@@ -173,9 +172,12 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
   const safe = useSafeAreaInsets();
   const { unlocked, open: contestOpen } = useContest();
   const seen = !!row.entryId && !!row.uri;
-  const fade = height * 0.45;
+  const bar = safe.top + BAR;
+  const [ratio, setRatio] = useState(3 / 4); // the photo's width over its height, once it has loaded
+  const [foot, setFoot] = useState(height * 0.7); // where the words start
+  const place = placeIn(ratio, width, height, bar, foot);
 
-  // The photo fills the screen, edge to edge, like a feed. From it to the thumbnail: the move and the scale, kept
+  // The photo is whole, on a blurred copy of itself that fills the screen. From it to the thumbnail: the move and the scale, kept
   // between renders, as the styles read it.
   const g = useMemo(
     () => (from ? { dx: from.x + from.w / 2 - width / 2, dy: from.y + from.h / 2 - height / 2, k: from.w / width } : null),
@@ -204,42 +206,23 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
     <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, page]}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, s.box, photo]}>
         {seen ? (
-          <Image
-            source={{ uri: row.uri!, cacheKey: `entry-${row.entryId}` }}
-            contentFit="cover"
-            accessibilityLabel={`${row.isMe ? 'your' : `${row.username}'s`} photo for ${label}`}
-            style={StyleSheet.absoluteFill}
+          <Photo
+            id={row.entryId!} uri={row.uri} place={place} style={StyleSheet.absoluteFill}
+            onLoad={({ source: { width: pw, height: ph } }) => pw > 0 && ph > 0 && setRatio(pw / ph)}
+            label={`${row.isMe ? 'your' : `${row.username}'s`} photo for ${label}`}
           />
         ) : (
           <Thumb id={null} uri={null} color={row.color} style={StyleSheet.absoluteFill} />
-        )}
-        {/* In the photo's own box, so they line up with it as it grows in; shown with the words. */}
-        {seen && (
-          <Animated.View style={[StyleSheet.absoluteFill, chrome]}>
-            {STRIPS.map((r, k) => {
-              const top = height - fade + (fade * (k + 1)) / (STRIPS.length + 1);
-              return (
-                <View key={k} style={[s.strip, { top }]}>
-                  <Image
-                    source={{ uri: row.uri!, cacheKey: `entry-${row.entryId}` }} blurRadius={r} contentFit="cover"
-                    style={{ position: 'absolute', left: 0, right: 0, top: -top, height }}
-                  />
-                </View>
-              );
-            })}
-          </Animated.View>
         )}
       </Animated.View>
 
       {/* Dark at the top for the bar, and a blurred, darkened fade at the bottom for the words. */}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, chrome]}>
-        <LinearGradient colors={[`${videoChrome.bg}99`, `${videoChrome.bg}00`]} style={[s.top, { height: safe.top + BAR + 40 }]} />
-        <View style={[s.fade, { height: fade }]}>
-          <LinearGradient colors={[`${videoChrome.bg}00`, `${videoChrome.bg}B3`, `${videoChrome.bg}F2`]} locations={[0, 0.45, 1]} style={StyleSheet.absoluteFill} />
-        </View>
+        <LinearGradient colors={[`${videoChrome.bg}99`, `${videoChrome.bg}00`]} style={[s.top, { height: bar + 40 }]} />
+        <LinearGradient {...DARK} style={[s.fade, { top: foot - RISE }]} />
       </Animated.View>
 
-      <Animated.View pointerEvents="box-none" style={[s.words, { bottom: TAB_BAR + space.l }, chrome]}>
+      <Animated.View pointerEvents="box-none" onLayout={(e) => setFoot(e.nativeEvent.layout.y)} style={[s.words, { bottom: TAB_BAR + space.l }, chrome]}>
         <View style={s.head}>
           <Text variant="displayMedium" accessibilityLabel={`number ${row.rank}`} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.place}>{`#${row.rank}`}</Text>
           <View style={s.about}>
@@ -274,7 +257,6 @@ const s = StyleSheet.create({
   box: { overflow: 'hidden', backgroundColor: videoChrome.surface },
   top: { position: 'absolute', left: 0, right: 0, top: 0 },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
-  strip: { position: 'absolute', left: 0, right: 0, bottom: 0, overflow: 'hidden' },
   bar: { position: 'absolute', left: space.side - 12, right: space.side - 12, height: BAR, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   words: { position: 'absolute', left: space.side, right: space.side, gap: space.s }, // over the photo's foot, above the tab bar

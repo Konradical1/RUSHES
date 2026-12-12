@@ -10,7 +10,7 @@ import { SymbolView } from 'expo-symbols';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import Animated, {
-  Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue,
+  Extrapolation, interpolate, LinearTransition, useAnimatedScrollHandler, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -34,6 +34,8 @@ import {
 // of one card's step (centre to neighbour's centre) brings the next forward.
 const CARD = 0.62;
 const SIDE_SCALE = 0.84;
+/** The judge's line opening and closing: the words slide up, the points with them. */
+const UNFOLD = LinearTransition.duration(motion.screenMs).easing(motion.ease);
 const OBJECT = motion.object; // on its own: a worklet that reads `motion` copies all of it
 
 /** The row the cards make when the camera roll is open: each card's width and height there, and how much smaller that is. */
@@ -355,6 +357,11 @@ function Shown({ index, words, card, ph, t, live, open, awake, onAct, onCheer, c
   // Also on one taken down, or stuck with the judge: Swap is the way on from both.
   const swap = live && (ph === 'scored' || ph === 'hidden' || ph === 'stuck') && !!entry?.swapsLeft;
   const final = !!pending?.code && FINAL.has(pending.code);
+  // The judge's line is cut at two lines; a tap opens the rest, another tap or swiping the card away closes it.
+  const [whole, setWhole] = useState(false);
+  useEffect(() => {
+    if (!awake) setWhole(false);
+  }, [awake]);
   return (
     <>
       {/* A signed link changes at every refresh: cached by the entry instead, so the photo never reloads in place. */}
@@ -373,12 +380,14 @@ function Shown({ index, words, card, ph, t, live, open, awake, onAct, onCheer, c
           </Press>
         )}
       </Animated.View>
-      <Animated.View pointerEvents={open ? 'none' : 'box-none'} style={[s.printed, fine]}>
+      <Animated.View pointerEvents={open ? 'none' : 'box-none'} layout={ph === 'scored' ? UNFOLD : undefined} style={[s.printed, fine]}>
         {ph === 'scored' && entry ? (
           <>
             <Points entry={entry} awake={awake} cheer={cheer} onCheer={onCheer} />
             {!!entry.line && (
-              <Text variant="caption" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{entry.line}</Text>
+              <Pressable disabled={!awake} hitSlop={space.m} onPress={() => setWhole((v) => !v)}>
+                <Text variant="caption" numberOfLines={whole ? undefined : 2} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{entry.line}</Text>
+              </Pressable>
             )}
           </>
         ) : busy ? (

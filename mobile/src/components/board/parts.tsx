@@ -1,7 +1,7 @@
 // Pieces the board, the photo viewer and both voting screens share: a contest photo drawn whole, its thumbnail, the
 // locked stand-in for one you can't see yet, and the house players' mark.
 import { LinearGradient } from 'expo-linear-gradient';
-import { Image } from 'expo-image';
+import { Image, type ImageLoadEventData } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -66,20 +66,24 @@ export function More({ onPress, style }: { onPress: () => void; style?: StylePro
 /** A signed link changes every time it is signed, so the cache goes by the entry instead. */
 const source = (id: string, uri: string) => ({ uri, cacheKey: `entry-${id}` });
 
-type PhotoProps = { id: string; uri: string | null; onDisplay?: () => void; style?: StyleProp<ViewStyle>; children?: ReactNode };
+type PhotoProps = {
+  id: string; uri: string | null; onDisplay?: () => void; style?: StyleProp<ViewStyle>; children?: ReactNode;
+  /** Where the whole photo sits in the box, when not the middle of it. */
+  place?: { top: number; height: number }; onLoad?: (e: ImageLoadEventData) => void; label?: string;
+};
 
 /**
  * A contest photo whole (never cropped: it is being judged), on a blurred, darkened copy of itself that fills the rest
  * of the box. `onDisplay`: it is on screen, for timing how long it was looked at. Dark whatever the system scheme.
  */
-export function Photo({ id, uri, onDisplay, style, children }: PhotoProps) {
+export function Photo({ id, uri, onDisplay, style, children, place, onLoad, label }: PhotoProps) {
   return (
     <View style={[s.photo, style]}>
       {uri && (
         <>
           <Image source={source(id, uri)} blurRadius={40} contentFit="cover" style={StyleSheet.absoluteFill} />
           <View style={s.dim} />
-          <Image source={source(id, uri)} contentFit="contain" transition={motion.swapMs} onDisplay={onDisplay} style={StyleSheet.absoluteFill} />
+          <Image source={source(id, uri)} contentFit="contain" transition={place ? 0 : motion.swapMs} onDisplay={onDisplay} onLoad={onLoad} accessibilityLabel={label} style={[StyleSheet.absoluteFill, place]} />
         </>
       )}
       {children}

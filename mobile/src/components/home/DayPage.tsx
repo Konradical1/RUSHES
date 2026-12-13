@@ -281,7 +281,8 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
         ) : filming ? (
           <View ref={spot('film')} collapsable={false} style={s.grow}>
           <Button
-            title={words.length > 24 ? `Film shot ${next + 1}` : `Film ${words}`}
+            // Beside "Make now" the button is half as wide: longer words would wrap and be cut, so they give way to the number.
+            title={words.length > (seeing && !onSeeReel ? 12 : 24) ? `Film shot ${next + 1}` : `Film ${words}`}
             onPress={() => film(next)}
             accessibilityHint="Opens the camera; what you take next comes back here to enter for this shot"
           />

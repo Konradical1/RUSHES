@@ -15,10 +15,17 @@ import type { VotingStyle } from './contest';
 /**
  * `shotsToday`: which of today's three shots they have, as bits (lib/shots.ts); 0 from a server without them.
  * `points`: the photo contest's lifetime points (closed days added up). `house`: one of the labelled house players.
+ * `badges`: what they wear by their name (components/badges.tsx); absent from a server without them.
  */
 export type User = {
   id: string; username: string; color: string; streak: number; clipsToday: number; shotsToday: number; points: number; house: boolean;
+  badges?: BadgeId[];
 };
+/** dev: builds RUSHES. beta: joined in the test weeks. invite / crew: one / three friends joined with their code. */
+export type BadgeId = 'dev' | 'beta' | 'invite' | 'crew';
+const BADGE_ORDER: BadgeId[] = ['dev', 'beta', 'crew', 'invite'];
+/** The server's list as the badges this build knows, in the order they are shown. */
+export const toBadges = (list: unknown): BadgeId[] => (Array.isArray(list) ? BADGE_ORDER.filter((id) => list.includes(id)) : []);
 /** `key`: a list key that outlives the draft id (set on one you just sent, kept when the server's id replaces it). */
 export type Comment = { id: string; key?: string; userId: string; text: string; at: number };
 export type Reel = {

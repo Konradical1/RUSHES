@@ -202,6 +202,7 @@ export default function Profile() {
           streak={user(me.id)?.streak ?? 0}
           points={user(me.id)?.points ?? 0}
           house={!!user(me.id)?.house}
+          badges={user(me.id)?.badges}
           trophies={trophies}
         />
         <ErrorLine style={s.error} />

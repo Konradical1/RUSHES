@@ -19,6 +19,8 @@ const PLAYERS: [name: string, house: boolean][] = [
   ['juno.k', false], ['marbles', false], ['tess.films', false], ['okra', false],
   ['pip.pip', false], ['wren', false], ['nobu.n', false], ['sunny.side', false],
 ];
+/** Badges a few pretend players wear, so the board shows each one. */
+const BADGES: Record<string, string[]> = { 'juno.k': ['beta'], marbles: ['invite'], 'tess.films': ['beta', 'crew'], okra: ['crew'], wren: ['beta', 'invite'], 'pip.pip': ['dev', 'beta'] };
 const COLORS = [...Object.values(channel), defaultChannel];
 const WHO = new Map(PLAYERS.map(([name, house], k) => [`pretend.${name}`, { name, house, color: COLORS[k % COLORS.length] }]));
 
@@ -146,7 +148,7 @@ export async function rpc(name: string, args: Record<string, any>, c: Ctx): Prom
       return {
         rank: 1 + sorted.filter(([, q]) => q.score > p.score).length, user_id: user, username: me ? c.name : who?.name,
         color: me ? c.color : who?.color, score: p.score, entry_id: open || me ? p.best.id : null, line: p.best.line,
-        house: !!who?.house, is_me: me,
+        house: !!who?.house, is_me: me, badges: me ? ['dev', 'beta', 'crew'] : BADGES[who?.name ?? ''],
       };
     });
   }

@@ -15,6 +15,7 @@ import { defaultChannel } from '@/theme';
 import * as dev from './contest-dev';
 import { shotsOn, useShotList } from './shots';
 import { DEV_TOOLS, useStore } from './store';
+import { toBadges, type BadgeId } from './types';
 
 export type Slot = 0 | 1 | 2;
 export const KINDS = ['a thing', 'a place', 'a moment'] as const;
@@ -40,6 +41,7 @@ export type EnterResult = { ok: true; entry: Entry } | { ok: false; code: string
 export type BoardRow = {
   rank: number; userId: string; username: string; color: string; score: number;
   entryId: string | null; uri: string | null; line: string | null; house: boolean; isMe: boolean;
+  badges?: BadgeId[]; // worn by their name; they arrive a moment after the rows (badges_of)
 };
 export type VotingStyle = 'stars' | 'duel';
 export type VoteCard = { key: string; slot: Slot; words: string; a: { id: string; uri: string | null }; b: { id: string; uri: string | null } | null };
@@ -76,7 +78,7 @@ type DayRow = {
   fits: number | null; creative: number | null; funny: number | null; craft: number | null;
   ai: number; votes: number; bonus: number; score: number; line: string | null; swaps_left: number; rank: number | null; hidden: boolean; entrants?: number;
 };
-type BoardRpcRow = { rank: number; user_id: string; username: string; color: string | null; score: number; entry_id: string | null; line: string | null; house: boolean; is_me: boolean };
+type BoardRpcRow = { rank: number; user_id: string; username: string; color: string | null; score: number; entry_id: string | null; line: string | null; house: boolean; is_me: boolean; badges?: string[] };
 type QueueRow = { slot: Slot; words: string; a: string; b: string | null };
 type Upload = { entry_id: string; url: string; headers: Record<string, string>; swaps_left: number };
 type Scored = { status: Entry['status']; refused: Refusal | null; ai: number; fits: number; creative: number; funny: number; craft: number; line: string | null };
@@ -456,8 +458,20 @@ const toRow = (r: BoardRpcRow): BoardRow => {
   return {
     rank: r.rank, userId: r.user_id, username: r.username, color: r.color ?? defaultChannel, score: r.score ?? 0,
     entryId: gone ? null : r.entry_id, uri: gone ? null : uriOf(r.entry_id), line: gone ? null : r.line, house: !!r.house, isMe: !!r.is_me,
+    badges: toBadges(r.badges),
   };
 };
+/**
+ * The badges of everyone on a board, asked for once the rows are up. Not through rpc(): a server without badges_of
+ * must not turn the contest to pretend; its rows just go without.
+ */
+async function wear(key: string, g: number) {
+  if (state.pretend) return; // the pretend rows carry their own
+  const { data } = await supabase.rpc('badges_of', { ids: (state.boards[key] ?? []).map((r) => r.userId) });
+  if (g !== gen || !data?.length) return;
+  const by = new Map<string, BadgeId[]>(data.map((b: { id: string; badges: string[] }) => [b.id, toBadges(b.badges)]));
+  set({ boards: { ...state.boards, [key]: (state.boards[key] ?? []).map((r) => ({ ...r, badges: by.get(r.userId) ?? r.badges })) } });
+}
 function loadBoard(slot: Slot | null): Promise<void> {
   const key = boardKey(slot);
   if (!state.who) return Promise.resolve();
@@ -467,6 +481,7 @@ function loadBoard(slot: Slot | null): Promise<void> {
       if (g !== gen) return;
       set({ boards: { ...state.boards, [key]: rows } });
       failed(key, null);
+      void wear(key, g);
       await loadLinks(rows.map((r) => r.entryId));
     } catch (e) {
       if (__DEV__) console.warn('contest board', e);

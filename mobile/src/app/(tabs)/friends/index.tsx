@@ -7,21 +7,23 @@ import Animated, { useAnimatedRef, useReducedMotion } from 'react-native-reanima
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
+import { Badges, saidBadges } from '@/components/badges';
 import { Header, useTabAgain } from '@/components/chrome';
 import { Grain } from '@/components/film';
 import { Ringed, useMyBits } from '@/components/home/Shots';
 import {
-  Chip, ErrorLine, Heading, INVITE_URL, invite, RelationAction, SearchField, Status, useNewComments, useRelation, useSearch, useStackedRows,
+  Chip, ErrorLine, Heading, INVITE_URL, RelationAction, SearchField, Status, useNewComments, useRelation, useSearch, useStackedRows,
 } from '@/components/friends/pieces';
 import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
 import { Avatar, Button, Press, Text } from '@/components/ui';
+import { useInvite } from '@/data/invite';
 import { useStore, type Relation } from '@/data/store';
 import type { User } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { countBits } from '@/lib/shots';
 import { dark, space, useTheme } from '@/theme';
 
-type Person = Pick<User, 'id' | 'username' | 'color'>;
+type Person = Pick<User, 'id' | 'username' | 'color' | 'badges'>;
 
 /** Someone the app has not loaded yet: a warm grey circle, which the ink letter reads on in both modes. */
 const NO_COLOUR = dark.textMuted;
@@ -43,6 +45,7 @@ export default function Friends() {
   const safe = useSafeAreaInsets();
   const relationOf = useRelation();
   const news = useNewComments();
+  const { invite } = useInvite();
   const [query, setQuery] = useState('');
   const q = query.trim();
   // Friends pressed while Friends is showing: back to the top, the search cleared.
@@ -113,6 +116,16 @@ export default function Friends() {
             ) : (
               <>
                 {loading && <Text color="textMuted" style={s.empty}>Getting your friends…</Text>}
+                {/* Someone new: the code of whoever invited them goes in here, for their first two weeks. */}
+                {invite?.canRedeem && (
+                  <View style={s.code}>
+                    <View style={s.shrink}>
+                      <Text style={s.bold}>Got an invite code?</Text>
+                      <Text variant="subhead" color="textMuted">Enter it and you two are friends.</Text>
+                    </View>
+                    <Chip title="Enter" accessibilityLabel="Enter an invite code" onPress={() => router.push('/invite')} />
+                  </View>
+                )}
                 {nobody && (
                   <View style={s.empty}>
                     <Text variant="title" accessibilityRole="header">No Friends Yet</Text>
@@ -201,7 +214,7 @@ export default function Friends() {
         <View style={s.bar}>
           <LinearGradient colors={[`${colors.bg}00`, colors.bg]} pointerEvents="none" style={s.fade} />
           <ErrorLine style={s.error} />
-          <Button title="Invite friends" onPress={() => Share.share({ message: invite(me.username) })} />
+          <Button title="Invite Friends" accessibilityHint="Your invite code and the badges it earns" onPress={() => router.push('/invite')} />
         </View>
       </SafeAreaView>
       <Grain />
@@ -239,13 +252,16 @@ function PersonRow({ person, relation, line, onPress, hint = 'Opens their page',
     <View style={[stacked ? s.rowStacked : s.row, divided && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line }]}>
       <Press
         onPress={onPress ?? (() => open(person, relation))}
-        accessibilityLabel={line ? `${person.username}, ${line}` : person.username}
+        accessibilityLabel={line ? `${person.username}${saidBadges(person.badges)}, ${line}` : person.username + saidBadges(person.badges)}
         accessibilityHint={hint}
         style={s.who}
       >
         {bits === undefined ? <Avatar user={person} size={AVATAR} /> : <Ringed user={person} bits={bits} />}
         <View style={s.shrink}>
-          <Text style={s.bold}>{person.username}</Text>
+          <View style={s.name}>
+            <Text numberOfLines={1} style={[s.bold, s.shrink]}>{person.username}</Text>
+            <Badges ids={person.badges} />
+          </View>
           {line && <Text variant="subhead" color="textMuted" numberOfLines={2}>{line}</Text>}
         </View>
       </Press>
@@ -264,6 +280,8 @@ const s = StyleSheet.create({
   empty: { gap: space.m, marginTop: space.xl },
   who: { flexGrow: 1, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.s },
   shrink: { flexShrink: 1 },
+  name: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  code: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 60, marginTop: space.m },
   bold: { fontWeight: '600' },
   actions: { flexDirection: 'row', alignItems: 'center' },
   actionsStacked: { paddingLeft: AVATAR + space.m },

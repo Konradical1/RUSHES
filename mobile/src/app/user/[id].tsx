@@ -160,6 +160,7 @@ export default function UserPage() {
           streak={u?.streak ?? 0}
           points={u?.points ?? 0}
           house={!!u?.house}
+          badges={u?.badges}
           trophies={trophies}
         />
         <ErrorLine style={s.error} />

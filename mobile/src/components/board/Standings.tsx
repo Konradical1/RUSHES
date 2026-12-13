@@ -6,6 +6,7 @@ import { useIsFocused } from 'expo-router';
 import { Fragment, useEffect, useRef, type RefObject } from 'react';
 import { StyleSheet, View, type HostInstance } from 'react-native';
 
+import { Badges, saidBadges } from '@/components/badges';
 import { Card } from '@/components/chrome';
 import { Shade } from '@/components/film';
 import { Avatar, Press, Text } from '@/components/ui';
@@ -94,7 +95,7 @@ function opener(ref: RefObject<HostInstance | null>, row: BoardRow, onOpen: Open
 }
 
 const said = (row: BoardRow) =>
-  `${ordinal(row.rank)}, ${row.isMe ? 'you' : row.username}${row.house ? ', house player' : ''}, ${row.score} points`;
+  `${ordinal(row.rank)}, ${row.isMe ? 'you' : row.username}${row.house ? ', house player' : ''}${saidBadges(row.badges)}, ${row.score} points`;
 const nameOf = (row: BoardRow) => (row.isMe ? 'You' : row.username);
 const points = (score: number) => `${score.toLocaleString()} pts`;
 
@@ -108,6 +109,7 @@ function Row({ row, onOpen }: { row: BoardRow; onOpen: Open }) {
         <View style={s.nameLine}>
           <Text numberOfLines={1} style={[s.bold, s.shrink]}>{nameOf(row)}</Text>
           {row.house && <HouseMark />}
+          <Badges ids={row.badges} />
         </View>
         {!!row.line && <Text variant="caption" color="textMuted" numberOfLines={1}>{row.line}</Text>}
       </View>
@@ -156,6 +158,7 @@ function Step({ row, w, onOpen }: { row: BoardRow; w: number; onOpen: Open }) {
               <View style={s.nameLine}>
                 <Text variant="button" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.shrink}>{nameOf(row)}</Text>
                 {row.house && <HouseMark />}
+                <Badges ids={row.badges} size={14} />
               </View>
               <Text variant="subhead" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.digits}>{points(row.score)}</Text>
             </View>

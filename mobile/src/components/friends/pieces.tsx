@@ -5,12 +5,13 @@ import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Alert, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
 
+import { Badges, saidBadges } from '@/components/badges';
 import { Poster, Shade } from '@/components/film';
 import { Press, Text } from '@/components/ui';
 import type { Rect } from '@/components/board/Viewer';
 import type { DayShot, Trophies } from '@/data/contest';
 import { useReels, useStore, type Relation, type Store } from '@/data/store';
-import type { Reel, User } from '@/data/types';
+import type { BadgeId, Reel, User } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { isoDate } from '@/lib/rules';
 import { control, radius, space, type, useTheme, videoChrome } from '@/theme';
@@ -23,8 +24,11 @@ export const INVITE_URL = process.env.EXPO_PUBLIC_INVITE_URL || 'https://apps.ap
 
 /** For a friend who gets no pushes: the same nudge from your share sheet, with the link in case they lost the app. */
 export const nudgeText = (username: string) => `hey ${username}, film a bit of your day? it goes in your reel tonight at 9.\n${INVITE_URL}`;
-export const invite = (username: string) =>
-  `get on rushes. every night it turns your day's photos and videos into a short reel, and your friends see it. add me: ${username}\n${INVITE_URL}`;
+/** The invite, with your code when the server has given one (data/invite.ts): they type it in on Friends after joining. */
+export const invite = (username: string, code?: string) =>
+  code
+    ? `get on rushes. three photos a day, each one scored, and a board to beat me on. join with my code ${code} and we're friends from the start.\n${INVITE_URL}`
+    : `get on rushes. three photos a day, each one scored, and a board to beat me on. add me: ${username}\n${INVITE_URL}`;
 
 type Found = NonNullable<Awaited<ReturnType<Store['searchUsers']>>>[number];
 const SEARCH_WAIT = 200; // ms after the last key before the server is asked
@@ -196,8 +200,8 @@ export function HouseMark({ size = 17, color }: { size?: number; color?: string 
  * streak as a number in a flame, all in one row; then points, best photo and wins in a row of three. A house player
  * says so under its name, with its mark beside it, and has no streak or rank.
  */
-export function ProfileTop({ photo, user, name, streak, points = 0, house = false, trophies }: {
-  photo: ReactNode; user: string; name: string; streak: number; points?: number; house?: boolean; trophies: Trophies | null;
+export function ProfileTop({ photo, user, name, streak, points = 0, house = false, badges, trophies }: {
+  photo: ReactNode; user: string; name: string; streak: number; points?: number; house?: boolean; badges?: BadgeId[]; trophies: Trophies | null;
 }) {
   const { colors } = useTheme();
   const { me, friends, user: card } = useStore();
@@ -208,7 +212,7 @@ export function ProfileTop({ photo, user, name, streak, points = 0, house = fals
   const best = trophies?.shots[0]?.score;
   const wins = trophies?.wins ?? 0;
   const days = `${streak} ${streak === 1 ? 'day' : 'days'} in a row`;
-  const said = [name, house ? 'house player' : days, known ? `number ${place} of ${circle.length} among friends` : null].filter(Boolean).join(', ');
+  const said = [name + saidBadges(badges), house ? 'house player' : days, known ? `number ${place} of ${circle.length} among friends` : null].filter(Boolean).join(', ');
   const lit = streak > 0;
   return (
     <View style={s.top}>
@@ -218,6 +222,7 @@ export function ProfileTop({ photo, user, name, streak, points = 0, house = fals
           <View style={s.nameRow}>
             <Text variant="title" numberOfLines={1} adjustsFontSizeToFit style={s.shrink}>{name}</Text>
             {house && <HouseMark size={18} />}
+            <Badges ids={badges} size={20} />
           </View>
           {house ? (
             <Text variant="subhead" color="textMuted">House player</Text>

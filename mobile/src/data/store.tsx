@@ -117,7 +117,7 @@ import { call, configured, google, hasGoogle, supabase } from '@/lib/supabase';
 import { channel, defaultChannel } from '@/theme';
 import Photos from '../../modules/photos';
 import { previews } from './previews';
-import type { Comment, Genre, Job, Me, Reel, RollItem, Style, User, Way } from './types';
+import { toBadges, type Comment, type Genre, type Job, type Me, type Reel, type RollItem, type Style, type User, type Way } from './types';
 
 const KEY = 'rushes.me.v2';
 export const COMMENT_MAX = 300;
@@ -349,6 +349,7 @@ const viewed = new Set<string>();
 const toUser = (r: any): User => ({
   id: r.id, username: r.username, color: r.color ?? defaultChannel, streak: r.streak ?? 0, clipsToday: r.clips_today ?? 0, shotsToday: r.shots_today ?? 0,
   points: r.points ?? 0, house: !!r.house, // 0 and false from a server without the contest
+  badges: toBadges(r.badges),
 });
 const toGenre = (r: any): Genre => ({
   id: r.id, name: r.name ?? r.id, line: r.line ?? null, color: r.color ?? channel[r.id] ?? defaultChannel, voiced: !!r.voiced, ...previews[r.id],

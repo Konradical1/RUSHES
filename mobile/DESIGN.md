@@ -32,6 +32,8 @@ If a screen needs a value that is not there, add it to the theme first: never a 
    video (`Glass`, `GlassButton`), a pinned row or pill over a scrolling list. Never a content card.
 10. **No stock decoration.** No ribbon medals, crowns, sparkles, emoji as icons. Rank is a number. Icons are SF
     Symbols, one weight per screen.
+    Badges by a name (`components/badges.tsx`: dev, beta, first invite, crew of 3) are the one drawn mark: flat, ink
+    and orange only, the size of the name's letters, never more than three in a row.
 11. **Motion.** `motion.snap`, `motion.object`, `motion.ease` only; nothing a tap starts runs longer than 300 ms.
 12. **Light and dark both.** Use `useTheme()` colours; check both before calling a screen done. Over video and
     photos use `videoChrome` / `<OnVideo>`.

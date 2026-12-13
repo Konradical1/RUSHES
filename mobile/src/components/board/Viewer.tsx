@@ -17,6 +17,7 @@ import { Avatar, Button, Press, Text } from '@/components/ui';
 import { codeWords, useContest, type BoardRow } from '@/data/contest';
 import { useStore } from '@/data/store';
 import { FIXED_MAX_SCALE, motion, OnVideo, space, videoChrome } from '@/theme';
+import { Badges, saidBadges } from '@/components/badges';
 import { HouseMark, Photo, Thumb } from './parts';
 import { placeIn } from './place';
 
@@ -226,10 +227,11 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
         <View style={s.head}>
           <Text variant="displayMedium" accessibilityLabel={`number ${row.rank}`} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.place}>{`#${row.rank}`}</Text>
           <View style={s.about}>
-            <Press onPress={visit} accessibilityLabel={`${row.username}${row.house ? ', house player' : ''}`} accessibilityHint="Opens their page" style={s.who}>
+            <Press onPress={visit} accessibilityLabel={`${row.username}${row.house ? ', house player' : ''}${saidBadges(row.badges)}`} accessibilityHint="Opens their page" style={s.who}>
               <Avatar user={{ id: row.userId, username: row.username, color: row.color }} size={28} />
               <Text numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.name}>{row.isMe ? 'You' : row.username}</Text>
               {row.house && <HouseMark color={videoChrome.textMuted} />}
+              <Badges ids={row.badges} />
             </Press>
             <Text variant="label" color="textMuted" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{facts.toUpperCase()}</Text>
           </View>

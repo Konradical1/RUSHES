@@ -26,6 +26,9 @@ export const light: Colors = {
 /** Anything drawn over a playing reel, a poster or the viewfinder uses this set, in light mode too. */
 export const videoChrome = dark;
 
+/** Over the app while the tutorial lights one thing: ink at 72%; in the dark, where the page is ink already, black. */
+export const scrim = { light: 'rgba(20,17,15,0.72)', dark: 'rgba(0,0,0,0.78)' } as const;
+
 /** The curtain. Only inside glows and gradients behind posters, never a flat fill or text. */
 export const velvet = '#5A0F1C';
 

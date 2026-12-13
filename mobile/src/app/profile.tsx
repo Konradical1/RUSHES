@@ -286,6 +286,15 @@ export default function Profile() {
               <Switch value={!!me.prepareAt} onValueChange={sendAhead} accessibilityLabel="Send as you go" accessibilityHint="Sends today's photos and short clips ahead, so your reel is ready sooner" />
             </Row>
           )}
+          {/* The tutorial again, from its first card: this page closes and it starts on Home (components/Tutorial.tsx). */}
+          <Row
+            label="Replay tutorial"
+            hint="Shows you round the app again"
+            onPress={() => {
+              router.dismissAll();
+              setMe({ tutorial: 'due' });
+            }}
+          />
           <Row label="Privacy" chevron onPress={() => router.push('/privacy')} />
           <Row label="Terms" chevron onPress={() => router.push('/terms')} />
           <Row label="Contact us" chevron hint="Opens Mail" onPress={() => Linking.openURL(`mailto:${CONTACT}`).catch(() => Alert.alert('No mail app', `Write to ${CONTACT}.`))} />

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Launch } from '@/components/brand';
+import { Tutorial } from '@/components/Tutorial';
 import { StoreProvider, useStore } from '@/data/store';
 import '@/lib/feedback'; // the sound players are made as the app starts, so the first sound is not late
 import { pushData, scheduleWeek } from '@/lib/notify';
@@ -72,7 +73,8 @@ function App({ fontsReady }: { fontsReady: boolean }) {
     // Opened once, not again on the next render or launch, nor on Home right after onboarding's last page.
     Notifications.clearLastNotificationResponse();
     if (!inApp) return;
-    if (toCamera || toBoard) open();
+    // Not under the tutorial, which is on its own way round the tabs and would turn straight back.
+    if (toCamera || toBoard) me.tutorial !== 'due' && open();
     else refresh().finally(open);
   }, [tapped, inApp, ready]);
 
@@ -149,6 +151,8 @@ function App({ fontsReady }: { fontsReady: boolean }) {
               <Stack.Screen name="privacy" options={{ headerShown: true, title: 'Privacy' }} />
               <Stack.Screen name="terms" options={{ headerShown: true, title: 'Terms' }} />
             </Stack>
+            {/* Over everything, the tab bar too: the app dimmed, one thing lit at a time. */}
+            {inApp && me.tutorial === 'due' && <Tutorial />}
           </ThemeProvider>
         </GestureHandlerRootView>
       )}

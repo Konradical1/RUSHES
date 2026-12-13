@@ -20,6 +20,7 @@ import {
   Action, FirstComment, MusicCredit, NOT_LOADED, Pill, Reactions, SeenBy, useLoad, useNote, useOwnReel, type Insets,
 } from '@/components/home/ReelPage';
 import { ReelVideo } from '@/components/ReelVideo';
+import { spot } from '@/components/Tutorial';
 import { BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
 import { codeWords, troubleWords, useContest, type Slot } from '@/data/contest';
 import { filmFor, useShots } from '@/data/shots';
@@ -248,7 +249,8 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
         onOpen={onOpen} onShoot={film} onAct={onAct} t={mode.t} open={mode.open} picking={mode.picking} drag={mode.drag}
       />
       <View style={[s.under, { height: under }]}>
-        <View style={s.grow}>
+        {/* The tutorial lights the countdown here, the deck (Shots.tsx) and the Film button below (spot). */}
+        <View ref={making || !seeing ? undefined : spot('clock')} collapsable={false} style={s.grow}>
           {making ? <Progress awake={awake} />
             : !seeing ? <AccessNote />
             : <Hero spent={spent} empty={!roll.items.length} primed={primed} onClock={setTo} />}
@@ -277,12 +279,13 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
         ) : spent ? (
           <Button title="New reel tomorrow" onPress={() => {}} disabled style={s.grow} />
         ) : filming ? (
+          <View ref={spot('film')} collapsable={false} style={s.grow}>
           <Button
             title={words.length > 24 ? `Film shot ${next + 1}` : `Film ${words}`}
             onPress={() => film(next)}
             accessibilityHint="Opens the camera; what you take next comes back here to enter for this shot"
-            style={s.grow}
           />
+          </View>
         ) : onSeeReel ? (
           <Button title="See your reel" onPress={onSeeReel} accessibilityHint="Your reel of today is the next page down" style={s.grow} />
         ) : !roll.items.length ? (

@@ -37,6 +37,11 @@ type Photos = {
   allowHapticsWhileRecording?: () => void;
   /** A TestFlight build (sandbox receipt). Absent from a build older than this check: use isTestFlight(). */
   isTestFlight?: () => boolean;
+  /**
+   * The system tab bar's buttons on screen, left to right, each [x, y, width, height] in pt (the tutorial lights one
+   * up). Empty when it finds none. Absent from a build older than the tutorial.
+   */
+  tabFrames?: () => Promise<number[][]>;
   /** Null when the item is no longer in Photos. Never touches the network. */
   describe(id: string): Described | null;
   /**

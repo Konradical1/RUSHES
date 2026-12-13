@@ -13,6 +13,8 @@ Konrad's call, 2026-12-10, for the App Store launch: the blocked and unknown sou
 | 16 Splice Stacks (stems) | `engine/assets/music-local/` (gitignored) | Splice terms 2.3.1.3, Konrad's plan | ok, never commit or hand out raw |
 | bed tracks | `engine/assets/music/` | CC0 / CC BY / public domain, rows in `CREDITS.md`, none NC | ok |
 | local tracks | `engine/assets/music-local/` | same, credits in `beds.json` | ok |
+| promo video "your 3 shots a day" (2026-12-13), music: "Typography Opener" by 2BStudio, taken at Konrad's ask from the YouTube upload by "Music for Video Library" (youtube.com/watch?v=v8LjRz26Eq8) | `~/Desktop/RUSHES-launch/promo-3shots/public/music-local.m4a` (outside the repo, never commit) | "royalty free" here means a licence must be bought: AudioJungle / Envato (1.envato.market/NkQkYN) or the uploader's Patreon, which also lifts the Content ID claim. No licence bought yet | **unknown / not cleared**: buy the AudioJungle licence (or join the Patreon and ask for the whitelist) before posting, or the post can be muted or claimed. Not in the app |
+| the same promo video, everything else | `~/Desktop/RUSHES-launch/promo-3shots/` | fonts Nunito, League Gothic, Plus Jakarta Sans (OFL); the house players' AI pictures and the style previews (rows below, muted, so no music credit is owed); the app's own shutter sound (CC0, `mobile/assets/sounds/CREDITS.md`); the end card's button is our own orange pill with the words "Download on the App Store", not Apple's badge | ok; the end card says "sample photos made by AI." |
 
 ## sound effects
 
@@ -50,6 +52,7 @@ Fish community voices: Fish's terms put the rights on whoever uploaded the voice
 |---|---|---|---|
 | fight card graphics (match-up tags, VS plate, UNDERCARD label, round and result bands), 2026-12-08 rework | drawn by `engine/lib/genres/fight.mjs` with the engine's own fonts | ours; a fight announcer is an archetype, no league, show or person is named or copied; no new sound, voice, font or picture | ok |
 | "where it's made" page (onboarding page 7, Profile), 2026-12-09 | drawn by `mobile/src/components/onboarding/Way.tsx` from plain shapes, Apple's SF Symbols (desktopcomputer, trash, lock, play) and the demo clips already in `mobile/assets/clips/` | ours; SF Symbols are Apple's, for use in apps on Apple platforms; no new sound, voice, font, picture or name | ok |
+| the tutorial after onboarding (and Profile > Replay tutorial), 2026-12-13 | `mobile/src/components/Tutorial.tsx`, `mobile/src/lib/tour.ts` | ours: the app's own screens dimmed, a card in the app's fonts (Plus Jakarta Sans, OFL, above), rings drawn in code; no new sound, voice, font, picture, character or name | ok |
 | Family Guy character PNGs | `engine/assets/characters-local/` | Fox / Disney | **blocked**, genre removed; delete the folder |
 | light leaks (45) | `engine/assets/leaks-local/`, from SharedCut's transitions | cut from "supplied compilation reels" | **unknown**: who made the reels and under what licence? |
 | fonts | `engine/assets/fonts/` | SIL OFL 1.1, licence files beside them (TikTok Sans is OFL too) | ok |

@@ -907,7 +907,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await stopWords(); // while there is still a session to cancel it with
       const { error: refused } = await supabase.auth.signOut({ scope: 'local' });
       if (refused) return fail(refused);
-      setLocal((l) => ({ ...fresh, under13Lock: l.under13Lock, onboardingPage: AGE_PAGE }));
+      setLocal((l) => ({ ...fresh, under13Lock: l.under13Lock, tutorial: l.tutorial, onboardingPage: AGE_PAGE })); // the tutorial is once per phone
     },
     deleteAccount: async () => {
       try {

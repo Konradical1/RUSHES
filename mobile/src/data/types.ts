@@ -68,6 +68,7 @@ export type Me = {
   onboardingPage: number; // phone; 0-based, 0..8
   devHome?: 'countdown' | 'hour' | 'nine' | 'ready'; // phone; dev tools: Home's clock moved there, today's reel hidden
   devDay?: string; // phone; dev tools: a past day (YYYY-MM-DD, six days back at most) whose roll Home shows and whose reel is made
+  tutorial?: 'due' | 'done'; // phone; the tutorial after onboarding: 'due' shows it (Profile sets it again), unset on a phone set up before it
   replay?: boolean; // phone; dev tools: walking onboarding again while signed in, so it does not skip to Home
   firstSeen?: boolean; // phone; onboarding page 8: the first reel was watched or skipped, so a relaunch shows the friends page
   spentDay?: string; // phone; the day (YYYY-MM-DD) whose daily reel you deleted: its done job still counts, so no new one

@@ -94,6 +94,30 @@ public class RushesPhotosModule: Module {
       try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
     }
 
+    // Where the system tab bar's buttons are on screen, left to right, each [x, y, width, height] in pt: the tutorial
+    // lights one up, and a native tab bar can't be measured from JavaScript. Found by class name (UITabBarButton before
+    // iOS 26, _UITabButton after), so the app checks it got one per tab and works the places out itself if not.
+    AsyncFunction("tabFrames") { () -> [[Double]] in
+      // Every window: the key one may be an overlay's (a dev build's warning banner), not the app's.
+      let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+      var frames: [CGRect] = []
+      func walk(_ view: UIView, inBar: Bool) {
+        if view.isHidden || view.alpha == 0 { return }
+        let name = String(describing: type(of: view))
+        if inBar, name.contains("TabButton") || name.contains("TabBarButton") {
+          frames.append(view.convert(view.bounds, to: nil))
+          return
+        }
+        for sub in view.subviews { walk(sub, inBar: inBar || view is UITabBar) }
+      }
+      for window in windows { walk(window, inBar: false) }
+      // Liquid Glass draws the buttons twice (once inside the selection's lens): one per place.
+      var seen = Set<Int>()
+      return frames.sorted { $0.minX < $1.minX }
+        .filter { $0.width > 0 && seen.insert(Int($0.midX.rounded())).inserted }
+        .map { [Double($0.minX), Double($0.minY), Double($0.width), Double($0.height)] }
+    }.runOnQueue(.main)
+
     // The original as Photos keeps it, without the network: its type, length, pixel size, bytes and the name of the
     // file it was saved from. Null when gone.
     Function("describe") { (id: String) -> Described? in

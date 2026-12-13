@@ -102,7 +102,8 @@ export default function Onboarding() {
   const finish = (also: Partial<Me> = {}) => {
     Keyboard.dismiss();
     success();
-    setMe({ onboarded: true, onboardingPage: 0, replay: false, firstSeen: false, ...also });
+    // Home opens with the tutorial, once per phone (signing in again does not bring it back; a dev replay does).
+    setMe({ onboarded: true, onboardingPage: 0, replay: false, firstSeen: false, tutorial: me.replay ? 'due' : (me.tutorial ?? 'due'), ...also });
   };
   // A quick double tap lands its second tap on the next page's main button, in the same place: those ignore it.
   const settled = (press: () => void) => () => {

@@ -22,6 +22,7 @@ import { Header, useTabAgain } from '@/components/chrome';
 import { Grain } from '@/components/film';
 import { Ringed, useMyBits } from '@/components/home/Shots';
 import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
+import { spot } from '@/components/Tutorial';
 import { Button, Press, Text, useNow } from '@/components/ui';
 import { KINDS, useBoard, useContest, type Slot } from '@/data/contest';
 import { useStore } from '@/data/store';
@@ -143,6 +144,8 @@ export default function Board() {
             <Closes to={contest.closesAt} open={contest.open} onFinal={final} />
           </View>
 
+          {/* The tutorial lights the board from here down, and the Vote bar (spot). */}
+          <View ref={spot('board')} collapsable={false} onLayout={(e) => setPagerY(e.nativeEvent.layout.y)}>
           <Animated.ScrollView
             ref={pager}
             horizontal
@@ -151,7 +154,6 @@ export default function Board() {
             showsHorizontalScrollIndicator={false}
             onScroll={onScroll}
             scrollEventThrottle={16}
-            onLayout={(e) => setPagerY(e.nativeEvent.layout.y)}
           >
             {PAGES.map((slot, i) => (
               <Standings
@@ -168,13 +170,14 @@ export default function Board() {
               />
             ))}
           </Animated.ScrollView>
+          </View>
         </Animated.ScrollView>
         {(!!vote || mine !== null) && (
           <View pointerEvents="box-none" onLayout={(e) => setFoot(e.nativeEvent.layout.height)} style={s.foot}>
             {/* The board fades out under the bar rather than stopping at a line. */}
             <LinearGradient pointerEvents="none" colors={[`${colors.bg}00`, colors.bg]} style={s.fade} />
             <View style={[s.bar, { backgroundColor: colors.bg }]}>
-              {vote}
+              {vote && <View ref={spot('vote')} collapsable={false} style={s.grow}>{vote}</View>}
               {mine !== null && (
                 <Press onPress={toMine} accessibilityLabel="Jump to you" accessibilityHint="Scrolls the board to your row" style={[s.jump, { backgroundColor: colors.fill }]}>
                   <SymbolView name="scope" size={24} weight="medium" tintColor={colors.text} />

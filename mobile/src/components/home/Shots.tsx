@@ -16,6 +16,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useTabAgain } from '@/components/chrome';
+import { spot } from '@/components/Tutorial';
 import { Shade } from '@/components/film';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
 import { GAP, kindOf, type Drag } from './Roll';
@@ -146,7 +147,7 @@ export function ShotDeck({ h, words, cards, got, friends, awake, live, front, on
   const phases = cards.map((c) => phase(c.entry, c.pending));
   const done = phases.filter((p) => p !== 'empty' && p !== 'refused').length;
   return (
-    <View style={[s.deck, { height: h }]}>
+    <View ref={spot('deck')} collapsable={false} style={[s.deck, { height: h }]}>
       {/* One element for VoiceOver: swipe up or down for the next or the last shot, double tap to enter a photo. */}
       <View
         accessible

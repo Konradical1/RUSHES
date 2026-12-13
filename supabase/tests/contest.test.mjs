@@ -580,8 +580,9 @@ test('the next day starts empty, and what build 7 reads is as it was', async () 
   assert.deepEqual(await sql('select day::text, closed_at is null as open from contest_days order by day'),
     [{ day: D1, open: false }, { day: '2026-12-11', open: true }]);
   assert.equal((await enter('a', 0, '2026-12-11T14:00:00Z')).swaps_left, 3); // a new day, new swaps
+  // badges: added at the end by 20261213000000_invites.sql; the columns build 7 reads keep their order.
   const cols = await sql(`select column_name from information_schema.columns where table_name = 'profile_cards' order by ordinal_position`);
-  assert.deepEqual(cols.map((x) => x.column_name), ['id', 'username', 'color', 'streak', 'clips_today', 'shots_today', 'points', 'house']);
+  assert.deepEqual(cols.map((x) => x.column_name), ['id', 'username', 'color', 'streak', 'clips_today', 'shots_today', 'points', 'house', 'badges']);
   await q(U.a, 'select * from incoming_requests()');
   assert.deepEqual((await q(U.b, 'select id, username, points from profile_cards where id = $1', [U.a]))[0].id, U.a);
 });

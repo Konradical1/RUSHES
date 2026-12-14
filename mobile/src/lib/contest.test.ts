@@ -31,6 +31,7 @@ test('votes: five phantom 3s, so one early 5 does not win', () => {
   assert.equal(voteScore(5, 1, 0), 83); // one 5 on a photo the judge gave nothing
   assert.equal(voteScore(20, 4, 223), 377);
   assert.equal(voteScore(0, 0, 200), voteScore(0, 0)); // judged before the change: as it was
+  assert.equal(voteScore(0, 0, 126), 158); // 157.5 exactly: up, as Postgres rounds it
   assert.equal(photoAvg(0, 0), 3);
   assert.equal(photoAvg(5, 1), 20 / 6);
 });

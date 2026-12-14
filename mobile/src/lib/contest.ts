@@ -27,7 +27,7 @@ export const aiScore = (p: AiParts): number =>
  * judged before 2026-12-14, which had 250 with none.
  */
 export const voteScore = (starsSum: number, n: number, headStart = 200): number =>
-  Math.round((125 * (headStart / 20 + starsSum - n)) / (5 + n));
+  Math.round((125 * (headStart + 20 * (starsSum - n))) / (20 * (5 + n))); // whole numbers till the end, so .5 rounds as SQL's does
 /** A photo's average with the five phantom 3s. Never shown to anyone; the voting bonus compares voters to it. */
 export const photoAvg = (starsSum: number, n: number): number => (15 + starsSum) / (5 + n);
 

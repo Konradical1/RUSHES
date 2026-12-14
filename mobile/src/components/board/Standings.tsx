@@ -154,13 +154,13 @@ function Step({ row, w, onOpen }: { row: BoardRow; w: number; onOpen: Open }) {
           <Shade height="45%" />
           <OnVideo>
             <Text variant="displaySmall" style={[s.place, s.digits]}>{row.rank}</Text>
+            {/* In the free corner, not after the name as in a row: the card is too narrow for both. */}
+            <View style={[s.nameLine, s.marks]}>
+              {row.house && <HouseMark />}
+              <Badges ids={row.badges} size={14} />
+            </View>
             <View style={s.foot}>
-              <View style={s.nameLine}>
-                <Text variant="button" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.shrink}>{nameOf(row)}</Text>
-                {row.house && <HouseMark />}
-                {/* One at most: a podium card has room for a short name and a badge, no more. */}
-                <Badges ids={row.badges?.slice(0, 1)} size={14} />
-              </View>
+              <Text variant="button" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{nameOf(row)}</Text>
               <Text variant="subhead" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.digits}>{points(row.score)}</Text>
             </View>
           </OnVideo>
@@ -177,6 +177,7 @@ const s = StyleSheet.create({
   frame: { flex: 1, borderRadius: radius.card, overflow: 'hidden' },
   // Nunito's line starts 0.1 em above its digits' tops: from here they stand about space.m in.
   place: { position: 'absolute', top: space.l, left: space.m },
+  marks: { position: 'absolute', top: space.l, right: space.m },
   foot: { position: 'absolute', left: space.m, right: space.m, bottom: space.m },
   hairline: { height: StyleSheet.hairlineWidth },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 64, paddingVertical: space.s },

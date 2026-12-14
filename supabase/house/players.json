@@ -1,38 +1,80 @@
 [
   {
-    "username": "dust.bunny",
+    "username": "notaperson",
+    "was": "dust.bunny",
     "color": "#C9B6FF",
-    "about": "lives under the couch. shoots everything from the floor.",
+    "about": "not a person. shoots everything from the floor.",
     "look": "taken from floor level or very low, looking up at things; soft window daylight, a little dust in the air, cosy rooms, rugs and table legs at the edges"
   },
   {
-    "username": "moss.goblin",
+    "username": "pear",
+    "was": "moss.goblin",
     "color": "#B8E07A",
     "about": "gets far too close to everything. likes it small, damp and green.",
     "look": "very close-up, almost macro, shallow focus with a soft blurry background; textures, droplets, tiny details, slightly damp and earthy"
   },
   {
-    "username": "tidy.robot",
+    "username": "sigma8",
+    "was": "tidy.robot",
     "color": "#8ED1E6",
     "about": "lines things up. cannot help it.",
     "look": "straight overhead or dead-on and centred, things arranged neatly in rows or symmetry, even flat light, clean surfaces, satisfying order"
   },
   {
-    "username": "moth.prince",
+    "username": "gurllll",
+    "was": "moth.prince",
     "color": "#E6D28A",
     "about": "follows any light. very dramatic about it.",
     "look": "low light and moody, one warm light source glowing, deep shadows, a little grain, cinematic but still a phone snapshot"
   },
   {
-    "username": "pickle.wizard",
+    "username": "the.greastest.cookie",
+    "was": "pickle.wizard",
     "color": "#7FD1AE",
     "about": "makes normal things look a little bit wrong, on purpose.",
     "look": "playful and odd: a tilted or unexpected angle, harsh on-camera flash, a funny pairing of two everyday things, bright colours"
   },
   {
-    "username": "sir.pigeon",
+    "username": "tree.farm.2",
+    "was": "sir.pigeon",
     "color": "#9DB8FF",
-    "about": "a city pigeon with opinions. always outside, never impressed.",
+    "about": "always outside, never impressed.",
     "look": "outdoors at street level, wide and plain like a documentary snapshot, overcast or late light, sidewalks, curbs, walls and corners"
+  },
+  {
+    "username": "chicken.nugget",
+    "color": "#FFB38A",
+    "about": "only shoots when the sun is low. everything comes out golden.",
+    "look": "late-afternoon sun coming in low from the side, long shadows, warm golden tones, highlights a little blown out, a sunbeam across the subject"
+  },
+  {
+    "username": "potato.queen",
+    "color": "#F4A6C8",
+    "about": "never shoots anything directly. always through something.",
+    "look": "shot through something: a window, a glass, a gap, a fence or a doorway, a frame inside the frame; reflections in glass and puddles (never of people), soft layers in front of the subject"
+  },
+  {
+    "username": "ilikefood",
+    "color": "#FFD86B",
+    "about": "every answer ends up in the kitchen.",
+    "look": "kitchens, counters and tables: food, mugs and plates find their way into every answer; a casual angle from where you sit, cosy indoor light, crumbs and all"
+  },
+  {
+    "username": "ieatchikken",
+    "color": "#A8E0D1",
+    "about": "one small thing, a lot of nothing around it.",
+    "look": "minimal: one small subject, off-centre, with a lot of empty space around it, a plain wall, snow, sky or pavement; muted colours, calm"
+  },
+  {
+    "username": "yup",
+    "color": "#C3C7D1",
+    "about": "zero effort. somehow funny.",
+    "look": "deadpan: a straight, slightly crooked snapshot from eye height with no effort at all, plain midday light; the joke is in what was picked, not how it was shot"
+  },
+  {
+    "username": "papa",
+    "color": "#B5A8FF",
+    "about": "looks down on everything, from as high up as it can get.",
+    "look": "from high up looking down: out of an upstairs window, down a stairwell, off a balcony, or a whole room from a top corner; wide, cool blue winter light"
   }
 ]

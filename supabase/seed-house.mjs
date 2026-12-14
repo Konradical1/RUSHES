@@ -90,7 +90,8 @@ async function must(method, path, body) {
 const { users } = await must('GET', '/auth/v1/admin/users?per_page=1000');
 const ids = {};
 for (const p of players) {
-  const email = `rushes-house-${p.username.replaceAll('.', '-')}@example.com`;
+  // was: the name a player was made under, which its sign-in row still carries, so a rename keeps the same player.
+  const email = `rushes-house-${(p.was ?? p.username).replaceAll('.', '-')}@example.com`;
   // No password and no Apple or Google identity: nobody signs in as a house player.
   ids[p.username] = (users.find((u) => u.email === email) ?? (await must('POST', '/auth/v1/admin/users', { email, email_confirm: true }))).id;
 }

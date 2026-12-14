@@ -7,7 +7,7 @@
 import { Image } from 'expo-image';
 import * as Sharing from 'expo-sharing';
 import { useState, type Ref } from 'react';
-import { Alert, StyleSheet, Text, View, type HostInstance } from 'react-native';
+import { Alert, PixelRatio, StyleSheet, Text, View, type HostInstance } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 
 import type { Entry } from '@/data/contest';
@@ -27,7 +27,9 @@ const LONG_NAME = 12;
 const dateOf = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase();
 
 function Ticket({ entry, kind, words, day, name, ref, onLoad, onError }: TicketOf & { ref: Ref<HostInstance>; onLoad: () => void; onError: () => void }) {
-  const place = placeOf(entry.rank, entry.entrants);
+  // The place is printed for the top half only: "TOP 91%" is nothing to post.
+  const upper = !!entry.rank && (entry.rank < 10 || !entry.entrants || entry.rank / entry.entrants <= 0.5);
+  const place = upper ? placeOf(entry.rank, entry.entrants) : null;
   return (
     <View ref={ref} collapsable={false} style={s.story}>
       <View style={s.mark}>
@@ -77,7 +79,8 @@ export function useTicket() {
   const shoot = () =>
     requestAnimationFrame(async () => {
       try {
-        const uri = await captureRef(view, { format: 'jpg', quality: 0.92, width: W * 3, height: H * 3 });
+        // 1080 x 1920 on any phone: the size is asked for in points, and saved at the screen's own scale.
+        const uri = await captureRef(view, { format: 'jpg', quality: 0.92, width: (W * 3) / PixelRatio.get(), height: (H * 3) / PixelRatio.get() });
         setOf(null);
         // ponytail: the plain share sheet (Instagram, Snapchat, Messages, Save Image). Straight into the Stories
         // composer needs a Facebook app id and the pasteboard; add it if people ask.
@@ -115,7 +118,7 @@ const s = StyleSheet.create({
   score: { alignItems: 'flex-end' },
   num: { fontFamily: fonts.display, fontSize: 56, lineHeight: 58, color: ink, fontVariant: ['tabular-nums'] },
   numFour: { fontSize: 42, lineHeight: 46 },
-  place: { fontFamily: fonts.title, fontSize: 10, lineHeight: 13, letterSpacing: 0.8, color: light.accentText },
+  place: { fontFamily: fonts.title, fontSize: 10, lineHeight: 13, letterSpacing: 0.8, color: light.accentText, marginTop: -7 },
   tear: { marginHorizontal: 10, height: 2, flexDirection: 'row', justifyContent: 'space-between' },
   dash: { width: 6, height: 2, backgroundColor: edge.ink },
   // Half in, half out of the ticket's edge, in the page's ink: the bite out of each side.

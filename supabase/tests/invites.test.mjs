@@ -122,7 +122,7 @@ test('a username works as a code, with or without the @ and in any case; a house
   assert.equal((await sql('select count(*)::int as n from friendships where $1 in (user_a, user_b) and status = $2', [c, 'accepted']))[0].n, 2);
 });
 
-test('a block keeps the two from becoming friends, and a pending request turns into friends', async () => {
+test('a blocked pair\'s code is refused, either way round, and counts for nobody; a pending request turns into friends', async () => {
   const [x, y, z] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
   for (const [id, name] of [[x, 'new.x'], [y, 'new.y'], [z, 'new.z']]) {
     await sql('insert into auth.users (id) values ($1)', [id]);
@@ -130,11 +130,16 @@ test('a block keeps the two from becoming friends, and a pending request turns i
   }
   const code = (await q(x, 'select code from my_invite()'))[0].code;
   await sql('insert into blocks (blocker, blocked) values ($1, $2)', [x, y]);
-  await q(y, 'select redeem_invite($1)', [code]);
+  await assert.rejects(q(y, 'select redeem_invite($1)', [code]), /bad_code/);
+  await assert.rejects(q(y, 'select redeem_invite($1)', ['@new.x']), /bad_code/);
+  await assert.rejects(q(x, 'select redeem_invite($1)', ['new.y']), /bad_code/);
+  assert.equal((await q(x, 'select invites from my_invite()'))[0].invites, 0);
   assert.equal((await sql('select count(*)::int as n from friendships where $1 in (user_a, user_b)', [y]))[0].n, 0);
+  assert.equal((await q(y, 'select redeem_invite($1) as name', ['new.z']))[0].name, 'new.z'); // their one code is not used up
   await q(z, 'select request_friend($1)', [x]);
   await q(z, 'select redeem_invite($1)', [code]);
-  assert.equal((await sql('select status from friendships where $1 in (user_a, user_b)', [z]))[0].status, 'accepted');
+  assert.equal((await sql('select status from friendships where $1 in (user_a, user_b) and $2 in (user_a, user_b)', [z, x]))[0].status, 'accepted');
+  assert.equal((await q(x, 'select invites from my_invite()'))[0].invites, 1);
 });
 
 test('badges_of: a list of people at once, for the board', async () => {

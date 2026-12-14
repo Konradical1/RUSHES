@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- RUSHES newspaper ad, 3 in x 2 in, black and white. Remake with ./build.sh -->
+<meta charset="utf-8">
+<title>RUSHES newspaper ad 3x2</title>
+<style>
+@font-face { font-family: J; font-weight: 800; src: url(../../mobile/assets/fonts/PlusJakartaSans_800ExtraBold.ttf); }
+@font-face { font-family: J; font-weight: 700; src: url(../../mobile/assets/fonts/PlusJakartaSans_700Bold.ttf); }
+@font-face { font-family: J; font-weight: 600; src: url(../../mobile/assets/fonts/PlusJakartaSans_600SemiBold.ttf); }
+@page { size: 3in 2in; margin: 0; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 3in; height: 2in; background: #fff; color: #000; font-family: J, Arial, sans-serif; }
+.ad { position: relative; width: 3in; height: 2in; overflow: hidden; border: .75pt solid #000; }
+
+.text { position: absolute; left: .14in; top: .14in; bottom: .14in; width: 1.6in; display: flex; flex-direction: column; }
+.mark { display: block; width: .92in; }
+h1 { margin-top: .11in; font-weight: 800; font-size: 17pt; line-height: 1; letter-spacing: -.035em; white-space: nowrap; }
+.sub { margin-top: .07in; font-weight: 600; font-size: 6.6pt; line-height: 1.28; white-space: nowrap; }
+.get { margin-top: auto; display: flex; align-items: flex-end; gap: .1in; }
+.qr { display: block; width: .6in; height: .6in; }
+.get b { display: block; font-weight: 800; font-size: 8pt; line-height: 1.1; letter-spacing: -.01em; }
+.get span { display: block; margin-top: .03in; font-weight: 600; font-size: 6.2pt; line-height: 1.25; }
+
+/* the phone runs off the bottom edge, so the screen can be big enough to read */
+.phone { position: absolute; left: 1.79in; top: .16in; width: 1.07in; padding: .022in; border-radius: .17in .17in 0 0; background: #000; }
+.phone img { display: block; width: 100%; border-radius: .15in .15in 0 0; }
+</style>
+<div class="ad">
+  <div class="text">
+    <img class="mark" src="mark.svg" alt="RUSHES">
+    <h1>Three shots.<br>Every day.</h1>
+    <p class="sub">A daily photo challenge.<br>Your day back as a reel every night.</p>
+    <div class="get">
+      <img class="qr" src="qr.svg" alt="QR code for rushes.day/get">
+      <p><b>Scan to get it.</b><span>Free for iPhone.<br>rushes.day</span></p>
+    </div>
+  </div>
+  <div class="phone"><img src="screen-gray.png" alt=""></div>
+</div>

@@ -42,7 +42,7 @@ Target: submit by ~2026-12-15 so one rejection round still lands before 2026-12-
 
 ## 1.1.0 listing (Konrad picked set A, 2026-12-13)
 
-From [listing-variants.md](listing-variants.md). NOT yet entered in App Store Connect (Chrome was signed out).
+From [listing-variants.md](listing-variants.md). ENTERED AND SAVED in App Store Connect 2026-12-14: version 1.1.0 created (Prepare for Submission), keywords on the version page, name and subtitle in App Information (they go out with 1.1.0). Not submitted. 1.0.0 is Ready for Distribution. Still to do for 1.1.0: pick a build, What's New text, description and promotional text (both still the 1.0 reel wording), first screenshot headline.
 
 - Name: `RUSHES: Daily Photo Challenge` (29)
 - Subtitle: `Three shots a day with friends` (30)

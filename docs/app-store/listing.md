@@ -42,7 +42,7 @@ Target: submit by ~2026-12-15 so one rejection round still lands before 2026-12-
 
 ## 1.1.0 listing (Konrad picked set A, 2026-12-13)
 
-From [listing-variants.md](listing-variants.md). ENTERED AND SAVED in App Store Connect 2026-12-14: version 1.1.0 created (Prepare for Submission), keywords on the version page, name and subtitle in App Information (they go out with 1.1.0). Not submitted. 1.0.0 is Ready for Distribution. Description 1 and the set A promotional text (both in listing-variants.md) entered and saved on 1.1.0 the same day, claims checked against the contest migration and the app. Still to do for 1.1.0: pick a build, What's New text, first screenshot headline.
+From [listing-variants.md](listing-variants.md). ENTERED AND SAVED in App Store Connect 2026-12-14: version 1.1.0 created (Prepare for Submission), keywords on the version page, name and subtitle in App Information (they go out with 1.1.0). Not submitted. 1.0.0 is Ready for Distribution. Description 1 and the set A promotional text (both in listing-variants.md) entered and saved on 1.1.0 the same day, claims checked against the contest migration and the app. What's New entered, release set to automatic after approval, and the screenshots already lead with "Three shots. Every day." (2026-12-14). Still to do for 1.1.0: attach build 21 (main 972c142) and submit.
 
 - Name: `RUSHES: Daily Photo Challenge` (29)
 - Subtitle: `Three shots a day with friends` (30)

@@ -12,7 +12,8 @@ import { Header, useTabAgain } from '@/components/chrome';
 import type { PullLogo } from '@/components/Pull';
 import { Shade } from '@/components/film';
 import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
-import { GAP, Ghost, RollPanel, useRoll, type Entering } from '@/components/home/Roll';
+import { GAP, Ghost, kindOf, RollPanel, useRoll, type Entering } from '@/components/home/Roll';
+import { useTicket } from '@/components/home/Ticket';
 import { EnterPanel } from '@/components/home/Scrubber';
 import { castHeight, FriendRings, Pips, Ringed, rowOf, ShotDeck, useMyBits, type CardAct } from '@/components/home/Shots';
 import { aimAt, aimed, drop, retry, send, unaim, useEntered, type Still } from '@/components/home/still';
@@ -215,7 +216,10 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
     mode.hide();
     void send(at.slot, still, at.item.at);
   };
+  const ticket = useTicket();
   const onAct = (i: number, act: CardAct) => {
+    const entry = cards[i].entry;
+    if (act === 'share') return void (entry && ticket.share({ entry, kind: kindOf(i), words: contest.words[i], day: contest.day, name: me.username }));
     if (act === 'retry') return void retry(i as Slot);
     if (act === 'drop' || cards[i].pending?.state === 'failed') drop(i as Slot);
     if (act === 'swap') mode.show(i);
@@ -316,6 +320,7 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
         onBack={mode.back} onEnter={enter}
       />
       <Ghost held={mode.held} drag={mode.drag} />
+      {ticket.sheet}
     </View>
   );
 }

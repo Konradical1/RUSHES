@@ -27,8 +27,8 @@ async function load(who: string) {
 }
 
 const REFUSED: Record<string, string> = {
-  bad_code: "That code isn't one we know. Check it and try again.",
-  own_code: "That's your own code, or one from someone you invited.",
+  bad_code: "That code or username isn't one we know. Check it and try again.",
+  own_code: "That's you, or someone you invited.",
   too_late: 'A code can be entered in your first two weeks.',
   already_invited: 'You have already entered a code.',
 };

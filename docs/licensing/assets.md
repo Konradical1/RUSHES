@@ -95,6 +95,7 @@ Fish community voices: Fish's terms put the rights on whoever uploaded the voice
 | Offline stand-in voice in the shipped app | see the stand-in row above: Apple's terms for system-voice audio in a shared video are not confirmed | **not used in the shipped app**: when the voice relay cannot be reached a roast make fails and says so; recap has no voice |
 | Picture behind an empty shot card on Home, 2026-12-10 (`mobile/src/components/home/Shots.tsx`, `Ghost`): a friend's photo for that shot today, else one of your own from another day, else a demo clip already in `mobile/assets/clips/`, blurred and faint | users' own photos, shown only where the contest already shows them (the server's lock is unchanged); demo clips as their row above; nothing third-party | ok |
 | the four badges (dev, beta, first invite, crew of 3) | `mobile/src/components/badges.tsx` | our own: plain shapes drawn in code; the ideas were sketched with Codex's image tool, no third-party art, font, character or brand | ok |
+| the share card (a scored shot as a ticket picture for Stories), 2026-12-13 | `mobile/src/components/home/Ticket.tsx` | ours: the user's own contest photo (no faces, as the contest already requires), the ticket drawn in code, the app's fonts (Nunito, Plus Jakarta Sans, OFL, above); the picture is made with `react-native-view-shot` (MIT). No new sound, voice, font, picture, character or name; it goes to the system share sheet, not to any service's API | ok |
 
 ## not allowed, whatever the tool says
 

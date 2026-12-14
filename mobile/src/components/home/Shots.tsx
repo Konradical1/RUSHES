@@ -55,7 +55,7 @@ const GHOST = { blur: 40, opacity: 0.28 };
 const STAND_INS = [require('../../../assets/clips/clip2.jpg'), require('../../../assets/clips/clip4.jpg'), require('../../../assets/clips/clip3.jpg')];
 
 /** What a card's buttons ask for: pick a new photo for it, send the failed one again, or leave the failed one be. */
-export type CardAct = 'swap' | 'retry' | 'drop';
+export type CardAct = 'swap' | 'retry' | 'drop' | 'share';
 
 type DeckProps = {
   h: number;
@@ -154,11 +154,11 @@ export function ShotDeck({ h, words, cards, got, friends, awake, live, front, on
         accessibilityRole="adjustable"
         accessibilityLabel={`Today's three shots. ${done} of 3 in.`}
         accessibilityValue={{ text: `${front + 1} of 3: ${words[front]}, ${said(phases[front], cards[front]?.entry ?? null)}` }}
-        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }, { name: 'activate' }, ...(live && phases[front] === 'scored' && cards[front]?.entry?.swapsLeft ? [{ name: 'swap', label: 'Swap' }] : [])]}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }, { name: 'activate' }, ...(live && phases[front] === 'scored' && cards[front]?.entry?.swapsLeft ? [{ name: 'swap', label: 'Swap' }] : []), ...(phases[front] === 'scored' && cards[front]?.entry?.uri ? [{ name: 'share', label: 'Share' }] : [])]}
         onAccessibilityAction={(e) => {
           const a = e.nativeEvent.actionName;
           if (a === 'activate') onOpen(front);
-          else if (a === 'swap') onAct(front, 'swap');
+          else if (a === 'swap' || a === 'share') onAct(front, a);
           else show(front + (a === 'increment' ? 1 : -1));
         }}
         style={StyleSheet.absoluteFill}
@@ -375,6 +375,12 @@ function Shown({ index, words, card, ph, t, live, open, awake, onAct, onCheer, c
           <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{kindOf(index).toUpperCase()}</Text>
           <Text variant="title" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{words}</Text>
         </View>
+        {/* The share card (Ticket.tsx): this photo and its score as a picture for Stories. */}
+        {ph === 'scored' && !!uri && (
+          <Press onPress={() => onAct(index, 'share')} accessibilityLabel="Share" accessibilityHint="Makes a picture of this shot and its score to post" hitSlop={6} style={s.swap}>
+            <SymbolView name="square.and.arrow.up" size={16} weight="semibold" tintColor={videoChrome.text} />
+          </Press>
+        )}
         {swap && (
           <Press onPress={() => onAct(index, 'swap')} accessibilityLabel="Swap" accessibilityHint="Pick another photo for this shot. Its votes start over" hitSlop={6} style={s.swap}>
             <SymbolView name="pencil" size={16} weight="semibold" tintColor={videoChrome.text} />

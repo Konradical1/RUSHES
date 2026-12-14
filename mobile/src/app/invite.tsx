@@ -1,5 +1,5 @@
 // Invite Friends: how many joined with your code, the code, the badges it earns, and (in your first two weeks) a field
-// for the code of whoever invited you. Opened from the Friends tab.
+// for the code or username of whoever invited you. Opened from the Friends tab.
 import { useState } from 'react';
 import { ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,10 @@ import { useStore } from '@/data/store';
 import type { BadgeId } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { control, radius, space, type, useTheme } from '@/theme';
+
+// A code is six characters; a username three to twenty, and may be typed with its @.
+const NAME_MIN = 3;
+const NAME_MAX = 21;
 
 const friendsWord = (n: number) => (n === 1 ? 'friend' : 'friends');
 
@@ -59,21 +63,21 @@ export default function InvitePage() {
         {invite?.canRedeem && (
           <View style={s.block}>
             <Heading>got a code?</Heading>
-            <Text color="textMuted">Enter the code of the friend who invited you. You two are friends from the start.</Text>
+            <Text color="textMuted">Enter the code or username of the friend who invited you. You two are friends from the start.</Text>
             <TextInput
               value={typed}
-              onChangeText={(t) => setTyped(t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
-              placeholder="Their code"
+              onChangeText={(t) => setTyped(t.replace(/[^A-Za-z0-9._@]/g, '').slice(0, NAME_MAX))}
+              placeholder="Code or @username"
               placeholderTextColor={colors.textMuted}
-              autoCapitalize="characters"
+              autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="done"
               selectionColor={colors.accent}
-              onSubmitEditing={() => typed.length === 6 && void enter()}
-              accessibilityLabel="Invite code"
-              style={[s.field, { backgroundColor: colors.fill, color: colors.text }, !!typed && s.spaced]}
+              onSubmitEditing={() => typed.length >= NAME_MIN && void enter()}
+              accessibilityLabel="Invite code or username"
+              style={[s.field, { backgroundColor: colors.fill, color: colors.text }]}
             />
-            <Button title="Use Code" variant="grey" disabled={typed.length !== 6} onPress={enter} />
+            <Button title="Use Code" variant="grey" disabled={typed.length < NAME_MIN} onPress={enter} />
           </View>
         )}
         {said && <Text color={said.ok ? 'text' : 'red'} accessibilityLiveRegion="polite" style={s.said}>{said.words}</Text>}
@@ -95,7 +99,7 @@ export default function InvitePage() {
           )}
         </View>
         <Text variant="subhead" color="textMuted" style={s.under}>
-          A friend who joins enters it on their Friends tab. You become friends at once, and it counts for you.
+          A friend who joins enters it, or your username, on their Friends tab. You become friends at once, and it counts for you.
         </Text>
 
         <Heading>badges</Heading>
@@ -134,7 +138,6 @@ const s = StyleSheet.create({
   block: { gap: space.m, marginBottom: space.m },
   // Only the size: a line height on a one-line TextInput pushes its words off centre on iOS.
   field: { height: control.pill, borderRadius: radius.pill, paddingHorizontal: space.l, fontSize: type.body.fontSize },
-  spaced: { letterSpacing: 4, fontWeight: '600' },
   said: { marginBottom: space.m },
   count: { flexDirection: 'row', alignItems: 'center', gap: space.l, marginTop: space.s },
   digits: { fontVariant: ['tabular-nums'] },

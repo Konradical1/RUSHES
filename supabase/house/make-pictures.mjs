@@ -37,9 +37,11 @@ for (const j of jobs) console.log(`${j.p.username} ${j.n}: ${j.shots.map((s) => 
 console.log(`${wanted} pictures missing.`);
 if (process.argv.includes('--plan') || !wanted) process.exit(0);
 
+// Each thread answers alone, so twelve players landed on the same two ideas (paw prints, a mailbox, 2026-12-13):
+// the player's number pushes each past the first ideas, and HOUSE_AVOID names ideas already taken.
 const ask = (p, shots) => `Generate images with your image generation tool (no code, no files): make exactly ${shots.length} separate image${shots.length > 1 ? 's' : ''}, one image generation call each, in exactly this order (never a grid or collage).
 
-Each is a photo someone took today on their iPhone for a daily photo game: everyone gets the same few words and shoots their own answer. It must look like a real camera-roll photo, not stock photography and not a render: natural light, true colours, normal phone sharpness and a little imperfection, an ordinary US home, street, office or school in December. Answer the words in a fresh, specific, slightly funny or clever way, the way a creative friend would, not the most obvious literal picture.
+Each is a photo someone took today on their iPhone for a daily photo game: everyone gets the same few words and shoots their own answer. It must look like a real camera-roll photo, not stock photography and not a render: natural light, true colours, normal phone sharpness and a little imperfection, an ordinary US home, street, office or school in December. Answer the words in a fresh, specific, slightly funny or clever way, the way a creative friend would, not the most obvious literal picture. ${players.length} friends answer the same words and you are number ${players.indexOf(p) + 1}: skip the first ${players.indexOf(p) + 2} ideas that come to mind, the others took them, and shoot the next one.${process.env.HOUSE_AVOID ? ` Already taken, do none of these: ${process.env.HOUSE_AVOID}.` : ''}
 
 Strictly NO people anywhere: no faces, no hands, no feet, no bodies, no silhouettes or reflections of people, no photos, posters or screens showing people, no faces on objects (no dolls, figurines, masks, smiley faces). Animals are fine. No readable text, letters or numbers, no logos or brand names.
 

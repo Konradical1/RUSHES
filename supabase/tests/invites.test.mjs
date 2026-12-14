@@ -108,6 +108,20 @@ test('refused: a wrong code, your own, the code of someone you invited, and too 
   assert.equal((await invite('n4')).invites, 1);
 });
 
+test('a username works as a code, with or without the @ and in any case; a house player\'s does not', async () => {
+  const [a, b, c] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  for (const [id, name] of [[a, 'name.a'], [b, 'name.b'], [c, 'name.c']]) {
+    await sql('insert into auth.users (id) values ($1)', [id]);
+    await q(id, `select create_profile($1, '2000-01-01', 'UTC')`, [name]);
+  }
+  await assert.rejects(q(a, 'select redeem_invite($1)', ['@user.house']), /bad_code/);
+  await assert.rejects(q(a, 'select redeem_invite($1)', ['@name.a']), /own_code/);
+  assert.equal((await q(a, 'select redeem_invite($1) as name', [' @Name.C ']))[0].name, 'name.c');
+  assert.equal((await q(b, 'select redeem_invite($1) as name', ['name.c']))[0].name, 'name.c');
+  assert.equal((await q(c, 'select invites from my_invite()'))[0].invites, 2);
+  assert.equal((await sql('select count(*)::int as n from friendships where $1 in (user_a, user_b) and status = $2', [c, 'accepted']))[0].n, 2);
+});
+
 test('a block keeps the two from becoming friends, and a pending request turns into friends', async () => {
   const [x, y, z] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
   for (const [id, name] of [[x, 'new.x'], [y, 'new.y'], [z, 'new.z']]) {

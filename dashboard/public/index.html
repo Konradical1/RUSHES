@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark light">
+<title>RUSHES Stats</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/jakarta-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/nunito-black.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<main id="gate" class="gate" hidden>
+  <form id="signin" class="card" novalidate>
+    <p class="brand">RUSHES<span class="dot"></span></p>
+    <h1>Stats</h1>
+    <div class="step">
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false">
+      <button class="main" id="send">Send Sign-In Link</button>
+    </div>
+    <p id="gate-note" class="note" aria-live="polite"></p>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header class="top">
+    <div>
+      <p class="brand">RUSHES<span class="dot"></span><span class="brand-sub">Stats</span></p>
+      <p class="caps" id="dayline"></p>
+    </div>
+    <div class="top-right">
+      <span id="when" class="note" aria-live="polite"></span>
+      <button id="out" class="grey">Sign Out</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <section aria-label="Today"><div class="tiles" id="head"></div></section>
+
+    <section>
+      <h2>The Three Shots</h2>
+      <p class="sub">How many people took each of the day's three, over the last 14 days.</p>
+      <div class="card" id="days"></div>
+      <div class="three" id="slots"></div>
+    </section>
+
+    <div class="two">
+      <section>
+        <h2>Finishing</h2>
+        <p class="sub">Of the times someone was active in the last 7 days, how far they got.</p>
+        <div class="card" id="funnel"></div>
+      </section>
+      <section>
+        <h2>Voting</h2>
+        <p class="sub">People who voted each day.</p>
+        <div class="card" id="voting"></div>
+      </section>
+    </div>
+
+    <section>
+      <h2>Prompts</h2>
+      <p class="sub">Each day's wording and how many people shot it.</p>
+      <div class="card scroll"><table id="prompts"></table></div>
+    </section>
+
+    <div class="two">
+      <section>
+        <h2>Invites</h2>
+        <p class="sub">Codes used by people who joined.</p>
+        <div class="card" id="invites"></div>
+      </section>
+      <section>
+        <h2>Reels</h2>
+        <p class="sub">Makes, spend and how long one takes.</p>
+        <div class="card" id="reels"></div>
+      </section>
+    </div>
+
+    <section>
+      <h2>People</h2>
+      <p class="sub">Most recently active first. Shots and votes are the last 7 days.</p>
+      <div class="card scroll"><table id="people"></table></div>
+      <p class="note foot" id="foot"></p>
+    </section>
+  </main>
+</div>
+
+<div id="tip" role="tooltip" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

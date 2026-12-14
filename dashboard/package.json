@@ -1,0 +1,7 @@
+{
+  "name": "rushes-stats",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test lib/", "dev": "node --env-file=../engine/.env dev.mjs" },
+  "engines": { "node": "22.x" }
+}

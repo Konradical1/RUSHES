@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- Instagram story background, 1080 x 1920: grey, the RUSHES mark in the top left, the rest left empty for the link sticker.
+     Remake: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars --window-size=1080,1920 --screenshot=rushes-story-link.png "file://$PWD/story.html"
+     The top and bottom 270 px are covered by Instagram's own bars, so the mark starts below that. -->
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1080px; height: 1920px; background: #DEDAD4; }
+  .brand { position: absolute; left: 72px; top: 290px; display: flex; align-items: center; gap: 22px; }
+  .brand img { display: block; }
+</style>
+<div class="brand">
+  <img src="../../mobile/assets/brand/logo.svg" height="60" alt="">
+  <img src="../../mobile/assets/brand/wordmark.svg" height="46" alt="RUSHES">
+</div>

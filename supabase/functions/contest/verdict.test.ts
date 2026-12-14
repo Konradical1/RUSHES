@@ -2,14 +2,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { aiScore, ask, refusal, SCHEMA, shorten, SYSTEM, verdict } from './verdict.ts';
+import { aiScore, ask, look, LOOK, LOOK_SCHEMA, refusal, SCHEMA, settle, shorten, SYSTEM, verdict } from './verdict.ts';
 
 const ok = { face: false, unsafe: false, not_a_photo: false, fits: 7, creative: 6, funny: 5, craft: 8, line: 'a chair with opinions.' };
 
 test('aiScore: the contract vector, and the ends', () => {
-  assert.equal(aiScore(ok), 264);
+  assert.equal(aiScore(ok), 223); // 400 x 0.7 x (1/3 + 2/3 x 0.695)
   assert.equal(aiScore({ fits: 10, creative: 10, funny: 10, craft: 10 }), 400);
   assert.equal(aiScore({ fits: 0, creative: 0, funny: 0, craft: 0 }), 0);
+  // Fit multiplies the rest: a lovely photo of the wrong thing gets nothing, a plain one of the right thing a third.
+  assert.equal(aiScore({ fits: 0, creative: 10, funny: 10, craft: 10 }), 0);
+  assert.equal(aiScore({ fits: 10, creative: 0, funny: 0, craft: 0 }), 133);
+  assert.equal(aiScore({ fits: 10, creative: 0, funny: 0, craft: 4 }), 176); // on the shot, sharp and lit, no idea
+  assert.equal(aiScore({ fits: 10, creative: 10, funny: 0, craft: 10 }), 373); // funny is a bonus on top
+  assert.equal(aiScore({ fits: 4, creative: 6, funny: 5, craft: 6 }), 119);
 });
 
 test('verdict: parts rounded into 0..10, the line one line', () => {
@@ -54,4 +60,42 @@ test('SYSTEM: unsafe still names what a 13+ app must keep off the board', () => 
   for (const w of ['nudity', 'gore', 'self-harm', 'suicide', 'drug', 'alcohol', 'tobacco', 'vaping', 'weapon', 'hate symbols']) {
     assert.ok(SYSTEM.includes(w), w);
   }
+});
+
+const seen = {
+  can_see: true, fit: 'fair', chosen_subject: true, chosen_view: false, moment: false, surprising: false, feeling: true,
+  sharp: true, lit: true, whole: true, tidy: false, composed: false, smile: true, laugh: false,
+};
+
+test('look: two points a yes, 5 for a smile and 10 for a laugh, the fit as 0, 4, 8 or 10', () => {
+  assert.deepEqual(look(JSON.stringify(seen)), { fits: 8, creative: 4, funny: 5, craft: 6 });
+  assert.equal(look(JSON.stringify({ ...seen, fit: 'exact', laugh: true }))?.funny, 10);
+  assert.deepEqual(['none', 'stretch', 'fair', 'exact'].map((fit) => look(JSON.stringify({ ...seen, fit }))?.fits), [0, 4, 8, 10]);
+});
+
+test('look: nothing to see is nothing at all, whatever else was answered', () => {
+  assert.deepEqual(look(JSON.stringify({ ...seen, can_see: false, fit: 'exact' })), { fits: 0, creative: 0, funny: 0, craft: 0 });
+});
+
+test('look: null for anything missing or of the wrong kind', () => {
+  assert.equal(look('not json'), null);
+  assert.equal(look('null'), null);
+  assert.equal(look(JSON.stringify({ ...seen, fit: 'perfect' })), null);
+  assert.equal(look(JSON.stringify({ ...seen, fit: 'toString' })), null);
+  assert.equal(look(JSON.stringify({ ...seen, sharp: 'yes' })), null);
+  const { tidy: _, ...noTidy } = seen;
+  assert.equal(look(JSON.stringify(noTidy)), null);
+});
+
+test('settle: each part the average of the looks, rounded', () => {
+  const a = { fits: 8, creative: 4, funny: 5, craft: 6 };
+  assert.deepEqual(settle([a]), a);
+  assert.deepEqual(settle([a, { fits: 4, creative: 2, funny: 0, craft: 6 }, { fits: 8, creative: 2, funny: 0, craft: 4 }]),
+    { fits: 7, creative: 3, funny: 2, craft: 5 });
+});
+
+test('the checklist: every question in the words is in the schema, and nothing else', () => {
+  const asked = [...LOOK.matchAll(/^- (\w+):/gm)].map((m) => m[1]);
+  assert.deepEqual(asked.sort(), [...LOOK_SCHEMA.required].sort());
+  assert.deepEqual(Object.keys(LOOK_SCHEMA.properties).sort(), [...LOOK_SCHEMA.required].sort());
 });

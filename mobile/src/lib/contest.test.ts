@@ -5,11 +5,17 @@ import { aiScore, bonus, closesAt, contestDay, isOpen, photoAvg, resultsAt, take
 
 // The vectors of the contract (§1e); supabase/tests/contest.test.mjs asserts the same ones against the SQL.
 
-test('the judge: 35% fits, 30% creative, 15% funny, 20% craft, out of 400', () => {
-  assert.equal(aiScore({ fits: 7, creative: 6, funny: 5, craft: 8 }), 264);
+test('the judge: fit multiplies the rest, out of 400', () => {
+  assert.equal(aiScore({ fits: 7, creative: 6, funny: 5, craft: 8 }), 223);
   assert.equal(aiScore({ fits: 10, creative: 10, funny: 10, craft: 10 }), 400);
   assert.equal(aiScore({ fits: 0, creative: 0, funny: 0, craft: 0 }), 0);
-  assert.equal(aiScore({ fits: 14, creative: -2, funny: 10, craft: 10 }), 14 * 10 + 6 * 10 + 8 * 10); // clamped as the SQL does
+  // Fit multiplies the rest: the same vectors as functions/contest/verdict.test.ts and the SQL tests.
+  assert.equal(aiScore({ fits: 0, creative: 10, funny: 10, craft: 10 }), 0);
+  assert.equal(aiScore({ fits: 10, creative: 0, funny: 0, craft: 0 }), 133);
+  assert.equal(aiScore({ fits: 10, creative: 0, funny: 0, craft: 4 }), 176);
+  assert.equal(aiScore({ fits: 10, creative: 10, funny: 0, craft: 10 }), 373);
+  assert.equal(aiScore({ fits: 4, creative: 6, funny: 5, craft: 6 }), 119);
+  assert.equal(aiScore({ fits: 14, creative: -2, funny: 10, craft: 10 }), 280); // clamped as the SQL does: 10, 0, 10, 10
 });
 
 test('votes: five phantom 3s, so one early 5 does not win', () => {
@@ -18,6 +24,13 @@ test('votes: five phantom 3s, so one early 5 does not win', () => {
   assert.equal(voteScore(4, 4), 139);
   assert.equal(voteScore(20, 4), 361);
   assert.equal(voteScore(500, 100), 488); // all fives climb toward 500
+  // The head start follows the judge: nothing for a photo it gave nothing, 1.25 x its points with no votes.
+  assert.equal(voteScore(0, 0, 0), 0);
+  assert.equal(voteScore(0, 0, 223), 279);
+  assert.equal(voteScore(0, 0, 400), 500);
+  assert.equal(voteScore(5, 1, 0), 83); // one 5 on a photo the judge gave nothing
+  assert.equal(voteScore(20, 4, 223), 377);
+  assert.equal(voteScore(0, 0, 200), voteScore(0, 0)); // judged before the change: as it was
   assert.equal(photoAvg(0, 0), 3);
   assert.equal(photoAvg(5, 1), 20 / 6);
 });

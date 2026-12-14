@@ -1,6 +1,6 @@
 // The photo contest's maths and clock, kept free of React Native so `node --test` can check it. The server does the
-// same sums in supabase/migrations/20261210000200_contest.sql; the two must agree number for number, and contest.test.ts
-// asserts the same vectors the SQL tests do. The phone only uses these to show a number before the server's arrives.
+// same sums in supabase/migrations/20261210000200_contest.sql and 20261214000100_judge_spread.sql; the two must agree
+// number for number, and contest.test.ts asserts the same vectors the SQL tests do. The phone only uses these to show a number before the server's arrives.
 
 /** One contest day for everyone. ponytail: one time zone; per-region days if the app grows outside the US. */
 export const CONTEST_TZ = 'America/New_York';
@@ -13,14 +13,21 @@ export const LOOK_MS = 800;
 export type AiParts = { fits: number; creative: number; funny: number; craft: number };
 
 const part = (x: number) => Math.min(10, Math.max(0, Math.round(x)));
-/** The judge's 0 to 400: 400 x (35% fits, 30% creative, 15% funny, 20% craft) / 10, each part 0 to 10. */
-export const aiScore = (p: AiParts): number => 14 * part(p.fits) + 12 * part(p.creative) + 6 * part(p.funny) + 8 * part(p.craft);
+/**
+ * The judge's 0 to 400. How well the photo fits the shot multiplies the rest: 400 x fits/10 x (1/3 for answering the
+ * shot at all + 2/3 x quality), quality = (5 creative + 4 craft + 1.5 funny) / 100, at most 1. Each part 0 to 10.
+ */
+export const aiScore = (p: AiParts): number =>
+  Math.floor((2 * part(p.fits) * (200 + 2 * Math.min(200, 10 * part(p.creative) + 8 * part(p.craft) + 3 * part(p.funny))) + 15) / 30);
 
 /**
- * Votes' 0 to 500 from the stars a photo got (a duel gives the winner 5, the loser 1). Five phantom votes at 3 come
- * first, so one early 5 does not win: 250 with none. 500 x (avg - 1) / 4, written so it is exact.
+ * Votes' 0 to 500 from the stars a photo got (a duel gives the winner 5, the loser 1). Five phantom votes come first,
+ * so one early 5 does not win. They sit at the judge's own opinion: `headStart` is the photo's judge points (0 to 400),
+ * so with no votes a photo has 1.25 x those. 200 is five votes at 3 stars: a photo not judged yet, and every photo
+ * judged before 2026-12-14, which had 250 with none.
  */
-export const voteScore = (starsSum: number, n: number): number => Math.round((125 * (10 + starsSum - n)) / (5 + n));
+export const voteScore = (starsSum: number, n: number, headStart = 200): number =>
+  Math.round((125 * (headStart / 20 + starsSum - n)) / (5 + n));
 /** A photo's average with the five phantom 3s. Never shown to anyone; the voting bonus compares voters to it. */
 export const photoAvg = (starsSum: number, n: number): number => (15 + starsSum) / (5 + n);
 

@@ -110,7 +110,8 @@ test('the four tables are closed to the app, the functions open to whom the cont
   const nobody = ['private.contest_now()', 'private.contest_day()', 'private.contest_closes(date)', 'private.contest_open()',
     'private.shot_n(date)', 'private.unlocked(uuid,date)', 'private.bonus(uuid,date)', 'private.open_day(date)',
     'private.close_day(date)', 'private.settle()', 'private.voting(uuid)', 'private.votable(uuid,date,uuid)',
-    'private.recount(uuid[])', 'private.shut(uuid,date)', 'private.look(uuid,integer)', 'private.unhide_entry(uuid)'];
+    'private.recount(uuid[])', 'private.shut(uuid,date)', 'private.look(uuid,integer)', 'private.unhide_entry(uuid)',
+    'private.ai_points(integer,integer,integer,integer)'];
   for (const fn of [...app, ...worker, ...nobody]) {
     const [g] = await sql(`select has_function_privilege('anon', $1, 'execute') as anon,
                                   has_function_privilege('authenticated', $1, 'execute') as app,
@@ -164,47 +165,60 @@ test('enter: a new entry, its days bit; the house players come in with the day\'
   assert.deepEqual([r.day, r.slot, r.status, r.swaps, r.score, r.votes], [D1, 0, 'scoring', 0, 0, 250]);
   assert.equal(await bits('a'), 1);
 
-  const house = async () => sql(`select user_id, slot, photo_key, status, ai, line, score from entries
+  const house = async () => sql(`select user_id, slot, photo_key, status, ai, head_start, line, score from entries
                                  where user_id = any($1) order by user_id = $2 desc, slot`, [[U.h1, U.h2], U.h1]);
   const got = await house();
-  assert.deepEqual(got.map((h) => [h.user_id, h.slot, h.photo_key, h.status, h.ai]), [
-    [U.h1, 0, `house/${U.h1}/13-0.jpg`, 'scored', 264],
-    [U.h1, 1, `house/${U.h1}/13-1.jpg`, 'scored', 264],
-    [U.h1, 2, `house/${U.h1}/13-2.jpg`, 'scored', 264],
-    [U.h2, 0, 'house/h2/13-0.jpg', 'scored', 400],
+  // The house players' points are scaled by settings.house_ai_factor, 0.65: aiScore(7, 6, 5, 8) = 223 x 0.65 = 145, and
+  // aiScore(10, 10, 10, 10) = 400 x 0.65 = 260. Their head start is the same number.
+  assert.deepEqual(got.map((h) => [h.user_id, h.slot, h.photo_key, h.status, h.ai, h.head_start]), [
+    [U.h1, 0, `house/${U.h1}/13-0.jpg`, 'scored', 145, 145],
+    [U.h1, 1, `house/${U.h1}/13-1.jpg`, 'scored', 145, 145],
+    [U.h1, 2, `house/${U.h1}/13-2.jpg`, 'scored', 145, 145],
+    [U.h2, 0, 'house/h2/13-0.jpg', 'scored', 260, 260],
   ]);
-  assert.equal(got[3].score, 650); // 400 + no bonus + 250 with no votes
+  assert.equal(got[3].score, 585); // 260 + no bonus + 325 with no votes (five phantom votes at the judge's 260: 1.25 x 260)
   [S.h1_0, S.h1_1, S.h1_2, S.h2_0] = (await sql(`select id from entries where user_id = any($1) order by user_id = $2 desc, slot`,
     [[U.h1, U.h2], U.h1])).map((x) => x.id);
   await board('a');
   await myDay('b');
   assert.equal((await house()).length, 4);
   assert.deepEqual(await sql('select day::text, closed_at from contest_days'), [{ day: D1, closed_at: null }]);
-  // A picture seeded after the day opened still comes in that day, once; one for another row does not.
+  // A picture seeded after the day opened still comes in that day, once; one for another row does not. With the factor's
+  // row gone it comes in unscaled: aiScore(5, 5, 5, 5) = 137.
   await sql(`insert into house_photos (user_id, n, slot, photo_key, fits, creative, funny, craft, line)
              values ($1, 13, 1, 'house/h2/13-1.jpg', 5, 5, 5, 5, 'late.'), ($1, 14, 2, 'house/h2/14-2.jpg', 5, 5, 5, 5, 'tomorrow.')`, [U.h2]);
+  await sql(`delete from settings where key = 'house_ai_factor'`);
   await board('a');
   await board('b');
   assert.equal((await house()).length, 5);
+  assert.deepEqual(await sql(`select ai, head_start from entries where photo_key = 'house/h2/13-1.jpg'`), [{ ai: 137, head_start: 137 }]);
   // Taken out again, so the tests below see the day as it was.
+  await sql(`insert into settings (key, value) values ('house_ai_factor', '0.65')`);
   await sql(`delete from house_photos where photo_key in ('house/h2/13-1.jpg', 'house/h2/14-2.jpg')`);
   await sql(`delete from entries where photo_key = 'house/h2/13-1.jpg'`);
 });
 
 test('score_entry: the service role only; parts clamped, the line cut to 90, judged once', async () => {
+  // The judge's points: the same vectors as aiScore in functions/contest/verdict.test.ts.
+  for (const [parts, want] of [[[7, 6, 5, 8], 223], [[10, 10, 10, 10], 400], [[0, 0, 0, 0], 0], [[0, 10, 10, 10], 0],
+    [[10, 0, 0, 0], 133], [[10, 0, 0, 4], 176], [[10, 10, 0, 10], 373], [[4, 6, 5, 6], 119]]) {
+    assert.equal((await sql('select private.ai_points($1, $2, $3, $4) as n', parts))[0].n, want, `aiScore(${parts})`);
+  }
   await assert.rejects(q(U.a, `select score_entry($1, 7, 6, 5, 8, 'x', null)`, [S.a0]), /permission denied/);
   await assert.rejects(score(S.a0, [7, 6, 5, 8], 'x', 'blurry'), /bad_refused/);
   assert.equal(await score(S.a0, [7, 6, 5, 8], `  ${'ha'.repeat(60)}  `), 'scored');
   let r = await row(S.a0);
-  assert.deepEqual([r.ai, r.line, r.score], [264, 'ha'.repeat(45), 514]); // aiScore(7, 6, 5, 8) = 264, plus 250
+  // aiScore(7, 6, 5, 8) = 223, plus 279 with no votes: five phantom votes at the judge's 223 (1.25 x 223).
+  assert.deepEqual([r.ai, r.head_start, r.line, r.votes, r.score], [223, 223, 'ha'.repeat(45), 279, 502]);
   assert.equal(await score(S.a0, [0, 0, 0, 0], 'again'), 'scored'); // a second answer changes nothing
-  assert.equal((await row(S.a0)).ai, 264);
+  assert.equal((await row(S.a0)).ai, 223);
 
   S.a2 = (await enter('a', 2)).entry_id;
   assert.equal(await bits('a'), 5);
-  assert.equal(await score(S.a2, [12, -3, 5, 8], null), 'scored');
+  // No funny or craft, so a0 stays a's best photo (the board below shows its line; this one has none).
+  assert.equal(await score(S.a2, [12, -3, 0, 0], null), 'scored');
   r = await row(S.a2);
-  assert.deepEqual([r.fits, r.creative, r.ai, r.line], [10, 0, 234, null]);
+  assert.deepEqual([r.fits, r.creative, r.ai, r.line], [10, 0, 133, null]); // aiScore(10, 0, 0, 0) = 133
   assert.equal(await score(crypto.randomUUID()), null); // swapped out while it was being judged
 });
 
@@ -290,7 +304,7 @@ test('votes refuse in order; a vote adds its stars and resets the voter\'s bonus
   await assert.rejects(stars('b', S.a0, 4), /voted/);
   await assert.rejects(duel('b', S.h1_0, S.a0), /voted/);
   const r = await row(S.a0);
-  assert.deepEqual([r.stars_sum, r.stars_n, r.votes], [5, 1, 292]);
+  assert.deepEqual([r.stars_sum, r.stars_n, r.votes], [5, 1, 316]); // 125 x (223 / 20 + 5 - 1) / 6: five phantom votes at the judge's 223, one 5
   assert.equal((await sql('select look_ms from votes where voter = $1', [U.b]))[0].look_ms, 600000); // clamped
   // One 5 on a photo now at 3.33: count 1/20, spread 0.3, agree 0.69 -> 1, on both of b's entries.
   assert.equal(await bonusOf(U.b, D1), 1);
@@ -392,8 +406,11 @@ test('the bonus: the contract\'s vectors, from vote rows as they stand; the vote
     await vote(day, l, 1, look, w, true);
   };
 
+  // These rows keep the head start 200 that rows judged before 20261214000100_judge_spread.sql have: five phantom votes
+  // at 3 stars, so no votes is still 250.
   for (const [sum, n, want] of [[0, 0, 250], [5, 1, 292], [4, 4, 139], [20, 4, 361]]) {
-    assert.equal((await row(await fake(sum, n))).votes, want, `voteScore(${sum}, ${n})`);
+    const r = await row(await fake(sum, n));
+    assert.deepEqual([r.head_start, r.votes], [200, want], `voteScore(${sum}, ${n})`);
   }
   for (let i = 0; i < 20; i++) await vote('2026-01-01', await fake(i % 2 ? 10 : -10, 0), i % 2 ? 5 : 1);
   assert.equal(await bonusOf(U.e, '2026-01-01'), 100); // 20 alternating 1 and 5, each right on its photo's average
@@ -495,6 +512,8 @@ test('the board: the top 100, then my row; people I blocked left out after ranki
              select f.id, $1, s, 'k', now(), 'scored', 299 + substr(f.username::text, 5)::int, 500, 100, 'up there.'
              from f, generate_series(0, 2) s`, [D1]);
   assert.equal(await score(S.d0, [0, 0, 0, 0]), 'scored');
+  const z = await row(S.d0); // the judge gave it nothing: no head start either, so its score is its bonus alone
+  assert.deepEqual([z.ai, z.head_start, z.votes, z.score], [0, 0, 0, z.bonus]);
   let rows = await board('d');
   assert.equal(rows.length, 101);
   assert.deepEqual(rows.slice(0, 100).map((x) => x.rank), Array.from({ length: 100 }, (_, i) => i + 1));

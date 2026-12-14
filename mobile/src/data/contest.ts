@@ -360,10 +360,12 @@ function scored({ id, r }: { id: string; r: Scored }): Entry | null {
   const e = state.mine.find((x) => x?.id === id);
   if (!e) return null;
   const ok = r.status === 'scored';
+  // Just judged, so no votes yet: the votes' head start follows the judge's points (my_day brings the server's number).
+  const votes = ok && e.status === 'scoring' ? voteScore(0, 0, r.ai) : e.votes;
   const next: Entry = {
-    ...e, status: r.status, refused: r.refused, ai: ok ? r.ai : 0, line: r.line,
+    ...e, status: r.status, refused: r.refused, ai: ok ? r.ai : 0, line: r.line, votes,
     parts: ok ? { fits: r.fits, creative: r.creative, funny: r.funny, craft: r.craft } : null,
-    score: ok && !e.hidden ? r.ai + e.bonus + e.votes : 0, stalled: stalled(id, r.status),
+    score: ok && !e.hidden ? r.ai + e.bonus + votes : 0, stalled: stalled(id, r.status),
   };
   putMine(next);
   return next;
@@ -402,7 +404,7 @@ export async function enter(slot: Slot, photo: { uri: string; takenAt: number })
     unsent.delete(slot);
     if (state.who !== who) return failed('not_signed_in'); // signed out meanwhile
     local.set(up.entry_id, photo.uri);
-    const votes = voteScore(0, 0); // a new photo starts from zero votes
+    const votes = voteScore(0, 0); // not judged yet: the server shows the same 250 till it is
     const entry: Entry = {
       id: up.entry_id, slot, status: 'scoring', refused: null, parts: null, ai: 0, votes, bonus: state.mine.find(Boolean)?.bonus ?? 0,
       score: 0, line: null, swapsLeft: up.swaps_left, rank: null, entrants: null, hidden: false, uri: photo.uri, stalled: false,

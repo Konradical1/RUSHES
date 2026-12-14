@@ -74,7 +74,9 @@ function today(c: Ctx): World {
 }
 
 const live = (e: E) => e.status === 'scored';
-const scoreOf = (e: E) => (live(e) && e.parts ? aiScore(e.parts) + e.bonus + voteScore(e.sum, e.n) : 0);
+// The votes' head start follows the judge's points, as on the server.
+const votesOf = (e: E) => voteScore(e.sum, e.n, e.parts ? aiScore(e.parts) : undefined);
+const scoreOf = (e: E) => (live(e) && e.parts ? aiScore(e.parts) + e.bonus + votesOf(e) : 0);
 const unlocked = (w: World) => w.entries.some((e) => e.user === w.me && live(e));
 const rankOf = (w: World, e: E) => 1 + w.entries.filter((o) => live(o) && o.slot === e.slot && scoreOf(o) > scoreOf(e)).length;
 
@@ -123,7 +125,7 @@ export async function rpc(name: string, args: Record<string, any>, c: Ctx): Prom
       .map((e) => ({
         day: w.day, slot: e.slot, entry_id: e.id, status: e.status, refused: null,
         fits: e.parts?.fits ?? null, creative: e.parts?.creative ?? null, funny: e.parts?.funny ?? null, craft: e.parts?.craft ?? null,
-        ai: e.parts ? aiScore(e.parts) : 0, votes: voteScore(e.sum, e.n), bonus: e.bonus, score: scoreOf(e), line: e.line,
+        ai: e.parts ? aiScore(e.parts) : 0, votes: votesOf(e), bonus: e.bonus, score: scoreOf(e), line: e.line,
         swaps_left: MAX_SWAPS - e.swaps, rank: live(e) ? rankOf(w, e) : null, hidden: false,
         entrants: w.entries.filter((o) => live(o) && o.slot === e.slot).length,
       }));

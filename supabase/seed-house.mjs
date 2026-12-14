@@ -3,7 +3,7 @@
 // pictures posted to /contest/house, which scores each one with the same judge as anyone's entry and files it in
 // house_photos. The server turns that pool into the day's entries the first time a day is read (private.open_day);
 // a player with no picture for a day's shot simply sits that shot out. Safe to run again: pictures already in
-// house_photos are skipped (each new one is a Haiku call, about a fifth of a cent).
+// house_photos are skipped (each new one is four Haiku calls, about a seventh of a cent).
 //
 // Pictures: supabase/house/photos/{username}/{n}-{slot}.jpg, n the shot list's row, slot 0 thing, 1 place, 2 moment;
 // a JPEG of at most 2 MB, made by supabase/house/make-pictures.mjs: AI-made with no people in them, gitignored

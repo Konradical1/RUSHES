@@ -19,6 +19,8 @@ engine/assets/models
 
 # the house players' AI-made pictures (supabase/seed-house.mjs posts them; they live in R2, not in git)
 supabase/house/photos/
+# your own ranked photos for the judge's bench (supabase/judge-bench/bench.mjs): never committed
+supabase/judge-bench/local/
 
 # local only
 docs/video-transcripts-local/

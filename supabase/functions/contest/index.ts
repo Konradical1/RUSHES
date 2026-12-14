@@ -1,5 +1,6 @@
 // The photo contest's AI judge (docs/superpowers/specs/2026-12-09-photo-contest-design.md): Claude Haiku scores each
-// entry against the day's shot once its photo is in the bucket. The words, schema and checks are in verdict.ts.
+// entry against the day's shot once its photo is in the bucket: four calls at once, one for the checks and the line,
+// three for the score's checklist. The words, schemas and maths are in verdict.ts.
 //   POST /contest/score {entry_id}  the entry's owner, or the service key. Judges the stored photo, never one the phone
 //        sends, and once it passes copies those very bytes to entries/{uid}/{id}.ok.jpg, a key no phone holds a PUT
 //        for, so what voters see is what was judged; score_entry keeps that key, the four parts and the line. A face,
@@ -16,7 +17,7 @@ import Anthropic from 'npm:@anthropic-ai/sdk@1.14.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 
 import { presign, remove } from '../_shared/s3.ts';
-import { aiScore, ask, refusal, SCHEMA, SYSTEM, type Verdict, verdict } from './verdict.ts';
+import { aiScore, ask, look, LOOK, LOOK_SCHEMA, refusal, SCHEMA, settle, SYSTEM, type Verdict, verdict } from './verdict.ts';
 
 const env = (name: string) => Deno.env.get(name) ?? '';
 // Legacy keys first; newer projects only have the JSON maps of named keys.
@@ -45,12 +46,12 @@ const state = (e: Record<string, unknown>) =>
 // A decline by the model's own safety check is final, so it refuses the entry as unsafe rather than leaving it to be
 // retried forever. null: no usable answer (cut short, or JSON that does not fit), worth another try.
 const DECLINED: Verdict = { face: false, unsafe: true, not_a_photo: false, fits: 0, creative: 0, funny: 0, craft: 0, line: '' };
-async function judge(words: string, slot: number, jpeg: string): Promise<Verdict | null> {
+async function see(system: string, schema: Record<string, unknown>, words: string, slot: number, jpeg: string) {
   const res = await anthropic.messages.create({
     model: 'claude-haiku-5-5',
     max_tokens: 1000,
-    thinking: { type: 'disabled' }, // one quick look; thinking would only make the wait longer
-    system: SYSTEM,
+    thinking: { type: 'disabled' }, // one quick look; thinking spread the scores no better and made the wait longer
+    system,
     messages: [{
       role: 'user',
       content: [
@@ -58,12 +59,24 @@ async function judge(words: string, slot: number, jpeg: string): Promise<Verdict
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg } },
       ],
     }],
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
+    output_config: { effort: 'low', format: { type: 'json_schema', schema } },
   });
-  console.log(JSON.stringify({ judge: res.stop_reason, in: res.usage.input_tokens, out: res.usage.output_tokens }));
-  if (res.stop_reason === 'refusal') return DECLINED;
-  if (res.stop_reason !== 'end_turn') return null;
-  return verdict(res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(''));
+  console.log(JSON.stringify({ judge: res.stop_reason, look: system === LOOK, in: res.usage.input_tokens, out: res.usage.output_tokens }));
+  return { stop: res.stop_reason, text: res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('') };
+}
+// Four calls at once, so the wait is one call's. The first decides whether the photo may stand and writes the line; if
+// it fails, so does the judging. The other three answer the checklist: a look that fails is left out, and one is enough.
+async function judge(words: string, slot: number, jpeg: string): Promise<Verdict | null> {
+  const [first, ...looks] = await Promise.all([
+    see(SYSTEM, SCHEMA, words, slot, jpeg),
+    ...[1, 2, 3].map(() =>
+      see(LOOK, LOOK_SCHEMA, words, slot, jpeg).then((r) => (r.stop === 'end_turn' ? look(r.text) : null), (e) => (console.error(e), null))
+    ),
+  ]);
+  if (first.stop === 'refusal') return DECLINED;
+  const v = first.stop === 'end_turn' ? verdict(first.text) : null;
+  const seen = looks.filter((l) => l !== null);
+  return v && seen.length ? { ...v, ...settle(seen) } : null;
 }
 
 Deno.serve(async (req) => {

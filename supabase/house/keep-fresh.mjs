@@ -8,7 +8,7 @@
 //   node --env-file=engine/.env supabase/house/keep-fresh.mjs [--plan]     --plan says what it would do, changes nothing
 // Nobody looks at these pictures before they are filed: the prompt asks for no people and the contest judge refuses
 // faces and unsafe pictures (docs/licensing/assets.md).
-// ponytail: a picture the judge refuses stays on disk and is judged again every run (a fifth of a cent each);
+// ponytail: a picture the judge refuses stays on disk and is judged again every run (a seventh of a cent each);
 // delete it by hand, or make the seeder drop refusals if it ever adds up.
 import { readFileSync, writeFileSync, readdirSync, existsSync, rmSync, mkdtempSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';

@@ -40,7 +40,16 @@ Target: submit by ~2026-12-15 so one rejection round still lands before 2026-12-
 - [ ] Test the thin/empty camera roll first reel: reviewers' phones are near empty
 - [ ] Every picture in the screenshots is his own or cleared (no friends' faces without a yes; docs/licensing row)
 
-## Draft copy (for his edit)
+## 1.1.0 listing (Konrad picked set A, 2026-12-13)
+
+From [listing-variants.md](listing-variants.md). NOT yet entered in App Store Connect (Chrome was signed out).
+
+- Name: `RUSHES: Daily Photo Challenge` (29)
+- Subtitle: `Three shots a day with friends` (30)
+- Keywords: `contest,game,photography,battle,vote,scavenger,hunt,competition,camera,picture,mission,streak,prompt` (100)
+- Description and promotional text: not picked yet (description 1 is the match).
+
+## Old draft copy (1.0)
 
 - Subtitle: `Three shots a day. One reel.` (28)
 - Keywords: `highlight,recap,video,editor,montage,daily,photo,contest,friends,trailer,vlog,camera,roll,memories` (check length when entering)

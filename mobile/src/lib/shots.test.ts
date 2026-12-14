@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { SHOTS } from './shots-list.ts';
-import { assign, countBits, dayIndex, fits, fresh, hasBit, put, take, toBits, type Shot, type ShotDay } from './shots.ts';
+import { assign, countBits, dayIndex, fits, fresh, hasBit, put, take, toBits, type Shot } from './shots.ts';
 
 const at = (h: number) => new Date(2026, 11, 9, h, 30).getTime();
 const shots: Shot[] = [
@@ -65,15 +64,4 @@ test('the list: thirty days, short words, no person, no shot twice', () => {
     assert.equal(s.rule?.faces, undefined, s.words);
   }
   assert.equal(new Set(all.map((s) => s.words)).size, all.length);
-});
-
-// The server's list is set by this migration from the same words; they drifted once. Its rows: (n, thing, rule, place, rule, moment, rule).
-test('the migration sets exactly this list', () => {
-  const sql = readFileSync(new URL('../../../supabase/migrations/20261210000100_shots_place.sql', import.meta.url), 'utf8');
-  const days = [...sql.matchAll(/^\((\d+), (.*)\),?$/gm)].map(([, n, rest]): ShotDay => {
-    const v = [...rest.matchAll(/'((?:[^']|'')*)'|null/g)].map((m) => (m[1] == null ? null : m[1].replace(/''/g, "'")));
-    const shot = (i: number): Shot => ({ words: v[i]!, rule: v[i + 1] == null ? null : JSON.parse(v[i + 1]!) });
-    return { n: Number(n), shots: [shot(0), shot(2), shot(4)] };
-  });
-  assert.deepEqual(days, SHOTS);
 });

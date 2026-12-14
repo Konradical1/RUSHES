@@ -253,8 +253,9 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
         onOpen={onOpen} onShoot={film} onAct={onAct} t={mode.t} open={mode.open} picking={mode.picking} drag={mode.drag}
       />
       <View style={[s.under, { height: under }]}>
-        {/* The tutorial lights the countdown here, the deck (Shots.tsx) and the Film button below (spot). */}
-        <View ref={making || !seeing ? undefined : spot('clock')} collapsable={false} style={s.grow}>
+        {/* The tutorial lights the countdown here, the deck (Shots.tsx) and the Film button below (spot). After 9
+            there is no countdown, and the tutorial goes past that step. */}
+        <View ref={making || !seeing || !early ? undefined : spot('clock')} collapsable={false} style={s.grow}>
           {making ? <Progress awake={awake} />
             : !seeing ? <AccessNote />
             : <Hero spent={spent} empty={!roll.items.length} primed={primed} onClock={setTo} />}

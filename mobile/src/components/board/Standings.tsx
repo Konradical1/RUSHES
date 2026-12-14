@@ -84,7 +84,7 @@ export function Standings({ slot, words, width, board, active, stamp, onMine, on
 }
 
 /** What a page's photos are of, for the viewer. */
-const labelOf = (slot: Slot | null, words: string) => (slot === null ? 'their best shot today' : words ? `${KINDS[slot]}: ${words}` : KINDS[slot]);
+const labelOf = (slot: Slot | null, words: string) => (slot === null ? 'best shot today' : words ? `${KINDS[slot]}: ${words}` : KINDS[slot]);
 
 /** Opens the photo from wherever `ref` is on screen, so the viewer can grow it out of that spot. */
 function opener(ref: RefObject<HostInstance | null>, row: BoardRow, onOpen: Open) {
@@ -158,7 +158,8 @@ function Step({ row, w, onOpen }: { row: BoardRow; w: number; onOpen: Open }) {
               <View style={s.nameLine}>
                 <Text variant="button" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.shrink}>{nameOf(row)}</Text>
                 {row.house && <HouseMark />}
-                <Badges ids={row.badges} size={14} />
+                {/* One at most: a podium card has room for a short name and a badge, no more. */}
+                <Badges ids={row.badges?.slice(0, 1)} size={14} />
               </View>
               <Text variant="subhead" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.digits}>{points(row.score)}</Text>
             </View>

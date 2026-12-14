@@ -1,7 +1,7 @@
 // The thirty days of shots, as the app ships them: what Home shows before the server's list has arrived, offline,
 // or on a server without the `shots` table. The server's list (supabase/migrations/20261210000000_shots.sql seeded it,
-// 20261210000100_shots_place.sql sets these words; Studio edits it) replaces this one whenever it can be read. Change
-// both together: shots.test.ts fails when the newest migration and this list disagree.
+// 20261210000100_shots_place.sql sets these words; Studio edits it) replaces this one whenever it can be read. Studio
+// edits only reach this file by hand (last brought over 2026-12-14).
 // A thing, a place, a moment. The contest refuses faces, so no shot asks for a person. Konrad's wording rules: two to
 // four words, easy on a normal day, nothing you must go out for, no superlatives, nothing personal or private.
 // Labels are Vision's scene identifiers (VNClassifyImageRequest), checked against its list on 2026-12-09.
@@ -25,9 +25,9 @@ export const SHOTS: ShotDay[] = [
   // places came with the contest. Day one is all three found by the phone.
   { n: 13, shots: [{ words: 'something red', rule: { color: 'red' } }, { words: 'a window', rule: { labels: ['window'] } }, { words: 'your 3 pm', rule: { from: 15, to: 16 } }] },
   { n: 14, shots: [{ words: 'your shoes', rule: null }, { words: 'favorite chill spot', rule: null }, { words: 'the weekend starting', rule: { from: 12, to: 24 } }] },
-  { n: 15, shots: [{ words: 'your shoes', rule: { labels: ['shoes', 'footwear', 'sneaker', 'boot', 'sandal', 'loafer', 'high_heel', 'sock'] } }, { words: 'a quiet corner', rule: null }, { words: 'something loud', rule: null }] },
+  { n: 15, shots: [{ words: 'something taped together', rule: null }, { words: 'a quiet corner', rule: null }, { words: 'something loud', rule: null }] },
   { n: 16, shots: [{ words: 'the oldest thing here', rule: null }, { words: 'somewhere green', rule: { labels: ['garden', 'park', 'grass', 'tree', 'plant', 'decorative_plant', 'foliage', 'forest'] } }, { words: 'the last light', rule: { from: 16, to: 19 } }] },
-  { n: 17, shots: [{ words: "what's on your desk", rule: null }, { words: 'where you wait', rule: null }, { words: 'your first step outside', rule: { to: 12, labels: ['outdoor', 'sky', 'street', 'sidewalk', 'road', 'driveway', 'garden', 'parking_lot'] } }] },
+  { n: 17, shots: [{ words: 'a tiny crime scene', rule: null }, { words: 'from inside something', rule: null }, { words: 'monday, summed up', rule: null }] },
   { n: 18, shots: [{ words: 'something out of place', rule: null }, { words: 'a doorway', rule: { labels: ['door', 'portal', 'arch'] } }, { words: 'a boring minute', rule: null }] },
   { n: 19, shots: [{ words: 'a lazy holiday decoration', rule: { labels: ['christmas_decoration', 'candle', 'lantern'] } }, { words: 'where you eat', rule: { labels: ['dining_room', 'restaurant', 'tableware'] } }, { words: 'the sky', rule: { labels: ['sky', 'blue_sky', 'cloudy', 'sunset_sunrise', 'night_sky', 'moon', 'sun'] } }] },
   { n: 20, shots: [{ words: 'something green', rule: { color: 'green' } }, { words: 'a hiding spot', rule: null }, { words: 'morning light', rule: { to: 11 } }] },

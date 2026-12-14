@@ -51,6 +51,7 @@ export function useInvite() {
     /** Enters a friend's code. The inviter's name, or the words for why not. */
     redeem: async (code: string): Promise<{ ok: true; name: string } | { ok: false; words: string }> => {
       const { data, error } = await supabase.rpc('redeem_invite', { code });
+      if (error) void load(me.id); // refused as too late or already entered: the field goes
       if (error) return { ok: false, words: Object.entries(REFUSED).find(([k]) => error.message.includes(k))?.[1] ?? "Couldn't check the code. Check your connection and try again." };
       await Promise.all([load(me.id), refresh()]); // the new friend is in the list at once
       return { ok: true, name: String(data ?? 'your friend') };

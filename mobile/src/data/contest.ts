@@ -481,7 +481,9 @@ function loadBoard(slot: Slot | null): Promise<void> {
     try {
       const rows = ((await rpc<BoardRpcRow[]>('board', { slot })) ?? []).map(toRow);
       if (g !== gen) return;
-      set({ boards: { ...state.boards, [key]: rows } });
+      // The badges come a moment after the rows (wear): until then everyone keeps the ones they had, so none blink.
+      const had = new Map((state.boards[key] ?? []).map((r) => [r.userId, r.badges]));
+      set({ boards: { ...state.boards, [key]: rows.map((r) => (r.badges?.length ? r : { ...r, badges: had.get(r.userId) ?? r.badges })) } });
       failed(key, null);
       void wear(key, g);
       await loadLinks(rows.map((r) => r.entryId));

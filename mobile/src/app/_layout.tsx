@@ -74,7 +74,8 @@ function App({ fontsReady }: { fontsReady: boolean }) {
     Notifications.clearLastNotificationResponse();
     if (!inApp) return;
     // Not under the tutorial, which is on its own way round the tabs and would turn straight back.
-    if (toCamera || toBoard) me.tutorial !== 'due' && open();
+    if (me.tutorial === 'due' && (toCamera || toBoard || type === 'request')) return;
+    if (toCamera || toBoard) open();
     else refresh().finally(open);
   }, [tapped, inApp, ready]);
 

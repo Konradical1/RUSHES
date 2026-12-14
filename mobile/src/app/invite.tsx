@@ -1,6 +1,6 @@
 // Invite Friends: how many joined with your code, the code, the badges it earns, and (in your first two weeks) a field
 // for the code or username of whoever invited you. Opened from the Friends tab.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -18,6 +18,12 @@ import { control, radius, space, type, useTheme } from '@/theme';
 const NAME_MIN = 3;
 const NAME_MAX = 21;
 
+/** What was typed or pasted. The whole invite message (friends/pieces.tsx) gives its code, or the name in it. */
+function codeIn(text: string) {
+  const found = text.match(/\bcode ([A-Z0-9]{6})\b|add me: ([A-Za-z0-9._]+)/);
+  return (found?.[1] ?? found?.[2] ?? text).replace(/[^A-Za-z0-9._@]/g, '').slice(0, NAME_MAX);
+}
+
 const friendsWord = (n: number) => (n === 1 ? 'friend' : 'friends');
 
 /** What the next badge takes, in a line. */
@@ -32,20 +38,28 @@ export default function InvitePage() {
   const { colors } = useTheme();
   const safe = useSafeAreaInsets();
   const { me, user } = useStore();
-  const { invite, failed, redeem } = useInvite();
+  const { invite, failed, redeem, reload } = useInvite();
   const [typed, setTyped] = useState('');
   const [said, setSaid] = useState<{ ok: boolean; words: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Someone may have joined since the app opened, and a first load that failed gets another go.
+  useEffect(() => void reload(), []);
   const n = invite?.invites ?? 0;
   const worn = user(me.id)?.badges ?? [];
   // The two you earn by inviting, then the ones you were given, if any.
   const rows: BadgeId[] = [...INVITE_STEPS.map((x) => x.id), ...worn.filter((id) => !INVITE_STEPS.some((x) => x.id === id))];
   const stateOf = (id: BadgeId) => {
     const step = INVITE_STEPS.find((x) => x.id === id);
-    return !step || n >= step.at ? null : `${step.at - n} to go`;
+    if (!step) return null;
+    if (!invite) return ''; // not known yet: locked, with nothing said
+    return n >= step.at ? null : `${step.at - n} to go`;
   };
 
   const enter = async () => {
+    if (busy) return;
+    setBusy(true);
     const result = await redeem(typed);
+    setBusy(false);
     if (result.ok) success();
     setSaid(result.ok ? { ok: true, words: `You and ${result.name} are friends now.` } : { ok: false, words: result.words });
     if (result.ok) setTyped('');
@@ -66,7 +80,7 @@ export default function InvitePage() {
             <Text color="textMuted">Enter the code or username of the friend who invited you. You two are friends from the start.</Text>
             <TextInput
               value={typed}
-              onChangeText={(t) => setTyped(t.replace(/[^A-Za-z0-9._@]/g, '').slice(0, NAME_MAX))}
+              onChangeText={(t) => setTyped(codeIn(t))}
               placeholder="Code or @username"
               placeholderTextColor={colors.textMuted}
               autoCapitalize="none"
@@ -82,11 +96,11 @@ export default function InvitePage() {
         )}
         {said && <Text color={said.ok ? 'text' : 'red'} accessibilityLiveRegion="polite" style={s.said}>{said.words}</Text>}
 
-        <View accessible accessibilityLabel={`${n} ${friendsWord(n)} joined with your code. ${nextLine(n)}`} style={s.count}>
-          <Text variant="display" style={s.digits}>{n}</Text>
+        <View accessible accessibilityLabel={invite ? `${n} ${friendsWord(n)} joined with your code. ${nextLine(n)}` : 'Friends joined: not loaded yet'} style={s.count}>
+          <Text variant="display" style={s.digits}>{invite ? n : '–'}</Text>
           <View style={s.shrink}>
             <Text variant="title">{`${n === 1 ? 'Friend' : 'Friends'} Joined`}</Text>
-            <Text color="textMuted">{nextLine(n)}</Text>
+            {invite && <Text color="textMuted">{nextLine(n)}</Text>}
           </View>
         </View>
 
@@ -112,12 +126,12 @@ export default function InvitePage() {
               accessibilityLabel={`${BADGES[id].name}. ${BADGES[id].how} ${left ?? 'Earned'}.`}
               style={[s.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line }]}
             >
-              <Badge id={id} size={32} locked={!!left} />
+              <Badge id={id} size={32} locked={left !== null} />
               <View style={s.shrink}>
                 <Text style={s.bold}>{BADGES[id].name}</Text>
                 <Text variant="subhead" color="textMuted">{BADGES[id].how}</Text>
               </View>
-              <Text variant="subhead" color={left ? 'textMuted' : 'accentText'} style={s.bold}>{left ?? 'Earned'}</Text>
+              <Text variant="subhead" color={left === null ? 'accentText' : 'textMuted'} style={s.bold}>{left ?? 'Earned'}</Text>
             </View>
           );
         })}

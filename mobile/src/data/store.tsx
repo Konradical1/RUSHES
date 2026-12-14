@@ -124,7 +124,7 @@ export const COMMENT_MAX = 300;
 export const CAPTION_MAX = 100; // the server's cap too (20261209000400_own_reel.sql)
 /** What saying yes to AI consent agrees to: onboarding's permissions page, and Home for anyone who skipped it there. */
 export const CONSENT =
-  "your entries are public: everyone on RUSHES can see and vote on them, and each one goes to Anthropic, whose AI judge scores it. to make your reel, small previews of this week's photos go to Anthropic to find your best moments, and the ones picked go to our server and to the AI services that write and voice it: Anthropic, ElevenLabs and Fish Audio. your clips are deleted once the reel is made.";
+  "Your entries are public: everyone on RUSHES can see and vote on them, and each one goes to Anthropic, whose AI judge scores it. To make your reel, small previews of this week's photos go to Anthropic to find your best moments, and the ones picked go to our server and to the AI services that write and voice it: Anthropic, ElevenLabs and Fish Audio. Your clips are deleted once the reel is made.";
 /** When CONSENT last changed (the contest's words: entries public, sent to the AI judge). A yes from before it was to
  * the reel's previews only, so entering asks again. ponytail: one date; a consent version column if the words change often. */
 export const CONSENT_SINCE = Date.parse('2026-12-10T00:00:00Z');

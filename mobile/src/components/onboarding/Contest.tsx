@@ -23,6 +23,8 @@ const STILLS = [CLIPS[1], CLIPS[3], CLIPS[0]];
 /** Today's three (the contest day, New York), side by side: what each is, and its words. */
 export function Three({ w, h }: Box) {
   const [words] = useState(() => shotsOn(contestDay(Date.now())).shots.map((s) => s.words));
+  // A long word ("something", "decoration") is wider than a card at full size and would break in the middle.
+  const long = words.some((line) => line.split(' ').some((word) => word.length > 8));
   useEffect(() => {
     land();
   }, []);
@@ -38,7 +40,7 @@ export function Three({ w, h }: Box) {
                 <Text variant="label" allowFontScaling={false}>{KINDS[i].toUpperCase()}</Text>
               </View>
               <View style={s.foot}>
-                <Text variant="button" numberOfLines={3} allowFontScaling={false}>{words[i]}</Text>
+                <Text variant="button" numberOfLines={3} allowFontScaling={false} style={long && s.long}>{words[i]}</Text>
               </View>
             </Photo>
           </Animated.View>
@@ -150,6 +152,7 @@ const s = StyleSheet.create({
   column: { alignItems: 'center' },
   top: { position: 'absolute', top: space.m, left: space.m, right: space.s }, // clear of the card's corner
   foot: { position: 'absolute', left: space.s, right: space.s, bottom: space.m, gap: space.xs },
+  long: { fontSize: 14, lineHeight: 18 },
   note: { marginTop: -space.xl, marginHorizontal: space.side },
   noteCard: { gap: space.xs, padding: space.l },
   step: { marginTop: space.s, alignItems: 'center', justifyContent: 'center', borderTopLeftRadius: radius.tile, borderTopRightRadius: radius.tile },

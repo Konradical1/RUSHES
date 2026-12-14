@@ -116,8 +116,9 @@ const s = StyleSheet.create({
   caps: { fontFamily: fonts.strong, fontSize: 9, lineHeight: 12, letterSpacing: 0.7, color: grey },
   words: { fontFamily: fonts.title, fontSize: 19, lineHeight: 21, letterSpacing: -0.4, color: ink, marginTop: 2 },
   score: { alignItems: 'flex-end' },
-  num: { fontFamily: fonts.display, fontSize: 56, lineHeight: 58, color: ink, fontVariant: ['tabular-nums'] },
-  numFour: { fontSize: 42, lineHeight: 46 },
+  // Nunito needs a line 1.37 times its size or the digits' tops are cut; the margin takes the extra height back.
+  num: { fontFamily: fonts.display, fontSize: 56, lineHeight: 78, marginTop: -20, color: ink, fontVariant: ['tabular-nums'] },
+  numFour: { fontSize: 42, lineHeight: 58, marginTop: -12 },
   place: { fontFamily: fonts.title, fontSize: 10, lineHeight: 13, letterSpacing: 0.8, color: light.accentText, marginTop: -7 },
   tear: { marginHorizontal: 10, height: 2, flexDirection: 'row', justifyContent: 'space-between' },
   dash: { width: 6, height: 2, backgroundColor: edge.ink },

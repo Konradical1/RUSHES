@@ -154,7 +154,8 @@ $('signin').addEventListener('submit', async ev => {
   note.textContent = 'Sending…';
   try {
     const r = await post({ action: 'send', email });
-    note.textContent = r.ok ? 'If that is the right address, a sign-in link is on its way. Open it on this device.' : 'The link could not be sent. Try again in a few minutes.';
+    // 502: Supabase refused. Its free mailer sends only a couple of emails an hour, and one a minute to the same person.
+    note.textContent = r.ok ? 'If that is the right address, a sign-in link is on its way. Open it on this device.' : 'Too many links were sent in the last hour. Try again later.';
   } catch { note.textContent = 'Offline. Try again.'; }
 });
 async function fromLink() {

@@ -223,7 +223,7 @@ export default function Onboarding() {
           <>
             <Words
               title="Meet the Judge"
-              line="An AI judge scores each photo out of 400 and says one line about it. Votes add up to 500, and voting fair adds 100. No faces, please."
+              line="An AI judge scores each photo out of 400 and says one line about it. Votes add up to 500, and voting fair adds 100. A photo with a face in it goes to your friends only."
             />
             <Stage>{(w, h) => <Judge w={w} h={h} />}</Stage>
           </>

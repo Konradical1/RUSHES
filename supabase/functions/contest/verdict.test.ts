@@ -43,9 +43,10 @@ test('shorten: at most 90 characters, cut at a word, an emoji kept whole', () =>
   assert.ok(emoji.startsWith('🐈'.repeat(89)));
 });
 
-test('refusal: face first, then unsafe, then not a photo', () => {
+test('refusal: unsafe first, then not a photo; a face refuses nothing', () => {
   assert.equal(refusal(ok), null);
-  assert.equal(refusal({ ...ok, face: true, unsafe: true, not_a_photo: true }), 'face');
+  assert.equal(refusal({ ...ok, face: true }), null);
+  assert.equal(refusal({ ...ok, face: true, unsafe: true, not_a_photo: true }), 'unsafe');
   assert.equal(refusal({ ...ok, unsafe: true, not_a_photo: true }), 'unsafe');
   assert.equal(refusal({ ...ok, not_a_photo: true }), 'not_a_photo');
 });

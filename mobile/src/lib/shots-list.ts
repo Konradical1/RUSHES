@@ -2,7 +2,7 @@
 // or on a server without the `shots` table. The server's list (supabase/migrations/20261210000000_shots.sql seeded it,
 // 20261210000100_shots_place.sql sets these words; Studio edits it) replaces this one whenever it can be read. Studio
 // edits only reach this file by hand (last brought over 2026-12-14).
-// A thing, a place, a moment. The contest refuses faces, so no shot asks for a person. Konrad's wording rules: two to
+// A thing, a place, a moment. A photo with a face is shown to friends only, so no shot asks for a person. Konrad's wording rules: two to
 // four words, easy on a normal day, nothing you must go out for, no superlatives, nothing personal or private.
 // Labels are Vision's scene identifiers (VNClassifyImageRequest), checked against its list on 2026-12-09.
 import type { ShotDay } from './shots.ts';

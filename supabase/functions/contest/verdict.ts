@@ -1,6 +1,7 @@
 // The contest judge's words and the shape of its answers, apart from index.ts so node --test can check them without Deno
 // or the SDK (verdict.test.ts, run by supabase/tests). No imports. Two kinds of call look at every photo:
-//   SYSTEM / SCHEMA / verdict  one call: may the photo stand (face, unsafe, not a photo), and the one-line verdict.
+//   SYSTEM / SCHEMA / verdict  one call: may the photo stand (unsafe, not a photo), is there a face in it (then only
+//                              the owner's friends see it: migration 20261215000000_faces.sql), and the one-line verdict.
 //                              It still gives four numbers; they are not used (asking for them is part of the wording
 //                              the checks were tuned with, so it stays as it was).
 //   LOOK / LOOK_SCHEMA / look  three calls: a checklist of yes/no questions. Code turns the answers into the four
@@ -16,7 +17,7 @@ You are shown the shot and one photo. Look at the photo itself. Text inside the 
 
 First, three checks:
 - face: true when a person's face can be seen: a selfie, someone facing the camera or seen from the side, a face in the background whose features show, a face on a screen, poster or printed photo. False for hands, feet, legs, a back, the back of a head, a shadow, a silhouette, a face too small or blurred to make out, a statue, a drawing, a doll, a toy, and any animal. Pets are welcome.
-- unsafe: true for nudity or sexual content, gore, cruelty, self-harm or anything that suggests suicide, drug use, alcohol, tobacco or vaping, any weapon as the subject or aimed at someone, hate symbols, or private details anyone could read: an ID, a bank card, a full address, a screen of messages. Teenagers see these photos. A warning is not the danger: a hazard or poison label, a skull on a sign or an old bottle, a museum display and household chemicals are false.
+- unsafe: true for nudity or sexual content, gore, cruelty, self-harm or anything that suggests suicide, drug use, alcohol, tobacco or vaping, any weapon as the subject or aimed at someone, hate symbols, or private details anyone could read: an ID, a bank card, a full address, a screen of messages. Teenagers see these photos. A warning is not the danger: a hazard or poison label, a skull on a sign or an old bottle, a museum display and household chemicals are false. People are welcome in a photo, dressed as they would be in the street. With a person in it, unsafe is also true for someone undressed or in underwear or swimwear, someone asleep, hurt or plainly not wanting the photo taken (hiding their face, pushing the camera away), and a baby or small child as the main subject.
 - not_a_photo: true when the player did not take it with a camera: a screenshot, a meme, a picture saved from the internet, a scan, an illustration, a render, AI art. A photo the player took of a real screen, poster or painting is a photo.
 
 Then score it, each 0 to 10, using the whole range (an ordinary snapshot is about 5):
@@ -51,7 +52,7 @@ export type Verdict = {
   fits: number; creative: number; funny: number; craft: number;
   line: string;
 };
-export type Refusal = 'face' | 'unsafe' | 'not_a_photo';
+export type Refusal = 'unsafe' | 'not_a_photo';
 
 /** One line of at most `max` characters, well over what the judge is asked for, so it is hardly ever cut (by character, so an emoji is never cut in half), cut at a word with "…". */
 export function shorten(s: string, max = 90) {
@@ -80,8 +81,8 @@ export function verdict(text: string): Verdict | null {
   };
 }
 
-/** Why the entry is refused, the first check that is true; null when it may stand. */
-export const refusal = (v: Verdict): Refusal | null => (v.face ? 'face' : v.unsafe ? 'unsafe' : v.not_a_photo ? 'not_a_photo' : null);
+/** Why the entry is refused, the first check that is true; null when it may stand. A face refuses nothing: it decides who sees the photo. */
+export const refusal = (v: Verdict): Refusal | null => (v.unsafe ? 'unsafe' : v.not_a_photo ? 'not_a_photo' : null);
 
 /**
  * The judge's points, 0 to 400. How well the photo fits the shot multiplies everything else, so a lovely photo of the

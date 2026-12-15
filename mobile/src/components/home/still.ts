@@ -1,5 +1,5 @@
 // Entering a photo for one of today's three, the phone's side: the photo made from a clip of today (a photo as it is,
-// or the frame picked from a video), about 1280 px; the face check before anything leaves the phone; and the send,
+// or the frame picked from a video), about 1280 px; and the send,
 // which runs outside React so the card shows "sending." from wherever it was started (the frame picker, the camera).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
@@ -12,12 +12,10 @@ import type { RollItem } from '@/data/types';
 import { fitLong, PX } from '@/lib/frames';
 import Photos from '../../../modules/photos';
 
-/** A face this share of the picture's height counts. The reel's judge counts 8%; a face far behind is still a face here. */
-const FACE_MIN = 0.04;
 const STALL_MS = 60_000; // an iCloud photo with no progress for this long is given up
 
-/** An entry's photo: a JPEG in the cache, and the faces the phone found in it (null: this build can't look, the judge does). */
-export type Still = { uri: string; width: number; height: number; faces: number | null };
+/** An entry's photo: a JPEG in the cache. Whether there is a face in it (then friends only) is the judge's call, not the phone's. */
+export type Still = { uri: string; width: number; height: number };
 
 /** The photo to enter from a clip: a photo itself (from iCloud if need be), or a video's frame at `seconds` (default its middle). */
 export async function stillOf(item: RollItem, seconds?: number): Promise<Still> {
@@ -37,18 +35,9 @@ export async function stillOf(item: RollItem, seconds?: number): Promise<Still> 
     const size = fitLong(full.width, full.height);
     const out = size ? await ImageManipulator.manipulate(full).resize(size).renderAsync() : full;
     const saved = await out.saveAsync({ format: SaveFormat.JPEG, compress: 0.8 });
-    return { uri: saved.uri, width: saved.width, height: saved.height, faces: await facesIn(saved.uri) };
+    return { uri: saved.uri, width: saved.width, height: saved.height };
   } finally {
     if (original) forget(original); // only our cache copy; the original stays in Photos
-  }
-}
-
-async function facesIn(uri: string): Promise<number | null> {
-  if (!Photos.faces) return null; // a build older than the contest
-  try {
-    return await Photos.faces(uri, FACE_MIN);
-  } catch {
-    return null;
   }
 }
 

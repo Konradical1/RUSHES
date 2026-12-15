@@ -50,7 +50,7 @@ During review, keep these as they are now:
 | A reel | Home, swipe up to a friend's reel (or Friends > a friend > a reel) > ••• in the right column > Report reel / Block {name} | ReelPage.tsx:411-423, 498 |
 | A comment | A reel > speech bubble > ••• beside the comment (or long-press it) > Report comment / Block {name}. On your own reel Delete comment comes first | comments/[reelId].tsx:185-199, 230-233 |
 | Unblock | Profile > BLOCKED > Unblock | profile.tsx:325-333 |
-| Filtering | Every entered photo: face check on the phone, then an AI check that refuses nudity, gore, self-harm, drugs, weapons, hate symbols and screenshots before it is shown (supabase/functions/contest/verdict.ts:13-14). Comments and usernames: word filter (`private.has_blocked_word`, 20261209000100_moderation.sql) | |
+| Filtering | Every entered photo: an AI check that refuses nudity, people undressed or in swimwear, babies or small children as the subject, gore, self-harm, drugs, weapons, hate symbols and screenshots before it is shown, and marks a photo with a face in it so only its owner's friends see it (supabase/functions/contest/verdict.ts SYSTEM; 20261215000000_faces.sql, from build 22: builds before it refuse faces on the phone). Anyone who can see a face photo takes it down at once with Report photo > I'm in this photo. Comments and usernames: word filter (`private.has_blocked_word`, 20261209000100_moderation.sql) | |
 | Contact | Profile > Contact us (Mail); Terms and Privacy end with konrad@konradfischer.com | profile.tsx:290 |
 | Terms | Agreed at sign-in ("By continuing you agree to the Terms"), zero tolerance in Terms > the rules | onboarding.tsx:416-427, terms.md:34-50 |
 
@@ -60,7 +60,7 @@ Reports: every one reaches you as a push (Database Webhook on `reports` insert, 
 
 > Thank you. RUSHES has all four safeguards.
 > Terms: agreed to at sign-in, with zero tolerance for objectionable content (Profile > Terms > "the rules").
-> Filtering: every photo entered in the daily three is checked on the device for faces and by an automatic check for unsafe content before anyone sees it. Comments and usernames pass a word filter.
+> Filtering: every photo entered in the daily three passes an automatic check for unsafe content before anyone sees it. A photo with a face in it is shown only to its owner's friends, and anyone in it can take it down at once (Report photo > I'm in this photo). Comments and usernames pass a word filter.
 > Report and Block:
 > - Board photo: Board > tap a photo > ••• (top right) > Report photo or Block.
 > - Person: Board > tap a photo > tap the name under it > ••• (top right) > Report or Block.
@@ -184,7 +184,7 @@ Deploy with `supabase functions deploy voice`. The app routes the phone's voice 
 **Likely message:** "We were unable to generate a reel. The app displayed 'waiting its turn' / 'That took too long' / 'RUSHES is too busy today'." Or: "We could not find how to make a reel."
 
 **A reviewer with an empty camera roll, exact steps (main, 23d5595):**
-- Enter a photo: Home > orange "Film {today's thing}" > the Camera tab opens > tap the shutter (hold it for a video) and point at an object, not a person ("No faces in this one, try another.") > back on Home the photo is shown large > Enter it. If consent was skipped, "One thing first" > I agree. The AI judge scores it in a few seconds and it goes on the Board.
+- Enter a photo: Home > orange "Film {today's thing}" > the Camera tab opens > tap the shutter (hold it for a video) > back on Home the photo is shown large > Enter it. If consent was skipped, "One thing first" > I agree. The AI judge scores it in a few seconds and it goes on the Board.
 - Make a reel: take 2 or 3 more in the Camera tab > Home > grey "Make now" beside Film (once all three are in, the orange button reads "Make it early") > "Make it anyway" > "Only 3 clips today" > "Make it anyway" > turn the wheel to a style > "Go with {style}" (or "Surprise me"). DayPage.tsx:180-197, 229-238, 296-302; style.tsx:236-249.
 - With nothing at all in today's roll, the second alert offers only "Add from camera roll" (photos from any day), and the style screen's button reads "Add clips" while there are none.
 
@@ -197,7 +197,7 @@ Deploy with `supabase functions deploy voice`. The app routes the phone's voice 
 **Reply (paste), they couldn't find how:**
 
 > A reel is made from the day's photos and videos, so a new phone needs a few first:
-> 1. On Home, tap the orange "Film ..." button. The camera opens. Tap the shutter while pointing at an object (photos with faces can't be entered).
+> 1. On Home, tap the orange "Film ..." button. The camera opens. Tap the shutter while pointing at an object.
 > 2. Back on Home, tap Enter it. The photo is scored and goes on the Board.
 > 3. Take two or three more photos or videos in the Camera tab.
 > 4. On Home, tap the grey "Make now" button, then "Make it anyway" twice. Pick a style, for example Recap, and tap "Go with Recap". Our server makes the reel in a few minutes; you can leave the app.

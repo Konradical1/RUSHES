@@ -25,6 +25,8 @@ export type Entry = {
   id: string; slot: Slot; status: 'scoring' | 'scored' | 'refused'; refused: Refusal | null;
   parts: AiParts | null; ai: number; votes: number; bonus: number; score: number; line: string | null;
   swapsLeft: number; rank: number | null; hidden: boolean; uri: string | null;
+  /** The judge saw a face in it: only your friends see this one. */
+  face: boolean;
   /** How many photos are in this shot today (judged and showing); null until the server says. */
   entrants: number | null;
   /** Still 'scoring', and this phone has given up asking the judge (no photo arrived, or it kept failing): Swap it. */
@@ -41,6 +43,8 @@ export type EnterResult = { ok: true; entry: Entry } | { ok: false; code: string
 export type BoardRow = {
   rank: number; userId: string; username: string; color: string; score: number;
   entryId: string | null; uri: string | null; line: string | null; house: boolean; isMe: boolean;
+  /** They have a photo in that you may not see: a face in it, and you are not friends. */
+  friendsOnly: boolean;
   badges?: BadgeId[]; // worn by their name; they arrive a moment after the rows (badges_of)
 };
 export type VotingStyle = 'stars' | 'duel';
@@ -76,9 +80,9 @@ const codeOf = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'o
 type DayRow = {
   day: string; slot: Slot; entry_id: string; status: Entry['status']; refused: Refusal | null;
   fits: number | null; creative: number | null; funny: number | null; craft: number | null;
-  ai: number; votes: number; bonus: number; score: number; line: string | null; swaps_left: number; rank: number | null; hidden: boolean; entrants?: number;
+  ai: number; votes: number; bonus: number; score: number; line: string | null; swaps_left: number; rank: number | null; hidden: boolean; entrants?: number; face?: boolean;
 };
-type BoardRpcRow = { rank: number; user_id: string; username: string; color: string | null; score: number; entry_id: string | null; line: string | null; house: boolean; is_me: boolean; badges?: string[] };
+type BoardRpcRow = { rank: number; user_id: string; username: string; color: string | null; score: number; entry_id: string | null; line: string | null; house: boolean; is_me: boolean; badges?: string[]; friends_only?: boolean };
 type QueueRow = { slot: Slot; words: string; a: string; b: string | null };
 type Upload = { entry_id: string; url: string; headers: Record<string, string>; swaps_left: number };
 type Scored = { status: Entry['status']; refused: Refusal | null; ai: number; fits: number; creative: number; funny: number; craft: number; line: string | null };
@@ -285,7 +289,7 @@ const toEntry = (r: DayRow): Entry => ({
   id: r.entry_id, slot: r.slot, status: r.status, refused: r.refused,
   parts: r.fits == null ? null : { fits: r.fits, creative: r.creative ?? 0, funny: r.funny ?? 0, craft: r.craft ?? 0 },
   ai: r.ai ?? 0, votes: r.votes ?? 0, bonus: r.bonus ?? 0, score: r.score ?? 0, line: r.line, swapsLeft: r.swaps_left,
-  rank: r.rank, entrants: r.entrants ?? null, hidden: !!r.hidden, uri: uriOf(r.entry_id), stalled: stalled(r.entry_id, r.status),
+  rank: r.rank, entrants: r.entrants ?? null, hidden: !!r.hidden, face: !!r.face, uri: uriOf(r.entry_id), stalled: stalled(r.entry_id, r.status),
 });
 function putMine(e: Entry) {
   const mine = [...state.mine] as Three;
@@ -407,7 +411,7 @@ export async function enter(slot: Slot, photo: { uri: string; takenAt: number })
     const votes = voteScore(0, 0); // not judged yet: the server shows the same 250 till it is
     const entry: Entry = {
       id: up.entry_id, slot, status: 'scoring', refused: null, parts: null, ai: 0, votes, bonus: state.mine.find(Boolean)?.bonus ?? 0,
-      score: 0, line: null, swapsLeft: up.swaps_left, rank: null, entrants: null, hidden: false, uri: photo.uri, stalled: false,
+      score: 0, line: null, swapsLeft: up.swaps_left, rank: null, entrants: null, hidden: false, face: false, uri: photo.uri, stalled: false,
     };
     putMine(entry);
     let done: Entry | null;
@@ -459,7 +463,7 @@ const toRow = (r: BoardRpcRow): BoardRow => {
   const gone = !!r.entry_id && reported.has(r.entry_id);
   return {
     rank: r.rank, userId: r.user_id, username: r.username, color: r.color ?? defaultChannel, score: r.score ?? 0,
-    entryId: gone ? null : r.entry_id, uri: gone ? null : uriOf(r.entry_id), line: gone ? null : r.line, house: !!r.house, isMe: !!r.is_me,
+    entryId: gone ? null : r.entry_id, uri: gone ? null : uriOf(r.entry_id), line: gone ? null : r.line, house: !!r.house, isMe: !!r.is_me, friendsOnly: !gone && !!r.friends_only,
     badges: toBadges(r.badges),
   };
 };

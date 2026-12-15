@@ -191,7 +191,7 @@ export function ShotDeck({ h, words, cards, got, friends, awake, live, front, on
 
 /** A card as VoiceOver says it. */
 function said(ph: Phase, entry: Entry | null) {
-  if (ph === 'scored' && entry) return `${entry.score} points${entry.rank ? `, number ${entry.rank} today` : ''}${entry.line ? `. The judge: ${entry.line}` : ''}`;
+  if (ph === 'scored' && entry) return `${entry.score} points${entry.rank ? `, number ${entry.rank} today` : ''}${entry.line ? `. The judge: ${entry.line}` : ''}${entry.face ? '. A face in it: friends only' : ''}`;
   return { empty: 'nothing in yet', sending: 'sending', judging: 'being judged', stuck: "the judge didn't get this one", failed: "didn't go in", refused: 'refused, try another', hidden: 'taken down', scored: '' }[ph];
 }
 
@@ -396,6 +396,8 @@ function Shown({ index, words, card, ph, t, live, open, awake, onAct, onCheer, c
                 <Text variant="caption" numberOfLines={whole ? undefined : 2} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>{entry.line}</Text>
               </Pressable>
             )}
+            {/* The judge saw a face: this one is shown to your friends, not to everyone. */}
+            {entry.face && <Text variant="label" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>FRIENDS ONLY</Text>}
           </>
         ) : busy ? (
           <BigWords words={[ph === 'sending' ? 'sending.' : 'judging.']} variant="displaySmall" mascot="hop" />

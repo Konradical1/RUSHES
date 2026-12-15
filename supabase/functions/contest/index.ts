@@ -3,15 +3,17 @@
 // three for the score's checklist. The words, schemas and maths are in verdict.ts.
 //   POST /contest/score {entry_id}  the entry's owner, or the service key. Judges the stored photo, never one the phone
 //        sends, and once it passes copies those very bytes to entries/{uid}/{id}.ok.jpg, a key no phone holds a PUT
-//        for, so what voters see is what was judged; score_entry keeps that key, the four parts and the line. A face,
-//        something unsafe or a screenshot refuses the entry and its photo leaves the bucket. claim_judge first, so a
+//        for, so what voters see is what was judged; score_entry keeps that key, the four parts, the line and
+//        whether there is a face in it (then only the owner's friends see it). Something unsafe or a screenshot
+//        refuses the entry and its photo leaves the bucket. claim_judge first, so a
 //        call already out, three calls spent or consent withdrawn costs nothing. An entry already judged, or with the
 //        judge right now, answers as it stands. -> {status, refused, ai, fits, creative, funny, craft, line}
 //        401 not_signed_in, 400 bad_entry, 404 not_found (not yours), 409 no_photo, 409 no_consent (Photos to AI is
 //        off), 429 too_many (three calls spent), 502 judge_failed (the entry stays 'scoring': call again), 500 server.
 //   POST /contest/house {user_id, n, slot, jpeg (base64)}  the service key only (supabase/seed-house.mjs): judges one
 //        house player's picture for shot row n, keeps it at house/{user_id}/{n}-{slot}.jpg and in house_photos.
-//        -> {ai, line}; 409 refused when a check fails.
+//        -> {ai, line}; 409 refused when a check fails, or there is a face: house pictures are made by AI,
+//        and RUSHES shows no made-up people.
 // Nothing else is kept: the photo goes to Haiku for the call only; the scores, the line and the judged copy are stored.
 import Anthropic from 'npm:@anthropic-ai/sdk@1.14.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
@@ -143,7 +145,7 @@ Deno.serve(async (req) => {
         if (!put.ok) throw new Error(`put ${ok}: ${put.status}`);
       }
       const { data: status, error: notSaved } = await admin.rpc('score_entry', {
-        entry: e.id, fits: v.fits, creative: v.creative, funny: v.funny, craft: v.craft, line: v.line, refused, key: ok,
+        entry: e.id, fits: v.fits, creative: v.creative, funny: v.funny, craft: v.craft, line: v.line, refused, key: ok, face: v.face,
       });
       if (notSaved) throw notSaved;
       // The upload key goes either way: refused, or its judged copy is what voters see now. A row swapped out meanwhile
@@ -176,7 +178,7 @@ Deno.serve(async (req) => {
 
       const v = await judge(words, slot, jpeg);
       if (!v) return json({ error: 'judge_failed' }, 502);
-      const refused = refusal(v);
+      const refused = refusal(v) ?? (v.face ? 'face' : null);
       if (refused) return json({ error: 'refused', refused }, 409);
       const key = `house/${user_id}/${n}-${slot}.jpg`;
       const headers = { 'content-type': 'image/jpeg' };

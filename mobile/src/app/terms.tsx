@@ -4,7 +4,7 @@ import { Legal } from '@/components/friends/pieces';
 const TEXT = `
 # terms of use.
 
-Last updated 9 December 2026.
+Last updated 15 December 2026.
 
 ## the deal
 
@@ -16,17 +16,17 @@ You must be 13 or older. Give your real birthday, keep to one account, and keep 
 
 ## your content
 
-Your photos, videos, reels and comments stay yours. To run RUSHES you let us store them, send them to the services named in the privacy policy to score your photos and make your reel, and show them to the people you share them with. A photo you enter for the day's three is shown to everyone signed in to RUSHES, who can vote on it. That permission ends when you delete them or your account, apart from short-lived backups.
+Your photos, videos, reels and comments stay yours. To run RUSHES you let us store them, send them to the services named in the privacy policy to score your photos and make your reel, and show them to the people you share them with. A photo you enter for the day's three is shown to everyone signed in to RUSHES, who can vote on it; one with a face in it is shown only to you and your friends. That permission ends when you delete them or your account, apart from short-lived backups.
 
 You can unpost a reel so only you see it again, delete a reel, and delete your own comments at any time.
 
-Only upload what you have the right to. If other people are in your photos and videos, make sure they're OK with being in your reel.
+Only upload what you have the right to. If other people are in your photos and videos, make sure they're OK with being in your reel or in a photo you enter. Anyone who is in a photo they can see can take it down from its Report menu.
 
 ## the daily three
 
 Every day there are three shots to take, the same for everyone. You can enter one photo for each, and swap each up to three times until 9 pm New York time, when the day's board is final and its points are added to your profile.
 
-- No faces. A photo with a face in it can't be entered. Hands, backs, shadows and pets are fine.
+- Faces are for friends. A photo with a face in it is shown only to you and your friends, who can vote on it. It still counts on the board, with your name, its points and the judge's line. Photos of people undressed or in swimwear, and photos of babies or small children, can't be entered.
 - Only photos you took that day: no screenshots, memes or saved pictures.
 - Each photo is scored by an AI judge and by other people's votes. The judge can get things wrong, and its line is meant as a joke, never as an insult.
 - Points are just for fun. There are no prizes, and points have no money value.

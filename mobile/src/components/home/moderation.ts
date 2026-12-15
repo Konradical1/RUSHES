@@ -13,6 +13,9 @@ const REASONS = [
   'Something else',
 ];
 
+/** A contest photo's own reason, first in its list. The server takes a face photo down at once on it (the report function, migration 20261215000000_faces.sql): the words must match. */
+const IN_IT = "I'm in this photo";
+
 /**
  * The one native Report / Block sheet, for a reel, a comment, a person's page or a contest photo. Report asks why, then
  * calls `report(reason)`, which sends it and (for a reel, a comment or a photo) hides it for you at once. Blocking asks
@@ -36,11 +39,12 @@ export function reportOrBlock(
     (i) => {
       if (remove && i === 0) remove();
       else if (i === at) {
+        const reasons = what === 'photo' ? [IN_IT, ...REASONS] : REASONS;
         ActionSheetIOS.showActionSheetWithOptions(
-          { title: `Why are you reporting this ${what === 'user' ? 'account' : what}?`, options: [...REASONS, 'Cancel'], cancelButtonIndex: REASONS.length },
+          { title: `Why are you reporting this ${what === 'user' ? 'account' : what}?`, options: [...reasons, 'Cancel'], cancelButtonIndex: reasons.length },
           (r) => {
-            if (r >= REASONS.length) return;
-            report(REASONS[r]);
+            if (r >= reasons.length) return;
+            report(reasons[r]);
             Alert.alert(
               'Thanks for telling us',
               `We look at every report within 24 hours. ${what === 'user' ? 'You can block them too, from the same menu.' : `You won't see this ${what} again.`}`,

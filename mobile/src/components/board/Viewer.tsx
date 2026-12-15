@@ -248,6 +248,7 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
             <Button title="Enter a photo" onPress={enter} />
           </View>
         )}
+        {!seen && unlocked && row.friendsOnly && <Text color="textMuted" style={s.line}>a face in it, so only their friends see this one.</Text>}
         {!seen && !unlocked && !contestOpen && <Text color="textMuted" style={s.line}>{codeWords('closed')}</Text>}
       </Animated.View>
     </Animated.View>

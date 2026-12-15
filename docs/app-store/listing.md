@@ -50,6 +50,20 @@ From [listing-variants.md](listing-variants.md). ENTERED AND SAVED in App Store 
 - Subtitle: `Three shots a day with friends` (30)
 - Keywords: `contest,game,photography,battle,vote,scavenger,hunt,competition,camera,picture,mission,streak,prompt` (100)
 
+## Next version (build 22): faces are in, friends only
+
+Konrad, 2026-12-15: "i really want that in", then "yes build it and update the app store". Built on main the same day (migration 20261215000000_faces.sql, functions/contest, the app). **Not deployed, no build, App Store Connect not touched**: 1.1.0 (21) refuses faces and its listing says "No faces", so the store text below goes in with the build that lets faces in, not before.
+
+In App Store Connect, on the new version's page:
+
+- Description 1, GOOD TO KNOW, first line: `• Faces are for friends. A photo with a face in it is shown only to your friends.` (replaces `• No faces. Contest photos are of things, places and moments, never people.`; [listing-variants.md](listing-variants.md) has the whole text)
+- What's New: `Faces are welcome now. A photo with a face in it goes to your friends only, and still scores on the board. If you're in a photo, you can take it down from its Report menu.`
+- App Review notes: the Filtering paragraph and the reviewer steps in [rejection-playbook.md](rejection-playbook.md), which no longer say faces are refused.
+- Privacy policy and terms: docs/legal, live on rushes.day once main is pushed (15 December 2026 wording).
+- Age rating: answer the questionnaire again. Photos of people, shown to friends, are user-generated content the old answers did not cover.
+
+Order: migration first (the new function needs its ninth argument), then `functions/contest`, then build 22.
+
 ## Old draft copy (1.0)
 
 - Subtitle: `Three shots a day. One reel.` (28)

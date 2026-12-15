@@ -105,7 +105,7 @@ test('the four tables are closed to the app, the functions open to whom the cont
   const app = ['public.enter(integer,timestamp with time zone)', 'public.vote_stars(uuid,integer,integer)',
     'public.vote_duel(uuid,uuid,integer)', 'public.next_votes(text,integer)', 'public.board(integer)', 'public.my_day()',
     'public.entry_keys(uuid[])', 'public.report(uuid,uuid,uuid,text,uuid)', 'public.reupload(uuid)', 'public.best_shots(uuid)'];
-  const worker = ['public.score_entry(uuid,integer,integer,integer,integer,text,text,text)', 'public.claim_judge(uuid)',
+  const worker = ['public.score_entry(uuid,integer,integer,integer,integer,text,text,text,boolean)', 'public.claim_judge(uuid)',
     'public.shot_words(date,integer)'];
   const nobody = ['private.contest_now()', 'private.contest_day()', 'private.contest_closes(date)', 'private.contest_open()',
     'private.shot_n(date)', 'private.unlocked(uuid,date)', 'private.bonus(uuid,date)', 'private.open_day(date)',
@@ -620,4 +620,45 @@ test('best shots: six best judged photos, best first; wins are closed-day shots 
   assert.deepEqual(await q(U.c, 'select * from best_shots($1)', [U.a]), []);
   assert.deepEqual(await keys('c', [got[0].entry_id]), []);
   await assert.rejects(q('', 'select * from best_shots($1)', [U.a]), /not_signed_in/);
+});
+
+test('faces: a face photo goes to friends only and still ranks; "I\'m in this photo" from someone who sees it takes it down', async () => {
+  await at('2026-12-11T15:00:00Z');
+  const T = '2026-12-11T14:00:00Z';
+  await sql('delete from friendships where $1 in (user_a, user_b)', [U.d]);
+  const [lo, hi] = [U.d, U.e].sort();
+  await sql(`insert into friendships (user_a, user_b, requested_by, status) values ($1, $2, $1, 'accepted')`, [lo, hi]);
+  await sql('update profile_private set ai_consent_at = now() where id = any($1)', [[U.d, U.e, U.b]]);
+  const face = (await enter('d', 1, T)).entry_id;
+  assert.equal((await q('service', 'select score_entry($1, 9, 9, 9, 9, $2, null, null, true) as s', [face, 'good light.']))[0].s, 'scored');
+  const plain = {};
+  for (const who of ['e', 'b']) { // a friend and a stranger, each with a photo in so today is unlocked
+    plain[who] = (await enter(who, 1, T)).entry_id;
+    await score(plain[who], [1, 1, 1, 1]);
+  }
+  assert.equal((await myDay('d')).find((x) => x.slot === 1).face, true);
+  assert.deepEqual(await keys('d', [face]), [face]);
+  assert.deepEqual(await keys('e', [face]), [face]);
+  assert.deepEqual(await keys('b', [face]), []);
+  const on = async (who) => (await board(who, 1)).find((x) => x.user_id === U.d);
+  const friend = await on('e');
+  const stranger = await on('b');
+  assert.deepEqual([friend.entry_id, friend.friends_only], [face, false]);
+  assert.deepEqual([stranger.entry_id, stranger.friends_only, stranger.line], [null, true, 'good light.']);
+  assert.deepEqual([stranger.rank, stranger.score], [friend.rank, friend.score]); // it ranks the same for everyone
+  assert.ok((await queue('e')).some((c) => c.a === face));
+  assert.ok(!(await queue('b')).some((c) => c.a === face));
+  await assert.rejects(stars('b', face, 5), /not_found/);
+  const best = async (who) => (await q(U[who], 'select * from best_shots($1)', [U.d])).some((r) => r.entry_id === face);
+  assert.deepEqual([await best('e'), await best('b')], [true, false]);
+
+  const said = "I'm in this photo";
+  const report = (who, id) => q(U[who], 'select report(entry_id => $1, reason => $2)', [id, said]);
+  await report('b', face); // a stranger cannot see it, so cannot take it down
+  assert.equal((await row(face)).hidden_at, null);
+  await report('d', plain.b); // no face in that one: an ordinary report
+  assert.equal((await row(plain.b)).hidden_at, null);
+  await report('e', face);
+  assert.notEqual((await row(face)).hidden_at, null);
+  assert.equal((await row(face)).score, 0);
 });

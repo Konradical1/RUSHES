@@ -1,8 +1,8 @@
 // The step between picking a clip for a shot and its photo going in, in place over today's camera roll in Home
 // (Roll.tsx): the clip comes up large. A video gets a strip of its frames under it; the handle scrubs the video to the
-// moment to enter, ticking at each frame it crosses. "Enter it" makes the photo (still.ts), looks for faces on the
-// phone, and hands it to Home to send. The first time, it says that entries are public; without the AI judge's yes,
-// it asks for that first. A face is refused here, kindly, and the clip stays up to try another moment.
+// moment to enter, ticking at each frame it crosses. "Enter it" makes the photo (still.ts) and hands it to Home
+// to send. The first time, it says that entries are public (one with a face, to friends only); without the AI judge's
+// yes, it asks for that first.
 import { useEvent } from 'expo';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
@@ -98,7 +98,6 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
     busy.current = true;
     const still = await stillOf(item, video ? timeAt(p.get(), length) : undefined).catch(() => null).finally(() => { busy.current = false; });
     if (!still) return refuse(codeWords(''));
-    if (still.faces) return refuse(codeWords('face'));
     tell();
     onEnter(at, still);
   };
@@ -121,7 +120,7 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
     ]);
 
   const line = problem
-    ?? (told === false ? 'Entries are public: everyone on RUSHES can see yours and vote on it.'
+    ?? (told === false ? 'Entries are public: everyone on RUSHES can see yours and vote on it. One with a face in it goes to your friends only.'
       : swapping ? `A swap starts its votes over. ${left} ${left === 1 ? 'swap' : 'swaps'} left today.`
       : video ? 'Slide along the strip to pick the moment.'
       : 'The AI judge scores it at once. Votes add up until 9 pm New York time.');

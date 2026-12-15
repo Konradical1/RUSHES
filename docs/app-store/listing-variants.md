@@ -118,7 +118,7 @@ YOUR DAY AS A REEL
 RUSHES can also cut the day's photos and clips into a short reel with captions, a voice and music, in the style you pick. Keep it or post it to friends.
 
 GOOD TO KNOW
-• No faces. Contest photos are of things, places and moments, never people.
+• Faces are for friends. A photo with a face in it is shown only to your friends.
 • Voting is anonymous.
 • Report or block anyone. Delete your account in the app at any time.
 • Free.
@@ -134,7 +134,7 @@ Everyone gets the same three shots. Everyone has until tonight. Best eye wins.
 THE RULES
 • Three shots a day: a thing, a place, a moment.
 • The photo must be taken today. No digging through old pictures.
-• No faces.
+• A photo with a face in it goes to your friends only.
 • Up to 1,000 points a shot: a judge scores it on the spot, other players vote on it, and you earn more for voting.
 • Enter a photo to see everyone else's and start voting.
 
@@ -166,7 +166,7 @@ WHY IT WORKS
 • Everyone has the same three, so you see how other people saw the same day.
 
 SCORES, IF YOU WANT THEM
-Each photo is scored when you enter it, then other people vote. A daily board shows where you landed. Voting is anonymous, and there are no faces in contest photos.
+Each photo is scored when you enter it, then other people vote. A daily board shows where you landed. Voting is anonymous, and a photo with a face in it is shown only to your friends.
 
 FRIENDS
 Add friends and see what they shot. Invite them with your code and earn badges.

@@ -1,11 +1,11 @@
 <!-- The app shows this same text in mobile/src/app/privacy.tsx: change both together (mobile/src/lib/legal.test.ts checks). -->
 # privacy policy.
 
-Last updated 10 December 2026.
+Last updated 15 December 2026.
 
 ## the short version
 
-RUSHES gives everyone the same three photos to take each day and turns the photos and videos from your day into a short reel for you and your friends. A photo you enter for one of the day's three is public: everyone signed in to RUSHES can see it and vote on it, and it goes to Anthropic's AI judge, which scores it. Photos with faces in them can't be entered. You choose where your reel is made, in three ways:
+RUSHES gives everyone the same three photos to take each day and turns the photos and videos from your day into a short reel for you and your friends. A photo you enter for one of the day's three is public: everyone signed in to RUSHES can see it and vote on it, and it goes to Anthropic's AI judge, which scores it. A photo with a face in it is seen only by you and your friends; your name, its points and the judge's line still show on the board. You choose where your reel is made, in three ways:
 
 - Our server: after you agree, small previews of this week's photos and videos go to Anthropic's AI to find your best moments. To make your reel, the photos and videos in it leave your phone, are made into a reel on our servers with the help of a few AI services, and are deleted once the reel is made, unless you choose to share them with us to help make RUSHES better.
 - Words only: the photos and videos in your reel stay on your phone. After you agree, your phone writes a few words about each one: what it shows, any words in it, what is said in it, and when and roughly where it was taken. Those words go to our server and to Anthropic's AI, which writes the story, and are deleted once your reel is saved, when your phone stops waiting, or within a day. Your phone makes the reel.
@@ -26,7 +26,7 @@ RUSHES is a small independent app. "We" means the people who run it. You can rea
 - With our server, the photos and videos in your reel. They are uploaded only when you make your reel, and only the ones you leave in.
 - With words only, the words your phone writes about each photo and video in your reel: what it shows, any words in it, what is said in it, and when and roughly where it was taken. Never the photos or videos themselves.
 - With words only or your phone, the words your reel says, to be voiced, and how much voice your reels used each day, to keep within our limits. A line can quote something said in a clip or written in a screenshot.
-- The photos you enter for the day's three, about 1280 pixels on the long side, with when each was taken, which shot it is for, how many times you swapped it, the judge's score and the line it wrote. Before a photo is entered, your phone checks it for faces. That check happens on your phone and sends nothing.
+- The photos you enter for the day's three, about 1280 pixels on the long side, with when each was taken, which shot it is for, how many times you swapped it, the judge's score and the line it wrote. The judge also notes whether a face can be seen in the photo, which decides who sees it. Nobody is identified from it.
 - Your votes on other people's photos, and how long each photo was on your screen before you voted, so quick taps count less.
 - Your score and rank on each day's board, and your points.
 - Your reels, and whether you posted them. A reel made on your phone stays on it until you post it: its title, length and style are saved to your account when it is made, and posting uploads the finished reel and its cover picture.
@@ -57,7 +57,7 @@ Before your photos, or words about them, go to Anthropic, the app asks you to ag
 ## who can see what
 
 - Anyone signed in to RUSHES can find your username, colour, streak and points, unless one of you has blocked the other.
-- Anyone signed in to RUSHES can see the photos you enter, vote on them, and see your score, rank and the judge's line on the day's board, with your username, unless one of you has blocked the other. When people vote, they don't see whose photo it is.
+- Anyone signed in to RUSHES can see the photos you enter, vote on them, and see your score, rank and the judge's line on the day's board, with your username, unless one of you has blocked the other. A photo with a face in it is the exception: only you and your friends see it and vote on it, and everyone else sees your score, rank and the judge's line without the photo. When people vote, they don't see whose photo it is.
 - Nobody sees who voted on what. People see only the points and the rank a photo got.
 - Your profile photo is seen by you, your friends and people you have a friend request with.
 - Only your friends see the reels you post, the comments and likes on them, and how many photos and videos you have today.

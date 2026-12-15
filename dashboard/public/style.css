@@ -67,6 +67,9 @@ label { display: block; font: 700 11.5px/1.3 var(--f-head); letter-spacing: 0.08
 .top { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px clamp(16px, 4vw, 40px); max-width: 1320px; margin: 0 auto; }
 .top .caps { margin-top: 10px; }
 .top-right { display: flex; align-items: center; gap: 14px; }
+.tabs { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); }
+.tabs a { font: 700 14px/1 var(--f-head); color: var(--muted); text-decoration: none; padding: 10px 20px; border-radius: 999px; text-align: center; }
+.tabs a[aria-current] { background: var(--fill); color: var(--text); }
 .page { max-width: 1320px; margin: 0 auto; padding: 8px clamp(16px, 4vw, 40px) 80px; display: grid; gap: 56px; }
 section { min-width: 0; }
 h2 { font: 800 22px/1.2 var(--f-head); }
@@ -145,6 +148,21 @@ td.day { font: 700 14px/1.4 var(--f-head); }
 #invites .note { margin-top: 14px; }
 .foot { margin-top: 16px; max-width: 110ch; }
 
+/* ---------- the Shots tab ---------- */
+h3 { margin: 32px 0 12px; }
+h3:first-child { margin-top: 0; }
+.day-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 16px; }
+.shot-day { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.shot-day.live { outline: 2px solid var(--accent); outline-offset: -2px; }
+.when { font: 800 17px/1.2 var(--f-head); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.when .note { font: 600 12px/1.2 var(--f-head); }
+.live .when .note { color: var(--accent-text); }
+.shot-day label { margin: 0; }
+.shot-day input { display: block; margin-top: 8px; height: 44px; }
+.shot-day input:disabled { opacity: 1; -webkit-text-fill-color: var(--text); background: none; padding-left: 0; border-color: transparent; }
+.shot-foot { display: flex; align-items: center; gap: 12px; min-height: 40px; margin-top: auto; }
+.shot-foot button.main { height: 40px; width: auto; padding: 0 24px; }
+
 /* ---------- tooltip ---------- */
 #tip { position: fixed; z-index: 9; pointer-events: none; background: var(--fill); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-tile); padding: 10px 12px; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); font-variant-numeric: tabular-nums; }
 .tip-day { font: 700 11px/1.3 var(--f-head); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
@@ -156,6 +174,9 @@ td.day { font: 700 14px/1.4 var(--f-head); }
   .num { font-size: 38px; }
   .page { gap: 44px; }
   .top-right .note { display: none; }
+  .top { flex-wrap: wrap; }
+  .tabs { order: 3; width: 100%; }
+  .tabs a { flex: 1; }
   .cols { height: 170px; }
   .tick { font-size: 9.5px; }
   .frow { grid-template-columns: 96px 1fr 70px; gap: 10px; }

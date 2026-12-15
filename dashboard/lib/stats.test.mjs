@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { statsOf, nyDay, rowOf } from './stats.mjs';
 import { mint, valid } from './session.mjs';
+import { change } from '../api/shots.js';
 
 const now = Date.parse('2026-12-14T18:00:00Z'); // 1 pm in New York
 const at = day => `${day}T15:00:00Z`;
@@ -66,4 +67,16 @@ test('the session cookie: good, tampered, expired, no secret', () => {
   assert.equal(valid(`s=${s}`, 'secret', now + 31 * 864e5), false);
   assert.equal(valid(`s=${s}`, '', now), false);
   assert.equal(valid(undefined, 'secret', now), false);
+});
+
+test('saving a day\'s shots: today is locked, words are tidied, only changed words are written (and lose their rule)', () => {
+  const rows = Array.from({ length: 30 }, (_, n) => ({ n, thing: `thing ${n}`, place: `place ${n}`, moment: `moment ${n}` }));
+  assert.equal(change(rows, { n: 17, thing: 'a', place: 'b', moment: 'c' }, now)[0], 409); // 2026-12-14 is row 17
+  assert.deepEqual(change(rows, { n: 18, thing: '  a  red   door ', place: 'place 18', moment: 'moment 18' }, now), [200, { thing: 'a red door', thing_rule: null }]);
+  assert.deepEqual(change(rows, { n: 18, thing: 'thing 18', place: 'place 18', moment: 'moment 18' }, now), [200, {}]);
+  assert.equal(change(rows, { n: 18, thing: '', place: 'b', moment: 'c' }, now)[0], 400);
+  assert.equal(change(rows, { n: 18, thing: 'x'.repeat(41), place: 'b', moment: 'c' }, now)[0], 400);
+  assert.equal(change(rows, { n: '18', thing: 'a', place: 'b', moment: 'c' }, now)[0], 400);
+  assert.equal(change(rows, { n: 99, thing: 'a', place: 'b', moment: 'c' }, now)[0], 404);
+  assert.equal(change(rows, undefined, now)[0], 400);
 });

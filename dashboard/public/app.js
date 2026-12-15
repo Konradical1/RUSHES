@@ -134,13 +134,59 @@ function render(g) {
   $('when').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 }
 
+// The Shots tab: the coming days' three, to change (api/shots.js). Today's are live and locked. A save changes that card only, so
+// words being typed on another day stay.
+const SLOTS = ['thing', 'place', 'moment'];
+function dayCard(r, date, i) {
+  const when = date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  const inputs = SLOTS.map(k => h('input', { maxlength: 40, value: r[k] ?? '', disabled: !i, autocomplete: 'off', 'aria-label': `A ${k}, ${when}` }));
+  const save = h('button', { class: 'main', hidden: true }, 'Save'), msg = h('span', { class: 'note', 'aria-live': 'polite' });
+  const said = () => inputs.map(e => e.value.replace(/\s+/g, ' ').trim());
+  const el = h('form', { class: `card shot-day${i ? '' : ' live'}` },
+    h('p', { class: 'when' }, when, h('span', { class: 'note' }, i ? i === 1 && 'Tomorrow' : 'Live today · locked')),
+    SLOTS.map((k, j) => h('label', {}, key(TONES[j]), `A ${k}`, inputs[j])),
+    h('div', { class: 'shot-foot' }, save, msg));
+  inputs.forEach(e => e.addEventListener('input', () => { save.hidden = !said().some((w, j) => w !== r[SLOTS[j]]); msg.textContent = ''; }));
+  el.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (save.hidden) return;
+    const now = said(); let res, b;
+    save.disabled = true; msg.textContent = 'Saving…';
+    try { res = await fetch('/api/shots', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ n: r.n, ...Object.fromEntries(SLOTS.map((k, j) => [k, now[j]])) }) }); b = await res.json(); } catch { /* offline: said below */ }
+    save.disabled = false;
+    if (res?.status === 401) return show('gate');
+    if (!res?.ok) { msg.textContent = b?.error ?? 'Not saved. Try again.'; return; }
+    now.forEach((w, j) => { r[SLOTS[j]] = w; inputs[j].value = w; });
+    save.hidden = true; msg.textContent = 'Saved';
+  });
+  return el;
+}
+async function loadShots() {
+  if (document.querySelector('#shot-days button.main:not([hidden])')) return; // something typed and not saved: keep it
+  let res, b;
+  try { res = await fetch('/api/shots'); b = await res.json(); } catch { $('shots-note').textContent = 'Offline. Open the tab again to retry.'; return; }
+  if (res.status === 401) return show('gate');
+  if (!res.ok || !b.rows?.length) { $('shots-note').textContent = `Could not read the list: ${b?.error ?? 'it is empty'}.`; return; }
+  $('shots-note').textContent = '';
+  const start = b.rows.findIndex(r => r.n === b.today), n = b.rows.length; // in the order they come up, today first
+  const cards = b.rows.map((_, i) => { const d = new Date(`${b.day}T12:00`); d.setDate(d.getDate() + i); return dayCard(b.rows[(start + i) % n], d, i); });
+  $('shot-days').replaceChildren(...[['The next seven days', 0, 8], ['The week after', 8, 15], ['Later', 15, n]].flatMap(([t, a, z]) => (a < n ? [h('h3', { class: 'caps' }, t), h('div', { class: 'day-grid' }, cards.slice(a, z))] : [])));
+}
+function showTab() {
+  const t = location.hash === '#shots' ? 'shots' : 'stats';
+  $('stats-page').hidden = t !== 'stats'; $('shots-page').hidden = t !== 'shots';
+  for (const a of document.querySelectorAll('.tabs a')) a.hash === `#${t}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  if (t === 'shots' && !$('app').hidden) loadShots();
+}
+addEventListener('hashchange', showTab);
+
 const show = which => { $('gate').hidden = which !== 'gate'; $('app').hidden = which !== 'app'; };
 
 async function load() {
   let res, g;
   try { res = await fetch('/api/stats'); g = await res.json(); } catch { $('when').textContent = 'Offline. Trying again in a minute.'; return; }
   if (res.status === 401) return show('gate');
-  show('app');
+  show('app'); showTab();
   if (!res.ok) { $('when').textContent = `Could not load: ${g?.error ?? res.status}`; return; }
   render(g);
 }

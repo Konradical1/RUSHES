@@ -32,13 +32,14 @@
       <p class="brand">RUSHES<span class="dot"></span><span class="brand-sub">Stats</span></p>
       <p class="caps" id="dayline"></p>
     </div>
+    <nav class="tabs" aria-label="Pages"><a href="#stats">Stats</a><a href="#shots">Shots</a></nav>
     <div class="top-right">
       <span id="when" class="note" aria-live="polite"></span>
       <button id="out" class="grey">Sign Out</button>
     </div>
   </header>
 
-  <main class="page">
+  <main class="page" id="stats-page">
     <section aria-label="Today"><div class="tiles" id="head"></div></section>
 
     <section>
@@ -85,6 +86,16 @@
       <p class="sub">Most recently active first. Shots and votes are the last 7 days.</p>
       <div class="card scroll"><table id="people"></table></div>
       <p class="note foot" id="foot"></p>
+    </section>
+  </main>
+
+  <main class="page" id="shots-page" hidden>
+    <section>
+      <h2>The Coming Days</h2>
+      <p class="sub">The day's three shots, the same for everyone. Change the words, then press Save on that day.</p>
+      <div id="shot-days"></div>
+      <p class="note foot" id="shots-note" aria-live="polite"></p>
+      <p class="note foot">Today's three are live and locked. The list goes round: after the last day here comes the first again, so a day far ahead is also the wording the Stats page shows for the last time it ran. Keep a shot short, 40 characters at most, and never ask for a person: photos with faces are refused.</p>
     </section>
   </main>
 </div>

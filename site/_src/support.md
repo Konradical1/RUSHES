@@ -12,7 +12,7 @@ Sign in with Apple or Google, then pick a username: your name on the Board, and 
 
 ## the daily three
 
-Three new shots every midnight, New York time. Enter one photo for each, and swap it up to three times until 9 PM New York time. Photos with faces can't be entered, and only photos taken that day count.
+Three new shots every midnight, New York time. Enter one photo for each, and swap it up to three times until 9 PM New York time. A photo with a face in it is shown only to your friends, and only photos taken that day count.
 
 ## your reel
 

@@ -24,7 +24,8 @@ import { dark, radius, space, useTheme, videoChrome } from '@/theme';
 const PHOTO = 72; // your picture at the top, in pt
 const PICK: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 };
 const CONTACT = 'konrad@konradfischer.com'; // as in the Privacy Policy and Terms
-const PAGES = ['Why shoot', 'Three shots', 'The judge', 'The board', 'Age', 'Sign in', 'Username', "Where it's made", 'Permissions'];
+// Onboarding's pages by their numbers (onboarding.tsx ORDER: 1 and 7 are gone).
+const PAGES: [number, string][] = [[0, 'Three shots'], [2, 'The judge'], [3, 'The board'], [4, 'Age'], [5, 'Sign in'], [6, 'Username'], [8, 'Permissions']];
 /** What turning on send as you go (rules.ts PREPARE_DAY) agrees to. The worker deletes what went ahead from 3 am the
  * day after it was taken (inbox_trash), used in a reel or not; nothing holds the upload to Wi-Fi. */
 const SEND_AHEAD =
@@ -359,7 +360,7 @@ export default function Profile() {
               chevron
               onPress={() =>
                 Alert.alert('Start onboarding at', 'Signed in, Sign in and Username step on to the next page.', [
-                  ...PAGES.map((p, i) => ({ text: `${i + 1}. ${p}`, onPress: () => setMe({ onboarded: false, onboardingPage: i, replay: true, firstSeen: false }) })),
+                  ...PAGES.map(([page, name], i) => ({ text: `${i + 1}. ${name}`, onPress: () => setMe({ onboarded: false, onboardingPage: page, replay: true, firstSeen: false }) })),
                   { text: 'Cancel', style: 'cancel' as const },
                 ])
               }

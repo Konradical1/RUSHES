@@ -1,6 +1,7 @@
 // The Board tab: today's contest. Four pages to swipe between, overall and one per shot, picked with the chips; beside
-// them how long is left before it closes (9 pm New York time), then "Final". At the foot, over the board, the Vote button and
-// a round button that scrolls to your row on the page in view. Voting
+// them how long is left before it closes (9 pm New York time), then "Final". At the foot, over the board, your voting
+// bonus as a bar (what voting is worth, and how much of it you have), the Vote button and a round button that scrolls
+// to your row on the page in view. Voting
 // and a photo seen large open over this tab in place (components/board/Voting.tsx and Viewer.tsx), not as screens of
 // their own.
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,7 +10,7 @@ import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, scrollTo, useDerivedValue, useReducedMotion, useSharedValue, withSpring, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, scrollTo, useDerivedValue, useReducedMotion, useSharedValue, withSpring, withTiming, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -17,7 +18,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { timeLeft } from '@/components/board/maths';
 import { Standings } from '@/components/board/Standings';
 import { Viewer, type Opened } from '@/components/board/Viewer';
-import { Voting } from '@/components/board/Voting';
+import { explainBonus, Voting } from '@/components/board/Voting';
 import { Header, useTabAgain } from '@/components/chrome';
 import { Grain } from '@/components/film';
 import { Ringed, useMyBits } from '@/components/home/Shots';
@@ -114,8 +115,15 @@ export default function Board() {
     const words = contest.words[slot];
     return { title: words || KINDS[slot], said: words ? `${KINDS[slot]}: ${words}` : KINDS[slot] };
   });
+  // The voting bonus, 0 to 100 on each of your photos; null with no photo in, or once the day is final. Held while
+  // voting covers the board, so the bar fills and the number counts up as you come back.
+  const earned = contest.open && contest.unlocked ? (contest.mine.find((e) => e)?.bonus ?? null) : null;
+  const [bonus, setBonus] = useState(earned);
+  useEffect(() => {
+    if (!voting) setBonus(earned);
+  }, [voting, earned]);
   const vote = !contest.open ? null : contest.unlocked ? (
-    <Button title="Vote" onPress={() => setVoting(true)} style={s.grow} />
+    <Button title={bonus === null ? 'Vote' : bonus >= 100 ? 'Keep voting' : 'Vote to earn points'} onPress={() => setVoting(true)} style={s.grow} />
   ) : (
     <Button title="Enter a photo to vote" onPress={() => router.navigate('/')} style={s.grow} />
   );
@@ -176,13 +184,16 @@ export default function Board() {
           <View pointerEvents="box-none" onLayout={(e) => setFoot(e.nativeEvent.layout.height)} style={s.foot}>
             {/* The board fades out under the bar rather than stopping at a line. */}
             <LinearGradient pointerEvents="none" colors={[`${colors.bg}00`, colors.bg]} style={s.fade} />
-            <View style={[s.bar, { backgroundColor: colors.bg }]}>
-              {vote && <View ref={spot('vote')} collapsable={false} style={s.grow}>{vote}</View>}
-              {mine !== null && (
-                <Press onPress={toMine} accessibilityLabel="Jump to you" accessibilityHint="Scrolls the board to your row" style={[s.jump, { backgroundColor: colors.fill }]}>
-                  <SymbolView name="scope" size={24} weight="medium" tintColor={colors.text} />
-                </Press>
-              )}
+            <View style={{ backgroundColor: colors.bg }}>
+              {bonus !== null && <BonusBar value={bonus} />}
+              <View style={s.bar}>
+                {vote && <View ref={spot('vote')} collapsable={false} style={s.grow}>{vote}</View>}
+                {mine !== null && (
+                  <Press onPress={toMine} accessibilityLabel="Jump to you" accessibilityHint="Scrolls the board to your row" style={[s.jump, { backgroundColor: colors.fill }]}>
+                    <SymbolView name="scope" size={24} weight="medium" tintColor={colors.text} />
+                  </Press>
+                )}
+              </View>
             </View>
           </View>
         )}
@@ -235,6 +246,52 @@ function Closes({ to, open, onFinal }: { to: number; open: boolean; onFinal: () 
       <Text variant="displaySmall" allowFontScaling={false} style={s.digits}>{timeLeft(to - now).split(' ')[0]}</Text>
       <Text variant="caption" color="textMuted" allowFontScaling={false}>left</Text>
     </View>
+  );
+}
+
+const FILL_MS = 600;
+const EASE = motion.ease; // read here: a worklet that reads `motion` copies all of it
+
+/**
+ * Your voting bonus over the Vote button: how much of the 100 you have, as a number that counts up and a bar that
+ * fills in orange when it grows (back from voting). The unfinished part is the reason to vote. A tap says how it grows.
+ */
+function BonusBar({ value }: { value: number }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const fill = useSharedValue(value / 100);
+  const [n, setN] = useState(value);
+  useEffect(() => {
+    if (reduced || n === value) {
+      fill.set(value / 100);
+      return setN(value);
+    }
+    fill.set(withTiming(value / 100, { duration: FILL_MS, easing: EASE }));
+    const from = n;
+    const start = Date.now();
+    let frame = 0;
+    const step = () => {
+      const t = Math.min(1, (Date.now() - start) / FILL_MS);
+      setN(Math.round(from + (value - from) * (1 - (1 - t) ** 3)));
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  const bar = useAnimatedStyle(() => ({ transform: [{ scaleX: Math.min(1, Math.max(0, fill.get())) }] }));
+  return (
+    <Press onPress={explainBonus} accessibilityLabel={`Your voting bonus, ${value} of 100`} accessibilityHint="Says how it grows" style={s.bonus}>
+      <View style={s.bonusLine}>
+        <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>Your voting bonus</Text>
+        <Text variant="title" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.tabular}>
+          {`+${n}`}
+          <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}> / 100</Text>
+        </Text>
+      </View>
+      <View style={[s.meter, { backgroundColor: colors.fill }]}>
+        <Animated.View style={[s.meterFill, { backgroundColor: colors.accent }, bar]} />
+      </View>
+    </Press>
   );
 }
 
@@ -361,6 +418,11 @@ const s = StyleSheet.create({
   foot: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   fade: { height: space.xl },
   bar: { flexDirection: 'row', gap: space.m, justifyContent: 'flex-end', paddingHorizontal: space.side, paddingBottom: space.s },
+  bonus: { minHeight: 44, justifyContent: 'center', gap: space.s, paddingHorizontal: space.side, paddingBottom: space.m },
+  bonusLine: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  tabular: { fontVariant: ['tabular-nums'] },
+  meter: { height: space.s, borderRadius: radius.pill, overflow: 'hidden' },
+  meterFill: { width: '100%', height: '100%', borderRadius: radius.pill, transformOrigin: 'left' },
   jump: { width: control.main, height: control.main, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   grow: { flex: 1 },
   digits: { fontSize: type.title.fontSize },

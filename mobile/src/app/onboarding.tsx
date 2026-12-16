@@ -12,37 +12,41 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { TopBar } from '@/components/chrome';
 import { Grain } from '@/components/film';
-import { Judge, Podium, Three } from '@/components/onboarding/Contest';
+import { Judge, Podium } from '@/components/onboarding/Contest';
 import { Buzz, Credit, Opening, Rating, Stage } from '@/components/onboarding/Pictures';
 import { Roll, Wall } from '@/components/onboarding/Roll';
-import { WayPicture } from '@/components/onboarding/Way';
 import { Button, Dot, Press, Text } from '@/components/ui';
 import { previews } from '@/data/previews';
 import { CONSENT, useStore, yes } from '@/data/store';
-import type { Me, Way } from '@/data/types';
+import { shotsOn } from '@/data/shots';
+import type { Me } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { askNotifications } from '@/lib/notify';
-import { capital, whyNot } from '@/lib/localreel';
+import { contestDay } from '@/lib/contest';
 import { isoDate, isUnder13, usernameProblem } from '@/lib/rules';
 import { configured } from '@/lib/supabase';
 import { control, DISPLAY_MAX_SCALE, displayType, FIXED_MAX_SCALE, motion, radius, space, statusBar, type, useTheme } from '@/theme';
 
 /** Each page's name in the top bar, by page. The first (the opening) has no bar, but counts as step 1. */
-const LABELS = ['Why', 'Three shots', 'The judge', 'The board', 'Age', 'Sign in', 'Username', "Where it's made", 'Permissions'];
-const STEPS = LABELS.length;
+const LABELS = ['Three shots', '', 'The judge', 'The board', 'Age', 'Sign in', 'Username', '', 'Permissions'];
+// ponytail: pages 1 (three shots, now the opening) and 7 (where it's made, now asked at the first reel) are gone but
+// keep their numbers, so a phone part way through (me.onboardingPage, store.tsx AGE_PAGE) lands where it was.
+const ORDER = [0, 2, 3, 4, 5, 6, 8];
+const live = (page: number) => (ORDER.includes(page) ? page : page + 1);
+const STEPS = ORDER.length;
 const HEADER = 44; // the top bar's row (chrome.tsx)
 const DEFAULT_BIRTHDAY = new Date(2010, 5, 15);
 const SNAP = motion.snap;
 const CHECK_MS = 300; // the username check waits for a pause in typing
 const CUT_MS = 300; // a page's main button ignores a tap this soon after the cut (a double tap's second, meant for the page before)
 const SIGN_IN = 5; // where a signed-out phone goes back to (store.tsx AGE_PAGE is the page before it)
-const WAY = 7; // where reels are made: skipped when it was picked before
 const PERMISSIONS = 8; // what the app needs, one at a time, then Home
 const WAIT = type.display.fontSize; // the hopping dot while the profile is looked for
 
 /**
- * Nine pages on one screen: why shoot at all, the three shots, the judge and the score, the board and voting, age,
- * sign in, username, where reels are made, then what the app needs (photos, notifications, the AI judge), and Home.
+ * Seven pages on one screen: today's three shots, the judge and the score, the board and voting, age, sign in,
+ * username, then what the app needs (photos, notifications, the AI judge), and Home. How a reel is made is asked at
+ * the first reel (app/way.tsx), not here.
  * A page change is a cut: the new page is simply there and its button can be pressed from the first frame; only its
  * picture lands. The first page (Opening) is where the launch animation lands the wordmark; every other page starts
  * with the top bar (back, the step's name over the progress, the logo), then its title and line, centred. The orange
@@ -58,7 +62,7 @@ export default function Onboarding() {
 
   // Set up before, then signed out by the server (the session ran out): straight back to signing in, saying why.
   const [expired] = useState(!session && !!me.username);
-  const [page, setPage] = useState(expired ? SIGN_IN : me.onboardingPage);
+  const [page, setPage] = useState(expired ? SIGN_IN : live(me.onboardingPage));
   const [birthday, setBirthday] = useState(() => (me.birthday ? new Date(`${me.birthday}T12:00`) : DEFAULT_BIRTHDAY));
   // "That's me" waits until the wheels have been turned, so a double tap on "Get started" cannot answer with the default.
   const [answered, setAnswered] = useState(me.birthday !== null);
@@ -66,7 +70,6 @@ export default function Onboarding() {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [free, setFree] = useState<boolean | null | 'checking'>(); // the username check; undefined while there is nothing to check
-  const [way, setWay] = useState<Way>(me.way ?? 'server'); // page 8: the way shown, saved by "Use this"
   const [passed, setPassed] = useState(false); // page 9: photos are off and Keep going was pressed
   const [why, setWhy] = useState(false); // page 9: "Not now" was pressed once on the AI judge
   const [asked, setAsked] = useState<boolean | null>(null); // notifications were answered (on this phone, ever); null until known
@@ -95,10 +98,9 @@ export default function Onboarding() {
     setPage(next);
     setMe({ onboardingPage: next });
   };
-  const back = () => go(page - 1);
-  // After the username: where reels are made, unless that was picked before (a replay).
-  // A saved way this phone can't make reels by is asked again, never made best instead.
-  const named = () => go(me.way && !whyNot(me.way) ? PERMISSIONS : WAY);
+  const back = () => go(ORDER[ORDER.indexOf(page) - 1]);
+  // After the username: what the app needs.
+  const named = () => go(PERMISSIONS);
   const finish = (also: Partial<Me> = {}) => {
     Keyboard.dismiss();
     success();
@@ -211,13 +213,6 @@ export default function Onboarding() {
       );
     }
     switch (page) {
-      case 1:
-        return (
-          <>
-            <Words title="Three Shots a Day" line="A thing, a place, a moment. The same three for everyone, new every midnight, New York time." />
-            <Stage>{(w, h) => <Three w={w} h={h} />}</Stage>
-          </>
-        );
       case 2:
         return (
           <>
@@ -330,13 +325,6 @@ export default function Onboarding() {
             </View>
           </>
         );
-      case WAY:
-        return (
-          <>
-            <Words title="Where It's Made" />
-            <Stage>{(w, h) => <WayPicture w={w} h={h} way={way} onPick={setWay} />}</Stage>
-          </>
-        );
       case PERMISSIONS:
         switch (ask) {
           case 'photos':
@@ -383,11 +371,9 @@ export default function Onboarding() {
   const controls = (() => {
     if (locked) return null;
     switch (page) {
-      case 1:
       case 2:
-        return <Button title="Next" onPress={settled(() => go(page + 1))} />;
       case 3:
-        return <Button title="I'm in" onPress={settled(() => go(4))} />;
+        return <Button title="Next" onPress={settled(() => go(page + 1))} />;
       case 4:
         return <Button title="That's me" onPress={confirmAge} disabled={!answered} accessibilityHint={answered ? undefined : 'Turn the wheels to your birthday first.'} />;
       case 5:
@@ -455,18 +441,6 @@ export default function Onboarding() {
         );
       // Waits until the profile has been looked for: a returning user moves on instead of picking a name twice.
       case 6: return <Button title="Use this username" onPress={saveName} disabled={!nameOk || store.hasProfile !== false} />;
-      // A way the app cannot make a reel by yet can be looked at, not chosen.
-      case WAY:
-        return (
-          <Button
-            title={whyNot(way) ? capital(whyNot(way)!) : 'Use this'}
-            disabled={!!whyNot(way)}
-            onPress={settled(() => {
-              setMe({ way });
-              go(PERMISSIONS);
-            })}
-          />
-        );
       case PERMISSIONS:
         switch (ask) {
           case 'photos':
@@ -498,7 +472,7 @@ export default function Onboarding() {
 
   return (
     <View style={[s.fill, { backgroundColor: colors.bg }]}>
-      <Stack.Screen options={statusBar(opening ? 'light' : 'auto')} />
+      <Stack.Screen options={statusBar('auto')} />
       {/* The keyboard covers the home indicator, so take back the safe-area padding the controls add. */}
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={s.fill}>
         <Page key={id} top={insets.top + HEADER} canBack={canBack} onBack={back}>{body}</Page>
@@ -511,12 +485,12 @@ export default function Onboarding() {
           {controls}
         </View>
       </KeyboardAvoidingView>
-      {opening && <Opening onStart={() => go(1)} />}
+      {opening && <Opening words={shotsOn(contestDay(Date.now())).shots.map((shot) => shot.words)} onStart={() => go(2)} onReturning={() => go(4)} />}
       <Grain />
-      {/* Page 1 is the reel, the wordmark and one button: no top bar yet. Over the page, so a dragged page slides under it. */}
+      {/* Page 1 is the wordmark, today's three and one button: no top bar yet. Over the page, so a dragged page slides under it. */}
       {!opening && (
         <View pointerEvents="box-none" style={[s.header, { top: insets.top }]}>
-          <TopBar onBack={canBack ? back : undefined} label={LABELS[page]} step={page + 1} of={STEPS} />
+          <TopBar onBack={canBack ? back : undefined} label={LABELS[page]} step={ORDER.indexOf(page) + 1} of={STEPS} />
         </View>
       )}
     </View>

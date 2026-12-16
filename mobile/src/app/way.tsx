@@ -1,5 +1,7 @@
-// Profile > Where it's made: the same picture and rows as onboarding's page (components/onboarding/Way.tsx).
-import { router } from 'expo-router';
+// Where a reel is made: the picture and the ways as rows (components/onboarding/Way.tsx). Opened from Profile >
+// Where it's made, and by the style pick the first time a reel is made (`first`): then it is a question, with only the
+// ways this phone can make a reel by, and the make goes on once it is answered.
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,13 +19,15 @@ import { space, useTheme } from '@/theme';
 export default function WayScreen() {
   const { me, setMe, job } = useStore();
   const { colors } = useTheme();
+  const first = !!useLocalSearchParams<{ first?: string }>().first;
   const insets = useSafeAreaInsets();
   const top = insets.top + 44; // the header lies over the screen: the status bar and a navigation bar
   const [way, setWay] = useState<Way>(me.way ?? 'server');
   const cannot = whyNot(way); // a way this phone can't make reels by says why, on the button
   return (
     <View style={[s.fill, { backgroundColor: colors.bg, paddingTop: top }]}>
-      <Stage>{(w, h) => <WayPicture w={w} h={h} way={way} onPick={setWay} />}</Stage>
+      {first && <Stack.Screen options={{ title: 'How to Make Your Reel' }} />}
+      <Stage>{(w, h) => <WayPicture w={w} h={h} way={way} onPick={setWay} onlyCan={first} />}</Stage>
       <View style={[s.controls, { paddingBottom: insets.bottom + space.s }]}>
         <Button
           title={cannot ? capital(cannot) : 'Use this'}

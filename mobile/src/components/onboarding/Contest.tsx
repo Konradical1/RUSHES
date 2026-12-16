@@ -1,5 +1,5 @@
-// The contest's pictures in onboarding: Three (page 2, today's three shots), Judge (page 3, a score counting up and the
-// judge's line) and Podium (page 4, the board and voting). Made of the bundled stills, so nothing is read or sent.
+// The contest's pictures in onboarding: Judge (a score counting up and the judge's line) and Podium (the board and
+// voting). Today's three are the opening (Pictures.tsx). Made of the bundled stills, so nothing is read or sent.
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -9,46 +9,11 @@ import { Card } from '@/components/chrome';
 import { Shade } from '@/components/film';
 import { Text } from '@/components/ui';
 import { KINDS } from '@/data/contest';
-import { shotsOn } from '@/data/shots';
-import { contestDay } from '@/lib/contest';
 import { land } from '@/lib/feedback';
 import { radius, space, useTheme } from '@/theme';
 import { CLIPS, landing, Photo } from './Pictures';
 
 type Box = { w: number; h: number };
-
-// The stills: pancakes for a thing, the laundry floor for a place, the dog asleep for a moment.
-const STILLS = [CLIPS[1], CLIPS[3], CLIPS[0]];
-
-/** Today's three (the contest day, New York), side by side: what each is, and its words. */
-export function Three({ w, h }: Box) {
-  const [words] = useState(() => shotsOn(contestDay(Date.now())).shots.map((s) => s.words));
-  // A long word ("something", "decoration") is wider than a card at full size and would break in the middle.
-  const long = words.some((line) => line.split(' ').some((word) => word.length > 8));
-  useEffect(() => {
-    land();
-  }, []);
-  const posterW = Math.min((w - space.side * 2 - space.s * 2) / 3, ((h - space.xl * 2) * 9) / 16);
-  return (
-    <View style={s.centre} accessible accessibilityLabel={`Today's three: ${KINDS.map((k, i) => `${k}, ${words[i]}`).join('; ')}.`}>
-      <View style={s.row}>
-        {STILLS.map((still, i) => (
-          <Animated.View key={i} entering={landing(i * 90)}>
-            <Photo source={still} shade tilt={(i - 1) * 3} style={{ width: posterW }}>
-              <Shade from="top" height="30%" />
-              <View style={s.top}>
-                <Text variant="label" allowFontScaling={false}>{KINDS[i].toUpperCase()}</Text>
-              </View>
-              <View style={s.foot}>
-                <Text variant="button" numberOfLines={3} allowFontScaling={false} style={long && s.long}>{words[i]}</Text>
-              </View>
-            </Photo>
-          </Animated.View>
-        ))}
-      </View>
-    </View>
-  );
-}
 
 /** A number that counts up to `to` in `ms` after `delay`, eased out; with Reduce Motion it is simply there. */
 function useCount(to: number, ms: number, delay: number) {

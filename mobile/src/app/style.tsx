@@ -85,6 +85,7 @@ export default function StyleScreen() {
   // Off on every visit: sharing is chosen for one make at a time (the worker deletes the uploads once the reel is made).
   const [share, setShare] = useState(false);
   const gone = useRef(false);
+  const picking = useRef(false); // the first reel: how it is made is being asked (app/way.tsx), and the make goes on after
   const asking = useRef(false);
   const left = useRef(false);
   // Closed while "I agree" was still saving: the late go() must not start a make and replace Home with it.
@@ -173,6 +174,21 @@ export default function StyleScreen() {
     ]);
   };
 
+  // The first reel ever: how it is made is asked first, once (it was onboarding's question). Answered, the make goes on
+  // from the same press, through the consent that way needs.
+  const start = () => {
+    if (!me.way) {
+      picking.current = true;
+      return router.push({ pathname: '/way', params: { first: '1' } });
+    }
+    consented(me, way) ? go() : ask();
+  };
+  useEffect(() => {
+    if (!picking.current || !me.way) return;
+    picking.current = false;
+    start();
+  }, [me.way]);
+
   return (
     <OnVideo>
       <View style={s.page}>
@@ -242,7 +258,7 @@ export default function StyleScreen() {
           ) : (
             <Button
               title={picked ? `Go with ${picked.name}` : 'Surprise me'}
-              onPress={consented(me, way) ? go : ask}
+              onPress={start}
               // A remake sends today's clips again too (the weekly reel's, the week's), so it needs them as much as the daily one.
               disabled={!clips || remakes === 0}
               accessibilityHint={picked ? 'Starts making your reel in this style' : 'RUSHES picks the style and starts making your reel'}

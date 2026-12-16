@@ -111,11 +111,6 @@ function Body({ onClose }: { onClose: () => void }) {
     onClose();
     router.navigate('/');
   };
-  const explain = () =>
-    Alert.alert(
-      'Your voting bonus',
-      'Up to 100 points on each of your photos today. It grows as you vote: take a proper look, use all five stars, and be fair.',
-    );
 
   // Back first, then the front, then the ones flying off over both.
   const deck: { card: VoteCard; role: Role }[] = [];
@@ -131,7 +126,7 @@ function Body({ onClose }: { onClose: () => void }) {
         <Press onPress={onClose} accessibilityLabel="Close voting" style={s.hit}>
           <SymbolView name="xmark" size={20} weight="bold" tintColor={colors.text} />
         </Press>
-        {bonus !== null && <Bonus value={bonus} onPress={explain} />}
+        {bonus !== null && <Bonus value={bonus} onPress={explainBonus} />}
       </View>
 
       <View style={s.shot}>
@@ -201,6 +196,13 @@ function Body({ onClose }: { onClose: () => void }) {
 }
 
 type EmptyProps = { words: string[]; line: string; mascot?: Mascot; action: string; onAction: () => void };
+
+/** How the voting bonus grows, said by the meter here and by the Board's bar. */
+export const explainBonus = () =>
+  Alert.alert(
+    'Your voting bonus',
+    'Up to 100 points on each of your photos today. It grows as you vote: take a proper look, use all five stars, and be fair.',
+  );
 
 /** Nothing to vote on, and why, kindly, with the one way on. */
 function Empty({ words, line, mascot, action, onAction }: EmptyProps) {

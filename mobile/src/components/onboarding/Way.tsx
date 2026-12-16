@@ -1,4 +1,4 @@
-// Where a reel is made (onboarding page 8 before the permissions, and Profile > Where it's made): one picture of your
+// Where a reel is made (asked at the first reel, and Profile > Where it's made; app/way.tsx): one picture of your
 // phone and our server, and the three ways as rows under it. Each way has its own places for the two and its own
 // four-step loop of what moves between them; the line under the picture says each step as it plays.
 import { Image } from 'expo-image';
@@ -77,10 +77,11 @@ const move = (delay = 0) =>
   ({ transitionProperty: BOTH, transitionDuration: [MOVE_MS, 180], transitionDelay: delay, transitionTimingFunction: motion.easeCss });
 const place = { transitionProperty: BOTH, transitionDuration: PLACE_MS, transitionTimingFunction: motion.easeCss };
 
-type Props = { w: number; h: number; way: Way; onPick: (way: Way) => void };
+/** `onlyCan`: leave out the ways this phone can't make a reel by (the first ask), where Profile shows them and says why. */
+type Props = { w: number; h: number; way: Way; onPick: (way: Way) => void; onlyCan?: boolean };
 
 /** The picture, the step being played in words, and the three ways as rows. Fills the room it is given. */
-export function WayPicture({ w, h, way, onPick }: Props) {
+export function WayPicture({ w, h, way, onPick, onlyCan }: Props) {
   const { colors } = useTheme();
   // The step of the loop, kept with the way it belongs to: a new way starts at rest (-1) in the same render.
   const [at, setAt] = useState({ way, step: -1 });
@@ -256,7 +257,7 @@ export function WayPicture({ w, h, way, onPick }: Props) {
       {/* The three ways: plain rows with a hairline between, the chosen one ticked in orange. One this phone can't
           make reels by says why first. */}
       <View accessibilityRole="radiogroup" style={{ width: W }}>
-        {ORDER.map((id, i) => {
+        {ORDER.filter((id) => !onlyCan || !whyNot(id)).map((id, i) => {
           const no = whyNot(id);
           const on = id === way;
           return (

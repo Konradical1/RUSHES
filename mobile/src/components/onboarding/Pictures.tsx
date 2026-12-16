@@ -1,23 +1,22 @@
-// The live pictures of onboarding: Opening (page 1, the whole screen), Rating (the under-13 lock), Credit (pages 6
+// The live pictures of onboarding: Opening (page 1, the whole screen: today's three), Rating (the under-13 lock), Credit (pages 6
 // and 7) and Buzz (page 9, notifications), and Photo, the card they are all made of. Contest.tsx has the contest's
 // pictures (pages 2 to 4), Way.tsx where it's made (page 8) and Roll.tsx the camera roll's (page 9).
 import { Image, type ImageProps } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AppState, Text as RNText, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text as RNText, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
+import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Logo, useLaunching, Wordmark } from '@/components/brand';
 import { Card } from '@/components/chrome';
 import { Shade } from '@/components/film';
-import { Button, Press, Text } from '@/components/ui';
+import { Button, Text } from '@/components/ui';
 import { previews } from '@/data/previews';
-import { holdAudio, land } from '@/lib/feedback';
-import { displayType, FIXED_MAX_SCALE, light, motion, OnVideo, radius, shadow, space, useTheme, videoChrome } from '@/theme';
+import { land } from '@/lib/feedback';
+import { displayType, FIXED_MAX_SCALE, light, motion, OnVideo, radius, shadow, space, type, useTheme, videoChrome } from '@/theme';
 
 // An ordinary day: a dog asleep, pancakes, feet on a desk, laundry. The nature-doc preview is cut from the same scenes.
 export const CLIPS = [
@@ -83,82 +82,79 @@ export function Photo({ source, shade, tilt = 0, style, children }: PhotoProps) 
   );
 }
 
-// ---------- page 1: the dot becomes the name ----------
+// ---------- page 1: today's three ----------
 
-const MARK = 240; // the wordmark's width over the reel; a logo, so not scaled with Dynamic Type
+const MARK = 200; // the wordmark's width; a logo, so not scaled with Dynamic Type
+const KINDS = ['A thing', 'A place', 'A moment']; // data/contest.ts KINDS, said here so this file stays free of the store
+// Three prints dealt on a table, each a little turned.
+const DEAL = [-5, 3, -4];
 
 /**
- * Page 1, the whole screen: the nature-doc preview, full bleed, with the wordmark, the line (why you would shoot at
- * all) and Get started at its foot. The launch animation (Launch) covers it at first and lands RUSHES on the wordmark here as it clears; the reel
- * starts then, and the line and the button fade in. Muted until the speaker is tapped (video sound ignores the silent
- * switch, so a first launch must not make any).
+ * Page 1, the whole screen: the premise before anything else. The wordmark (where the launch animation lands RUSHES),
+ * "Three Shots a Day", today's real three as prints still to be taken, and I'm in. The prints land one after another
+ * once the launch clears. `words`: today's three shots.
  */
-export function Opening({ onStart }: { onStart: () => void }) {
+export function Opening({ words, onStart, onReturning }: { words: string[]; onStart: () => void; onReturning: () => void }) {
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const open = !useLaunching();
-  const [sound, setSound] = useState(false);
-  const player = useVideoPlayer(previews.nature.video, (p) => {
-    p.muted = true;
-    p.loop = true;
-  });
-
-  useEffect(() => {
-    if (!open) return;
-    player.play();
-    // expo-video pauses in the background; pick the reel up again on return.
-    const sub = AppState.addEventListener('change', (state) => state === 'active' && player.play());
-    return () => sub.remove();
-  }, [open]);
-
-  useEffect(() => {
-    holdAudio(player, sound);
-    return () => holdAudio(player, false);
-  }, [sound]);
-
   // Laid out from the start, so the wordmark is already where the launch lands it.
   const late = [lateFade, { opacity: open ? 1 : 0 }];
-
   return (
-    <OnVideo>
-      <View style={[StyleSheet.absoluteFill, s.ink]}>
-        {/* Paused on its first frame until the launch clears, so the cut lands on a picture. */}
-        <Image source={previews.nature.poster} style={StyleSheet.absoluteFill} contentFit="cover" />
-        <VideoView
-          player={player}
-          style={StyleSheet.absoluteFill}
-          contentFit="cover"
-          nativeControls={false}
-          allowsVideoFrameAnalysis={false}
-          accessibilityLabel="A day as a short reel."
-        />
-        <Shade />
-        <View style={[s.room, { paddingTop: insets.top, paddingBottom: insets.bottom + space.s }]}>
-          <View style={s.foot}>
-            <Wordmark width={MARK} launch />
-            <Animated.View style={late}>
-              <Text maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.line}>A quiet camera roll? Here's a reason to shoot.</Text>
-            </Animated.View>
-          </View>
-          <Animated.View pointerEvents={open ? 'auto' : 'none'} style={late}>
-            <Button title="Get started" onPress={onStart} />
-          </Animated.View>
-        </View>
-        {open && (
-          <Press
-            onPress={() => {
-              player.muted = sound;
-              setSound(!sound);
-            }}
-            accessibilityLabel={sound ? 'Turn sound off' : 'Turn sound on'}
-            style={[s.speaker, { top: insets.top, right: space.s }]}
-          >
-            <View style={s.speakerDisc}>
-              <SymbolView name={sound ? 'speaker.wave.2.fill' : 'speaker.slash.fill'} size={15} tintColor={videoChrome.text} />
-            </View>
-          </Press>
-        )}
+    <View style={[StyleSheet.absoluteFill, s.room, { backgroundColor: colors.bg, paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.s }]}>
+      <View style={s.openTop}>
+        <Wordmark width={MARK} launch />
+        <Animated.View style={[s.openWords, late]}>
+          <Text variant="hero" accessibilityRole="header" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.middle}>Three Shots a Day</Text>
+          <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.middle}>Everyone gets the same three. What will you see?</Text>
+        </Animated.View>
       </View>
-    </OnVideo>
+      <Stage>{(w, h) => open && <Prints w={w} h={h} words={words} />}</Stage>
+      <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[s.openFoot, late]}>
+        <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.middle}>Shoot them. Enter them. See how you rank.</Text>
+        <Button title="I'm in" onPress={onStart} />
+        <Button variant="quiet" title="Already playing?" onPress={onReturning} />
+      </Animated.View>
+    </View>
+  );
+}
+
+/**
+ * Today's three as prints not taken yet, dealt down the page corner over corner: what each is and its words at the
+ * top, a camera at the foot. No photo on them: the photo is yours to take.
+ */
+function Prints({ w, h, words }: Box & { words: string[] }) {
+  const { colors, isDark } = useTheme();
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    land();
+  }, []);
+  // Each print starts half a print under the one before, so the three are two prints tall.
+  const printH = Math.min((w * 0.54 * 4) / 3, (h - space.xl) / 2);
+  const printW = (printH * 3) / 4;
+  const top = (h - printH * 2) / 2;
+  // A word is never broken: the longest one sets the size (Plus Jakarta's letters are about 0.6 em wide).
+  const longest = Math.max(...words.flatMap((line) => line.split(' ')).map((word) => word.length));
+  const fontSize = Math.min(type.title.fontSize, (printW - space.l * 2) / (longest * 0.6));
+  return (
+    <View style={StyleSheet.absoluteFill} accessible accessibilityLabel={`Today's three: ${KINDS.map((k, i) => `${k}, ${words[i]}`).join('; ')}.`}>
+      {DEAL.map((tilt, i) => (
+        <Animated.View key={i} entering={landing(i * 120)} style={[s.dealt, { left: (i * (w - printW)) / 2, top: top + (i * printH) / 2 }]}>
+          <View
+            style={[
+              s.print, !isDark && shadow,
+              { width: printW, height: printH, backgroundColor: colors.surface, borderColor: colors.line, transform: [{ rotate: `${reduced ? 0 : tilt}deg` }] },
+            ]}
+          >
+            <View style={s.printWords}>
+              <Text variant="label" color="textMuted" allowFontScaling={false}>{KINDS[i].toUpperCase()}</Text>
+              <Text variant="title" allowFontScaling={false} style={{ fontSize, lineHeight: fontSize * 1.2 }}>{words[i]}</Text>
+            </View>
+            <SymbolView name="camera" size={20} tintColor={colors.textMuted} />
+          </View>
+        </Animated.View>
+      ))}
+    </View>
   );
 }
 
@@ -272,12 +268,15 @@ const s = StyleSheet.create({
   photo: { aspectRatio: 9 / 16, borderRadius: radius.card, backgroundColor: videoChrome.surface },
   photoFrame: { flex: 1, borderRadius: radius.card, overflow: 'hidden' },
 
-  ink: { backgroundColor: videoChrome.bg },
   room: { flex: 1, paddingHorizontal: space.side },
-  foot: { flex: 1, alignItems: 'flex-start', justifyContent: 'flex-end', paddingBottom: space.xl },
-  line: { marginTop: space.m },
-  speaker: { position: 'absolute', width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  speakerDisc: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: `${videoChrome.bg}99` },
+  openTop: { alignItems: 'center', gap: space.xl },
+  openWords: { gap: space.s },
+  openFoot: { gap: space.s },
+  middle: { textAlign: 'center' },
+  dealt: { position: 'absolute' },
+  // A print: taller than wide, what it is and its words at the top, a camera at the foot.
+  print: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.l, justifyContent: 'space-between' },
+  printWords: { gap: space.xs },
 
   ratingRoom: { flex: 1, justifyContent: 'center', paddingHorizontal: space.side },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: space.l, padding: space.l },

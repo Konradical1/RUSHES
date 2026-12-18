@@ -57,6 +57,9 @@ Run these from the repo root, the folder that holds `supabase/`.
    `voice` needs the Fish Audio key as a secret: `npx supabase secrets set FISH_API_KEY=...` (the app never holds it).
    Push `20261210000300_three_ways.sql` before deploying `media` (it reads `reels.local`) or `voice` (it calls `voice_spend`),
    and `20261210003000_launch_hardening.sql` before deploying `judge` (it calls `judge_spend`).
+   On a live project, deploy `push` (`npx supabase functions deploy push`) before pushing
+   `20261218000200_android_push.sql`, or in the same step: the push function before it sends every token to APNs, which
+   calls an Android phone's token a BadDeviceToken, and drops it. The new one works on the table before that migration.
 5. Dashboard > Authentication > Sign In / Providers: turn on Apple (client id: the bundle id) and Google (both the web and the iOS client ids, comma separated, and turn on "Skip nonce check": the iOS Google SDK adds a nonce the app cannot see). Leave Email on for the dev-only test sign-in.
 6. Make the test accounts (the service-role key is under Project Settings > API Keys; keep it off the phone and out of git):
    ```sh

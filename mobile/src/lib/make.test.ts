@@ -5,7 +5,7 @@ import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 
 const FAKES: Record<string, string> = {
-  'react-native': 'export const AppState = globalThis.fake.AppState;',
+  'react-native': 'export const { AppState, Platform } = globalThis.fake;',
   'expo-file-system': 'export const { File, Directory, Paths } = globalThis.fake;',
   'expo-notifications': 'export const { scheduleNotificationAsync, cancelScheduledNotificationAsync, SchedulableTriggerInputTypes } = globalThis.fake.Notifications;',
   '../../modules/photos': 'export default globalThis.fake.Photos;',
@@ -114,7 +114,8 @@ const Notifications = {
   cancelScheduledNotificationAsync: async (id: string) => void reminders.delete(id),
   SchedulableTriggerInputTypes: { TIME_INTERVAL: 'timeInterval' },
 };
-Object.assign(globalThis, { __DEV__: false, fake: { AppState, File, Directory: class { delete() {} }, Paths: { cache: '/cache' }, Photos, supabase, call, AsyncStorage, Notifications } });
+const Platform = { OS: 'ios' };
+Object.assign(globalThis, { __DEV__: false, fake: { AppState, Platform, File, Directory: class { delete() {} }, Paths: { cache: '/cache' }, Photos, supabase, call, AsyncStorage, Notifications } });
 
 const { forget, make, prepareEarly, retryWait, sendDay, stopDay } = await import('./make.ts');
 
@@ -164,6 +165,25 @@ test('an item got ready before the tap is not put while the app is in the backgr
   assert.equal(job.sent, 3);
   assert.deepEqual(puts.map((p) => p.state), ['active', 'active', 'active']);
   assert.equal(reminders.size, 0, 'back in time: no reminder');
+});
+
+test('left with every clip ready and sending: iOS sends on without the app, Android needs it, so only Android reminds', async () => {
+  for (const OS of ['ios', 'android']) {
+    reset();
+    Platform.OS = OS;
+    let done!: () => void;
+    uploading = new Promise((r) => (done = r));
+    const making = make('first', 'auto', clips(3), '2026-12-05', () => {}, () => true); // the old way: all ready, then sent
+    await sleep(50); // all ready (total set), the PUTs held
+    AppState.go('background');
+    await sleep(20);
+    assert.equal(reminders.size, OS === 'android' ? 1 : 0, OS);
+    done();
+    AppState.go('active');
+    assert.equal((await making).sent, 3);
+    assert.equal(reminders.size, 0, `${OS}: taken back once queued`);
+  }
+  Platform.OS = 'ios';
 });
 
 test('a daily limit from open_job fails the make at the tap, after only the exports already under way, with no Try again', async () => {

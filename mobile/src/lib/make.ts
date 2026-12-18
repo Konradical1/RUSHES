@@ -7,10 +7,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import Photos, { type Score } from '../../modules/photos';
 import type { Job, RollItem } from '@/data/types';
+import { keepOpen } from './pace';
 import { DAY_ITEMS, LONG_CLIP_KBPS, LONG_CLIP_S, LONG_CLIP_SIZE, pickBest, pickItems, PIPELINE_UPLOADS, PREPARE_DAY, PREPARE_EARLY, QUICK_FIRST, withoutJunk, type Judged } from './rules';
 import {
   clientKey, dayPlan, entry, FOR_TODAY, fromInbox, handed, phoneReport, planned, presetsFor, quickFirst, REFUSED, refused, rejected, repick, why, type Ledger,
@@ -433,8 +434,8 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
   const gone = { count: 0, ms: 0, since: 0 };
   let createdMs: number | null = null;
   let firstUploadMs: number | null = null;
-  // Left while clips are still being got ready (iOS stops an export in the background): a reminder 20 s later, taken
-  // back if the app is in front again by then. Once they are all ready (total set) the uploads go on without the app.
+  // Left while the clips need the app (pace.ts keepOpen: getting them ready, and on Android the uploads too): a
+  // reminder 20 s later, taken back if the app is in front again by then or once the job is queued.
   let reminder: Promise<string | void> | null = null;
   const remind = (on: boolean) => {
     const was = reminder;
@@ -451,7 +452,7 @@ export async function make(kind: Job['kind'], genre: string, items: RollItem[], 
     if (s === 'background' && !gone.since) {
       gone.count++;
       gone.since = Date.now();
-      if (job.status === 'uploading' && !job.total) remind(true);
+      if (keepOpen(job, Platform.OS === 'android')) remind(true);
     } else if (s === 'active' && gone.since) {
       gone.ms += Date.now() - gone.since;
       gone.since = 0;

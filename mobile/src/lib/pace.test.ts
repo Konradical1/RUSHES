@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import type { Job } from '../data/types.ts';
 import {
-  advance, ALMOST_MS, CATCH_UP, DWELL, EXPECT_MAX, EXPECT_MIN, EXPECT_MS, expect, FINISH_MS, FLASH_MIN, HANDOFF_MS, leftOut, note, SERVER,
+  advance, ALMOST_MS, CATCH_UP, DWELL, EXPECT_MAX, EXPECT_MIN, EXPECT_MS, expect, FINISH_MS, FLASH_MIN, HANDOFF_MS, keepOpen, leftOut, note, SERVER,
   slow, SLOW_QUEUE_MS, start, stepOf, STEPS, target, words, type Pace, type Scene,
 } from './pace.ts';
 
@@ -231,6 +231,13 @@ test('words and notes', () => {
   assert.equal(words('cutting', fresh), 'putting it together.');
   assert.equal(words('ready', fresh), 'your reel is ready.');
   assert.equal(note('sending', fresh), 'you can leave. your clips keep sending.');
+  // Android sends in the app's own process: keep it open until the reel is queued.
+  assert.equal(note('sending', fresh, false, true), 'keep RUSHES open. your clips are sending.');
+  assert.equal(note('sending', { ...fresh, status: 'queued' }, false, true), 'won\'t take long. you can leave the app.');
+  assert.equal(keepOpen(fresh), false);
+  assert.equal(keepOpen({ ...fresh, total: 0 }), true);
+  assert.equal(keepOpen(fresh, true), true);
+  assert.equal(keepOpen({ ...fresh, status: 'queued' }, true), false);
   assert.equal(note('sending', { ...fresh, status: 'queued' }), 'won\'t take long. you can leave the app.');
   // The line only counts reels ahead; next (0) or not known yet (null) says nothing extra.
   assert.equal(note('listening', { ...fresh, status: 'queued', position: 0 }), 'won\'t take long. you can leave the app.');

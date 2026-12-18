@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Linking, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, AppState, Linking, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, LayoutAnimationConfig, useReducedMotion, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,6 +13,7 @@ import { BigWords, Button, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import { leave, useMaking, watchReel } from '@/lib/making';
 import { askNotifications } from '@/lib/notify';
+import { keepOpen } from '@/lib/pace';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useTheme, velvet } from '@/theme';
 
 /**
@@ -50,8 +51,9 @@ function Making() {
   const words = handoff ? 'making your reel.' : m.words;
   const step = handoff ? 0 : m.ready ? m.of + 1 : m.failed ? reached.current : m.step;
   // You can leave now (the uploads and the server go on without the app): if no notification can say it's ready, offer one.
-  // Never for a reel made on the phone: it stops when the app is left.
-  const canLeave = !m.ready && !m.failed && !!job && !job.local && (job.status !== 'uploading' || !!job.total);
+  // Never for a reel made on the phone (it stops when the app is left), nor while the clips need the app (keepOpen).
+  const sending = keepOpen(job, Platform.OS === 'android');
+  const canLeave = !m.ready && !m.failed && !!job && !job.local && !sending;
   const notify = useNotifyOffer(canLeave && focused);
 
   useEffect(() => {
@@ -129,7 +131,7 @@ function Making() {
             accessibilityHint={
               m.ready || m.failed ? undefined
               : job?.local ? 'Goes back to Home. Keep RUSHES open until your reel is made'
-              : job?.status === 'uploading' && !job.total ? 'Goes back to Home. Keep RUSHES open until your clips are sent'
+              : sending ? 'Goes back to Home. Keep RUSHES open until your clips are sent'
               : 'Your reel keeps being made while you do something else'
             }
             style={[s.down, { backgroundColor: `${colors.text}14` }]}

@@ -159,15 +159,25 @@ export function words(scene: Scene, job: Job | null): string {
 }
 
 /**
- * The small line under it. iOS stops a clip's export when the app is left (it carries on when you are back), but the
- * uploads go on without the app, and so does the server. While the reel waits its turn, how many are ahead of it;
- * once it has waited too long (`late`, from slow()), only that it is taking longer. A reel made on the phone stops when
- * the app leaves the screen, all the way through.
+ * Whether the app has to stay open for the clips to reach the server. iOS stops a clip's export when the app is left,
+ * but once they are all ready (total set) its background session sends them without the app. Android's uploads run
+ * in RUSHES's own process, which Android freezes or ends soon after it is left: there it is the whole upload.
  */
-export function note(scene: Scene, job: Job | null, late = false): string {
+export const keepOpen = (job: Job | null, android = false) => job?.status === 'uploading' && (!job.total || android);
+
+/**
+ * The small line under it: keep the app open while it has to be (keepOpen), then that you can leave, as the server
+ * goes on without the app. While the reel waits its turn, how many are ahead of it; once it has waited too long
+ * (`late`, from slow()), only that it is taking longer. A reel made on the phone stops when the app leaves the
+ * screen, all the way through.
+ */
+export function note(scene: Scene, job: Job | null, late = false, android = false): string {
   if (scene === 'ready' || scene === 'failed' || !job) return '';
   if (job.local) return 'Keep RUSHES open. Your phone is making it.';
-  if (job.status === 'uploading') return job.total ? 'you can leave. your clips keep sending.' : 'long videos take a while. keep RUSHES open.';
+  if (job.status === 'uploading') {
+    if (!job.total) return 'long videos take a while. keep RUSHES open.';
+    return keepOpen(job, android) ? 'keep RUSHES open. your clips are sending.' : 'you can leave. your clips keep sending.';
+  }
   if (late) return 'taking longer than usual.';
   const ahead = job.position ?? 0; // poll() fills it only while queued
   return ahead > 0 ? `${ahead} ${ahead === 1 ? 'reel' : 'reels'} ahead of yours. you can leave the app.` : "won't take long. you can leave the app.";

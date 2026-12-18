@@ -4,6 +4,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
 
 import { useStore } from '@/data/store';
 import type { Job } from '@/data/types';
@@ -150,7 +151,7 @@ export function useMaking(): Making {
     step: stepOf(scene),
     of: STEPS.length,
     words: words(scene, job),
-    note: note(scene, job, late),
+    note: note(scene, job, late, Platform.OS === 'android'),
     leftOut: leftOut(job),
     fresh,
     ready: scene === 'ready',

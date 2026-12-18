@@ -66,10 +66,14 @@ function Wheel({ name, items, index, onIndex, flex }: {
   // The value changes only where the wheel stops, as on the iPhone. A month passed on the way (February) would otherwise
   // cut a 31st to the 28th for good. onIndex answers the row the value kept: a date after today turns the wheel back,
   // even when the kept row is the one it started from (so no new index comes to turn it).
-  const settle = (i: number) => {
-    aim.current = i;
-    setLit(i);
-    if (i !== index) to(onIndex(i));
+  // A slow drag let go without a flick can come to rest between two rows (Android does not always snap it), so the
+  // wheel is also turned onto the row it kept.
+  const settle = (y: number) => {
+    const i = row(y);
+    const kept = i !== index ? onIndex(i) : i;
+    aim.current = kept;
+    setLit(kept);
+    if (Math.abs(y - kept * ROW) > 1) ref.current?.scrollTo({ y: kept * ROW, animated: true });
   };
   // TalkBack hears one adjustable wheel ("Month, June"), turned a row at a time; its rows are hidden, or TalkBack would
   // scroll the wheel (and change the date) just reading them.
@@ -101,7 +105,7 @@ function Wheel({ name, items, index, onIndex, flex }: {
         onScroll={(e) => setLit(row(e.nativeEvent.contentOffset.y))}
         // After every drag, fling and tap (an animated scrollTo). ponytail: a wheel caught mid-turn also commits the row it
         // was caught on before the release commits the last one; a held-finger flag would skip it.
-        onMomentumScrollEnd={(e) => settle(row(e.nativeEvent.contentOffset.y))}
+        onMomentumScrollEnd={(e) => settle(e.nativeEvent.contentOffset.y)}
       >
         {items.map((label, i) => (
           <Pressable key={label} style={s.row} onPress={() => to(i)}>

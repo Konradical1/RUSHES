@@ -6,7 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -126,8 +126,10 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
   const scrim = useAnimatedStyle(() => ({ opacity: t.get() * (1 - Math.min(0.6, Math.abs(x.get()) / width)) }));
   const chrome = useAnimatedStyle(() => ({ opacity: Math.max(0, 2 * t.get() - 1) * (1 - Math.min(1, Math.abs(x.get()) / 160)) }));
 
+  // A gesture root of its own: on a profile it opens in a Modal, which Android draws in a window outside the app's root
+  // (nested in the app's, on the Board, it does nothing; on iOS it is a View).
   return (
-    <View style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={close}>
+    <GestureHandlerRootView style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={close}>
       <OnVideo>
         <GestureDetector gesture={pan}>
           <View style={StyleSheet.absoluteFill}>
@@ -163,7 +165,7 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
           </View>
         </GestureDetector>
       </OnVideo>
-    </View>
+    </GestureHandlerRootView>
   );
 }
 

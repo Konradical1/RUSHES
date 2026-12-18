@@ -10,6 +10,7 @@
 // encode:<n>, encode:slow (no progress for stallMs), encode:big (it came out over the limit), encode:error.
 package expo.modules.rushesphotos
 
+import android.annotation.SuppressLint
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
@@ -35,6 +36,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
+import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
@@ -45,6 +47,8 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.google.android.gms.tasks.Tasks
+import com.google.android.material.navigation.NavigationBarItemView
+import com.google.android.material.navigation.NavigationBarView
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
@@ -573,8 +577,11 @@ class RushesPhotosModule : Module() {
         if (!done.isActive) return
         if (error == null) done.resume(Unit) else done.resumeWithException(error)
       }
+      // The sound at SOUND_BPS, which the budget counts on: with no audio settings Media3 copies the clip's own sound,
+      // and a 256 kbit/s one pushes a clip cut to fit over its size.
       val encoders = DefaultEncoderFactory.Builder(context)
         .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(kbps * 1000).build())
+        .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(SOUND_BPS.toInt()).build())
         .setEnableFallback(true)
         .build()
       val transformer = Transformer.Builder(context)
@@ -771,9 +778,11 @@ class RushesPhotosModule : Module() {
 
   /**
    * The bottom navigation bar's items (react-native-screens draws Material's NavigationBarView), in dp from the window's
-   * top left: with the app edge to edge, where JavaScript measures from. Found by class name, so the app checks it got
-   * one per tab and works the places out itself if not (src/lib/tour.ts tabRects).
+   * top left: with the app edge to edge, where JavaScript measures from. Found by class (an `is` check, which R8
+   * renames along with the class in a release build; the names are gone there), so the app checks it got one per tab
+   * and works the places out itself if not (src/lib/tour.ts tabRects).
    */
+  @SuppressLint("RestrictedApi") // NavigationBarItemView is Material's own; only its type is read
   private fun tabFrames(): List<List<Double>> {
     val root = appContext.currentActivity?.window?.decorView ?: return emptyList()
     val density = root.resources.displayMetrics.density.toDouble()
@@ -781,27 +790,18 @@ class RushesPhotosModule : Module() {
     val at = IntArray(2)
     fun walk(view: View, inBar: Boolean) {
       if (view.visibility != View.VISIBLE) return
-      if (inBar && isA(view, "NavigationBarItemView")) {
+      if (inBar && view is NavigationBarItemView) {
         view.getLocationInWindow(at)
         frames.add(listOf(at[0], at[1], view.width, view.height).map { it / density })
         return
       }
       if (view is ViewGroup) {
-        val bar = inBar || isA(view, "NavigationBarView")
+        val bar = inBar || view is NavigationBarView
         for (i in 0 until view.childCount) walk(view.getChildAt(i), bar)
       }
     }
     walk(root, false)
     return frames.filter { it[2] > 0 }.sortedBy { it[0] }
-  }
-
-  private fun isA(view: View, name: String): Boolean {
-    var c: Class<*>? = view.javaClass
-    while (c != null) {
-      if (c.simpleName == name) return true
-      c = c.superclass
-    }
-    return false
   }
 
   private fun fail(code: String) = CodedException(code, "RUSHES could not read this photo or video ($code).", null)

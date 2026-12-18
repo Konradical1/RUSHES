@@ -23,4 +23,6 @@ dependencies {
   implementation "androidx.media3:media3-effect:$media3"
   implementation "androidx.media3:media3-transformer:$media3"
   implementation 'com.google.mlkit:face-detection:16.1.7'
+  // Only for tabFrames' class checks: the app has Material through react-native-screens' tab bar.
+  compileOnly 'com.google.android.material:material:1.13.0'
 }

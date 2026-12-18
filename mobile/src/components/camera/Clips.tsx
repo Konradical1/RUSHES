@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Alert, Modal, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation, FadeIn, interpolate, LayoutAnimationConfig, useAnimatedStyle, useReducedMotion, useSharedValue,
   withSpring, withTiming,
@@ -180,44 +180,47 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
 
   return (
     <Modal visible transparent animationType="none" supportedOrientations={['portrait']} onRequestClose={close}>
-      <OnVideo>
-        <Animated.View style={[StyleSheet.absoluteFill, s.backdrop, backdrop]} />
-        <GestureDetector gesture={drag}>
-          <Animated.View style={[s.card, card]}>
-            <ScrollView
-              ref={pages}
-              horizontal
-              pagingEnabled
-              showsHorizontalScrollIndicator={false}
-              contentOffset={{ x: (clips.length - 1) * width, y: 0 }}
-              // The clip turns over as the page crosses the middle, so its number, Leave out and the playing clip follow the finger.
-              scrollEventThrottle={16}
-              onScroll={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
-            >
-              {clips.map((c, i) => (
-                <View key={c.id} accessible accessibilityRole="image" accessibilityLabel={describe(c, i + 1)} style={{ width, height }}>
-                  {failed.includes(c.id) ? (
-                    <NotLoaded />
-                  ) : c.kind === 'video' && c === clip ? (
-                    <PlayingClip clip={c} />
-                  ) : (
-                    <StillOf clip={c} onError={() => setFailed((ids) => [...ids, c.id])} />
-                  )}
+      {/* Android draws a Modal in a window of its own, which the app's gesture root is not in: the drag needs its own. */}
+      <GestureHandlerRootView style={s.fill}>
+        <OnVideo>
+          <Animated.View style={[StyleSheet.absoluteFill, s.backdrop, backdrop]} />
+          <GestureDetector gesture={drag}>
+            <Animated.View style={[s.card, card]}>
+              <ScrollView
+                ref={pages}
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                contentOffset={{ x: (clips.length - 1) * width, y: 0 }}
+                // The clip turns over as the page crosses the middle, so its number, Leave out and the playing clip follow the finger.
+                scrollEventThrottle={16}
+                onScroll={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
+              >
+                {clips.map((c, i) => (
+                  <View key={c.id} accessible accessibilityRole="image" accessibilityLabel={describe(c, i + 1)} style={{ width, height }}>
+                    {failed.includes(c.id) ? (
+                      <NotLoaded />
+                    ) : c.kind === 'video' && c === clip ? (
+                      <PlayingClip clip={c} />
+                    ) : (
+                      <StillOf clip={c} onError={() => setFailed((ids) => [...ids, c.id])} />
+                    )}
+                  </View>
+                ))}
+              </ScrollView>
+              {/* Cover-fit puts the picture under the status bar; the shade keeps the clock, the clip number and Done readable. */}
+              <Shade from="top" height={150} />
+              <SafeAreaView edges={['top', 'bottom']} pointerEvents="box-none" style={s.chrome}>
+                <View pointerEvents="box-none" style={s.top}>
+                  <Caps size={28} color="bulb">{`clip ${index + 1}`}</Caps>
+                  <GlassButton label="Done" title="Done" onPress={close} />
                 </View>
-              ))}
-            </ScrollView>
-            {/* Cover-fit puts the picture under the status bar; the shade keeps the clock, the clip number and Done readable. */}
-            <Shade from="top" height={150} />
-            <SafeAreaView edges={['top', 'bottom']} pointerEvents="box-none" style={s.chrome}>
-              <View pointerEvents="box-none" style={s.top}>
-                <Caps size={28} color="bulb">{`clip ${index + 1}`}</Caps>
-                <GlassButton label="Done" title="Done" onPress={close} />
-              </View>
-              <GlassButton label="Leave this clip out of tonight's reel" title="Leave out" icon="minus.circle" iconColor={videoChrome.red} onPress={confirmDelete} />
-            </SafeAreaView>
-          </Animated.View>
-        </GestureDetector>
-      </OnVideo>
+                <GlassButton label="Leave this clip out of tonight's reel" title="Leave out" icon="minus.circle" iconColor={videoChrome.red} onPress={confirmDelete} />
+              </SafeAreaView>
+            </Animated.View>
+          </GestureDetector>
+        </OnVideo>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -244,6 +247,7 @@ function NotLoaded() {
 }
 
 const s = StyleSheet.create({
+  fill: { flex: 1 },
   stack: { aspectRatio: 9 / 16, zIndex: 1 }, // over its neighbours while a new clip flies in
   margin: { padding: 2, margin: -2 },
   backdrop: { backgroundColor: videoChrome.bg },

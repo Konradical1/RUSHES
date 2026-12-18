@@ -3,7 +3,7 @@ import { Stack, useIsFocused, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Alert, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useReducedMotion, ZoomIn } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -223,13 +223,16 @@ export function BigPhoto({ user, children }: { user: Pick<User, 'id' | 'username
     <>
       <Press onPress={() => setOpen(true)} accessibilityLabel={`${user.username}'s picture`} accessibilityHint="Shows it bigger">{children}</Press>
       <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
-        <GestureDetector gesture={pan}>
-          <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close" style={[s.big, { backgroundColor: scrim[isDark ? 'dark' : 'light'] }]}>
-            <Animated.View entering={reduced ? undefined : BIG_IN}>
-              <Avatar user={user} size={Math.min(width - 2 * space.side, BIG)} />
-            </Animated.View>
-          </Pressable>
-        </GestureDetector>
+        {/* Android draws a Modal in a window of its own, which the app's gesture root is not in: the swipe needs its own. */}
+        <GestureHandlerRootView style={s.fill}>
+          <GestureDetector gesture={pan}>
+            <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close" style={[s.big, { backgroundColor: scrim[isDark ? 'dark' : 'light'] }]}>
+              <Animated.View entering={reduced ? undefined : BIG_IN}>
+                <Avatar user={user} size={Math.min(width - 2 * space.side, BIG)} />
+              </Animated.View>
+            </Pressable>
+          </GestureDetector>
+        </GestureHandlerRootView>
       </Modal>
     </>
   );
@@ -565,6 +568,7 @@ function withMail(text: string) {
 }
 
 const s = StyleSheet.create({
+  fill: { flex: 1 },
   big: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space.s, marginTop: space.xl, marginBottom: space.s },
   semibold: { fontWeight: '600' },

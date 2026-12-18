@@ -10,7 +10,7 @@ import { captureRef, releaseCapture } from 'react-native-view-shot';
 import { Logo, Wordmark } from '@/components/brand';
 import { ordinal } from '@/components/board/maths';
 import { SymbolView } from '@/components/Symbol';
-import { Button, Press, Text } from '@/components/ui';
+import { Button, Press, SAVED_TO, Text } from '@/components/ui';
 import { dateLabel, type Replay, type ReplayShot } from '@/data/replay';
 import { success } from '@/lib/feedback';
 import { control, dark, fonts, light, motion, radius, shadow, space, useTheme } from '@/theme';
@@ -120,7 +120,7 @@ function Preview({ replay, username, shot, restart, retry, poster, choose }: Pro
         }
         await Asset.create(uri);
         success();
-        Alert.alert('Saved to Photos');
+        Alert.alert(`Saved to ${SAVED_TO}`);
       } else {
         await Sharing.shareAsync(uri, { mimeType: 'image/png', UTI: 'public.png' });
       }
@@ -164,7 +164,7 @@ function Preview({ replay, username, shot, restart, retry, poster, choose }: Pro
           <SymbolView name="arrow.counterclockwise" tintColor={colors.text} size={22} />
         </Press>
         <Button title="Share results" onPress={share} disabled={!uri || busy} style={s.grow} />
-        <Press accessibilityLabel="Save to Photos" style={[s.icon, { backgroundColor: colors.fill }]} onPress={() => void send(true)} disabled={!uri || busy}>
+        <Press accessibilityLabel={`Save to ${SAVED_TO}`} style={[s.icon, { backgroundColor: colors.fill }]} onPress={() => void send(true)} disabled={!uri || busy}>
           <SymbolView name="arrow.down.to.line" tintColor={colors.text} size={22} />
         </Press>
       </View>

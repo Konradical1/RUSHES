@@ -14,7 +14,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import Photos from '../../modules/photos';
 import { useLaunching } from '@/components/brand';
-import { tabAgain } from '@/components/chrome';
+import { tabAgain, useBack } from '@/components/chrome';
 import { Button, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import { select, success, tap } from '@/lib/feedback';
@@ -248,6 +248,8 @@ export function Tutorial() {
   const fade = useAnimatedStyle(() => ({ opacity: show.get() }));
   const moved = useAnimatedStyle(() => ({ transform: [{ translateY: cardY.get() }] }));
   const pointed = useAnimatedStyle(() => ({ transform: [{ translateX: tailX.get() }, { rotate: '45deg' }] }));
+  // Android's back button is Skip tutorial: going back under it would leave it pointing at a page that has gone.
+  useBack(!leaving, finish);
 
   // Until the first card is up, touches stop here: nothing under it is pressed in the half second before it shows.
   if (!up || !shown || !card) return TABS.includes(path) && !leaving ? <View onStartShouldSetResponder={() => true} style={StyleSheet.absoluteFill} /> : null;

@@ -7,7 +7,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { TopBar } from '@/components/chrome';
+import { TopBar, useBack } from '@/components/chrome';
 import { Grain } from '@/components/film';
 import { AppleButton } from '@/components/onboarding/AppleButton';
 import { ASK, Birthday } from '@/components/onboarding/Birthday';
@@ -98,6 +98,7 @@ export default function Onboarding() {
     setMe({ onboardingPage: next });
   };
   const back = () => go(ORDER[ORDER.indexOf(page) - 1]);
+  useBack(canBack, back); // Android's back button: the page before, as the top bar's arrow
   // After the username: what the app needs.
   const named = () => go(PERMISSIONS);
   const finish = (also: Partial<Me> = {}) => {
@@ -299,7 +300,8 @@ export default function Onboarding() {
                 autoCorrect={false}
                 spellCheck={false}
                 autoComplete="off"
-                keyboardType="ascii-capable"
+                // Android has no ASCII keyboard: the no-suggestions one, which leaves out emoji too.
+                keyboardType={Platform.OS === 'ios' ? 'ascii-capable' : 'visible-password'}
                 returnKeyType="done"
                 submitBehavior="blurAndSubmit"
                 maxLength={20}

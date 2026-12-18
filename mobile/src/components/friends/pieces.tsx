@@ -2,7 +2,7 @@
 import { Stack, useIsFocused, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Alert, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useReducedMotion, ZoomIn } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -76,6 +76,12 @@ export function SearchField({ value, onChangeText, style }: { value: string; onC
         accessibilityLabel="Search people by username"
         style={[s.searchInput, { color: colors.text }]}
       />
+      {/* iOS's field has its own clear button (clearButtonMode); Android's has none. */}
+      {Platform.OS === 'android' && !!value && (
+        <Press onPress={() => onChangeText('')} accessibilityLabel="Clear search" hitSlop={space.s}>
+          <SymbolView name="xmark" size={17} tintColor={colors.textMuted} />
+        </Press>
+      )}
     </View>
   );
 }

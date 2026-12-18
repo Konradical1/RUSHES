@@ -3,7 +3,7 @@ import { Image, type ImageSource } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
 import {
-  Image as RNImage, Text as RNText, StyleSheet, View,
+  Image as RNImage, Platform, Text as RNText, StyleSheet, View,
   type DimensionValue, type StyleProp, type TextProps as RNTextProps, type ViewStyle,
 } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -172,12 +172,16 @@ export function Glow({ size, color, keep = false, style }: { size: number; color
 }
 
 const s = StyleSheet.create({
-  // The outer view has an opaque fill so iOS can draw its shadow from a path; the inner one does the clipping.
+  // The outer view has an opaque fill so iOS can draw its shadow from a path; the inner one does the clipping. Android
+  // draws no shadow* props: a boxShadow there.
   poster: {
     aspectRatio: 9 / 16, borderRadius: radius.poster, backgroundColor: videoChrome.surface,
-    shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 18, shadowOffset: { width: 0, height: 10 },
+    ...Platform.select({
+      android: { boxShadow: '0 10px 36px rgba(0, 0, 0, 0.55)' },
+      default: { shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 18, shadowOffset: { width: 0, height: 10 } },
+    }),
   },
-  posterByDay: { shadowOpacity: 0.28 },
+  posterByDay: Platform.select({ android: { boxShadow: '0 10px 36px rgba(0, 0, 0, 0.28)' }, default: { shadowOpacity: 0.28 } }),
   frame: { flex: 1, borderRadius: radius.poster, overflow: 'hidden' },
   edge: { ...StyleSheet.absoluteFill, borderRadius: radius.poster, borderWidth: StyleSheet.hairlineWidth, borderColor: edge.cream },
   shade: { position: 'absolute', left: 0, right: 0 },

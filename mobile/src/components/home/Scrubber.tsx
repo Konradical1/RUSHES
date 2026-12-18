@@ -7,7 +7,7 @@ import { useEvent } from 'expo';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Alert, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -268,7 +268,11 @@ const s = StyleSheet.create({
   // Cream with a shadow: it reads over any frame, and in light mode against the cream page it still has its edge.
   handle: {
     position: 'absolute', left: 0, top: -4, width: HANDLE, height: STRIP + 8, borderRadius: radius.tile, borderWidth: 3,
-    borderColor: videoChrome.text, shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+    borderColor: videoChrome.text,
+    ...Platform.select({
+      android: { boxShadow: '0 2px 12px rgba(0, 0, 0, 0.45)' }, // Android draws no shadow* props
+      default: { shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
+    }),
   },
   foot: { gap: space.m },
   problem: { fontWeight: '600' },

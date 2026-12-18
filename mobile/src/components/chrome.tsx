@@ -38,7 +38,9 @@ export function useTabAgain(tab: Tab, fn: () => void) {
  */
 export function useBack(open: boolean, close: () => void) {
   const latest = useRef(close);
-  latest.current = close;
+  useEffect(() => {
+    latest.current = close;
+  });
   useEffect(() => {
     if (!open || Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {

@@ -19,7 +19,7 @@ import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Po
 import { ReelVideo } from '@/components/ReelVideo';
 import { prompt, showSheet } from '@/components/Sheet';
 import { SymbolView, type SymbolName } from '@/components/Symbol';
-import { Avatar, Press, Text } from '@/components/ui';
+import { Avatar, Press, SAVED_TO, Text } from '@/components/ui';
 import { CAPTION_MAX, DEV_TOOLS, useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
 import { select, success, tap } from '@/lib/feedback';
@@ -117,7 +117,8 @@ export function useOwnReel(reel: Reel, post: () => void, note?: () => void, gone
 
   // Saved reels stay out of the roll (lib/roll saveReel, load), so tomorrow's reel isn't made of this one.
   const save = async () => {
-    const access = roll.access === 'undetermined' ? await roll.askAccess() : roll.access;
+    // Android saves to the gallery with no access asked (Android 11 on; app.config.js), whatever the roll may read.
+    const access = Platform.OS === 'android' ? 'all' : roll.access === 'undetermined' ? await roll.askAccess() : roll.access;
     if (access === 'none') {
       return Alert.alert("RUSHES can't save to Photos", 'Turn on Photos access in Settings, then try again.', [
         { text: 'Cancel', style: 'cancel' },
@@ -127,7 +128,7 @@ export function useOwnReel(reel: Reel, post: () => void, note?: () => void, gone
     if (!(await withFile('save', (file) => roll.saveReel(file.uri)))) return;
     success();
     setSaved(true);
-    AccessibilityInfo.announceForAccessibility('Saved to Photos.');
+    AccessibilityInfo.announceForAccessibility(`Saved to ${SAVED_TO}.`);
   };
 
   const unpost = () => {
@@ -175,7 +176,7 @@ export function useOwnReel(reel: Reel, post: () => void, note?: () => void, gone
     const items: [string, () => unknown][] = [
       reel.postedAt === null ? ['Post', post] : ['Unpost', unpost],
       ['Edit caption', caption],
-      ['Save to Photos', save],
+      [`Save to ${SAVED_TO}`, save],
       ...(TESTER && note ? [['Add a note', note] as [string, () => unknown]] : []),
       ['Delete reel', remove],
     ];
@@ -448,7 +449,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
           />
         </GestureDetector>
         {load.failed && <Pill text={NOT_LOADED} onPress={load.retry} />}
-        {own.saved && <Pill text="saved to Photos." />}
+        {own.saved && <Pill text={`saved to ${SAVED_TO}.`} />}
         <Animated.View pointerEvents="none" style={[s.burst, burst]}>
           <SymbolView name="heart.fill" size={BURST} tintColor={videoChrome.red} />
         </Animated.View>

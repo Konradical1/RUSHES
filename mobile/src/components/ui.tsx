@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { useIsFocused } from 'expo-router';
 import { useContext, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import {
-  ActivityIndicator, AppState, Pressable, Text as RNText, ScrollView, StyleSheet, useWindowDimensions, View,
+  ActivityIndicator, AppState, Platform, Pressable, Text as RNText, ScrollView, StyleSheet, useWindowDimensions, View,
   type PressableProps, type StyleProp, type TextProps as RNTextProps, type ViewStyle,
 } from 'react-native';
 import Animated, {
@@ -18,6 +18,9 @@ import { formatCountdown } from '@/lib/time';
 import { control, DISPLAY_MAX_SCALE, displayLine, displayType, FIXED_MAX_SCALE, light, motion, radius, space, type, useTheme, type ColorToken, type TypeVariant } from '@/theme';
 
 const isDisplay = (v: TypeVariant) => v.startsWith('display');
+
+/** Where a saved reel or print goes, in words: iOS's Photos app. Android has no one app by that name. */
+export const SAVED_TO = Platform.OS === 'ios' ? 'Photos' : 'your phone';
 
 // ---------- Text ----------
 

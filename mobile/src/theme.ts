@@ -1,6 +1,6 @@
 import { isRunningInExpoGo } from 'expo';
 import { createContext, createElement, useContext, type ReactNode } from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 import { cubicBezier, Easing } from 'react-native-reanimated';
 
 type Colors = {
@@ -106,10 +106,14 @@ export const space = { xs: 4, s: 8, m: 12, l: 16, xl: 24, xxl: 32, side: 20 } as
 /** `card`: anything you tap as one unit (a shot, a photo, a sheet). `tile`: a thumbnail, or a field inside a card. */
 export const radius = { poster: 8, tile: 12, card: 24, pill: 999 } as const;
 
-/** The one shadow, under a card that floats over the page. Ink at 8%, lit from above. None in dark mode: surfaces get lighter instead. */
-export const shadow = {
-  shadowColor: '#14110F', shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 },
-} as const;
+/**
+ * The one shadow, under a card that floats over the page. Ink at 8%, lit from above. None in dark mode: surfaces get
+ * lighter instead. Android draws no shadow* props: the same shadow as a boxShadow there (its blur is twice iOS's radius).
+ */
+export const shadow = Platform.select({
+  android: { boxShadow: '0 8px 48px rgba(20, 17, 15, 0.08)' },
+  default: { shadowColor: '#14110F', shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 } },
+} as const);
 /** Every control is one of these heights in pt: the main button, a grey pill or field, a chip. */
 export const control = { main: 56, pill: 48, chip: 36 } as const;
 

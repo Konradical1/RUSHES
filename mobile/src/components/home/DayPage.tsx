@@ -23,7 +23,7 @@ import { ReelVideo } from '@/components/ReelVideo';
 import { choose } from '@/components/Sheet';
 import { SymbolView } from '@/components/Symbol';
 import { spot } from '@/components/Tutorial';
-import { BigWords, Button, clockNow, Countdown, Flame, Press, setDevClock, Text, useNow } from '@/components/ui';
+import { BigWords, Button, clockNow, Countdown, Flame, Press, SAVED_TO, setDevClock, Text, useNow } from '@/components/ui';
 import { codeWords, troubleWords, useContest, type Slot } from '@/data/contest';
 import { filmFor, useShots } from '@/data/shots';
 import { DEV_TOOLS, reelTime, useReels, useStore } from '@/data/store';
@@ -573,7 +573,7 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute, frien
         <Shade from="top" height={insets.top + TOP + 120} />
         <Shade height="42%" />
         {load.failed && <Pill text={NOT_LOADED} onPress={load.retry} />}
-        {own.saved && <Pill text="saved to Photos." />}
+        {own.saved && <Pill text={`saved to ${SAVED_TO}.`} />}
         <View pointerEvents="box-none" style={[s.overlay, { paddingTop: insets.top, paddingBottom: insets.bottom + space.l }]}>
           {/* Everything but the buttons rides at the top, so the bottom stays under the band where reels burn in
               their captions (down to about 76% of the frame), on an iPhone SE too. */}

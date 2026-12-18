@@ -62,7 +62,9 @@ const H264_540 = 'AVAssetExportPreset960x540';
  * cannot take. A clip over `long` seconds (rules.ts LONG_CLIP_S) goes at 720p, and longer ones step down further so
  * they stay under an item's 150 MB; the module's byte limit still ends a file that would go over. With `kbps` (rules.ts
  * LONG_CLIP_KBPS) a long clip first asks for the module's own HEVC encode at that rate and `size`, the presets after it
- * as the fallback. ponytail: guessed bitrates; the reports' bytes_out per second say where the steps belong.
+ * as the fallback. ponytail: guessed bitrates; the reports' bytes_out per second say where the steps belong. Android's
+ * module reads the first name's size, rate and HEVC from these same strings (RushesPhotosModule.kt Want): keep the
+ * sizes in them.
  */
 export function presetsFor(seconds: number, long: number, kbps = 0, size = '1280x720'): string[] {
   if (seconds <= long) return [HEVC_1080, H264_1080, H264_720];

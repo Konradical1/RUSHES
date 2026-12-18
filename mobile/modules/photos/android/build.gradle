@@ -1,0 +1,26 @@
+// The Android side of the RushesPhotos module (RushesPhotosModule.kt): Media3 Transformer for the clips that need
+// making smaller, and ML Kit's bundled face model, which works with no download from Play services first.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.rushesphotos'
+version = '1.0.0'
+
+android {
+  namespace 'expo.modules.rushesphotos'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // The version expo-video and expo-audio build with: Media3's parts must all be the same one.
+  def media3 = '1.9.1'
+  implementation "androidx.media3:media3-common:$media3"
+  implementation "androidx.media3:media3-effect:$media3"
+  implementation "androidx.media3:media3-transformer:$media3"
+  implementation 'com.google.mlkit:face-detection:16.1.7'
+}

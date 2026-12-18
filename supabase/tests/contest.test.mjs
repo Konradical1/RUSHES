@@ -662,3 +662,24 @@ test('faces: a face photo goes to friends only and still ranks; "I\'m in this ph
   assert.notEqual((await row(face)).hidden_at, null);
   assert.equal((await row(face)).score, 0);
 });
+
+test('the streak counts a day with a shot or a daily reel; a refused or hidden photo is no shot', async () => {
+  // The test's clock is behind the real one, so "today" here is the contest's day (20261217000000_streak_shots.sql).
+  await at('2026-12-16T15:00:00Z');
+  await sql('delete from entries where user_id = $1', [U.c]);
+  const shot = (day, slot, status = 'scored') =>
+    sql(`insert into entries (user_id, day, slot, photo_key, taken_at, status) values ($1, $2, $3, 'k', now(), $4) returning id`, [U.c, day, slot, status]);
+  const streak = async () => (await q(U.c, 'select my_streak() as n'))[0].n;
+  const [{ id: today }] = await shot('2026-12-16', 0, 'scoring'); // counts before the judge has seen it
+  await shot('2026-12-15', 0);
+  await shot('2026-12-15', 1); // two on one day are one day
+  await shot('2026-12-14', 0, 'refused');
+  await shot('2026-12-13', 0);
+  assert.equal(await streak(), 2);
+  await sql(`insert into reels (user_id, day, kind, genre, video_key, poster_key) values ($1, '2026-12-14', 'daily', 'recap', 'v', 'p')`, [U.c]);
+  assert.equal(await streak(), 4); // the reel fills the 14th
+  await sql('update entries set hidden_at = now() where id = $1', [today]);
+  assert.equal(await streak(), 3); // yesterday still holds it
+  await at('2026-12-17T15:00:00Z');
+  assert.equal(await streak(), 0);
+});

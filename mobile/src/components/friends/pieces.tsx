@@ -272,7 +272,7 @@ export function ProfileTop({ photo, user, name, streak, points = 0, house = fals
         </View>
         {!house && (
           <Flame size={FLAME} lit={lit}>
-            {/* A disc in the flame's colour over the symbol's inner flame, so the number sits on solid colour. */}
+            {/* A disc in the flame's colour over its round base, so the number sits on solid colour. */}
             <View style={[s.flameDisc, { backgroundColor: lit ? colors.accent : colors.fill }]}>
               <Text variant="displaySmall" maxFontSizeMultiplier={1} numberOfLines={1} adjustsFontSizeToFit color={lit ? 'onAccent' : 'textMuted'} style={s.flameNumber}>
                 {streak > 99 ? '99+' : String(streak)}

@@ -1,16 +1,17 @@
 import { Image } from 'expo-image';
 import { useIsFocused } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useContext, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   ActivityIndicator, AppState, Pressable, Text as RNText, ScrollView, StyleSheet, useWindowDimensions, View,
   type PressableProps, type StyleProp, type TextProps as RNTextProps, type ViewStyle,
 } from 'react-native';
 import Animated, {
-  Easing, LayoutAnimationConfig, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence,
-  withTiming, type EntryAnimationsValues, type ExitAnimationsValues, type WithTimingConfig,
+  Easing, LayoutAnimationConfig, useAnimatedProps, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withDelay,
+  withRepeat, withSequence, withTiming, type EntryAnimationsValues, type ExitAnimationsValues, type WithTimingConfig,
 } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 
+import { FLAME_FRAMES, FLAME_INNER, FLAME_LOOP_MS, FLAME_OUTER, FLAME_REST, FLAME_SPARK, FLAME_VIEWBOX } from '@/components/flame';
 import { reelTime, usePhoto } from '@/data/store';
 import type { User } from '@/data/types';
 import { tap } from '@/lib/feedback';
@@ -200,42 +201,46 @@ export function Wave({ size = 17 }: { size?: number }) {
   );
 }
 
-// A flame licking: taller and thinner, then shorter and wider, leaning a little each way, from its base.
-const flicker = {
-  animationName: {
-    '0%': { transform: [{ rotate: '0deg' }, { scaleX: 1 }, { scaleY: 1 }] },
-    '22%': { transform: [{ rotate: '-3deg' }, { scaleX: 0.95 }, { scaleY: 1.08 }] },
-    '45%': { transform: [{ rotate: '2deg' }, { scaleX: 1.04 }, { scaleY: 0.96 }] },
-    '70%': { transform: [{ rotate: '3deg' }, { scaleX: 0.96 }, { scaleY: 1.06 }] },
-    '100%': { transform: [{ rotate: '0deg' }, { scaleX: 1 }, { scaleY: 1 }] },
-  },
-  animationDuration: 1100,
-  animationTimingFunction: 'ease-in-out',
-  animationIterationCount: 'infinite',
-} as const;
 const FLAME_CORE = '#FFD23F'; // bulb yellow, by day too: the amber day bulb reads as a shadow inside the orange
-// The inner flame keeps its own time, so the two never move as one.
-const flickerInner = { ...flicker, animationDuration: 730, animationDirection: 'reverse' } as const;
+const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 /**
- * The streak's fire. Lit (a streak of a day or more) it is orange and flickers, with a brighter flame inside; out, it
- * is a still grey flame. `children` (a profile's number on its disc) sit over it and hold still, in place of the inner
- * flame. Still under Reduce Motion. Not read out: say the streak on whatever holds it.
+ * The streak's fire, drawn frame by frame (components/flame.ts). Lit (a streak of a day or more) it is orange and burns:
+ * tongues climb its sides into the tip, the tip pinches off as a spark, and a yellow flame inside does the same a
+ * drawing behind. Out, it is a still grey flame. `children` (a profile's number on its disc) sit over it, in place of
+ * the inner flame. Still under Reduce Motion and while its screen is not in front. The spark rises above the box; the
+ * box is `size` square. Not read out: say the streak on whatever holds it.
  */
 export function Flame({ size, lit = true, children }: { size: number; lit?: boolean; children?: ReactNode }) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
-  const live = lit && !reduced;
+  const focused = useIsFocused(); // the tabs stay mounted: no flame burns on one nobody sees
+  const live = lit && !reduced && focused;
+  const clock = useSharedValue(FLAME_REST);
+
+  useEffect(() => {
+    if (!live) {
+      clock.set(FLAME_REST); // also stops it
+      return;
+    }
+    clock.set(0);
+    clock.set(withRepeat(withTiming(FLAME_FRAMES, { duration: FLAME_LOOP_MS, easing: Easing.linear }), -1));
+  }, [live]);
+
+  // A whole number that only changes 12 times a second, so the paths below are only touched then.
+  const frame = useDerivedValue(() => Math.floor(clock.get()) % FLAME_FRAMES);
+  const outer = useAnimatedProps(() => ({ d: FLAME_OUTER[frame.get()] }));
+  const inner = useAnimatedProps(() => ({ d: FLAME_INNER[frame.get()] }));
+  const spark = useAnimatedProps(() => ({ d: FLAME_SPARK[frame.get()] }));
+
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[s.flame, { width: size, height: size }]}>
-      <Animated.View style={[s.flameBase, live && flicker]}>
-        <SymbolView name="flame.fill" size={size} weight="semibold" tintColor={lit ? colors.accent : colors.fill} />
-      </Animated.View>
-      {children ?? (lit && (
-        <Animated.View style={[s.flameBase, s.flameInner, { bottom: size * 0.06 }, live && flickerInner]}>
-          <SymbolView name="flame.fill" size={size * 0.5} weight="semibold" tintColor={FLAME_CORE} />
-        </Animated.View>
-      ))}
+      <Svg width={size} height={size * 1.2} viewBox={FLAME_VIEWBOX} style={[s.flameArt, { top: -size * 0.2 }]}>
+        <AnimatedPath animatedProps={outer} fill={lit ? colors.accent : colors.fill} />
+        {lit && !children && <AnimatedPath animatedProps={inner} fill={FLAME_CORE} />}
+        {lit && <AnimatedPath animatedProps={spark} fill={colors.accent} />}
+      </Svg>
+      {children}
     </View>
   );
 }
@@ -555,8 +560,7 @@ const s = StyleSheet.create({
   label: { ...type.button, textAlign: 'center' },
   titled: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs },
   flame: { alignItems: 'center', justifyContent: 'center' },
-  flameBase: { transformOrigin: '50% 90%' },
-  flameInner: { position: 'absolute' },
+  flameArt: { position: 'absolute', left: 0 },
   words: { flexDirection: 'row', flexWrap: 'wrap' },
   dotted: { flexDirection: 'row', alignItems: 'flex-end' },
   row: { flexDirection: 'row' },

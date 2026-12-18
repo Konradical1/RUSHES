@@ -4,7 +4,7 @@ import { Legal } from '@/components/friends/pieces';
 const TEXT = `
 # privacy policy.
 
-Last updated 17 December 2026.
+Last updated 18 December 2026.
 
 ## the short version
 
@@ -41,7 +41,7 @@ RUSHES is a small independent app. "We" means the people who run it. You can rea
 - If you allow notifications, a code from Apple (on an iPhone) or Google (on an Android phone) that lets us send them to your phone, and when you nudge a friend.
 - If you turn on "share these clips to help make RUSHES better" when you make a reel, that day's photos and videos and when they were taken.
 
-Photos and videos can have the place they were taken saved inside them. Our own server, or your phone when the reel is made there, reads it only to tell your places apart, as rough labels like "place B, about 3 miles from place A", and the exact place is never sent to the AI services. We don't collect your location separately, and anything saved inside a photo or video is deleted with it. What is said in your videos is turned into text on our own server, or on your phone when the reel is made there, so your reel can use it. We don't collect your contacts or anything from other apps. The app has no ads and no analytics or tracking tools, and we never sell your information.
+Photos and videos can have the place they were taken saved inside them. Our own server, or your phone when the reel is made there, reads it only to tell your places apart, as rough labels like "place B, about 3 miles from place A", and the exact place is never sent to the AI services. We don't collect your location separately, and anything saved inside a photo or video is deleted with it. What is said in your videos is turned into text on our own server, or on your phone when the reel is made there, so your reel can use it. We don't collect your contacts or anything from other apps. The app has no ads, no analytics of our own and no tracking, and we never sell your information.
 
 ## where it goes
 
@@ -53,6 +53,7 @@ We use a few other companies to run RUSHES. Each gets only what it needs, and ea
 - Anthropic gets each photo you enter and the words of its shot, so its AI judge can score it, write a line for the board and give you a private photo note for Daily Replay. With our server, it also gets the small previews of your week, to pick your best moments, and for your reel it gets still frames from the photos and videos in it, the text of what is said in them and the rough place labels, to write the words of your reel. With words only, it gets only the words your phone wrote, to write the story. With your phone, it gets nothing for your reel.
 - ElevenLabs and Fish Audio get the text your reel says, to turn it into a voice. A reel made on your phone is voiced by Fish Audio only. They don't get your photos or videos.
 - Apple delivers notifications to iPhones, and Google's Firebase Cloud Messaging to Android phones: a friend's nudge, a friend request, a comment on your reel with its first words, and word that your reel is ready or couldn't be made. They get the notification's words, not your photos or videos.
+- On an Android phone, Google's ML Kit finds faces in your photos on the phone itself, and your photos never leave it for that. ML Kit sends Google anonymous data about how it runs (diagnostics and usage), not your photos.
 - Apple and Google handle signing in. If you use Sign in with Apple, we keep a token from Apple so we can end that sign-in when you delete your account.
 
 Before your photos, or words about them, go to Anthropic, the app asks you to agree. If you don't, none are sent, you can't enter photos and no reel is made that way. Your phone asks nothing for your reel, because only the words your reel says go out, to be voiced. You can turn off Photos to AI (Words to AI with words only) in Profile at any time, and no more photos or words about them go to Anthropic until you agree again.

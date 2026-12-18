@@ -57,7 +57,7 @@ Answers follow the App Store ones in [listing.md](../app-store/listing.md) unles
 - [ ] Ads: none
 - [ ] Content rating questionnaire: user-generated content, social, contests, crude humour in the roast style
 - [ ] Target audience: 13 and over (the app has an age check)
-- [ ] Data safety: photos and videos, name and email (Google sign-in), user id, friends, device push token (Firebase Cloud Messaging), AI processing of photos; all for app functionality, nothing sold, deletion in the app
+- [ ] Data safety: photos and videos, name and email (Google sign-in), user id, friends, device push token (Firebase Cloud Messaging), AI processing of photos; all for app functionality, nothing sold, deletion in the app. Also App info and performance (diagnostics) and App activity (usage) collected by Google's ML Kit face detection, anonymous, not shared (Google's ML Kit data disclosure page)
 - [ ] User-generated content: report, block, moderation (in the app)
 - [ ] Government app, financial features, health: no
 - [ ] Photo and video permissions: not requested (camera and the system photo picker only), so no declaration

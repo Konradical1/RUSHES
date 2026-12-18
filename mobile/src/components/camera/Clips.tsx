@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
-import { Alert, Modal, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { Alert, Modal, Platform, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation, FadeIn, interpolate, LayoutAnimationConfig, useAnimatedStyle, useReducedMotion, useSharedValue,
@@ -173,7 +173,7 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
 
   // It only leaves the reel: the photo or video stays in Photos.
   const confirmDelete = () =>
-    Alert.alert("Leave this out of tonight's reel?", 'It stays in your Photos.', [
+    Alert.alert("Leave this out of tonight's reel?", Platform.OS === 'ios' ? 'It stays in your Photos.' : 'It stays on your phone.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Leave out', style: 'destructive', onPress: leaveOut },
     ]);

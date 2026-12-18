@@ -23,7 +23,7 @@ import { ReelVideo } from '@/components/ReelVideo';
 import { choose } from '@/components/Sheet';
 import { SymbolView } from '@/components/Symbol';
 import { spot } from '@/components/Tutorial';
-import { BigWords, Button, clockNow, Countdown, Flame, Press, SAVED_TO, setDevClock, Text, useNow } from '@/components/ui';
+import { ADD_FROM_ROLL, BigWords, Button, clockNow, Countdown, Flame, FROM_ROLL, Press, SAVED_TO, setDevClock, Text, useNow } from '@/components/ui';
 import { codeWords, troubleWords, useContest, type Slot } from '@/data/contest';
 import { filmFor, useShots } from '@/data/shots';
 import { DEV_TOOLS, reelTime, useReels, useStore } from '@/data/store';
@@ -190,9 +190,9 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
     };
     choose(
       n ? `Only ${n} ${n === 1 ? 'clip' : 'clips'} today` : 'Nothing from today yet',
-      'Add a few more from your camera roll?',
+      `Add a few more ${FROM_ROLL}?`,
       [
-        { text: 'Add from camera roll', onPress: add, isPreferred: true },
+        { text: ADD_FROM_ROLL, onPress: add, isPreferred: true },
         ...(n ? [{ text: 'Make it anyway', onPress: open }] : []),
         { text: 'Cancel', style: 'cancel' as const },
       ],

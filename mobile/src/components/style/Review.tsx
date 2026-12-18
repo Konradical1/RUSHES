@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ClipImage } from '@/components/ClipImage';
 import { Poster } from '@/components/film';
 import { SymbolView } from '@/components/Symbol';
-import { BigWords, Button, Press, Text } from '@/components/ui';
+import { ADD_FROM_ROLL, BigWords, Button, FROM_ROLL, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
 import { MAX_ITEMS, PREPARE_DAY } from '@/lib/rules';
@@ -39,7 +39,7 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
                   : me.way === 'words' ? 'Your photos and videos stay on your phone. A few words about each are sent when you start your reel.'
                   : PREPARE_DAY && me.prepareAt ? "you're sending as you go: what you leave out is deleted from our server." : 'nothing is sent until you start your reel.'
                 }`
-              : 'nothing in it yet. add photos and videos from your camera roll.'}
+              : `nothing in it yet. add photos and videos ${FROM_ROLL}.`}
           </Text>
           <View style={s.grid}>
             {roll.items.map((item) => {
@@ -47,7 +47,7 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
               return <Thumb key={item.id} item={item} w={w} on={on} disabled={!on && full} onPress={() => roll.choose(item.id, !on)} />;
             })}
           </View>
-          <Button variant="quiet" title="Add from camera roll" onPress={addFromRoll} accessibilityHint="Picks photos and videos from any day" style={s.quietStart} />
+          <Button variant="quiet" title={ADD_FROM_ROLL} onPress={addFromRoll} accessibilityHint="Picks photos and videos from any day" style={s.quietStart} />
           <Text color="textMuted">{ANDROID ? '' : "clips that won't download from iCloud are left out, and "}long videos may be shortened to fit.</Text>
           {/* Android is always 'limited' (lib/roll.ts), and its picker is the button above already. */}
           {roll.access === 'limited' && !ANDROID && (

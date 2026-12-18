@@ -22,6 +22,9 @@ const isDisplay = (v: TypeVariant) => v.startsWith('display');
 
 /** Where a saved reel or print goes, in words: iOS's Photos app. Android has no one app by that name. */
 export const SAVED_TO = Platform.OS === 'ios' ? 'Photos' : 'your phone';
+/** Where more clips come from, in words: iOS's camera roll. Android's are picked from the phone (lib/roll.ts). */
+export const FROM_ROLL = Platform.OS === 'ios' ? 'from your camera roll' : 'from your phone';
+export const ADD_FROM_ROLL = Platform.OS === 'ios' ? 'Add from camera roll' : 'Add from your phone';
 
 // ---------- Text ----------
 

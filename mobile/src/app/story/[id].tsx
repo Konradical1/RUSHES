@@ -69,17 +69,24 @@ export default function Story() {
   const g = x && y && size ? { dx: +x + +size / 2 - width / 2, dy: +y + +size / 2 - height / 2, k: +size / width } : null;
 
   // It grows once the screen is up (the stack says so a moment after this mounts): started sooner, the growing is over
-  // before there is anything to see. The timer is for a stack that never says.
+  // before there is anything to see. The timer is for a stack that never says; whichever comes first starts it, once
+  // (started again, the growing slows to a crawl near its end). Once it has grown, the friends either side and each
+  // friend's next photo load: until then the photo in front has the phone to itself.
   const navigation = useNavigation();
+  const [grown, setGrown] = useState(false);
   useEffect(() => {
+    let started: ReturnType<typeof setTimeout> | undefined;
     const open = () => {
-      if (!shut.current) t.set(reduced ? 1 : withTiming(1, OPEN));
+      if (started || shut.current) return;
+      t.set(reduced ? 1 : withTiming(1, OPEN));
+      started = setTimeout(() => setGrown(true), reduced ? 0 : OPEN.duration);
     };
     const off = navigation.addListener('transitionEnd' as never, open);
     const late = setTimeout(open, 500);
     return () => {
       off();
       clearTimeout(late);
+      clearTimeout(started);
     };
   }, []);
 
@@ -184,9 +191,9 @@ export default function Story() {
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, s.scrim, scrim]} />
             <Animated.View style={[StyleSheet.absoluteFill, s.sheet, sheet]}>
               {/* Only the friend in front and the ones either side are drawn: the faces the cube can show. */}
-              {people.map((q, i) => Math.abs(i - at) <= 1 && (
+              {people.map((q, i) => Math.abs(i - at) <= (grown ? 1 : 0) && (
                 <Face
-                  key={q.user.id} person={q} i={i} pos={pos} n={nOf(q)} words={words} active={i === at}
+                  key={q.user.id} person={q} i={i} pos={pos} n={nOf(q)} words={words} active={i === at} ahead={grown}
                   onNext={next} onBack={back} onVisit={visit} onMore={more} onClose={() => close()}
                 />
               ))}
@@ -199,7 +206,7 @@ export default function Story() {
 }
 
 type FaceProps = {
-  person: Person; i: number; pos: SharedValue<number>; n: number; words: readonly string[]; active: boolean;
+  person: Person; i: number; pos: SharedValue<number>; n: number; words: readonly string[]; active: boolean; ahead: boolean;
   onNext: () => void; onBack: () => void; onVisit: () => void; onMore: () => void; onClose: () => void;
 };
 
@@ -207,13 +214,17 @@ type FaceProps = {
  * One friend: a face of the cube. The face in front lies flat; as the cube turns it swings back on the edge it shares
  * with the face coming in, the two always at a right angle, the edge crossing the screen with the finger.
  */
-function Face({ person, i, pos, n, words, active, onNext, onBack, onVisit, onMore, onClose }: FaceProps) {
+function Face({ person, i, pos, n, words, active, ahead, onNext, onBack, onVisit, onMore, onClose }: FaceProps) {
   const { width, height } = useWindowDimensions();
   const safe = useSafeAreaInsets();
-  const [bar, setBar] = useState(safe.top + 72); // where the bars and the name end
-  const [foot, setFoot] = useState(height * 0.75); // where the words start
+  // Where the bars and the name end, and where the words start: the same on every face, so a face that comes in
+  // starts where the last one measured, and its photo is not placed twice.
+  const [bar, setBar] = useState(laid.bar || safe.top + 72);
+  const [foot, setFoot] = useState(laid.foot || height * 0.75);
   const shot = person.shots[n];
-  const upNext = person.shots[n + 1]; // the photo a tap brings next, drawn underneath so it is there when it is wanted
+  // The photo a tap brings next, loaded underneath so it is there when it is wanted. Never drawn: a turning face draws
+  // one photo, not two.
+  const upNext = ahead ? person.shots[n + 1] : undefined;
 
   const face = useAnimatedStyle(() => {
     const o = i - pos.get(); // -1 a whole turn to the left, 0 in front, 1 a whole turn to the right
@@ -228,7 +239,7 @@ function Face({ person, i, pos, n, words, active, onNext, onBack, onVisit, onMor
   const { user } = person;
   return (
     <Animated.View pointerEvents={active ? 'auto' : 'none'} accessibilityElementsHidden={!active} importantForAccessibility={active ? 'auto' : 'no-hide-descendants'} style={[StyleSheet.absoluteFill, s.face, face]}>
-      {upNext?.row.entryId && <Photo key={`next:${upNext.row.entryId}`} id={upNext.row.entryId} uri={upNext.row.uri} onLoad={shaped(upNext.row.entryId)} style={StyleSheet.absoluteFill} />}
+      {upNext?.row.entryId && <Photo key={`next:${upNext.row.entryId}`} id={upNext.row.entryId} uri={upNext.row.uri} onLoad={shaped(upNext.row.entryId)} style={[StyleSheet.absoluteFill, s.unseen]} />}
       <Shot key={shot.row.entryId} shot={shot} label={`${user.username}'s photo for ${label}`} bar={bar} foot={foot} />
 
       {/* Dark at the top for the bars and the name, and a slow dark at the foot for the words. */}
@@ -240,7 +251,7 @@ function Face({ person, i, pos, n, words, active, onNext, onBack, onVisit, onMor
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Photo before" style={[s.zone, { top: bar, width: width * BACK }]} />
       <Pressable onPress={onNext} accessibilityRole="button" accessibilityLabel="Next photo" style={[s.zone, { top: bar, left: width * BACK, right: 0 }]} />
 
-      <View pointerEvents="box-none" onLayout={(e) => setBar(e.nativeEvent.layout.y + e.nativeEvent.layout.height)} style={[s.top, { top: safe.top + space.s }]}>
+      <View pointerEvents="box-none" onLayout={(e) => setBar((laid.bar = e.nativeEvent.layout.y + e.nativeEvent.layout.height))} style={[s.top, { top: safe.top + space.s }]}>
         <View accessible accessibilityLabel={`photo ${n + 1} of ${person.shots.length}`} style={s.bars}>
           {person.shots.map((q, k) => <View key={q.slot} style={[s.seg, k > n && s.later]} />)}
         </View>
@@ -270,7 +281,7 @@ function Face({ person, i, pos, n, words, active, onNext, onBack, onVisit, onMor
         </View>
       </View>
 
-      <View pointerEvents="none" onLayout={(e) => setFoot(e.nativeEvent.layout.y)} style={[s.words, { bottom: safe.bottom + space.l }]}>
+      <View pointerEvents="none" onLayout={(e) => setFoot((laid.foot = e.nativeEvent.layout.y))} style={[s.words, { bottom: safe.bottom + space.l }]}>
         <View accessible accessibilityLabel={`${shot.row.score} points, number ${shot.row.rank} on the board`} style={s.points}>
           <Text variant="displayMedium" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.score}>{shot.row.score.toLocaleString()}</Text>
           <Text variant="label" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{`PTS · #${shot.row.rank}`}</Text>
@@ -285,6 +296,8 @@ function Face({ person, i, pos, n, words, active, onNext, onBack, onVisit, onMor
     </Animated.View>
   );
 }
+
+const laid = { bar: 0, foot: 0 }; // the last face's bar and foot, as measured
 
 // Each photo's width over its height, kept once it has loaded (the next one loads ahead, under the one in view), so a
 // photo comes up in its own shape instead of settling into it a frame later.
@@ -307,6 +320,7 @@ const s = StyleSheet.create({
   scrim: { backgroundColor: videoChrome.bg },
   sheet: { overflow: 'hidden', backgroundColor: videoChrome.bg }, // the dark round the cube while it turns
   face: { overflow: 'hidden', backgroundColor: videoChrome.surface },
+  unseen: { opacity: 0 }, // laid out, so it loads; at no opacity it is never drawn
   shade: { position: 'absolute', left: 0, right: 0, top: 0 },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   zone: { position: 'absolute', bottom: 0 },

@@ -102,13 +102,14 @@ type State = {
   mine: Three;
   pages: Record<string, PageInfo>;
   boards: Record<string, BoardRow[]>; // 'all', '0', '1', '2'
+  deep: { at: string; rows: Record<string, BoardRow | null> }; // useDeepRows' finds by `slot:id` (null: not on it), for deepAt
   votes: Votes;
   busy: Record<string, boolean>; // 'mine', 'votes' and the board keys, while a load is out
   failed: Record<string, string>; // the same keys, when their last load threw: the code
 };
 const NONE: Three = [null, null, null];
 const NO_ROWS: BoardRow[] = [];
-const blank = () => ({ day: '', mine: NONE, boards: {}, pages: {}, votes: { style: 'stars', cards: [], loaded: false, blocked: null } as Votes, busy: {}, failed: {} });
+const blank = () => ({ day: '', mine: NONE, boards: {}, pages: {}, deep: { at: '', rows: {} }, votes: { style: 'stars', cards: [], loaded: false, blocked: null } as Votes, busy: {}, failed: {} });
 let state: State = { who: '', pretend: !configured, late: false, now: Date.now(), front: 0, ...blank() };
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
@@ -158,6 +159,16 @@ function once(key: string, run: (g: number) => Promise<void>): Promise<void> {
   loads.set(key, p);
   return p;
 }
+// When a load ('mine', a board) last answered, and for which front. A screen that opens soon after, on the same front,
+// is shown that answer instead of asking again: every answer redraws every screen, a story opening over Home included.
+// The front moves on return to the app, at 21:00 and midnight, after an entry and after voting, and everything loads
+// again then; Home and the Board tab, mounted once, never ask more often than that.
+const FRESH_MS = 5 * 60_000;
+const answered = new Map<string, { front: number; at: number }>();
+const fresh = (key: string) => {
+  const a = answered.get(key);
+  return !!a && a.front === state.front && Date.now() - a.at < FRESH_MS;
+};
 /** Dev builds only. A release build is never shown made-up players as real people: it says the contest opens soon. */
 function goPretend() {
   if (!DEV_TOOLS) throw new Error('not_open');
@@ -205,14 +216,17 @@ const uriOf = (id: string | null) => (id ? (local.get(id) ?? links.get(id)?.url 
 /** Links for these entries, then every row and card shows them. Ones you may not see (locked) come back without. */
 async function loadLinks(ids: (string | null)[]) {
   const want = [...new Set(ids)].filter((id): id is string => !!id && !local.has(id) && !(Date.now() - (links.get(id)?.at ?? 0) < LINK_AGE));
+  if (!want.length) return; // every row was made with its link already: nothing has changed
   for (let i = 0; i < want.length; i += 100) {
     const got = await route<Record<string, string>>('media/entry-urls', { entry_ids: want.slice(i, i + 100) }).catch(() => ({}) as Record<string, string>);
     for (const [id, url] of Object.entries(got ?? {})) links.set(id, { url, at: Date.now() });
   }
   const pic = (x: { id: string; uri: string | null }) => ({ id: x.id, uri: uriOf(x.id) });
+  // A board whose links are all as they were stays the same rows, so nothing drawn from it draws again.
+  const relink = (rows: BoardRow[]) => (rows.some((r) => r.uri !== uriOf(r.entryId)) ? rows.map((r) => ({ ...r, uri: uriOf(r.entryId) })) : rows);
   set({
     mine: state.mine.map((e) => e && { ...e, uri: uriOf(e.id) }) as Three,
-    boards: Object.fromEntries(Object.entries(state.boards).map(([k, rows]) => [k, rows.map((r) => ({ ...r, uri: uriOf(r.entryId) }))])),
+    boards: Object.fromEntries(Object.entries(state.boards).map(([k, rows]) => [k, relink(rows)])),
     votes: { ...state.votes, cards: state.votes.cards.map((c) => ({ ...c, a: pic(c.a), b: c.b && pic(c.b) })) },
   });
 }
@@ -307,6 +321,7 @@ let retryMine: ReturnType<typeof setTimeout> | undefined;
 function loadMine(): Promise<void> {
   if (!state.who) return Promise.resolve();
   return once('mine', async (g) => {
+    const front = state.front;
     try {
       const [rows0, late] = await Promise.all([rpc<DayRow[]>('my_day'), rpc<boolean>('contest_late').catch(() => state.late)]);
       const rows = rows0 ?? [];
@@ -315,6 +330,7 @@ function loadMine(): Promise<void> {
       for (const r of rows) mine[r.slot] = toEntry(r);
       set({ day: rows[0]?.day ?? contestDay(Date.now()), mine, late: !!late });
       failed('mine', null);
+      answered.set('mine', { front, at: Date.now() });
       await loadLinks(mine.map((e) => e?.id ?? null));
     } catch (e) {
       if (__DEV__) console.warn('contest my_day', e);
@@ -437,7 +453,7 @@ export function useContest(): Contest {
   const { s, self } = useLive();
   const list = useShotList();
   useEffect(() => {
-    if (s.who) void loadMine();
+    if (s.who && !fresh('mine')) void loadMine();
   }, [s.who, s.front]);
   const day = contestDay(s.now);
   const mine = s.day === day ? s.mine : NONE;
@@ -476,6 +492,8 @@ async function wear(key: string, g: number, rows: BoardRow[]) {
   const { data } = await supabase.rpc('badges_of', { ids: rows.map((r) => r.userId) });
   if (g !== gen || !data?.length) return;
   const by = new Map<string, BadgeId[]>(data.map((b: { id: string; badges: string[] }) => [b.id, toBadges(b.badges)]));
+  const rows0 = state.boards[key] ?? [];
+  if (rows0.every((r) => (by.get(r.userId) ?? r.badges)?.join() === r.badges?.join())) return; // as they were: nothing to redraw
   set({ boards: { ...state.boards, [key]: (state.boards[key] ?? []).map((r) => ({ ...r, badges: by.get(r.userId) ?? r.badges })) } });
 }
 function loadBoard(slot: Slot | null, start = 0): Promise<void> {
@@ -485,6 +503,7 @@ function loadBoard(slot: Slot | null, start = 0): Promise<void> {
   if (!state.who || (start && (!info || info.loaded.includes(start)))) return Promise.resolve();
   const request = start ? `${key}:${info.version}:${start}` : key;
   return once(request, async (g) => {
+    const front = state.front;
     try {
       // Old servers only support board(). Keep that rollout fallback separate from real pagination.
       const result = state.pretend ? null : await supabase.rpc('board_page', { slot, start_at: start });
@@ -508,6 +527,7 @@ function loadBoard(slot: Slot | null, start = 0): Promise<void> {
       const page = { total, loaded, mine: data[0]?.my_position ?? null, version: (current?.version ?? 0) + (start ? 0 : 1) };
       set({ boards: { ...state.boards, [key]: rows }, pages: { ...state.pages, [key]: page } });
       failed(request, null);
+      if (!start) answered.set(key, { front, at: Date.now() });
       void wear(key, g, incoming);
       await loadLinks(incoming.map(r => r.entryId));
     } catch (e) {
@@ -522,7 +542,7 @@ export function useBoard(slot: Slot | null) {
   const { s } = useLive();
   const key = boardKey(slot);
   useEffect(() => {
-    if (s.who) void loadBoard(slot);
+    if (s.who && !fresh(key)) void loadBoard(slot);
   }, [s.who, s.front, slot]);
   const rows = s.boards[key] ?? NO_ROWS;
   return {
@@ -542,42 +562,51 @@ export function useBoard(slot: Slot | null) {
 /**
  * The shot boards' rows for people the pager has not loaded: a board holds 50 places at a time, and a friend or a
  * profile can be anywhere on it. `ids[slot]`: who to look for on that shot's board.
+ * What is found is kept in the one copy, so every screen shares it: a story opened from Home starts on the rows Home's
+ * circles found, rather than asking again and settling on the right friend only once they come back.
  * ponytail: one board_page(only_user) call per person per shot, again whenever a board reloads. A day_shots(ids)
  * function if friends lists get long.
  */
 function useDeepRows(ids: string[][]) {
   const { s } = useLive();
   const boards = [useBoard(0), useBoard(1), useBoard(2)];
-  const [found, setFound] = useState<{ of: string; rows: Map<string, BoardRow> }>();
-  const missing = boards.map((b, slot) =>
-    !b.pages || b.pages.total <= PAGE_SIZE ? [] : ids[slot].filter((id) => !b.rows.some((r) => r.userId === id)));
-  const of = `${s.who}|${s.front}`;
-  const ask = [of, boards.map((b) => b.pages?.version ?? 0).join(','), missing.map((m) => m.join(' ')).join(',')].join('|');
+  const at = deepAt(s);
+  const found = s.deep.at === at ? s.deep.rows : {};
+  const ask = boards
+    .flatMap((b, slot) => (!b.pages || b.pages.total <= PAGE_SIZE ? [] : ids[slot].filter((id) => !b.rows.some((r) => r.userId === id)).map((id) => `${slot}:${id}`)))
+    .filter((k) => !(k in found))
+    .join(',');
   useEffect(() => {
-    if (s.pretend || !s.who || !missing.some((m) => m.length)) return;
-    let alive = true;
-    const g = gen;
-    const asks = missing.flatMap((m, slot) =>
-      m.map(async (id) => {
-        const { data } = await supabase.rpc('board_page', { slot, only_user: id });
-        if (!data?.[0]) return null;
-        await loadLinks([data[0].entry_id]);
-        return [`${slot}:${id}`, toRow(data[0])] as const; // after the links: the row carries its photo's
-      }),
-    );
-    Promise.all(asks)
-      .then((rows) => {
-        if (alive && gen === g) setFound({ of, rows: new Map(rows.filter((r) => !!r)) });
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [ask, s.pretend]);
+    if (!s.pretend && s.who && ask) void lookDeep(at, ask.split(','));
+  }, [at, ask, s.pretend]);
   return {
     boards,
-    row: (slot: number, id: string) => boards[slot].rows.find((r) => r.userId === id) ?? (found?.of === of ? found.rows.get(`${slot}:${id}`) : undefined),
+    row: (slot: number, id: string) => boards[slot].rows.find((r) => r.userId === id) ?? found[`${slot}:${id}`] ?? undefined,
   };
+}
+/** The boards a deep row was looked for on: when one reloads, they are looked for again. */
+const deepAt = (st: State) => `${st.who}|${st.front}|${[0, 1, 2].map((k) => st.pages[k]?.version ?? 0).join(',')}`;
+const deepOut = new Set<string>(); // `at|slot:id` out now, so two screens wanting the same row ask once
+async function lookDeep(at: string, keys: string[]) {
+  const want = keys.filter((k) => !deepOut.has(`${at}|${k}`));
+  if (!want.length) return;
+  want.forEach((k) => deepOut.add(`${at}|${k}`));
+  try {
+    const got = await Promise.all(want.map(async (k) => {
+      const [slot, id] = k.split(':');
+      const { data, error } = await supabase.rpc('board_page', { slot: +slot, only_user: id });
+      if (error) throw error;
+      return [k, (data as BoardRpcRow[] | null)?.[0] ?? null] as const;
+    }));
+    await loadLinks(got.map(([, r]) => r?.entry_id ?? null)); // before the rows: they carry their photos' links
+    if (deepAt(state) !== at) return; // a board reloaded meanwhile: these are asked for again
+    const rows = state.deep.at === at ? state.deep.rows : {};
+    set({ deep: { at, rows: { ...rows, ...Object.fromEntries(got.map(([k, r]) => [k, r && toRow(r)])) } } });
+  } catch {
+    // offline, or the server said no: nothing kept, so the next screen to want them asks again
+  } finally {
+    want.forEach((k) => deepOut.delete(`${at}|${k}`));
+  }
 }
 
 /**

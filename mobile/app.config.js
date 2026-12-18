@@ -1,6 +1,9 @@
 // app.json as code, so the Google URL scheme can come from mobile/.env (Expo loads .env before it reads this).
-// With no Google iOS client id the plugin is left out, and the app hides the Google button.
+// With no Google iOS client id the plugin is left out, and the iPhone app hides the Google button. Android needs no
+// plugin for Google sign-in: Google matches the app by its package and signing key, with the web client id from .env.
 const googleIos = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+// Firebase's file for Android push (FCM). Kept out of git: a checkout without it builds an Android app with no push.
+const googleServices = require('fs').existsSync(`${__dirname}/google-services.json`);
 // The background upload spike (plugins/with-photos-upload.js): only a build prebuilt with RUSHES_BG_SYNC=1 gets the
 // PhotoKit extension and the App Group, which need their own App ID and the group on the Apple team first.
 const bgSync = process.env.RUSHES_BG_SYNC === '1';
@@ -49,7 +52,30 @@ module.exports = {
     },
     android: {
       package: 'com.konradfischer.rushes',
+      // Google Play refuses a version code it has seen: the same number as the iPhone build.
+      versionCode: Number(process.env.RUSHES_BUILD ?? 1),
       predictiveBackGestureEnabled: false,
+      // The logo on the iOS icon's own cream (icon.png), so the two icons match; monochrome for themed icons.
+      adaptiveIcon: {
+        foregroundImage: './assets/images/adaptive-icon.png',
+        monochromeImage: './assets/images/adaptive-icon-monochrome.png',
+        backgroundColor: '#F6EFE4',
+      },
+      // Photos come from the camera and the system photo picker, which needs no permission: no reading the gallery.
+      // The modules still ask for theirs (expo-media-library: the gallery and storage), so those are taken out again;
+      // SYSTEM_ALERT_WINDOW comes with the template. Saving to the gallery needs none from Android 11 on; Android 10 and
+      // older would need WRITE_EXTERNAL_STORAGE, which reads the whole gallery there too, so saving fails on those.
+      permissions: ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICATIONS', 'INTERNET', 'VIBRATE'],
+      blockedPermissions: [
+        'android.permission.READ_MEDIA_IMAGES',
+        'android.permission.READ_MEDIA_VIDEO',
+        'android.permission.READ_MEDIA_AUDIO',
+        'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+        'android.permission.SYSTEM_ALERT_WINDOW',
+      ],
+      ...(googleServices ? { googleServicesFile: './google-services.json' } : {}),
     },
     plugins: [
       'expo-router',
@@ -91,6 +117,9 @@ module.exports = {
         {
           // Pushes from supabase/functions/push (APNs): a friend's nudge, and a reel made while the app was away.
           enableRemoteNotifications: true,
+          // Android's status bar draws its icon in one colour from the shape alone: the logo in white, tinted orange.
+          icon: './assets/images/notification-icon.png',
+          color: '#FF6A13',
         },
       ],
       'expo-asset',

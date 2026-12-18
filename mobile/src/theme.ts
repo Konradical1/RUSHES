@@ -1,6 +1,6 @@
 import { isRunningInExpoGo } from 'expo';
 import { createContext, createElement, useContext, type ReactNode } from 'react';
-import { Appearance, Platform, useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 import { cubicBezier, Easing } from 'react-native-reanimated';
 
 type Colors = {
@@ -49,11 +49,16 @@ export const defaultChannel = '#A69E94';
  * Screen options for the status bar text. Expo Go's Info.plist sets UIViewControllerBasedStatusBarAppearance to NO,
  * and react-native-screens answers the option there with a red error, so in Expo Go it is left out and iOS picks.
  */
-export const statusBar = (style: 'light' | 'dark' | 'auto') =>
-  isRunningInExpoGo() ? {} : { statusBarStyle: Platform.OS === 'android' && style === 'auto' ? androidAuto() : style };
-// Android's screens read 'auto' as white text whatever the scheme: give it what iOS's 'auto' picks. Callers render
-// again when the scheme changes (they use useTheme), so this is read afresh then.
-const androidAuto = () => (Appearance.getColorScheme() === 'dark' ? 'light' : 'dark');
+export const statusBar = (style: 'light' | 'dark') => (isRunningInExpoGo() ? {} : { statusBarStyle: style });
+/**
+ * The same, for a style that may be 'auto' (the scheme's own). Android's screens read 'auto' as white text whatever the
+ * scheme, so there it is what iOS's 'auto' picks. A hook, so the scheme is an input: the React Compiler keeps a plain
+ * call's answer for the same arguments, and a change of scheme would never reach the bar.
+ */
+export function useStatusBar(style: 'light' | 'dark' | 'auto') {
+  const dark = useColorScheme() === 'dark';
+  return isRunningInExpoGo() ? {} : { statusBarStyle: Platform.OS === 'android' && style === 'auto' ? (dark ? 'light' : 'dark') : style };
+}
 
 /**
  * `display`: Nunito Black, for the brand only: the wordmark's kin, the dot's big words, countdown and score digits.

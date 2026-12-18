@@ -24,7 +24,7 @@ import { askNotifications } from '@/lib/notify';
 import { contestDay } from '@/lib/contest';
 import { isoDate, isUnder13, usernameProblem } from '@/lib/rules';
 import { configured } from '@/lib/supabase';
-import { control, DISPLAY_MAX_SCALE, displayType, FIXED_MAX_SCALE, motion, radius, space, statusBar, type, useTheme } from '@/theme';
+import { control, DISPLAY_MAX_SCALE, displayType, FIXED_MAX_SCALE, motion, radius, space, type, useStatusBar, useTheme } from '@/theme';
 
 /** Each page's name in the top bar, by page. The first (the opening) has no bar, but counts as step 1. */
 const LABELS = ['Three shots', '', 'The judge', 'The board', 'Age', 'Sign in', 'Username', '', 'Permissions'];
@@ -57,6 +57,7 @@ export default function Onboarding() {
   const store = useStore();
   const { me, setMe, session, error, clearError, roll } = store;
   const { colors } = useTheme();
+  const bar = useStatusBar('auto');
   const insets = useSafeAreaInsets();
 
   // Set up before, then signed out by the server (the session ran out): straight back to signing in, saying why.
@@ -461,7 +462,7 @@ export default function Onboarding() {
 
   return (
     <View style={[s.fill, { backgroundColor: colors.bg }]}>
-      <Stack.Screen options={statusBar('auto')} />
+      <Stack.Screen options={bar} />
       {/* The keyboard covers the home indicator, so take back the safe-area padding the controls add. */}
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={s.fill}>
         <Page key={id} top={insets.top + HEADER} canBack={canBack} onBack={back}>{body}</Page>

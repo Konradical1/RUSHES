@@ -29,7 +29,7 @@ import { KINDS, useBoard, useContest, type Slot } from '@/data/contest';
 import { warmReplay } from '@/data/replay';
 import { DEV_TOOLS, useStore } from '@/data/store';
 import { select } from '@/lib/feedback';
-import { control, defaultChannel, FIXED_MAX_SCALE, motion, radius, space, statusBar, type, useTheme } from '@/theme';
+import { control, defaultChannel, FIXED_MAX_SCALE, motion, radius, space, type, useStatusBar, useTheme } from '@/theme';
 
 const PAGES: (Slot | null)[] = [null, 0, 1, 2];
 
@@ -71,11 +71,11 @@ export default function Board() {
   // Light text over voting and a photo seen large, which are dark whatever the scheme; the system's otherwise.
   const over = voting || !!opened;
   // On Android 'auto' comes out as the scheme's own style (theme.ts), so a change of scheme sets it again.
-  const bar = statusBar(over ? 'light' : 'auto');
+  const bar = useStatusBar(over ? 'light' : 'auto');
   useFocusEffect(
     useCallback(() => {
       navigation.getParent()?.setOptions(bar);
-    }, [navigation, bar.statusBarStyle]),
+    }, [navigation, bar]),
   );
   // The Daily Replay button's day, loaded with its photos while the board is in front, so it opens at once.
   const pretend = DEV_TOOLS && !!me.devContest;

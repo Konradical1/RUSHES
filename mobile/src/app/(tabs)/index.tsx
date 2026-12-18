@@ -15,7 +15,7 @@ import { useContest } from '@/data/contest';
 import { useReels, useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
 import { tap } from '@/lib/feedback';
-import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, statusBar, useTheme, videoChrome } from '@/theme';
+import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, useStatusBar, useTheme, videoChrome } from '@/theme';
 
 type Page = 'day' | 'reel' | Reel;
 
@@ -70,11 +70,11 @@ export default function Home() {
   // The status bar belongs to the root stack's (tabs) screen: light over video. The other tabs set their own
   // when they take focus (see (tabs)/_layout), so nothing resets it here; a sheet over Home keeps it light.
   // On Android 'auto' comes out as the scheme's own style (theme.ts), so a change of scheme sets it again.
-  const bar = statusBar(onVideo ? 'light' : 'auto');
+  const bar = useStatusBar(onVideo ? 'light' : 'auto');
   useFocusEffect(
     useCallback(() => {
       navigation.getParent()?.setOptions({ ...bar, scrollEdgeEffects: { top: 'hidden', bottom: 'hidden' } });
-    }, [navigation, bar.statusBarStyle]),
+    }, [navigation, bar]),
   );
 
   // Pressing Home reloads. Pressed again while Home is showing, it goes back to the top: your day.

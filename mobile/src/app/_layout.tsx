@@ -13,7 +13,7 @@ import { StoreProvider, useStore } from '@/data/store';
 import '@/lib/feedback'; // the sound players are made as the app starts, so the first sound is not late
 import { replayDay } from '@/lib/contest';
 import { pushData, scheduleWeek } from '@/lib/notify';
-import { fonts, radius, statusBar, useTheme, videoChrome } from '@/theme';
+import { fonts, radius, statusBar, useStatusBar, useTheme, videoChrome } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -84,6 +84,7 @@ function App({ fontsReady }: { fontsReady: boolean }) {
   }, [tapped, inApp, ready, built, me.tutorial]);
 
   const onDark = { ...statusBar('light'), contentStyle: { backgroundColor: videoChrome.bg } };
+  const auto = useStatusBar('auto');
   // Android's form sheet lays its content out at the top detent and only peeks at a lower one, so at 60% the comment
   // field was under the screen's edge: there the sheets open whole. Its corners are square unless given.
   const sheet = Platform.OS === 'android' ? { sheetAllowedDetents: [1], sheetCornerRadius: radius.card } : { sheetAllowedDetents: [0.6, 1] };
@@ -108,7 +109,7 @@ function App({ fontsReady }: { fontsReady: boolean }) {
                 headerTitleStyle: { fontFamily: fonts.strong },
                 headerTintColor: colors.text,
                 // Android's screens fall back to white status bar text where no screen says: follow the scheme instead.
-                ...(Platform.OS === 'android' ? statusBar('auto') : {}),
+                ...(Platform.OS === 'android' ? auto : {}),
               }}
             >
               <Stack.Protected guard={inApp} redirectTo="/onboarding">

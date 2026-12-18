@@ -6,7 +6,7 @@ import { DynamicColorIOS, Platform, useColorScheme } from 'react-native';
 import { tabAgain } from '@/components/chrome';
 import { useNewComments } from '@/components/friends/pieces';
 import { useStore } from '@/data/store';
-import { dark, light, statusBar } from '@/theme';
+import { dark, light, statusBar, useStatusBar } from '@/theme';
 
 // The real system tab bar (Liquid Glass on iOS 26+). The selected tint is ink or cream, picked by the
 // glass itself (it turns dark over video), so orange stays for the dot, the main button and the countdown.
@@ -32,11 +32,11 @@ export default function TabsLayout() {
   const selected = onCamera ? dark.text : Platform.OS === 'android' ? set.text : tint;
   const idle = onCamera ? dark.textMuted : Platform.OS === 'android' ? set.textMuted : muted;
   // On Android 'auto' comes out as the scheme's own style (theme.ts), so a change of scheme sets it again.
-  const auto = statusBar('auto');
+  const auto = useStatusBar('auto');
   useEffect(() => {
     if (path === '/camera') navigation.setOptions(statusBar('light'));
     else if (path.startsWith('/friends') || path.startsWith('/board')) navigation.setOptions(auto);
-  }, [navigation, path, auto.statusBarStyle]);
+  }, [navigation, path, auto]);
 
   return (
     <NativeTabs

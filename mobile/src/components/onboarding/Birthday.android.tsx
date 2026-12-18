@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from 'react-native';
 
 import { fonts, radius, space, useTheme } from '@/theme';
@@ -42,17 +42,30 @@ const YEARS = Array.from({ length: new Date().getFullYear() - FIRST_YEAR + 1 }, 
 function Wheel({ items, index, onIndex, flex }: { items: string[]; index: number; onIndex: (i: number) => void; flex: number }) {
   const { colors } = useTheme();
   const ref = useRef<ScrollViewInstance>(null);
-  // Where the wheel itself stands: a scroll reports only a change from it, and a value set from outside (a day pulled
-  // back to the month's end) moves the wheel only when it is somewhere else.
-  const at = useRef(index);
   // Only where it starts: Android scrolls to a changed contentOffset at once, so the wheel would jump under the finger.
   const first = useRef(index).current;
-  useEffect(() => {
-    if (at.current !== index) {
-      at.current = index;
-      ref.current?.scrollTo({ y: index * ROW, animated: true });
+  // The row the wheel stands on or is turning to: a value set from outside (a day pulled back to the month's end) turns
+  // it only when it is somewhere else.
+  const aim = useRef(index);
+  const [lit, setLit] = useState(index); // the row in the band, lit while the wheel turns
+  const to = (i: number) => {
+    if (aim.current !== i) {
+      aim.current = i;
+      ref.current?.scrollTo({ y: i * ROW, animated: true });
     }
+  };
+  useEffect(() => {
+    setLit(index);
+    to(index);
   }, [index]);
+  const row = (y: number) => Math.max(0, Math.min(items.length - 1, Math.round(y / ROW)));
+  // The value changes only where the wheel stops, as on the iPhone. A month passed on the way (February) would otherwise
+  // cut a 31st to the 28th for good.
+  const settle = (i: number) => {
+    aim.current = i;
+    setLit(i);
+    if (i !== index) onIndex(i);
+  };
   return (
     <ScrollView
       ref={ref}
@@ -65,20 +78,17 @@ function Wheel({ items, index, onIndex, flex }: { items: string[]; index: number
       nestedScrollEnabled
       overScrollMode="never"
       scrollEventThrottle={16}
-      onScroll={(e) => {
-        const i = Math.max(0, Math.min(items.length - 1, Math.round(e.nativeEvent.contentOffset.y / ROW)));
-        if (i !== at.current) {
-          at.current = i;
-          onIndex(i);
-        }
-      }}
+      onScroll={(e) => setLit(row(e.nativeEvent.contentOffset.y))}
+      // After every drag, fling and tap (an animated scrollTo). ponytail: a wheel caught mid-turn also commits the row it
+      // was caught on before the release commits the last one; a held-finger flag would skip it.
+      onMomentumScrollEnd={(e) => settle(row(e.nativeEvent.contentOffset.y))}
     >
       {items.map((label, i) => (
-        <Pressable key={label} style={s.row} onPress={() => ref.current?.scrollTo({ y: i * ROW, animated: true })}>
+        <Pressable key={label} style={s.row} onPress={() => to(i)}>
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.2}
-            style={[s.label, { color: i === index ? colors.text : colors.textMuted, opacity: i === index ? 1 : 0.6 }]}
+            style={[s.label, { color: i === lit ? colors.text : colors.textMuted, opacity: i === lit ? 1 : 0.6 }]}
           >
             {label}
           </Text>

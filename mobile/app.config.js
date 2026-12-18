@@ -130,8 +130,10 @@ module.exports = {
         : []),
       ...(bgSync ? [['./plugins/with-photos-upload', { uploadBase: process.env.RUSHES_UPLOAD_BASE }]] : []),
       // iOS's alerts, sheets and pickers in the logo's orange, not system blue: theme.ts light accentText (#FF6A13 is
-      // under 3:1 on a light alert) and dark accent.
+      // under 3:1 on a light alert) and dark accent. Android's alert buttons, switches and cursor too, not teal.
       ['./plugins/with-accent-color', { color: '#B8430A', dark: '#FF6A13' }],
+      // Android release builds signed with the Play upload key from outside the repo (~/.rushes-android).
+      './plugins/with-android-signing',
       // The LocalReel package and the store engine root.
       ...(localReel ? ['./plugins/with-local-reel'] : []),
     ],

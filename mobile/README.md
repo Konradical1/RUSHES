@@ -31,8 +31,8 @@ notification dates, replay visibility, page boundaries, ties and blocks.
 
 Copy `.env.example` to `.env` and fill in the Supabase URL and anon key and the two Google client ids. The full
 one-time setup (project, bucket, Google and Apple) is in `../docs/setup.md`. A debug build with no `.env` still opens
-and says "not connected" on the sign-in page; a release build without the Supabase values and the Google web client id
-stops (`app.config.js`).
+and says "not connected" on the sign-in page; a release build without the Supabase values (on Android, and the Google
+web client id) stops (`app.config.js`).
 
 ## Assets
 

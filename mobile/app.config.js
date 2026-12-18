@@ -11,11 +11,16 @@ const bgSync = process.env.RUSHES_BG_SYNC === '1';
 // native/LocalReelModule.swift, so all three ways can be picked. A prebuild with RUSHES_LOCALREEL=0 leaves it out
 // (no node or ffmpeg at hand, say): src/lib/localreel.ts then finds no module and only "our server" can be chosen.
 const localReel = process.env.RUSHES_LOCALREEL !== '0';
-// A release build without the server settings, or the Google web client id (on Android the only way in), would ship a
-// sign-in page with nothing to sign in to: stop it instead. Xcode sets CONFIGURATION for the build phases that read this
-// file (expo-constants' app.config, the JS bundle); Gradle's release bundle runs `expo export:embed`, which loads .env
-// in production mode and so sets NODE_ENV. A debug prebuild or Metro loads it in development mode and still works.
-const required = ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY', 'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID'];
+// A release build without the server settings, or on Android the Google web client id (there the only way in), would
+// ship a sign-in page with nothing to sign in to: stop it instead. Xcode sets CONFIGURATION for the build phases that
+// read this file (expo-constants' app.config, the JS bundle); Gradle's release bundle runs `expo export:embed`, which
+// loads .env in production mode and so sets NODE_ENV. A debug prebuild or Metro loads it in development mode and still
+// works. The iPhone always has Apple sign-in, so an Xcode build (CONFIGURATION set) needs no Google id.
+const required = [
+  'EXPO_PUBLIC_SUPABASE_URL',
+  'EXPO_PUBLIC_SUPABASE_ANON_KEY',
+  ...(process.env.CONFIGURATION ? [] : ['EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID']),
+];
 const missing = required.filter((k) => !process.env[k]);
 if ((process.env.CONFIGURATION === 'Release' || process.env.NODE_ENV === 'production') && missing.length) {
   throw new Error(`Release build without ${missing.join(', ')}: add them to mobile/.env`);

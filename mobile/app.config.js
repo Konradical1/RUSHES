@@ -21,7 +21,7 @@ module.exports = {
   expo: {
     name: 'RUSHES',
     slug: 'rushes',
-    version: '1.1.0',
+    version: '1.1.1',
     orientation: 'portrait',
     // The logo on cream; iOS also gets a dark one (ink ground, cream wink).
     icon: './assets/images/icon.png',

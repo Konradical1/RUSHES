@@ -64,6 +64,12 @@ In App Store Connect, on the new version's page:
 
 Order: migration first (the new function needs its ninth argument), then `functions/contest`, then build 22.
 
+## 1.1.1 (build 23): Daily Replay
+
+SUBMITTED for App Review 2026-12-18 about 10:10 ET (Waiting for Review), automatic release to everyone after approval. Description, keywords, screenshots and review notes as 1.1.0. The build is also in the Public TestFlight group, waiting for beta review.
+
+- What's New: `• Daily Replay. When the board closes at 9 PM New York time, see how your three shots did, then share or save it.` `• Tap a friend's circle to see their photos from today.` `• Tap a best photo on a profile to see it large, with the shot it was for.` `• The board shows everyone now, however many play.` `• A new streak flame, and stories open faster.`
+
 ## Old draft copy (1.0)
 
 - Subtitle: `Three shots a day. One reel.` (28)

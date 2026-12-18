@@ -69,10 +69,12 @@ export default function Home() {
 
   // The status bar belongs to the root stack's (tabs) screen: light over video. The other tabs set their own
   // when they take focus (see (tabs)/_layout), so nothing resets it here; a sheet over Home keeps it light.
+  // On Android 'auto' comes out as the scheme's own style (theme.ts), so a change of scheme sets it again.
+  const bar = statusBar(onVideo ? 'light' : 'auto');
   useFocusEffect(
     useCallback(() => {
-      navigation.getParent()?.setOptions({ ...statusBar(onVideo ? 'light' : 'auto'), scrollEdgeEffects: { top: 'hidden', bottom: 'hidden' } });
-    }, [navigation, onVideo]),
+      navigation.getParent()?.setOptions({ ...bar, scrollEdgeEffects: { top: 'hidden', bottom: 'hidden' } });
+    }, [navigation, bar.statusBarStyle]),
   );
 
   // Pressing Home reloads. Pressed again while Home is showing, it goes back to the top: your day.

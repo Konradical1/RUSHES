@@ -1,4 +1,4 @@
-import { AccessibilityInfo, Modal, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Modal, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ClipImage } from '@/components/ClipImage';
@@ -9,6 +9,8 @@ import { useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
 import { MAX_ITEMS, PREPARE_DAY } from '@/lib/rules';
 import { radius, space, useTheme, videoChrome } from '@/theme';
+
+const ANDROID = Platform.OS === 'android'; // no iCloud, and no limited access to widen (lib/roll.ts)
 
 /**
  * What goes into the reel, from the style pick's "choose": every photo and video of the day (roll.items), the ones
@@ -46,8 +48,9 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
             })}
           </View>
           <Button variant="quiet" title="Add from camera roll" onPress={addFromRoll} accessibilityHint="Picks photos and videos from any day" style={s.quietStart} />
-          <Text color="textMuted">clips that won't download from iCloud are left out, and long videos may be shortened to fit.</Text>
-          {roll.access === 'limited' && (
+          <Text color="textMuted">{ANDROID ? '' : "clips that won't download from iCloud are left out, and "}long videos may be shortened to fit.</Text>
+          {/* Android is always 'limited' (lib/roll.ts), and its picker is the button above already. */}
+          {roll.access === 'limited' && !ANDROID && (
             <View style={s.limited}>
               <Text color="textMuted">RUSHES only sees the photos you picked.</Text>
               <Button variant="quiet" title="Pick more photos" onPress={roll.pickMore} style={s.quietStart} />

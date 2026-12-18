@@ -31,10 +31,12 @@ export default function TabsLayout() {
   const android = Platform.OS === 'android' ? { backgroundColor: set.bg, indicatorColor: set.fill, rippleColor: set.line } : {};
   const selected = onCamera ? dark.text : Platform.OS === 'android' ? set.text : tint;
   const idle = onCamera ? dark.textMuted : Platform.OS === 'android' ? set.textMuted : muted;
+  // On Android 'auto' comes out as the scheme's own style (theme.ts), so a change of scheme sets it again.
+  const auto = statusBar('auto');
   useEffect(() => {
     if (path === '/camera') navigation.setOptions(statusBar('light'));
-    else if (path.startsWith('/friends') || path.startsWith('/board')) navigation.setOptions(statusBar('auto'));
-  }, [navigation, path]);
+    else if (path.startsWith('/friends') || path.startsWith('/board')) navigation.setOptions(auto);
+  }, [navigation, path, auto.statusBarStyle]);
 
   return (
     <NativeTabs

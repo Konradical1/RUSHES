@@ -148,7 +148,8 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
       )}
       <View style={s.foot}>
         <Text
-          variant="subhead" color={problem ? 'text' : 'textMuted'} numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}
+          // Android's Roboto is wider than SF: the line about who sees an entry needs a third line there.
+          variant="subhead" color={problem ? 'text' : 'textMuted'} numberOfLines={Platform.OS === 'android' ? 3 : 2} maxFontSizeMultiplier={FIXED_MAX_SCALE}
           accessibilityLiveRegion="polite" style={problem ? s.problem : undefined}
         >
           {line}

@@ -298,7 +298,7 @@ export default function CameraScreen() {
   const others = Platform.OS === 'android' ? ' you can still add photos and videos from your phone.' : null;
   const problem = !cam.granted
     ? cam.canAskAgain
-      ? { words: ['film', 'your day.'], line: 'rushes uses your camera for photos and your microphone for the sound in clips. they go to your Photos.', main: 'Continue', act: allow }
+      ? { words: ['film', 'your day.'], line: `rushes uses your camera for photos and your microphone for the sound in clips. they go to your ${Platform.OS === 'android' ? 'gallery' : 'Photos'}.`, main: 'Continue', act: allow }
       : { words: ['no', 'camera.'], line: `turn on Camera in Settings to film here.${canRead ? others ?? ' your reel still uses the photos and videos already on your phone.' : ''}`, main: 'Open Settings', act: Linking.openSettings }
     : noCamera
       ? { words: ['no', 'camera', 'here.'], line: `this device doesn't have one.${canRead ? others ?? ' your reel uses the photos and videos already on it.' : ''}` }
@@ -388,7 +388,9 @@ export default function CameraScreen() {
           <>
             <Glow size={width * 1.5} style={[s.glow, { left: -width * 0.25, top: height * 0.02 }]} />
             <Grain />
-            <SafeAreaView edges={{ top: true, bottom: true }} style={s.chrome}>
+            {/* One key in both branches: the same view stays when the viewfinder comes. A new one on Android missed the
+                window's insets until the tab was opened again, and Add photos sat under the status bar. */}
+            <SafeAreaView key="chrome" edges={{ top: true, bottom: true }} style={s.chrome}>
               {top}
               <ScrollView contentContainerStyle={s.ask}>
                 {/* Today's clips so far; with none yet, the first clip's poster waiting for its picture. At the
@@ -429,7 +431,7 @@ export default function CameraScreen() {
             <Shade from="top" height={150} />
             {/* Solid by the time it reaches the controls, so they stay readable over a white wall. */}
             <Shade height="42%" />
-            <SafeAreaView edges={{ top: true, bottom: true }} pointerEvents="box-none" style={s.chrome}>
+            <SafeAreaView key="chrome" edges={{ top: true, bottom: true }} pointerEvents="box-none" style={s.chrome}>
               {top}
 
               <View pointerEvents="box-none" style={s.bottom}>

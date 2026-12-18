@@ -69,10 +69,12 @@ export default function Board() {
 
   // Light text over voting and a photo seen large, which are dark whatever the scheme; the system's otherwise.
   const over = voting || !!opened;
+  // On Android 'auto' comes out as the scheme's own style (theme.ts), so a change of scheme sets it again.
+  const bar = statusBar(over ? 'light' : 'auto');
   useFocusEffect(
     useCallback(() => {
-      navigation.getParent()?.setOptions(statusBar(over ? 'light' : 'auto'));
-    }, [navigation, over]),
+      navigation.getParent()?.setOptions(bar);
+    }, [navigation, bar.statusBarStyle]),
   );
 
   const turned = (i: number) => {

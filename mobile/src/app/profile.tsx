@@ -2,9 +2,9 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { Children, useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
-import { Viewer, type Opened } from '@/components/board/Viewer';
+import { ViewerModal, type Opened } from '@/components/board/Viewer';
 import { Grain } from '@/components/film';
 import { BestPhotos, Chip, ErrorLine, Heading, ProfileTop, ReelsWall, useStackedRows } from '@/components/friends/pieces';
 import { Ringed, ringedSize, useMyBits } from '@/components/home/Shots';
@@ -443,9 +443,7 @@ export default function Profile() {
     </ScrollView>
     <Grain />
     {opened && (
-      <Modal visible transparent animationType="none" onRequestClose={() => setOpened(null)}>
-        <Viewer opened={opened} onClosed={() => setOpened(null)} />
-      </Modal>
+      <ViewerModal opened={opened} onClose={() => setOpened(null)} onClosed={() => setOpened(null)} />
     )}
     </>
   );

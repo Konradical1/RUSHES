@@ -1,10 +1,10 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/build/react-navigation/elements/index';
 import { useEffect, useState } from 'react';
-import { Alert, Modal, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Alert, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { Viewer, type Opened } from '@/components/board/Viewer';
+import { ViewerModal, type Opened } from '@/components/board/Viewer';
 import { Grain } from '@/components/film';
 import { BestPhotos, BigPhoto, cancelRequest, ErrorLine, nudgeText, ProfileTop, ReelsWall, Status, TodayShots } from '@/components/friends/pieces';
 import { reportOrBlock } from '@/components/home/moderation';
@@ -228,9 +228,7 @@ export default function UserPage() {
       <PullMascot {...pulling} top={header} />
       {/* In a modal: over the page's own header, whose back and "…" would cover the viewer's. */}
       {opened && (
-        <Modal visible transparent animationType="none" onRequestClose={() => setOpened(null)}>
-          <Viewer opened={opened} onClosed={(changed) => { setOpened(null); if (changed) router.back(); }} />
-        </Modal>
+        <ViewerModal opened={opened} onClose={() => setOpened(null)} onClosed={(changed) => { setOpened(null); if (changed) router.back(); }} />
       )}
     </>
   );

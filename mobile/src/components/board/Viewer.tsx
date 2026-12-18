@@ -5,7 +5,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Modal, Platform, Pressable, StatusBar, StyleSheet, useColorScheme, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,6 +39,7 @@ const TURN = 0.18; // dragged this share of the screen up or down, or flicked, t
 const FLICK = 700;
 const BAR = 52; // the top bar under the status bar
 const TAB_BAR = 83; // the floating tab bar stays over the photo: the words sit above it
+const ANDROID_TAB_BAR = 80; // Android's is Material's 80 dp bar, over the gesture bar's inset (safe.bottom)
 // The dark under the words comes in over RISE above them, and slowly at first, so it has no edge to see.
 export const RISE = 140;
 export const DARK = { colors: ['00', '14', '4D', 'A6', 'D9', 'F2'].map((a) => `${videoChrome.bg}${a}`) as [string, string, ...string[]], locations: [0, 0.15, 0.32, 0.52, 0.75, 1] as [number, number, ...number[]] };
@@ -95,7 +96,12 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
   const pan = usePanGesture({
     minDistance: 10,
     onUpdate: (e) => {
-      if (axis.get() === 0) axis.set(Math.abs(e.translationX) > Math.abs(e.translationY) ? 2 : 1);
+      // Android's first update comes as the pan starts, with nothing moved in it yet (every swipe read as up or down,
+      // so a sideways one did nothing): the way it goes is read from the first that has moved.
+      if (axis.get() === 0) {
+        if (!e.translationX && !e.translationY) return;
+        axis.set(Math.abs(e.translationX) > Math.abs(e.translationY) ? 2 : 1);
+      }
       if (axis.get() === 2) {
         x.set(e.translationX);
         return;
@@ -169,6 +175,25 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
   );
 }
 
+/**
+ * The viewer over a profile, in a Modal: over the page's own header, whose back and "…" would cover the viewer's.
+ * Android draws a Modal in a window of its own, which copies the page's status bar text (ink by day) as it opens: here
+ * it is made light over the photo, in that window and the app's, and put back to the scheme's after.
+ */
+export function ViewerModal({ opened, onClose, onClosed }: { opened: Opened; onClose: () => void; onClosed: (changed: boolean) => void }) {
+  const dark = useColorScheme() === 'dark';
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    StatusBar.setBarStyle('light-content');
+    return () => StatusBar.setBarStyle(dark ? 'light-content' : 'dark-content');
+  }, [dark]);
+  return (
+    <Modal visible transparent animationType="none" onRequestClose={onClose}>
+      <Viewer opened={opened} onClosed={onClosed} />
+    </Modal>
+  );
+}
+
 type PageProps = {
   row: BoardRow; i: number; label: string; from: Rect | null; close: (side?: number) => void;
   t: SharedValue<number>; pos: SharedValue<number>; x: SharedValue<number>; flung: SharedValue<number>;
@@ -180,6 +205,7 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
   const safe = useSafeAreaInsets();
   const seen = !!row.entryId && !!row.uri;
   const bar = safe.top + BAR;
+  const tabBar = Platform.OS === 'android' ? ANDROID_TAB_BAR + safe.bottom : TAB_BAR;
   const [ratio, setRatio] = useState(3 / 4); // the photo's width over its height, once it has loaded
   const [foot, setFoot] = useState(height * 0.7); // where the words start
   const place = placeIn(ratio, width, height, bar, foot);
@@ -225,7 +251,7 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
         <LinearGradient {...DARK} style={[s.fade, { top: foot - RISE }]} />
       </Animated.View>
 
-      <Animated.View pointerEvents="box-none" onLayout={(e) => setFoot(e.nativeEvent.layout.y)} style={[s.words, { bottom: TAB_BAR + space.l }, chrome]}>
+      <Animated.View pointerEvents="box-none" onLayout={(e) => setFoot(e.nativeEvent.layout.y)} style={[s.words, { bottom: tabBar + space.l }, chrome]}>
         <View style={s.head}>
           {row.rank > 0 && <Text variant="displayMedium" accessibilityLabel={`number ${row.rank}`} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.place}>{`#${row.rank}`}</Text>}
           <View style={s.about}>

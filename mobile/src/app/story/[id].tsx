@@ -137,7 +137,12 @@ export default function Story() {
   const pan = usePanGesture({
     minDistance: 10,
     onUpdate: (e) => {
-      if (axis.get() === 0) axis.set(Math.abs(e.translationX) > Math.abs(e.translationY) ? 2 : 1);
+      // Android's first update comes as the pan starts, with nothing moved in it yet (every swipe read as up or down,
+      // so a sideways one did nothing): the way it goes is read from the first that has moved.
+      if (axis.get() === 0) {
+        if (!e.translationX && !e.translationY) return;
+        axis.set(Math.abs(e.translationX) > Math.abs(e.translationY) ? 2 : 1);
+      }
       if (axis.get() === 1) {
         drag.set(Math.max(0, e.translationY));
         return;

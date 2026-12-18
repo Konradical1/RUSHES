@@ -31,11 +31,13 @@ export default function TabsLayout() {
   const android = Platform.OS === 'android' ? { backgroundColor: set.bg, indicatorColor: set.fill, rippleColor: set.line } : {};
   const selected = onCamera ? dark.text : Platform.OS === 'android' ? set.text : tint;
   const idle = onCamera ? dark.textMuted : Platform.OS === 'android' ? set.textMuted : muted;
-  // On Android 'auto' comes out as the scheme's own style (theme.ts), so a change of scheme sets it again.
+  // On Android 'auto' comes out as the scheme's own style (theme.ts), so a change of scheme sets it again. Board sets
+  // its own on focus (light over voting and a photo seen large): setting it here too ran after Board's on a change of
+  // scheme (the parent's effect runs last) and put dark text over the voting screen.
   const auto = useStatusBar('auto');
   useEffect(() => {
     if (path === '/camera') navigation.setOptions(statusBar('light'));
-    else if (path.startsWith('/friends') || path.startsWith('/board')) navigation.setOptions(auto);
+    else if (path.startsWith('/friends')) navigation.setOptions(auto);
   }, [navigation, path, auto]);
 
   return (

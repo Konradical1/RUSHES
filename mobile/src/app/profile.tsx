@@ -74,8 +74,11 @@ export default function Profile() {
 
 
   const notifValue = !notif ? '' : notif.granted ? 'On' : notif.status === 'denied' ? 'Off' : 'Not set';
+  // Android 13 and later say 'denied' before ever asking (notifications are off there until allowed): there the prompt
+  // can come while Android still lets the app ask, and only after that is it Settings.
+  const askable = !!notif && !notif.granted && (notif.status === 'undetermined' || (Platform.OS === 'android' && notif.canAskAgain));
   const openNotifications = async () => {
-    if (notif?.status !== 'undetermined') return Linking.openSettings();
+    if (!askable) return Linking.openSettings();
     await askNotifications().catch(() => {}); // a refusal is an answer too; the row shows it
     setNotif(await Notifications.getPermissionsAsync());
   };
@@ -255,7 +258,7 @@ export default function Profile() {
             label="Notifications"
             chevron
             onPress={openNotifications}
-            hint={notif?.status === 'undetermined' ? 'Asks to turn on notifications' : 'Opens Settings'}
+            hint={askable ? 'Asks to turn on notifications' : 'Opens Settings'}
           >
             <Text color="textMuted" maxFontSizeMultiplier={2.5}>
               {notifValue}
@@ -302,7 +305,7 @@ export default function Profile() {
         </Group>
         {notif?.status === 'denied' && (
           <Text variant="caption" color="textMuted" style={s.footer}>
-            Notifications are off, so you won't hear today's three or the results. Tap Notifications to turn them on in Settings.
+            {`Notifications are off, so you won't hear today's three or the results. Tap Notifications to turn them on${askable ? '' : ' in Settings'}.`}
           </Text>
         )}
 

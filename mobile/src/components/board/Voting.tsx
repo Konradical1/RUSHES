@@ -3,11 +3,12 @@
 // The voter's own bonus sits top right and grows as they vote. The cards are a small deck: the one in front, the next
 // waiting behind it (already loaded), and the ones just voted on, flying off while the store catches up.
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing, FadeIn, FadeInDown, FadeOut, FadeOutUp, LayoutAnimationConfig, useAnimatedStyle, useReducedMotion, useSharedValue,
   withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { useBack } from '@/components/chrome';
@@ -117,8 +118,12 @@ function Body({ onClose }: { onClose: () => void }) {
 
   const pop = useAnimatedStyle(() => ({ transform: [{ scale: nudge.get() }] }));
   const shown = front && !state ? front : null;
+  // On Android this safe area view, mounted after the Board, never gets the window's insets: only the tab bar's at the
+  // foot. The top there comes from the app's insets instead, or Close sat on the clock.
+  const late = Platform.OS === 'android';
+  const top = useSafeAreaInsets().top;
   return (
-    <SafeAreaView edges={{ top: true, bottom: true }} style={s.fill}>
+    <SafeAreaView edges={{ top: !late, bottom: true }} style={[s.fill, late && { paddingTop: top }]}>
       <View style={s.top}>
         <Press onPress={onClose} accessibilityLabel="Close voting" style={s.hit}>
           <SymbolView name="xmark" size={20} weight="bold" tintColor={colors.text} />

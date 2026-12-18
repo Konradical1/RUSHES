@@ -473,16 +473,16 @@ class RushesPhotosModule : Module() {
   }
 
   /**
-   * How a clip is sent: HEVC when asked and the phone has an encoder for it (else H.264), its short side down to the
+   * How a clip is sent: HEVC when asked and the phone has an encoder for it at that size (else H.264), its short side down to the
    * asked one (never up), at the asked rate or, with none asked, HEVC_BPP / H264_BPP bits a pixel at 30 fps.
    */
   private class Plan(val hevc: Boolean, val short: Int, val scale: Boolean, val kbps: Int)
 
   private fun planFor(want: Want, clip: Clip): Plan {
-    val hevc = want.hevc && hasEncoder(MimeTypes.VIDEO_H265)
     val shortIn = min(clip.w, clip.h)
     val short = if (shortIn > 0) min(want.short, shortIn) else want.short
     val long = if (shortIn > 0) max(clip.w, clip.h) * short / shortIn else want.long
+    val hevc = want.hevc && hasEncoder(MimeTypes.VIDEO_H265, long and -2, short and -2)
     val kbps = want.kbps ?: (long * short * 30 * (if (hevc) HEVC_BPP else H264_BPP) / 1000).toInt()
     return Plan(hevc, short, shortIn > short, kbps)
   }
@@ -521,9 +521,17 @@ class RushesPhotosModule : Module() {
     throw fail(why.replaceFirst("encode", "export"))
   }
 
-  private fun hasEncoder(mime: String) =
+  // An encoder for `mime` that takes a w x h picture either way up. A phone's HEVC encoder can be smaller than its H.264
+  // one (the emulator's stops at 512 x 512), and Media3's fallback would then shrink the clip to fit it: H.264 instead.
+  private fun hasEncoder(mime: String, w: Int, h: Int) =
     MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
-      info.isEncoder && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+      val type = if (info.isEncoder) info.supportedTypes.firstOrNull { it.equals(mime, ignoreCase = true) } else null
+      type != null && try {
+        val v = info.getCapabilitiesForType(type).videoCapabilities
+        v == null || v.isSizeSupported(w, h) || v.isSizeSupported(h, w)
+      } catch (e: Exception) {
+        false
+      }
     }
 
   /**

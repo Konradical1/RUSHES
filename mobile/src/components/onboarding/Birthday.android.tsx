@@ -17,15 +17,17 @@ export function Birthday({ value, onChange }: { value: Date; onChange: (date: Da
   const set = (year: number, month: number, day: number) => {
     const last = new Date(year, month + 1, 0).getDate();
     const next = new Date(year, month, Math.min(day, last), 12);
-    onChange(next > today ? new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12) : next);
+    const kept = next > today ? new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12) : next;
+    onChange(kept);
+    return kept;
   };
   const days = new Date(y, m + 1, 0).getDate();
   return (
     <View style={s.wheels} accessibilityLabel="Birthday">
       <View pointerEvents="none" style={[s.band, { backgroundColor: colors.fill }]} />
-      <Wheel flex={1.5} items={MONTHS} index={m} onIndex={(i) => set(y, i, d)} />
-      <Wheel flex={1} items={DAYS.slice(0, days)} index={d - 1} onIndex={(i) => set(y, m, i + 1)} />
-      <Wheel flex={1.2} items={YEARS} index={y - FIRST_YEAR} onIndex={(i) => set(FIRST_YEAR + i, m, d)} />
+      <Wheel flex={1.5} items={MONTHS} index={m} onIndex={(i) => set(y, i, d).getMonth()} />
+      <Wheel flex={1} items={DAYS.slice(0, days)} index={d - 1} onIndex={(i) => set(y, m, i + 1).getDate() - 1} />
+      <Wheel flex={1.2} items={YEARS} index={y - FIRST_YEAR} onIndex={(i) => set(FIRST_YEAR + i, m, d).getFullYear() - FIRST_YEAR} />
     </View>
   );
 }
@@ -39,7 +41,7 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocal
 const DAYS = Array.from({ length: 31 }, (_, i) => String(i + 1));
 const YEARS = Array.from({ length: new Date().getFullYear() - FIRST_YEAR + 1 }, (_, i) => String(FIRST_YEAR + i));
 
-function Wheel({ items, index, onIndex, flex }: { items: string[]; index: number; onIndex: (i: number) => void; flex: number }) {
+function Wheel({ items, index, onIndex, flex }: { items: string[]; index: number; onIndex: (i: number) => number; flex: number }) {
   const { colors } = useTheme();
   const ref = useRef<ScrollViewInstance>(null);
   // Only where it starts: Android scrolls to a changed contentOffset at once, so the wheel would jump under the finger.
@@ -60,11 +62,12 @@ function Wheel({ items, index, onIndex, flex }: { items: string[]; index: number
   }, [index]);
   const row = (y: number) => Math.max(0, Math.min(items.length - 1, Math.round(y / ROW)));
   // The value changes only where the wheel stops, as on the iPhone. A month passed on the way (February) would otherwise
-  // cut a 31st to the 28th for good.
+  // cut a 31st to the 28th for good. onIndex answers the row the value kept: a date after today turns the wheel back,
+  // even when the kept row is the one it started from (so no new index comes to turn it).
   const settle = (i: number) => {
     aim.current = i;
     setLit(i);
-    if (i !== index) onIndex(i);
+    if (i !== index) to(onIndex(i));
   };
   return (
     <ScrollView

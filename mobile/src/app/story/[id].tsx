@@ -1,9 +1,9 @@
-// A friend's photos of today, full screen over Home, tapped through like a story: it grows out of the circle that was
-// tapped, a bar at the top for each photo they have in, their picture and name under the bars (a tap opens their page),
-// which shot it is, and at the foot the points and the judge's line. Tap the right of the photo for the next one, the
-// left for the one before; past a friend's last photo comes the next friend in Home's row, and after the last friend
-// it closes. A swipe sideways skips to the next or last friend, a swipe down closes. No timer: a photo stays until
-// you tap. Report and Block sit behind the "…".
+// Friends' photos of today, full screen over Home, tapped through like stories: it grows out of the circle that was
+// tapped, a bar at the top for each photo that friend has in, their picture and name under the bars (a tap opens their
+// page), which shot it is, and at the foot the points and the judge's line. Tap the right of the photo for the next one,
+// the left for the one before. Each friend is one face of a cube: past a friend's last photo, or with a swipe sideways,
+// the cube turns to the next friend in Home's row (it follows the finger), and after the last friend it closes. A swipe
+// down closes. No timer: a photo stays until you tap. Report and Block sit behind the "…".
 import type { ImageLoadEventData } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
@@ -11,7 +11,7 @@ import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -22,19 +22,23 @@ import { DARK, RISE } from '@/components/board/Viewer';
 import { reportPhoto } from '@/components/home/moderation';
 import { ringOrder } from '@/components/home/Shots';
 import { Avatar, Press, Text } from '@/components/ui';
-import { KINDS, useContest, useStoryShots, type StoryShot } from '@/data/contest';
+import { KINDS, useContest, useStoryShots, type StoryFriend, type StoryShot } from '@/data/contest';
 import { useStore } from '@/data/store';
 import { FIXED_MAX_SCALE, motion, OnVideo, space, videoChrome } from '@/theme';
 
 const OPEN = { duration: 280, easing: Easing.bezier(0.2, 0.8, 0.2, 1) };
 const CLOSE_MS = 220;
 const CLOSE = { duration: CLOSE_MS, easing: Easing.bezier(0.2, 0.8, 0.2, 1) };
+const TURN = { duration: 300, easing: Easing.bezier(0.4, 0, 0.2, 1) }; // a tap turning the cube to the next friend
 const SNAP = motion.snap; // on its own: a worklet that reads `motion` copies all of it
 const BACK = 0.32; // this share of the screen, from the left, goes back; the rest goes on
 const DOWN = 110; // dragged this far down, or flicked, it closes
-const SIDE = 70; // dragged this far sideways, or flicked, it skips to the next or last friend
+const SIDE = 0.25; // dragged this share of the screen sideways, or flicked, the cube turns
 const FLICK = 700;
 const SEG = 3; // a progress bar's height
+const DEPTH = 2.5; // how far the eye is from the cube, in screen widths: nearer and the faces narrow faster as they turn away
+
+type Person = { user: StoryFriend; shots: StoryShot[] };
 
 export default function Story() {
   const { id, x, y, size } = useLocalSearchParams<{ id: string; x?: string; y?: string; size?: string }>();
@@ -42,23 +46,20 @@ export default function Story() {
   const stories = useStoryShots();
   const { words } = useContest();
   const { width, height } = useWindowDimensions();
-  const safe = useSafeAreaInsets();
   const reduced = useReducedMotion();
 
-  // Everyone in Home's row with a photo in that you can see, in the row's order.
-  const people = ringOrder(stories.pretend ?? friends).map((user) => ({ user, shots: stories.of(user.id) })).filter((q) => q.shots.length);
-  const [at, setAt] = useState({ who: id, n: 0 });
-  const p = people.findIndex((q) => q.user.id === at.who);
-  const person = people[p];
-  const n = person ? Math.min(at.n, person.shots.length - 1) : 0;
-  const shot = person?.shots[n];
-  // The photo a tap brings next, drawn underneath so it is there when it is wanted.
-  const upNext: StoryShot | undefined = person?.shots[n + 1] ?? people[p + 1]?.shots[0];
-
-  const [bar, setBar] = useState(safe.top + 72); // where the bars and the name end
-  const [foot, setFoot] = useState(height * 0.75); // where the words start
+  // Everyone in Home's row with a photo in that you can see, in the row's order: the cube's faces.
+  const people: Person[] = ringOrder(stories.pretend ?? friends).map((user) => ({ user, shots: stories.of(user.id) })).filter((q) => q.shots.length);
+  const first = Math.max(0, people.findIndex((q) => q.user.id === id));
+  const [at, setAt] = useState(first); // the friend in front
+  const [seen, setSeen] = useState<Record<string, number>>({}); // which photo each friend is on: back at a friend, where you left them
+  const last = people.length - 1;
+  const person: Person | undefined = people[Math.min(at, last)];
+  const nOf = (q: Person) => Math.min(seen[q.user.id] ?? 0, q.shots.length - 1);
 
   const t = useSharedValue(0); // 0 the circle, 1 open
+  const pos = useSharedValue(first); // the friend in front, between two while the cube turns
+  const cur = useSharedValue(first); // the friend it settles on, for the gesture's thread
   const drag = useSharedValue(0); // pulled down
   const axis = useSharedValue(0); // 0 not yet known, 1 up/down, 2 sideways
   const faded = useSharedValue(0); // 1 once it leaves by a swipe or from another friend's photos: it fades, not shrinks
@@ -85,7 +86,7 @@ export default function Story() {
   const close = (fade = false) => {
     if (shut.current) return;
     shut.current = true;
-    if (fade || at.who !== id) faded.set(1);
+    if (fade || person?.user.id !== id) faded.set(1);
     t.set(reduced ? 0 : withTiming(0, CLOSE));
     setTimeout(() => router.back(), reduced ? 0 : CLOSE_MS);
   };
@@ -95,24 +96,24 @@ export default function Story() {
     if (nobody) close(true);
   }, [nobody]);
 
+  /** Turns the cube to another friend. */
+  const turn = (to: number) => {
+    cur.set(to);
+    pos.set(reduced ? to : withTiming(to, TURN));
+    setAt(to);
+  };
   const next = () => {
     if (!person) return;
-    if (n < person.shots.length - 1) return setAt({ who: at.who, n: n + 1 });
-    const after = people[p + 1];
-    if (after) setAt({ who: after.user.id, n: 0 });
+    const n = nOf(person);
+    if (n < person.shots.length - 1) setSeen({ ...seen, [person.user.id]: n + 1 });
+    else if (at < last) turn(at + 1);
     else close();
   };
   const back = () => {
     if (!person) return;
-    if (n > 0) return setAt({ who: at.who, n: n - 1 });
-    const before = people[p - 1];
-    if (before) setAt({ who: before.user.id, n: before.shots.length - 1 });
-  };
-  /** A swipe sideways: on to the next friend (1) or back to the last one (-1), from their first photo. */
-  const skip = (by: number) => {
-    const to = people[p + by];
-    if (to) setAt({ who: to.user.id, n: 0 });
-    else if (by > 0) close();
+    const n = nOf(person);
+    if (n > 0) setSeen({ ...seen, [person.user.id]: n - 1 });
+    else if (at > 0) turn(at - 1);
   };
   const visit = () => {
     if (!person || shut.current) return;
@@ -120,26 +121,47 @@ export default function Story() {
     router.replace({ pathname: '/user/[id]', params: { id: person.user.id, username: person.user.username } });
   };
   const more = () => {
-    if (!person || !shot?.row.entryId) return;
+    const entry = person?.shots[nOf(person)]?.row.entryId;
+    if (!person || !entry) return;
     const gone = () => close(true);
-    reportPhoto(shot.row.entryId, { username: person.user.username, block: () => { block(person.user.id); gone(); } }, gone);
+    reportPhoto(entry, { username: person.user.username, block: () => { block(person.user.id); gone(); } }, gone);
   };
 
   const pan = usePanGesture({
     minDistance: 10,
     onUpdate: (e) => {
       if (axis.get() === 0) axis.set(Math.abs(e.translationX) > Math.abs(e.translationY) ? 2 : 1);
-      if (axis.get() === 1) drag.set(Math.max(0, e.translationY));
+      if (axis.get() === 1) {
+        drag.set(Math.max(0, e.translationY));
+        return;
+      }
+      let p = cur.get() - e.translationX / width;
+      if (p < 0) p *= 0.25; // before the first friend or past the last: it gives a little, then holds
+      if (p > last) p = last + (p - last) * 0.25;
+      pos.set(p);
     },
     onDeactivate: (e) => {
       const sideways = axis.get() === 2;
       axis.set(0);
-      if (sideways) {
-        if (!e.canceled && (Math.abs(e.translationX) > SIDE || Math.abs(e.velocityX) > FLICK)) scheduleOnRN(skip, e.translationX < 0 ? 1 : -1);
+      if (!sideways) {
+        if (!e.canceled && (e.translationY > DOWN || e.velocityY > FLICK)) scheduleOnRN(close, true);
+        else drag.set(withSpring(0, SNAP));
         return;
       }
-      if (!e.canceled && (e.translationY > DOWN || e.velocityY > FLICK)) scheduleOnRN(close, true);
-      else drag.set(withSpring(0, SNAP));
+      const now = cur.get();
+      let to = now;
+      if (!e.canceled && (e.translationX < -width * SIDE || e.velocityX < -FLICK)) to = now + 1;
+      if (!e.canceled && (e.translationX > width * SIDE || e.velocityX > FLICK)) to = now - 1;
+      // Past the last friend there is nothing to turn to: it closes, as a tap there does.
+      if (to > last) {
+        pos.set(withSpring(now, SNAP));
+        scheduleOnRN(close, true);
+        return;
+      }
+      to = Math.max(0, to);
+      pos.set(reduced ? to : withSpring(to, { ...SNAP, velocity: -e.velocityX / width }));
+      cur.set(to);
+      if (to !== now) scheduleOnRN(setAt, to);
     },
   });
 
@@ -154,7 +176,6 @@ export default function Story() {
     };
   });
 
-  const label = shot ? (words[shot.slot] ? `${KINDS[shot.slot]}: ${words[shot.slot]}` : KINDS[shot.slot]) : '';
   return (
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={() => close()}>
       <OnVideo>
@@ -162,73 +183,106 @@ export default function Story() {
           <View style={StyleSheet.absoluteFill}>
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, s.scrim, scrim]} />
             <Animated.View style={[StyleSheet.absoluteFill, s.sheet, sheet]}>
-              {person && shot && (
-                <>
-                  {upNext?.row.entryId && <Photo key={`next:${upNext.row.entryId}`} id={upNext.row.entryId} uri={upNext.row.uri} onLoad={shaped(upNext.row.entryId)} style={StyleSheet.absoluteFill} />}
-                  <Shot key={shot.row.entryId} shot={shot} label={`${person.user.username}'s photo for ${label}`} bar={bar} foot={foot} />
-
-                  {/* Dark at the top for the bars and the name, and a slow dark at the foot for the words. */}
-                  <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-                    <LinearGradient colors={[`${videoChrome.bg}CC`, `${videoChrome.bg}00`]} style={[s.shade, { height: bar + 48 }]} />
-                    <LinearGradient {...DARK} style={[s.fade, { top: foot - RISE }]} />
-                  </View>
-
-                  <Pressable onPress={back} accessibilityRole="button" accessibilityLabel="Photo before" style={[s.zone, { top: bar, width: width * BACK }]} />
-                  <Pressable onPress={next} accessibilityRole="button" accessibilityLabel="Next photo" style={[s.zone, { top: bar, left: width * BACK, right: 0 }]} />
-
-                  <View
-                    pointerEvents="box-none"
-                    onLayout={(e) => setBar(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
-                    style={[s.top, { top: safe.top + space.s }]}
-                  >
-                    <View accessible accessibilityLabel={`photo ${n + 1} of ${person.shots.length}`} style={s.bars}>
-                      {person.shots.map((q, i) => <View key={q.slot} style={[s.seg, i > n && s.later]} />)}
-                    </View>
-                    <View pointerEvents="box-none" style={s.head}>
-                      <Press
-                        onPress={visit}
-                        accessibilityLabel={`${person.user.username}${person.user.house ? ', house player' : ''}${saidBadges(person.user.badges)}, ${label}`}
-                        accessibilityHint="Opens their page"
-                        style={s.who}
-                      >
-                        <Avatar user={person.user} size={36} />
-                        <View style={s.about}>
-                          <View style={s.nameRow}>
-                            <Text numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.name}>{person.user.username}</Text>
-                            {person.user.house && <HouseMark color={videoChrome.textMuted} />}
-                            <Badges ids={person.user.badges} />
-                          </View>
-                          <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{label.toUpperCase()}</Text>
-                        </View>
-                      </Press>
-                      <Press onPress={more} accessibilityLabel="Report or block" style={s.hit}>
-                        <SymbolView name="ellipsis" size={20} weight="bold" tintColor={videoChrome.text} />
-                      </Press>
-                      <Press onPress={() => close()} accessibilityLabel="Close" style={s.hit}>
-                        <SymbolView name="xmark" size={20} weight="bold" tintColor={videoChrome.text} />
-                      </Press>
-                    </View>
-                  </View>
-
-                  <View pointerEvents="none" onLayout={(e) => setFoot(e.nativeEvent.layout.y)} style={[s.words, { bottom: safe.bottom + space.l }]}>
-                    <View accessible accessibilityLabel={`${shot.row.score} points, number ${shot.row.rank} on the board`} style={s.points}>
-                      <Text variant="displayMedium" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.score}>{shot.row.score.toLocaleString()}</Text>
-                      <Text variant="label" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{`PTS · #${shot.row.rank}`}</Text>
-                    </View>
-                    {!!shot.row.line && (
-                      <View accessible accessibilityLabel={`the judge: ${shot.row.line}`} style={s.line}>
-                        <Text variant="title" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{`“${shot.row.line}”`}</Text>
-                        <Text variant="label" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>THE JUDGE</Text>
-                      </View>
-                    )}
-                  </View>
-                </>
-              )}
+              {/* Only the friend in front and the ones either side are drawn: the faces the cube can show. */}
+              {people.map((q, i) => Math.abs(i - at) <= 1 && (
+                <Face
+                  key={q.user.id} person={q} i={i} pos={pos} n={nOf(q)} words={words} active={i === at}
+                  onNext={next} onBack={back} onVisit={visit} onMore={more} onClose={() => close()}
+                />
+              ))}
             </Animated.View>
           </View>
         </GestureDetector>
       </OnVideo>
     </View>
+  );
+}
+
+type FaceProps = {
+  person: Person; i: number; pos: SharedValue<number>; n: number; words: readonly string[]; active: boolean;
+  onNext: () => void; onBack: () => void; onVisit: () => void; onMore: () => void; onClose: () => void;
+};
+
+/**
+ * One friend: a face of the cube. The face in front lies flat; as the cube turns it swings back on the edge it shares
+ * with the face coming in, the two always at a right angle, the edge crossing the screen with the finger.
+ */
+function Face({ person, i, pos, n, words, active, onNext, onBack, onVisit, onMore, onClose }: FaceProps) {
+  const { width, height } = useWindowDimensions();
+  const safe = useSafeAreaInsets();
+  const [bar, setBar] = useState(safe.top + 72); // where the bars and the name end
+  const [foot, setFoot] = useState(height * 0.75); // where the words start
+  const shot = person.shots[n];
+  const upNext = person.shots[n + 1]; // the photo a tap brings next, drawn underneath so it is there when it is wanted
+
+  const face = useAnimatedStyle(() => {
+    const o = i - pos.get(); // -1 a whole turn to the left, 0 in front, 1 a whole turn to the right
+    const hinge = o < 0 ? width / 2 : -width / 2; // the edge it swings on: its right one going left, its left one coming in
+    return {
+      opacity: Math.abs(o) >= 1 ? 0 : 1, // edge on, there is nothing of it to see
+      transform: [{ perspective: width * DEPTH }, { translateX: o * width + hinge }, { rotateY: `${o * 90}deg` }, { translateX: -hinge }],
+    };
+  });
+
+  const label = words[shot.slot] ? `${KINDS[shot.slot]}: ${words[shot.slot]}` : KINDS[shot.slot];
+  const { user } = person;
+  return (
+    <Animated.View pointerEvents={active ? 'auto' : 'none'} accessibilityElementsHidden={!active} importantForAccessibility={active ? 'auto' : 'no-hide-descendants'} style={[StyleSheet.absoluteFill, s.face, face]}>
+      {upNext?.row.entryId && <Photo key={`next:${upNext.row.entryId}`} id={upNext.row.entryId} uri={upNext.row.uri} onLoad={shaped(upNext.row.entryId)} style={StyleSheet.absoluteFill} />}
+      <Shot key={shot.row.entryId} shot={shot} label={`${user.username}'s photo for ${label}`} bar={bar} foot={foot} />
+
+      {/* Dark at the top for the bars and the name, and a slow dark at the foot for the words. */}
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <LinearGradient colors={[`${videoChrome.bg}CC`, `${videoChrome.bg}00`]} style={[s.shade, { height: bar + 48 }]} />
+        <LinearGradient {...DARK} style={[s.fade, { top: foot - RISE }]} />
+      </View>
+
+      <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Photo before" style={[s.zone, { top: bar, width: width * BACK }]} />
+      <Pressable onPress={onNext} accessibilityRole="button" accessibilityLabel="Next photo" style={[s.zone, { top: bar, left: width * BACK, right: 0 }]} />
+
+      <View pointerEvents="box-none" onLayout={(e) => setBar(e.nativeEvent.layout.y + e.nativeEvent.layout.height)} style={[s.top, { top: safe.top + space.s }]}>
+        <View accessible accessibilityLabel={`photo ${n + 1} of ${person.shots.length}`} style={s.bars}>
+          {person.shots.map((q, k) => <View key={q.slot} style={[s.seg, k > n && s.later]} />)}
+        </View>
+        <View pointerEvents="box-none" style={s.head}>
+          <Press
+            onPress={onVisit}
+            accessibilityLabel={`${user.username}${user.house ? ', house player' : ''}${saidBadges(user.badges)}, ${label}`}
+            accessibilityHint="Opens their page"
+            style={s.who}
+          >
+            <Avatar user={user} size={36} />
+            <View style={s.about}>
+              <View style={s.nameRow}>
+                <Text numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.name}>{user.username}</Text>
+                {user.house && <HouseMark color={videoChrome.textMuted} />}
+                <Badges ids={user.badges} />
+              </View>
+              <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{label.toUpperCase()}</Text>
+            </View>
+          </Press>
+          <Press onPress={onMore} accessibilityLabel="Report or block" style={s.hit}>
+            <SymbolView name="ellipsis" size={20} weight="bold" tintColor={videoChrome.text} />
+          </Press>
+          <Press onPress={onClose} accessibilityLabel="Close" style={s.hit}>
+            <SymbolView name="xmark" size={20} weight="bold" tintColor={videoChrome.text} />
+          </Press>
+        </View>
+      </View>
+
+      <View pointerEvents="none" onLayout={(e) => setFoot(e.nativeEvent.layout.y)} style={[s.words, { bottom: safe.bottom + space.l }]}>
+        <View accessible accessibilityLabel={`${shot.row.score} points, number ${shot.row.rank} on the board`} style={s.points}>
+          <Text variant="displayMedium" maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.score}>{shot.row.score.toLocaleString()}</Text>
+          <Text variant="label" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{`PTS · #${shot.row.rank}`}</Text>
+        </View>
+        {!!shot.row.line && (
+          <View accessible accessibilityLabel={`the judge: ${shot.row.line}`} style={s.line}>
+            <Text variant="title" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{`“${shot.row.line}”`}</Text>
+            <Text variant="label" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>THE JUDGE</Text>
+          </View>
+        )}
+      </View>
+    </Animated.View>
   );
 }
 
@@ -251,7 +305,8 @@ function Shot({ shot, label, bar, foot }: { shot: StoryShot; label: string; bar:
 
 const s = StyleSheet.create({
   scrim: { backgroundColor: videoChrome.bg },
-  sheet: { overflow: 'hidden', backgroundColor: videoChrome.surface },
+  sheet: { overflow: 'hidden', backgroundColor: videoChrome.bg }, // the dark round the cube while it turns
+  face: { overflow: 'hidden', backgroundColor: videoChrome.surface },
   shade: { position: 'absolute', left: 0, right: 0, top: 0 },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   zone: { position: 'absolute', bottom: 0 },

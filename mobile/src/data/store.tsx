@@ -8,8 +8,9 @@
  *   clearError()             hides it
  *   session                  the Supabase session; null when signed out
  *   hasGoogle                false when this build has no Google client id: hide the Google button
- *   signInWithApple()        Sign in with Apple; resolves false when cancelled or refused. Signing in sets me.termsAt
- *   signInWithGoogle()       the same with Google
+ *   signInWithApple()        Sign in with Apple; resolves false when cancelled or refused. Signing in sets me.termsAt.
+ *                            iPhone only: false on Android, which never loads expo-apple-authentication
+ *   signInWithGoogle()       the same with Google (on Android the only way in; a phone without Google Play services is told)
  *   devSignIn?(email, pw)    __DEV__ builds only (undefined otherwise): password sign-in for a seeded test account
  *   signOut()                signs out; this phone forgets your onboarding and goes back to the age card (AGE_PAGE)
  *   deleteAccount()          deletes your account, rows and media on the server, then signs out; false when it failed
@@ -98,12 +99,11 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
-import * as AppleAuthentication from 'expo-apple-authentication';
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { addListener } from 'expo-media-library';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { dropAll, dropFiles, dropGone, makeLocal, onPhone, savePending, sendReel, stopWords } from '@/lib/local';
 import { capital, whyNot } from '@/lib/localreel';
@@ -336,6 +336,21 @@ function plain(e: unknown): string {
   );
   if (known) return known[1];
   return text.includes(' ') && /^[A-Za-z0-9 ,.'’-]+\.$/.test(text) ? text : 'Something went wrong. Try again.';
+}
+
+/** The Google sign-in module, set up. Loaded on first use: the native module only exists in builds made with a Google
+ *  client id. Android uses the web client id alone (Google knows the app by its package and signing key). */
+async function googleSignin() {
+  const m = await import('@react-native-google-signin/google-signin');
+  m.GoogleSignin.configure({ iosClientId: google.ios, webClientId: google.web });
+  return m;
+}
+
+/** Android: Google forgets the account that signed in, or Google would pick it again without asking on the next sign
+ *  in; revoke (a deleted account) also takes back RUSHES's access to it. Nothing on iPhone, nothing when it fails. */
+function forgetGoogle(revoke: boolean) {
+  if (Platform.OS !== 'android' || !hasGoogle) return;
+  googleSignin().then(({ GoogleSignin }) => (revoke ? GoogleSignin.revokeAccess() : GoogleSignin.signOut())).catch(() => {});
 }
 
 // Presigned links by reel id, kept until they are 50 minutes old, so a reel's video URL (and its player) stays the same.
@@ -862,7 +877,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     hasGoogle,
 
     signInWithApple: async () => {
+      if (Platform.OS !== 'ios') return false; // Android signs in with Google only
       try {
+        // Loaded here, not at the top, so Android never loads it.
+        const AppleAuthentication = await import('expo-apple-authentication');
         const cred = await AppleAuthentication.signInAsync({ requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL] });
         if (!cred.identityToken) throw new Error('Apple sent no sign-in token. Try again.');
         const { error: refused } = await supabase.auth.signInWithIdToken({ provider: 'apple', token: cred.identityToken });
@@ -879,9 +897,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     signInWithGoogle: async () => {
       try {
-        // Loaded on first use: the native module only exists in builds made with a Google client id.
-        const { GoogleSignin, isSuccessResponse } = await import('@react-native-google-signin/google-signin');
-        GoogleSignin.configure({ iosClientId: google.ios, webClientId: google.web });
+        const { GoogleSignin, isSuccessResponse } = await googleSignin();
+        // Android signs in through Google Play services: Google offers to update an old copy, and a phone without them
+        // throws PLAY_SERVICES_NOT_AVAILABLE (said below).
+        if (Platform.OS === 'android') await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
         const res = await GoogleSignin.signIn();
         if (!isSuccessResponse(res)) return false; // cancelled
         if (!res.data.idToken) throw new Error('Google sent no sign-in token. Try again.');
@@ -890,7 +909,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         accepted();
         return true;
       } catch (e) {
-        signInFailed(e);
+        if ((e as { code?: string }).code === 'PLAY_SERVICES_NOT_AVAILABLE') setError('Signing in with Google needs Google Play services on this phone.');
+        else signInFailed(e);
         return false;
       }
     },
@@ -907,6 +927,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await stopWords(); // while there is still a session to cancel it with
       const { error: refused } = await supabase.auth.signOut({ scope: 'local' });
       if (refused) return fail(refused);
+      forgetGoogle(false);
       setLocal((l) => ({ ...fresh, under13Lock: l.under13Lock, tutorial: l.tutorial, onboardingPage: AGE_PAGE })); // the tutorial is once per phone
     },
     deleteAccount: async () => {
@@ -920,6 +941,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await dropAll(uid).catch(() => {}); // nor reels made on this phone
       here.clear();
       await supabase.auth.signOut({ scope: 'local' }); // the user is gone on the server; this only clears the phone
+      forgetGoogle(true);
       setLocal((l) => ({ ...fresh, under13Lock: l.under13Lock }));
       return true;
     },

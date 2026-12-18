@@ -2,7 +2,7 @@
 // mobile/.env (see .env.example); the anon key is public by design, the rows are guarded by RLS.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
@@ -21,8 +21,9 @@ AppState.addEventListener('change', (state) => {
 });
 
 export const google = { ios: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID, web: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID };
-/** The build only has the Google plugin (its URL scheme) when the iOS client id is set; without it the button hides. */
-export const hasGoogle = !!google.ios;
+/** The build only has the Google plugin (its URL scheme) when the iOS client id is set; without it the button hides.
+ *  Android needs only the web client id, which its sign-in asks Google for a token for. */
+export const hasGoogle = Platform.OS === 'android' ? !!google.web : !!google.ios;
 
 /**
  * The voice relay (supabase/functions/voice) as the on-phone maker calls it: its URL, your token and the public key.

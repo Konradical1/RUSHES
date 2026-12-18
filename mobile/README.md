@@ -30,8 +30,9 @@ notification dates, replay visibility, page boundaries, ties and blocks.
 ## Setup
 
 Copy `.env.example` to `.env` and fill in the Supabase URL and anon key and the two Google client ids. The full
-one-time setup (project, bucket, Google and Apple) is in `../docs/setup.md`. A build with no `.env` still opens and
-says "not connected" on the sign-in page.
+one-time setup (project, bucket, Google and Apple) is in `../docs/setup.md`. A debug build with no `.env` still opens
+and says "not connected" on the sign-in page; a release build without the Supabase values and the Google web client id
+stops (`app.config.js`).
 
 ## Assets
 
@@ -64,16 +65,20 @@ committed. Change `.env` and the native project needs a new prebuild (the Google
 Android (JDK 17 and the Android SDK; `google-services.json` from Firebase next to this file for push):
 
 ```sh
-LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 npx expo prebuild -p android --clean
+LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 RUSHES_BUILD=<build number> npx expo prebuild -p android --clean
 cd android && ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:bundleRelease   # the Play upload: prebuild with RUSHES_BUILD=<build number> first (versionCode)
+./gradlew :app:bundleRelease   # the Play upload, app/build/outputs/bundle/release/app-release.aab: every ABI, Play splits them
+./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a   # an APK to hand out
 ```
 
-Release is signed with the upload key when `~/.rushes-android/keystore.properties` (or the file `RUSHES_ANDROID_SIGNING`
-names) has `storeFile`, `storePassword`, `keyAlias` and `keyPassword`; without it, with the debug key
-(`plugins/with-android-signing.js`). An emulator looks for Metro at 10.0.2.2: `adb reverse tcp:8081 tcp:8081` and
-set the dev server to `localhost:8081` in the dev menu. `android/` is generated and not committed.
+RUSHES_BUILD is the versionCode: Google Play refuses one it has seen. The APK to hand out is
+`app/build/outputs/apk/release/app-release.apk`, with the 32- and 64-bit ARM code only (nearly every phone; x86 is for
+emulators): 82 MB for build 23, where the bundle with all four is 106 MB. Release is signed with the upload key from
+`~/.rushes-android/keystore.properties` (or the file `RUSHES_ANDROID_SIGNING` names), with `storeFile`,
+`storePassword`, `keyAlias` and `keyPassword`; a release build without them stops (`plugins/with-android-signing.js`),
+and debug builds need none. An emulator looks for Metro at 10.0.2.2: `adb reverse tcp:8081 tcp:8081` and set the dev
+server to `localhost:8081` in the dev menu. `android/` is generated and not committed.
 
 ## The reel maker on the phone (words only, on phone)
 

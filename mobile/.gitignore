@@ -41,6 +41,10 @@ yarn-error.*
 /android
 # Gradle's output for the app's own Android modules
 /modules/*/android/build/
+# Firebase's file for Android push (app.config.js): its keys stay out of the public repo
+google-services.json
+# builds kept by hand (simulator and device apps, the Android APK and bundle)
+/build/
 
 # simulator screenshots from local checks
 .verify/

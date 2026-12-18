@@ -34,3 +34,5 @@ mobile/localreel/vendor-local
 
 # test reels made locally (people in them): never commit
 reels-*/
+# Android QA output: built bundles and emulator screenshots
+android-qa/

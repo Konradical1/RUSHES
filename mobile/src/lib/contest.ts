@@ -87,6 +87,13 @@ export function closesAt(day: string): number {
   return guess - (Date.UTC(w.y, w.m - 1, w.d, w.h, w.min, w.s) - guess);
 }
 
+/** The latest final board: today's (New York) from 21:00 there, yesterday's before. The Daily Replay button opens it. */
+export function finalDay(now: number): string {
+  const today = contestDay(now);
+  if (now >= closesAt(today)) return today;
+  return new Date(Date.parse(today + 'T12:00:00Z') - 86_400_000).toISOString().slice(0, 10);
+}
+
 /** Entries and votes are taken (the server says the same, except to a dev account). */
 export const isOpen = (now: number): boolean => now < closesAt(contestDay(now));
 /** Until 21:00 New York, in ms; 0 once the day's board is final. */

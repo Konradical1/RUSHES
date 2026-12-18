@@ -27,14 +27,16 @@ type Props = {
 type PhotoProps = { shot: ReplayShot; fail: () => void };
 const Stroke = Animated.createAnimatedComponent(Path);
 const number = (n: number) => n.toLocaleString('en-US');
-const enter = (delay = 0) => ZoomIn.springify().damping(motion.object.damping).stiffness(motion.object.stiffness).delay(delay);
+// With its mass: Reanimated 4 defaults a spring's to 4, which wobbled this in and out for a second and a half.
+const { damping, stiffness, mass } = motion.object;
+const enter = (delay = 0) => ZoomIn.springify().damping(damping).stiffness(stiffness).mass(mass).delay(delay);
 
 function Ink({ circle = false }: { circle?: boolean }) {
   const reduced = useReducedMotion();
   const length = circle ? 420 : 300;
   const dash = useSharedValue(reduced ? 0 : length);
   useEffect(() => {
-    if (!reduced) dash.set(withDelay(circle ? 0 : 330, withTiming(0, { duration: 290, easing: motion.ease })));
+    if (!reduced) dash.set(withDelay(circle ? 0 : 160, withTiming(0, { duration: 200, easing: motion.ease })));
   }, [reduced]);
   const props = useAnimatedProps(() => ({ strokeDashoffset: dash.get() }));
   return (
@@ -69,7 +71,7 @@ function Reveal({ replay: r, changeDay, fail, size }: Pick<Props, 'replay' | 'ch
     <View style={s.reveal}>
       <View style={s.row}>
         <View style={s.round}>{r.older && <Round icon="chevron.left" label="Previous replay" action={() => changeDay(r.older!)} />}</View>
-        <Text variant="label" color="textMuted">{dateLabel(r.day).toUpperCase()}</Text>
+        <Text variant="title" maxFontSizeMultiplier={1.15}>{dateLabel(r.day)}</Text>
         <View style={s.round}>{r.newer && <Round icon="chevron.right" label="Next replay" action={() => changeDay(r.newer!)} />}</View>
       </View>
       <View style={{ width: size, height: size * .69 }}>
@@ -78,7 +80,7 @@ function Reveal({ replay: r, changeDay, fail, size }: Pick<Props, 'replay' | 'ch
           const pair = stack.length === 2;
           const x = hero ? (pair ? .36 : .25) : pair ? .14 : i ? .54 : .04;
           return (
-            <Animated.View key={shot.id} entering={enter(i * 72)} style={StyleSheet.absoluteFill}>
+            <Animated.View key={shot.id} entering={enter(i * 36)} style={StyleSheet.absoluteFill}>
               <View style={[s.print, !isDark && shadow, { width: size * (hero ? .5 : .42), height: hero ? '100%' : '84%',
                 left: size * x, top: hero ? 0 : '10%', transform: [{ rotate: hero ? (pair ? '6deg' : '-4deg') : i ? '15deg' : '-15deg' }] }]}>
                 <Image source={shot.uri} style={s.frame} onError={fail} />
@@ -86,10 +88,10 @@ function Reveal({ replay: r, changeDay, fail, size }: Pick<Props, 'replay' | 'ch
             </Animated.View>
           );
         })}
-        <Animated.View entering={enter(280)} style={[s.sticker, shadow, { width: size * .19, height: size * .19 }]}>
+        <Animated.View entering={enter(140)} style={[s.sticker, shadow, { width: size * .19, height: size * .19 }]}>
           <View style={{ transform: [{ rotate: '12deg' }] }}><Logo height={size * .06} ink={light.text} /></View>
         </Animated.View>
-        <Animated.View entering={enter(320)} style={s.rays}>
+        <Animated.View entering={enter(160)} style={s.rays}>
           <Svg width={size * .13} height={size * .13} viewBox="0 0 54 50">
             <Path d="M6 23Q7 14 8 4 M22 28 Q31 14 39 8 M30 42L50 36" stroke={colors.accent} fill="none" strokeLinecap="round" strokeWidth={7} />
           </Svg>
@@ -97,7 +99,7 @@ function Reveal({ replay: r, changeDay, fail, size }: Pick<Props, 'replay' | 'ch
       </View>
       <View style={s.center}>
         <Text variant="title" maxFontSizeMultiplier={1.15}>You finished</Text>
-        <Animated.View entering={enter(240)} accessible accessibilityLabel={ordinal(r.rank)}>
+        <Animated.View entering={enter(120)} accessible accessibilityLabel={ordinal(r.rank)}>
           <View style={[s.row, s.tilt, { marginTop: font * .17 }]}>
             <Text variant="display" allowFontScaling={false} style={{ fontSize: font }}>{digits}</Text>
             <Text variant="display" allowFontScaling={false} style={{ fontSize: font * .43, marginBottom: font * .32 }}>{ordinal(r.rank).slice(-2)}</Text>
@@ -116,11 +118,11 @@ function Score({ shot, fail, choose, index }: PhotoProps & { choose: () => void;
   const reduced = useReducedMotion();
   const amount = useSharedValue(reduced ? shot.score / 1000 : 0);
   useEffect(() => {
-    amount.set(withDelay(index * 45, withTiming(shot.score / 1000, { duration: 260, easing: motion.ease })));
+    amount.set(withDelay(index * 30, withTiming(shot.score / 1000, { duration: 200, easing: motion.ease })));
   }, [shot.score]);
   const bar = useAnimatedStyle(() => ({ transform: [{ scaleX: amount.get() }] }));
   return (
-    <Animated.View style={s.grow} entering={FadeInDown.duration(motion.screenMs).delay(index * 45)}>
+    <Animated.View style={s.grow} entering={FadeInDown.duration(motion.swapMs).delay(index * 30)}>
       <Press onPress={choose} style={s.shot}
         accessibilityLabel={`${shot.prompt}, ${ordinal(shot.rank)} of ${shot.entrants}, ${shot.score} points. See close-up`}>
         <Image source={shot.uri} onError={fail} style={StyleSheet.absoluteFill} />
@@ -144,7 +146,7 @@ function Column({ char, index, font }: { char: string; index: number; font: numb
   const y = useSharedValue(0);
   const rolling = char !== ',' && index > 0;
   useEffect(() => {
-    if (rolling) y.set(withTiming(-3 * h, { duration: 200 + index * 24, easing: motion.ease }));
+    if (rolling) y.set(withTiming(-3 * h, { duration: 140 + index * 16, easing: motion.ease }));
   }, [rolling, index, h]);
   const style = useAnimatedStyle(() => ({ transform: [{ translateY: y.get() }] }));
   return (
@@ -174,6 +176,7 @@ function Scores({ replay, choose, fail, size }: { replay: Replay; choose: (shot:
   const { shots, total } = replay;
   return (
     <View style={s.scores}>
+      <Text variant="label" color="textMuted">{dateLabel(replay.day).toUpperCase()}</Text>
       <Text variant="heading" maxFontSizeMultiplier={1.15}>{['', 'Your Shot', 'Your Two', 'Your Three'][shots.length]}</Text>
       <Animated.View style={s.row} entering={enter()}>
         <Tally total={total} font={size * .17} />
@@ -198,7 +201,7 @@ function Detail({ shot, fail }: PhotoProps) {
   const w = (fill ? Math.max : Math.min)(box.width, box.height * (ratio ?? 1));
   const h = w / (ratio ?? 1);
   return (
-    <Animated.View entering={FadeIn.duration(motion.screenMs)} style={s.detail}
+    <Animated.View entering={FadeIn.duration(motion.swapMs)} style={s.detail}
       onLayout={e => setBox(e.nativeEvent.layout)}>
       {!fill && <Image source={shot.uri} style={StyleSheet.absoluteFill} blurRadius={36} />}
       <Image source={shot.uri} style={StyleSheet.absoluteFill} contentFit={fill ? "cover" : "contain"} onError={fail}
@@ -220,7 +223,7 @@ function Detail({ shot, fail }: PhotoProps) {
 function Notes({ replay, shot, choose, fail }: PhotoProps & { replay: Replay; choose: (shot: ReplayShot) => void }) {
   return (
     <View style={s.notes}>
-      <Animated.View key={shot.id} entering={FadeInDown.duration(motion.screenMs)} style={s.copy}>
+      <Animated.View key={shot.id} entering={FadeInDown.duration(motion.swapMs)} style={s.copy}>
         <View style={s.row}>
           <Logo height={14} />
           <Text variant="label" numberOfLines={1} adjustsFontSizeToFit style={s.grow}>
@@ -261,7 +264,7 @@ export function DailyReplay(props: Props) {
   const fail = () => setFailed(true);
   const launching = useLaunching();
   const notes = page === 2;
-  const back = () => page ? setPage(page - 1) : close();
+  const back = () => setPage(page - 1);
   const go = (n: number) => {
     if (n < 0 || n > 3) return;
     if (n !== 0) sound ? pop() : land();
@@ -277,7 +280,7 @@ export function DailyReplay(props: Props) {
   });
   useEffect(() => {
     if (launching || page !== 0) return;
-    const t = setTimeout(() => { success(); if (sound) replayChime(); }, 320);
+    const t = setTimeout(() => { success(); if (sound) replayChime(); }, 160);
     return () => clearTimeout(t);
   }, [launching, page]);
   if (launching) return null;
@@ -290,17 +293,22 @@ export function DailyReplay(props: Props) {
         {[0,1,2,3].map(i => <View key={i} style={[s.segment, { backgroundColor: i <= page ? colors.accent : notes ? '#FFFFFF70' : colors.fill }]} />)}
       </View>
       <View style={s.header}>
-        <Round icon={page ? 'chevron.left' : 'xmark'} label={page ? 'Back' : 'Close replay'} action={back} />
+        <View style={s.side}>
+          <Round icon="xmark" label="Close replay" action={close} />
+          {page > 0 && <Round icon="chevron.left" label="Back" action={back} />}
+        </View>
         <View style={s.row}><Wordmark width={84} ink={notes ? dark.text : undefined} /><Logo height={17} /></View>
-        <Round icon={sound ? 'speaker.wave.2.fill' : 'speaker.slash.fill'} label={sound ? 'Mute replay' : 'Enable sounds'}
-          action={() => { if (!sound) replayChime(); toggle(!sound); }} />
+        <View style={[s.side, s.end]}>
+          <Round icon={sound ? 'speaker.wave.2.fill' : 'speaker.slash.fill'} label={sound ? 'Mute replay' : 'Enable sounds'}
+            action={() => { if (!sound) replayChime(); toggle(!sound); }} />
+        </View>
       </View>
       {failed ? (
         <View style={s.reveal}>
           <Text>Couldn’t load a photo.</Text><Button title="Try again" onPress={retry} />
         </View>
       ) : page === 3 ? (
-        <Print {...{ replay, shot, username, retry }} restart={() => go(0)} />
+        <Print {...{ replay, shot, username, retry, close }} restart={() => go(0)} />
       ) : (
         <>
           {page === 0 && <Reveal {...props} {...{ size, fail }} />}
@@ -326,6 +334,8 @@ const s = StyleSheet.create({
   segment: { flex: 1, height: space.xs, borderRadius: radius.pill },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.xs, marginHorizontal: -space.s },
   round: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  side: { width: 88, flexDirection: 'row' },
+  end: { justifyContent: 'flex-end' },
   next: { minHeight: control.main, flexDirection: 'row', gap: space.m, alignItems: 'center', justifyContent: 'center', backgroundColor: light.accent, borderRadius: radius.pill },
   reveal: { flex: 1, alignItems: 'center', justifyContent: 'space-evenly', paddingBottom: space.l },
   print: { position: 'absolute', padding: 6, backgroundColor: light.surface, borderRadius: radius.card },

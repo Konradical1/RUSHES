@@ -2,9 +2,8 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
-import { useEffect, useRef, useState, type Ref } from 'react';
-import { ActivityIndicator, Alert, PixelRatio, StyleSheet, Text as Label, View, type HostInstance } from 'react-native';
-import Animated, { ZoomIn } from 'react-native-reanimated';
+import { useRef, useState, type Ref } from 'react';
+import { Alert, PixelRatio, StyleSheet, Text as Label, View, type HostInstance } from 'react-native';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import { Logo, Wordmark } from '@/components/brand';
@@ -13,9 +12,9 @@ import { SymbolView } from '@/components/Symbol';
 import { Button, Press, SAVED_TO, Text } from '@/components/ui';
 import { dateLabel, type Replay, type ReplayShot } from '@/data/replay';
 import { success } from '@/lib/feedback';
-import { control, dark, fonts, light, motion, radius, shadow, space, useTheme } from '@/theme';
+import { control, fonts, light, radius, shadow, space, useTheme } from '@/theme';
 
-type Props = { replay: Replay; username: string; shot: ReplayShot; restart: () => void; retry: () => void };
+type Props = { replay: Replay; username: string; shot: ReplayShot; restart: () => void; retry: () => void; close: () => void };
 type Art = Pick<Props, 'replay' | 'username'> & {
   photos: ReplayShot[]; poster: boolean; ref: Ref<HostInstance>; ready: (id: string) => void; failed: () => void;
 };
@@ -24,7 +23,7 @@ const ink = light.text;
 const orange = light.accent;
 const paper = light.bg;
 
-// A fixed 360 x 640 print. Capture once, then preview, save and share those exact pixels.
+// A fixed 360 x 640 print: what the preview shows, scaled, is what Share and Save capture.
 function Artwork({ replay, photos, username, poster, ref, ready, failed }: Art) {
   const shot = photos[0];
   const color = poster ? paper : ink;
@@ -80,53 +79,47 @@ function Artwork({ replay, photos, username, poster, ref, ready, failed }: Art) 
   );
 }
 
-export function Print(props: Props) {
-  const [poster, set] = useState(false);
-  return <Preview key={String(poster)} {...props} poster={poster} choose={set} />;
-}
+const W = 360, H = 640; // s.art
 
-function Preview({ replay, username, shot, restart, retry, poster, choose }: Props & { poster: boolean; choose: (v: boolean) => void }) {
+// Both styles are drawn at once and stay drawn, so picking one is instant: it is the preview, scaled to fit, and the
+// other waits off screen with its photos in. Share and Save capture the one showing, at 1080 x 1920.
+export function Print({ replay, username, shot, restart, retry, close }: Props) {
   const { colors } = useTheme();
-  const view = useRef<HostInstance>(null);
-  const displayed = useRef(new Set<string>());
-  const [ready, setReady] = useState(false);
-  const [uri, setUri] = useState<string>();
+  const ticket = useRef<HostInstance>(null);
+  const big = useRef<HostInstance>(null);
+  const displayed = useRef([new Set<string>(), new Set<string>()]);
+  const [ready, setReady] = useState([false, false]);
+  const [poster, choose] = useState(false);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const photos = poster ? [shot] : replay.shots;
-  useEffect(() => {
-    if (!ready) return;
-    let alive = true;
-    let file: string | undefined;
-    const frame = requestAnimationFrame(async () => {
-      try {
-        const path = await captureRef(view, { format: 'png', width: 1080 / PixelRatio.get(), height: 1920 / PixelRatio.get() });
-        if (!alive) return releaseCapture(path);
-        file = path;
-        setUri(path);
-      } catch { if (alive) setFailed(true); }
-    });
-    return () => { alive = false; cancelAnimationFrame(frame); if (file) releaseCapture(file); };
-  }, [ready]);
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  const k = Math.min(box.width / W, box.height / H) || 1;
+  const sets = [replay.shots, [shot]];
+  const photos = sets[+poster];
 
   const send = async (save: boolean) => {
-    if (!uri || busy) return;
+    if (!ready[+poster] || busy) return;
     setBusy(true);
+    let file: string | undefined;
     try {
+      file = await captureRef(poster ? big : ticket, { format: 'png', width: 1080 / PixelRatio.get(), height: 1920 / PixelRatio.get() });
       if (save) {
         if (!(await requestPermissionsAsync(true)).granted) {
           Alert.alert('Photos access needed', 'Allow RUSHES to add photos in Settings to save your print.');
           return;
         }
-        await Asset.create(uri);
+        await Asset.create(file);
         success();
         Alert.alert(`Saved to ${SAVED_TO}`);
       } else {
-        await Sharing.shareAsync(uri, { mimeType: 'image/png', UTI: 'public.png' });
+        await Sharing.shareAsync(file, { mimeType: 'image/png', UTI: 'public.png' });
       }
     } catch {
       Alert.alert(save ? 'Couldn’t save the print' : 'Couldn’t share the print', 'Try again.');
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+      if (file) releaseCapture(file);
+    }
   };
   const share = () => {
     if (!photos.some(p => p.face)) return send(false);
@@ -137,19 +130,25 @@ function Preview({ replay, username, shot, restart, retry, poster, choose }: Pro
   return (
     <View style={s.screen}>
       <Text variant="heading" numberOfLines={1} adjustsFontSizeToFit>Your Daily Print</Text>
-      {!uri && !failed && (
-        <View style={s.off} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Artwork {...{ replay, photos, username, poster }} ref={view} failed={() => setFailed(true)}
-            ready={id => { displayed.current.add(id); if (displayed.current.size === photos.length) setReady(true); }} />
-        </View>
-      )}
-      <View style={s.preview}>
-        {failed ? <Button title="Couldn’t make print. Retry" onPress={retry} /> : uri ? (
-          <Animated.View entering={ZoomIn.duration(motion.screenMs)} style={[s.picture, shadow]}>
-            <Image source={uri} contentFit="contain" style={s.image} accessible
-              accessibilityLabel={poster ? `${shot.prompt}, ${ordinal(shot.rank)}` : `Ticket, ${ordinal(replay.rank)} overall`} />
-          </Animated.View>
-        ) : <ActivityIndicator accessibilityLabel="Preparing print" color={colors.accentText} />}
+      <View style={s.preview} onLayout={e => setBox(e.nativeEvent.layout)}>
+        {failed ? <Button title="Couldn’t make print. Retry" onPress={retry} /> : sets.map((list, i) => {
+          const on = i === +poster;
+          return (
+            <View key={i} pointerEvents="none" accessible={on} accessibilityRole="image"
+              accessibilityLabel={i ? `${shot.prompt}, ${ordinal(shot.rank)}` : `Ticket, ${ordinal(replay.rank)} overall`}
+              accessibilityElementsHidden={!on} importantForAccessibility={on ? 'yes' : 'no-hide-descendants'}
+              style={on ? [s.shown, shadow, { opacity: box.width ? 1 : 0, left: (box.width - W) / 2, top: (box.height - H) / 2,
+                borderRadius: radius.tile / k, transform: [{ scale: k }] }] : s.off}>
+              <View style={[s.clip, { borderRadius: radius.tile / k }]}>
+                <Artwork {...{ replay, username }} photos={list} poster={!!i} ref={i ? big : ticket} failed={() => setFailed(true)}
+                  ready={id => {
+                    displayed.current[i].add(id);
+                    if (displayed.current[i].size === list.length) setReady(was => was.map((v, j) => v || j === i));
+                  }} />
+              </View>
+            </View>
+          );
+        })}
       </View>
       <View style={[s.choice, { backgroundColor: colors.fill }]}>
         {['Ticket', 'Poster'].map((title, i) => (
@@ -163,11 +162,12 @@ function Preview({ replay, username, shot, restart, retry, poster, choose }: Pro
         <Press accessibilityLabel="Watch again" style={[s.icon, { backgroundColor: colors.fill }]} onPress={restart} disabled={busy}>
           <SymbolView name="arrow.counterclockwise" tintColor={colors.text} size={22} />
         </Press>
-        <Button title="Share results" onPress={share} disabled={!uri || busy} style={s.grow} />
-        <Press accessibilityLabel={`Save to ${SAVED_TO}`} style={[s.icon, { backgroundColor: colors.fill }]} onPress={() => void send(true)} disabled={!uri || busy}>
+        <Button title="Share results" onPress={share} disabled={!ready[+poster] || busy} style={s.grow} />
+        <Press accessibilityLabel={`Save to ${SAVED_TO}`} style={[s.icon, { backgroundColor: colors.fill }]} onPress={() => void send(true)} disabled={!ready[+poster] || busy}>
           <SymbolView name="arrow.down.to.line" tintColor={colors.text} size={22} />
         </Press>
       </View>
+      <Button title="Done" variant="grey" onPress={close} style={s.done} />
     </View>
   );
 }
@@ -176,12 +176,13 @@ const s = StyleSheet.create({
   screen: { flex: 1, alignItems: 'center', gap: space.l, paddingTop: space.l },
   grow: { flex: 1 },
   preview: { flex: 1, justifyContent: 'center', alignItems: 'center', width: '100%' },
-  picture: { backgroundColor: paper, borderRadius: radius.tile, height: '100%', aspectRatio: 9/16, maxWidth: '100%' },
-  image: { flex: 1, borderRadius: radius.tile },
+  shown: { position: 'absolute', width: W, height: H, backgroundColor: paper },
+  clip: { flex: 1, overflow: 'hidden' },
   choice: { flexDirection: 'row', borderRadius: radius.pill, padding: 3 },
   chip: { paddingHorizontal: space.xl, height: 44, borderRadius: radius.pill, justifyContent: 'center' },
   icon: { width: control.main, height: control.main, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill },
   actions: { flexDirection: 'row', gap: space.s },
+  done: { alignSelf: 'stretch' },
   off: { position: 'absolute', left: -720, top: 0 },
   art: { width: 360, height: 640, paddingHorizontal: 24, paddingVertical: 34 },
   paper: { flex: 1, borderRadius: 16, backgroundColor: paper, padding: 20, gap: 10, justifyContent: 'space-between' },

@@ -1,7 +1,7 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/build/react-navigation/elements/index';
 import { useEffect, useState } from 'react';
-import { Alert, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Alert, Modal, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Viewer, type Opened } from '@/components/board/Viewer';
@@ -42,7 +42,7 @@ export default function UserPage() {
   const header = Platform.OS === 'ios' ? headerHeight : 0;
   const today = useDayShots(id); // their three today
   const { words } = useContest();
-  const [opened, setOpened] = useState<Opened | null>(null); // one of today's three, big
+  const [opened, setOpened] = useState<Opened | null>(null); // one of today's three or a best photo, big
   const [nudged, setNudged] = useState(false);
 
   // Someone met in search or suggestions, or opened from a link: their card, streak and all, once the app has loaded.
@@ -203,7 +203,12 @@ export default function UserPage() {
             )}
           </View>
         )}
-        <BestPhotos trophies={trophies} mine={isMe} />
+        <BestPhotos
+          trophies={trophies}
+          mine={isMe}
+          who={{ userId: id, username: name, color: u?.color ?? dark.textMuted, house: !!u?.house, badges: u?.badges }}
+          onOpen={setOpened}
+        />
         {action && <View style={s.action}>{action}</View>}
         <View style={s.wall}>
           {theirs.length ? (
@@ -220,7 +225,12 @@ export default function UserPage() {
       <Grain />
       {/* Pull down to refresh: the logo, in the gap the pull opens under the header. */}
       <PullMascot {...pulling} top={header} />
-      {opened && <Viewer opened={opened} onClosed={(changed) => { setOpened(null); if (changed) router.back(); }} />}
+      {/* In a modal: over the page's own header, whose back and "…" would cover the viewer's. */}
+      {opened && (
+        <Modal visible transparent animationType="none" onRequestClose={() => setOpened(null)}>
+          <Viewer opened={opened} onClosed={(changed) => { setOpened(null); if (changed) router.back(); }} />
+        </Modal>
+      )}
     </>
   );
 }

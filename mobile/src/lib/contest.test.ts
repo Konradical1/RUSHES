@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { aiScore, bonus, closesAt, contestDay, isOpen, photoAvg, replayDay, resultsReminder, takenToday, timeToClose, voteScore, type CastVote } from './contest.ts';
+import { aiScore, bonus, closesAt, contestDay, finalDay, isOpen, photoAvg, replayDay, resultsReminder, takenToday, timeToClose, voteScore, type CastVote } from './contest.ts';
 
 // The vectors of the contract (§1e); supabase/tests/contest.test.mjs asserts the same ones against the SQL.
 
@@ -85,6 +85,15 @@ test('open until 21:00 New York, then final until midnight there', () => {
   assert.equal(isOpen(Date.parse('2026-12-10T05:00:00Z')), true); // midnight New York: a new day
   assert.equal(timeToClose(close - 60_000), 60_000);
   assert.equal(timeToClose(close + 1), 0);
+});
+
+test('the latest final board: today’s from 21:00 New York, yesterday’s before', () => {
+  assert.equal(finalDay(Date.parse('2026-12-18T01:59:59Z')), '2026-12-16'); // 20:59 on the 17th
+  assert.equal(finalDay(Date.parse('2026-12-18T02:00:00Z')), '2026-12-17'); // 21:00 on the 17th
+  assert.equal(finalDay(Date.parse('2026-12-18T05:00:00Z')), '2026-12-17'); // midnight: the 18th is open
+  assert.equal(finalDay(Date.parse('2027-01-01T10:00:00Z')), '2026-12-31'); // across the year
+  assert.equal(finalDay(Date.parse('2027-03-01T12:00:00Z')), '2027-02-28');
+  assert.equal(finalDay(Date.parse('2027-07-02T01:00:00Z')), '2027-07-01'); // summer: 21:00 is 01:00 UTC
 });
 
 test('taken today means today in New York', () => {

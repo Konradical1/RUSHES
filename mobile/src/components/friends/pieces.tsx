@@ -11,8 +11,9 @@ import { Badges, saidBadges } from '@/components/badges';
 import { Poster, Shade } from '@/components/film';
 import { SymbolView } from '@/components/Symbol';
 import { Avatar, Flame, Press, Text } from '@/components/ui';
-import type { Rect } from '@/components/board/Viewer';
-import type { DayShot, Trophies } from '@/data/contest';
+import type { Opened, Rect } from '@/components/board/Viewer';
+import { KINDS, type BestShot, type BoardRow, type DayShot, type Trophies } from '@/data/contest';
+import { shotsOn, useShotList } from '@/data/shots';
 import { usePhoto, useReels, useStore, type Relation, type Store } from '@/data/store';
 import type { BadgeId, Reel, User } from '@/data/types';
 import { success } from '@/lib/feedback';
@@ -281,7 +282,7 @@ export function ProfileTop({ photo, user, name, streak, points = 0, house = fals
         </View>
         {!house && (
           <Flame size={FLAME} lit={lit}>
-            {/* A disc in the flame's colour over the symbol's inner flame, so the number sits on solid colour. */}
+            {/* A disc in the flame's colour over its round base, so the number sits on solid colour. */}
             <View style={[s.flameDisc, { backgroundColor: lit ? colors.accent : colors.fill }]}>
               <Text variant="displaySmall" maxFontSizeMultiplier={1} numberOfLines={1} adjustsFontSizeToFit color={lit ? 'onAccent' : 'textMuted'} style={s.flameNumber}>
                 {streak > 99 ? '99+' : String(streak)}
@@ -315,11 +316,23 @@ function Stat({ value, label, said }: { value: string; label: string; said?: str
 
 /**
  * Best Photos: someone's six best judged photos, best first, three across, each with its score. Nothing while it
- * loads; with none yet, one line on your own page and nothing on anyone else's.
+ * loads; with none yet, one line on your own page and nothing on anyone else's. A tap opens it big (the Board's
+ * viewer), with that day's words and date; swipe up or down for the others.
  */
-export function BestPhotos({ trophies, mine }: { trophies: Trophies | null; mine: boolean }) {
-  const { colors } = useTheme();
+export function BestPhotos({ trophies, mine, who, onOpen }: {
+  trophies: Trophies | null; mine: boolean; who: Pick<BoardRow, 'userId' | 'username' | 'color' | 'house' | 'badges'>; onOpen: (opened: Opened) => void;
+}) {
+  const list = useShotList();
   if (!trophies || (!trophies.shots.length && !mine)) return null;
+  const said = (x: BestShot) => `${KINDS[x.slot]}: ${shotsOn(x.day, list).shots[x.slot].words} · ${dayLabel(x.day)}`;
+  const open = (x: BestShot, from: Rect | null) => {
+    const shown = trophies.shots.filter((t) => t.uri);
+    const rows: BoardRow[] = shown.map((t) => ({
+      ...who, position: 0, rank: 0, score: t.score, entryId: t.id, uri: t.uri, line: null, isMe: mine, friendsOnly: false,
+    }));
+    const i = shown.indexOf(x);
+    onOpen({ row: rows[i], rows, labels: shown.map(said), label: said(x), from });
+  };
   return (
     <>
       <Heading>best photos</Heading>
@@ -332,18 +345,7 @@ export function BestPhotos({ trophies, mine }: { trophies: Trophies | null; mine
                 const x = trophies.shots[at + i];
                 return (
                   <View key={i} style={s.todayCell}>
-                    {x && (
-                      <View
-                        accessible
-                        accessibilityRole="image"
-                        accessibilityLabel={`${dayLabel(x.day)}, ${x.score.toLocaleString('en-US')} points`}
-                        style={[s.trophy, { backgroundColor: colors.fill }]}
-                      >
-                        {x.uri && <Image source={{ uri: x.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />}
-                        <Shade height="45%" />
-                        <Text variant="label" style={[s.trophyScore, { color: videoChrome.text }]}>{x.score.toLocaleString('en-US')}</Text>
-                      </View>
-                    )}
+                    {x && <Trophy shot={x} label={`${said(x)}, ${x.score.toLocaleString('en-US')} points`} onOpen={(from) => open(x, from)} />}
                   </View>
                 );
               })}
@@ -354,6 +356,25 @@ export function BestPhotos({ trophies, mine }: { trophies: Trophies | null; mine
         <Text color="textMuted">Your best photos from the daily three land here.</Text>
       )}
     </>
+  );
+}
+
+function Trophy({ shot, label, onOpen }: { shot: BestShot; label: string; onOpen: (from: Rect | null) => void }) {
+  const { colors } = useTheme();
+  const ref = useRef<HostInstance>(null);
+  const card = (
+    <View ref={ref} style={[s.trophy, { backgroundColor: colors.fill }]}>
+      {shot.uri && <Image source={{ uri: shot.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />}
+      <Shade height="45%" />
+      <Text variant="label" style={[s.trophyScore, { color: videoChrome.text }]}>{shot.score.toLocaleString('en-US')}</Text>
+    </View>
+  );
+  if (!shot.uri) return <View accessible accessibilityRole="image" accessibilityLabel={label}>{card}</View>;
+  return (
+    <Press accessibilityLabel={label} accessibilityHint="Opens the photo"
+      onPress={() => (ref.current ? ref.current.measureInWindow((x, y, w, h) => onOpen({ x, y, w, h })) : onOpen(null))}>
+      {card}
+    </Press>
   );
 }
 

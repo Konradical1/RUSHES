@@ -26,7 +26,8 @@ import { SymbolView } from '@/components/Symbol';
 import { spot } from '@/components/Tutorial';
 import { Button, Press, Text, useNow } from '@/components/ui';
 import { KINDS, useBoard, useContest, type Slot } from '@/data/contest';
-import { useStore } from '@/data/store';
+import { warmReplay } from '@/data/replay';
+import { DEV_TOOLS, useStore } from '@/data/store';
 import { select } from '@/lib/feedback';
 import { control, defaultChannel, FIXED_MAX_SCALE, motion, radius, space, statusBar, type, useTheme } from '@/theme';
 
@@ -76,6 +77,9 @@ export default function Board() {
       navigation.getParent()?.setOptions(bar);
     }, [navigation, bar.statusBarStyle]),
   );
+  // The Daily Replay button's day, loaded with its photos while the board is in front, so it opens at once.
+  const pretend = DEV_TOOLS && !!me.devContest;
+  useFocusEffect(useCallback(() => warmReplay(me.id, me.username, pretend), [me.id, me.username, pretend, contest.open]));
 
   const turned = (i: number) => {
     setIndex(i);

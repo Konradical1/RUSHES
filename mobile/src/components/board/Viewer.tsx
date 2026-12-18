@@ -24,8 +24,11 @@ import { placeIn } from './place';
 
 /** A box in window points. */
 export type Rect = { x: number; y: number; w: number; h: number };
-/** The photo to show, what it is for ("a thing: something round"), the thumbnail it grows out of, and the board it is on. */
-export type Opened = { row: BoardRow; label: string; from: Rect | null; rows: BoardRow[] };
+/**
+ * The photo to show, what it is for ("a thing: something round"), the thumbnail it grows out of, and the board it is on.
+ * `labels`: one per row instead, when the rows are one person's photos from different days (Best Photos); rank 0 has no place.
+ */
+export type Opened = { row: BoardRow; label: string; from: Rect | null; rows: BoardRow[]; labels?: string[] };
 
 const OPEN = { duration: 360, easing: Easing.bezier(0.2, 0.8, 0.2, 1) };
 const CLOSE_MS = 280;
@@ -45,7 +48,7 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
   const { label, from } = opened;
   // The board as it was when tapped; your pinned row may sit below the top 100, then it is the only page.
   const rows = useMemo(() => {
-    const at = opened.rows.findIndex((r) => r.userId === opened.row.userId);
+    const at = opened.rows.findIndex((r) => r.userId === opened.row.userId && r.entryId === opened.row.entryId);
     return at < 0 ? { list: [opened.row], start: 0 } : { list: opened.rows, start: at };
   }, []);
   const { width, height } = useWindowDimensions();
@@ -135,10 +138,10 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
             {/* Only this page and the ones either side of it are drawn. */}
             {rows.list.map((r, i) => Math.abs(i - at) <= 1 && (
               <Page
-                key={r.userId}
+                key={r.entryId ?? r.userId}
                 row={r}
                 i={i}
-                label={label}
+                label={opened.labels?.[i] ?? label}
                 from={i === rows.start ? from : null}
                 {...{ t, pos, x, flung, close }}
               />
@@ -222,7 +225,7 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
 
       <Animated.View pointerEvents="box-none" onLayout={(e) => setFoot(e.nativeEvent.layout.y)} style={[s.words, { bottom: TAB_BAR + space.l }, chrome]}>
         <View style={s.head}>
-          <Text variant="displayMedium" accessibilityLabel={`number ${row.rank}`} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.place}>{`#${row.rank}`}</Text>
+          {row.rank > 0 && <Text variant="displayMedium" accessibilityLabel={`number ${row.rank}`} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.place}>{`#${row.rank}`}</Text>}
           <View style={s.about}>
             <Press onPress={visit} accessibilityLabel={`${row.username}${row.house ? ', house player' : ''}${saidBadges(row.badges)}`} accessibilityHint="Opens their page" style={s.who}>
               <Avatar user={{ id: row.userId, username: row.username, color: row.color }} size={28} />

@@ -41,7 +41,7 @@ export function Standings({ slot, words, width, board, active, stamp, onMine, on
   const { colors } = useTheme();
   const focused = useIsFocused();
   const cheered = useRef(false);
-  const { rows, locked, final, loading } = board;
+  const { rows, final, loading } = board;
   const show: Open = (row, from) => onOpen(row, from, labelOf(slot, words));
   const won = final && !!rows[0]?.isMe;
   const meAt = rows.findIndex((r) => r.isMe);
@@ -146,7 +146,7 @@ function Step({ row, w, onOpen }: { row: BoardRow; w: number; onOpen: Open }) {
     <Press onPress={opener(frame, row, onOpen)} accessibilityLabel={said(row)} accessibilityHint="Shows the photo">
       <Card style={[{ width: w, height: Math.round(w * ASPECT) }, row.isMe && { borderWidth: 3, borderColor: colors.accent }]}>
         <View ref={frame} collapsable={false} style={s.frame}>
-          {/* Dark whatever the mode: the rank and name over it are cream, so a locked card must not be a pale block. */}
+          {/* Dark whatever the mode: the rank and name over it are cream, so a card with no photo to show must not be a pale block. */}
           <OnVideo>
             <Thumb id={seen ? row.entryId : null} uri={seen ? row.uri : null} color={row.color} style={StyleSheet.absoluteFill} />
           </OnVideo>

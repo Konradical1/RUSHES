@@ -2,7 +2,6 @@
 // or that, as Profile's Voting style says. Photos come with the shot's words and nothing else: never whose they are.
 // The voter's own bonus sits top right and grows as they vote. The cards are a small deck: the one in front, the next
 // waiting behind it (already loaded), and the ones just voted on, flying off while the store catches up.
-import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -81,7 +80,7 @@ function Body({ onClose }: { onClose: () => void }) {
   // A vote goes to the store's current card, so the one in front takes votes only once the store has caught up to it.
   const ready = !!front && front.key === votes.card?.key;
   const bonus = mine.find((e) => e)?.bonus ?? null;
-  const state = votes.locked ? 'locked' : votes.closed ? 'closed' : front ? null : votes.empty ? 'empty' : 'loading';
+  const state = votes.closed ? 'closed' : front ? null : votes.empty ? 'empty' : 'loading';
 
   useEffect(() => () => clearTimeout(noteTimer.current), []);
   const say = (words: string) => {
@@ -106,10 +105,6 @@ function Body({ onClose }: { onClose: () => void }) {
   const hint = () => {
     nudge.set(withSequence(withTiming(1.08, { duration: 90 }), withSpring(1, SNAP)));
     say('hold it a moment, then slide up.');
-  };
-  const enter = () => {
-    onClose();
-    router.navigate('/');
   };
 
   // Back first, then the front, then the ones flying off over both.
@@ -169,9 +164,6 @@ function Body({ onClose }: { onClose: () => void }) {
             ),
           )}
         {state === 'loading' && <ActivityIndicator color={colors.text} style={s.centre} />}
-        {state === 'locked' && (
-          <Empty words={['enter', 'one', 'first.']} line={codeWords('locked')} action="Enter a photo" onAction={enter} />
-        )}
         {state === 'closed' && <Empty words={["that's", 'a', 'wrap.']} line={codeWords('closed')} action="Back to the board" onAction={onClose} />}
         {state === 'empty' && (
           <Empty

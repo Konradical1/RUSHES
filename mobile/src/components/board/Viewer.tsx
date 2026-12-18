@@ -13,8 +13,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { reportPhoto } from '@/components/home/moderation';
-import { Avatar, Button, Press, Text } from '@/components/ui';
-import { codeWords, useContest, type BoardRow } from '@/data/contest';
+import { Avatar, Press, Text } from '@/components/ui';
+import type { BoardRow } from '@/data/contest';
 import { useStore } from '@/data/store';
 import { FIXED_MAX_SCALE, motion, OnVideo, space, videoChrome } from '@/theme';
 import { Badges, saidBadges } from '@/components/badges';
@@ -36,8 +36,8 @@ const FLICK = 700;
 const BAR = 52; // the top bar under the status bar
 const TAB_BAR = 83; // the floating tab bar stays over the photo: the words sit above it
 // The dark under the words comes in over RISE above them, and slowly at first, so it has no edge to see.
-const RISE = 140;
-const DARK = { colors: ['00', '14', '4D', 'A6', 'D9', 'F2'].map((a) => `${videoChrome.bg}${a}`) as [string, string, ...string[]], locations: [0, 0.15, 0.32, 0.52, 0.75, 1] as [number, number, ...number[]] };
+export const RISE = 140;
+export const DARK = { colors: ['00', '14', '4D', 'A6', 'D9', 'F2'].map((a) => `${videoChrome.bg}${a}`) as [string, string, ...string[]], locations: [0, 0.15, 0.32, 0.52, 0.75, 1] as [number, number, ...number[]] };
 
 /** Mounted when a photo opens; grows itself in, and calls `onClosed` once it has gone (`changed`: reported or blocked). */
 export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (changed: boolean) => void }) {
@@ -171,7 +171,6 @@ type PageProps = {
 function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
   const { width, height } = useWindowDimensions();
   const safe = useSafeAreaInsets();
-  const { unlocked, open: contestOpen } = useContest();
   const seen = !!row.entryId && !!row.uri;
   const bar = safe.top + BAR;
   const [ratio, setRatio] = useState(3 / 4); // the photo's width over its height, once it has loaded
@@ -196,10 +195,6 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
   const visit = () => {
     close();
     router.push({ pathname: '/user/[id]', params: { id: row.userId, username: row.username, color: row.color } });
-  };
-  const enter = () => {
-    close();
-    router.navigate('/');
   };
 
   const facts = [`${row.score.toLocaleString()} pts`, label].join(' · ');
@@ -242,14 +237,7 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
             <Text variant="label" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>THE JUDGE</Text>
           </View>
         )}
-        {!seen && !unlocked && contestOpen && (
-          <View style={s.line}>
-            <Text color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>photos unlock when you enter one.</Text>
-            <Button title="Enter a photo" onPress={enter} />
-          </View>
-        )}
-        {!seen && unlocked && row.friendsOnly && <Text color="textMuted" style={s.line}>a face in it, so only their friends see this one.</Text>}
-        {!seen && !unlocked && !contestOpen && <Text color="textMuted" style={s.line}>{codeWords('closed')}</Text>}
+        {!seen && row.friendsOnly && <Text color="textMuted" style={s.line}>a face in it, so only their friends see this one.</Text>}
       </Animated.View>
     </Animated.View>
   );

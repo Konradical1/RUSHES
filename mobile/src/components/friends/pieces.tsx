@@ -3,18 +3,21 @@ import { Stack, useIsFocused, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Alert, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { useReducedMotion, ZoomIn } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { Badges, saidBadges } from '@/components/badges';
 import { Poster, Shade } from '@/components/film';
-import { Flame, Press, Text } from '@/components/ui';
+import { Avatar, Flame, Press, Text } from '@/components/ui';
 import type { Rect } from '@/components/board/Viewer';
 import type { DayShot, Trophies } from '@/data/contest';
-import { useReels, useStore, type Relation, type Store } from '@/data/store';
+import { usePhoto, useReels, useStore, type Relation, type Store } from '@/data/store';
 import type { BadgeId, Reel, User } from '@/data/types';
 import { success } from '@/lib/feedback';
 import { isoDate } from '@/lib/rules';
-import { control, radius, space, type, useTheme, videoChrome } from '@/theme';
+import { control, motion, radius, scrim, space, type, useTheme, videoChrome } from '@/theme';
 
 /** True at the accessibility text sizes, where rows stack their controls under the label instead of squeezing it. */
 export const useStackedRows = () => useWindowDimensions().fontScale >= 1.5;
@@ -190,6 +193,42 @@ export function Chip({ title, onPress, disabled, haptic, accessibilityLabel, aft
   );
 }
 
+const BIG = 320; // a picture shown big, at most: they are kept 512 px wide, and wider than this they go soft
+const BIG_IN = ZoomIn.duration(motion.screenMs).easing(motion.ease);
+
+/**
+ * Someone's picture at the top of their page: a tap shows it big over the dimmed page, and a tap anywhere or a swipe
+ * down puts it back. With no picture (only their letter) it is not a button.
+ */
+export function BigPhoto({ user, children }: { user: Pick<User, 'id' | 'username' | 'color'>; children: ReactNode }) {
+  const has = !!usePhoto(user.id);
+  const [open, setOpen] = useState(false);
+  const { width } = useWindowDimensions();
+  const { isDark } = useTheme();
+  const reduced = useReducedMotion();
+  const close = () => setOpen(false);
+  const pan = usePanGesture({
+    onDeactivate: (e) => {
+      if (!e.canceled && e.translationY > 60) scheduleOnRN(close);
+    },
+  });
+  if (!has) return children;
+  return (
+    <>
+      <Press onPress={() => setOpen(true)} accessibilityLabel={`${user.username}'s picture`} accessibilityHint="Shows it bigger">{children}</Press>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
+        <GestureDetector gesture={pan}>
+          <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close" style={[s.big, { backgroundColor: scrim[isDark ? 'dark' : 'light'] }]}>
+            <Animated.View entering={reduced ? undefined : BIG_IN}>
+              <Avatar user={user} size={Math.min(width - 2 * space.side, BIG)} />
+            </Animated.View>
+          </Pressable>
+        </GestureDetector>
+      </Modal>
+    </>
+  );
+}
+
 /** The small mark of a house player (an account RUSHES runs so the board is never empty): two masks, a character. */
 export function HouseMark({ size = 17, color }: { size?: number; color?: string }) {
   const { colors } = useTheme();
@@ -310,7 +349,7 @@ export function BestPhotos({ trophies, mine }: { trophies: Trophies | null; mine
 }
 
 /**
- * Their three today, one card per shot: the photo (a tap opens it big, out of the card), a lock until you enter one,
+ * Their three today, one card per shot: the photo (a tap opens it big, out of the card), a crossed eye for one you can't see,
  * or a blank card with the shot's words.
  */
 export function TodayShots({ shots, words, onOpen }: { shots: DayShot[]; words: readonly string[]; onOpen: (slot: number, from: Rect | null) => void }) {
@@ -329,11 +368,11 @@ export function TodayShots({ shots, words, onOpen }: { shots: DayShot[]; words: 
 function TodayCard({ shot, words, onOpen }: { shot: DayShot; words: string; onOpen: (from: Rect | null) => void }) {
   const { colors } = useTheme();
   const ref = useRef<HostInstance>(null);
-  const label = `${words}, ${shot === 'none' ? 'not shot yet' : shot === 'locked' ? 'enter one to see it' : 'shot'}`;
+  const label = `${words}, ${shot === 'none' ? 'not shot yet' : shot === 'hidden' ? 'shot, not shown to you' : 'shot'}`;
   const card = (
     <View ref={ref} style={[s.today, { backgroundColor: colors.fill }]}>
       {typeof shot === 'object' && shot.uri && <Image source={{ uri: shot.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />}
-      {shot === 'locked' && <SymbolView name="lock.fill" size={18} weight="semibold" tintColor={colors.textMuted} />}
+      {shot === 'hidden' && <SymbolView name="eye.slash.fill" size={18} weight="semibold" tintColor={colors.textMuted} />}
       {shot === 'none' && <Text variant="subhead" color="textMuted" numberOfLines={3} style={s.todayWords}>{words}</Text>}
     </View>
   );
@@ -520,6 +559,7 @@ function withMail(text: string) {
 }
 
 const s = StyleSheet.create({
+  big: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space.s, marginTop: space.xl, marginBottom: space.s },
   semibold: { fontWeight: '600' },
   chip: {

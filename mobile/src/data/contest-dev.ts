@@ -77,7 +77,6 @@ const live = (e: E) => e.status === 'scored';
 // The votes' head start follows the judge's points, as on the server.
 const votesOf = (e: E) => voteScore(e.sum, e.n, e.parts ? aiScore(e.parts) : undefined);
 const scoreOf = (e: E) => (live(e) && e.parts ? aiScore(e.parts) + e.bonus + votesOf(e) : 0);
-const unlocked = (w: World) => w.entries.some((e) => e.user === w.me && live(e));
 const rankOf = (w: World, e: E) => 1 + w.entries.filter((o) => live(o) && o.slot === e.slot && scoreOf(o) > scoreOf(e)).length;
 
 /** Your votes as the bonus sees them (lib/contest.ts): a duel counts once, by its winner's row. */
@@ -107,7 +106,6 @@ function crowd(w: World) {
 
 /** The vote checks, in the server's order. */
 function votable(w: World, id: string): E {
-  if (!unlocked(w)) throw new Error('locked');
   const e = w.entries.find((x) => x.id === id && live(x));
   if (!e) throw new Error('not_found');
   if (e.user === w.me) throw new Error('own');
@@ -142,20 +140,18 @@ export async function rpc(name: string, args: Record<string, any>, c: Ctx): Prom
         if (scoreOf(e) > scoreOf(p.best)) p.best = e;
       }
     }
-    const open = unlocked(w);
     const sorted = [...people].sort(([, a], [, b]) => b.score - a.score || a.best.at - b.best.at);
     return sorted.map(([user, p]) => {
       const me = user === w.me;
       const who = WHO.get(user);
       return {
         rank: 1 + sorted.filter(([, q]) => q.score > p.score).length, user_id: user, username: me ? c.name : who?.name,
-        color: me ? c.color : who?.color, score: p.score, entry_id: open || me ? p.best.id : null, line: p.best.line,
+        color: me ? c.color : who?.color, score: p.score, entry_id: p.best.id, line: p.best.line,
         house: !!who?.house, is_me: me, badges: me ? ['dev', 'beta', 'crew'] : BADGES[who?.name ?? ''],
       };
     });
   }
   if (name === 'next_votes') {
-    if (!unlocked(w)) throw new Error('locked');
     const lim = Math.min(30, Math.max(1, args.lim ?? 10));
     const done = new Set(w.votes.map((v) => v.entry));
     const salt = w.votes.length;
@@ -177,7 +173,6 @@ export async function rpc(name: string, args: Record<string, any>, c: Ctx): Prom
     return pairs;
   }
   if (name === 'vote_stars') {
-    if (!unlocked(w)) throw new Error('locked');
     if (!(args.stars >= 1 && args.stars <= 5)) throw new Error('bad_vote');
     const e = votable(w, args.entry);
     w.votes.push({ entry: e.id, against: null, stars: args.stars, lookMs: args.look_ms });
@@ -187,7 +182,6 @@ export async function rpc(name: string, args: Record<string, any>, c: Ctx): Prom
     return null;
   }
   if (name === 'vote_duel') {
-    if (!unlocked(w)) throw new Error('locked');
     if (args.winner === args.loser) throw new Error('bad_vote');
     const win = votable(w, args.winner);
     const lose = votable(w, args.loser);
@@ -219,11 +213,10 @@ export async function route(name: string, body: Record<string, any>, c: Ctx): Pr
     return { entry_id: e.id, url: '', headers: {}, swaps_left: MAX_SWAPS - e.swaps };
   }
   if (name === 'media/entry-urls') {
-    const open = unlocked(w);
     const ids = new Set<string>(body.entry_ids ?? []);
     return Object.fromEntries(
       w.entries
-        .filter((e) => ids.has(e.id) && (e.user === w.me || (open && live(e))))
+        .filter((e) => ids.has(e.id) && (e.user === w.me || live(e)))
         .flatMap((e) => {
           const uri = e.uri ?? (e.pic === null ? null : Image.resolveAssetSource(PICTURES[e.pic][0])?.uri);
           return uri ? [[e.id, uri]] : [];

@@ -6,7 +6,7 @@ import Animated from 'react-native-reanimated';
 
 import { Viewer, type Opened } from '@/components/board/Viewer';
 import { Grain } from '@/components/film';
-import { BestPhotos, cancelRequest, ErrorLine, nudgeText, ProfileTop, ReelsWall, Status, TodayShots } from '@/components/friends/pieces';
+import { BestPhotos, BigPhoto, cancelRequest, ErrorLine, nudgeText, ProfileTop, ReelsWall, Status, TodayShots } from '@/components/friends/pieces';
 import { reportOrBlock } from '@/components/home/moderation';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Ringed } from '@/components/home/Shots';
@@ -154,7 +154,11 @@ export default function UserPage() {
           </Stack.Toolbar>
         )}
         <ProfileTop
-          photo={<Ringed user={{ id, username: name, color: u?.color ?? dark.textMuted }} bits={u?.shotsToday ?? 0} size={72} />}
+          photo={
+            <BigPhoto user={{ id, username: name, color: u?.color ?? dark.textMuted }}>
+              <Ringed user={{ id, username: name, color: u?.color ?? dark.textMuted }} bits={u?.shotsToday ?? 0} size={72} />
+            </BigPhoto>
+          }
           user={id}
           name={name}
           streak={u?.streak ?? 0}

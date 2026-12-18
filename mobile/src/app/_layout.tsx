@@ -110,6 +110,12 @@ function App({ fontsReady }: { fontsReady: boolean }) {
                 <Stack.Screen name="invite" options={{ headerShown: true, title: 'Invite Friends' }} />
                 <Stack.Screen name="way" options={{ headerShown: true, title: "Where it's made" }} />
                 <Stack.Screen name="user/[id]" options={{ headerShown: true, title: '' }} />
+                {/* A friend's photos of today, over Home with Home still under it: it grows out of their circle and
+                    fades back by itself, and closes with its own button or a swipe down. */}
+                <Stack.Screen
+                  name="story/[id]"
+                  options={{ ...statusBar('light'), presentation: 'transparentModal', animation: 'none', gestureEnabled: false, contentStyle: { backgroundColor: 'transparent' } }}
+                />
                 <Stack.Screen
                   name="reel/[id]"
                   options={{ headerShown: true, headerTransparent: true, title: '', headerTintColor: videoChrome.text }}

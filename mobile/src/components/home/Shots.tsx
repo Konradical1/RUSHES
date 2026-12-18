@@ -8,7 +8,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type HostInstance, type ScrollViewInstance } from 'react-native';
 import Animated, {
   Extrapolation, interpolate, LinearTransition, useAnimatedScrollHandler, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue,
 } from 'react-native-reanimated';
@@ -21,7 +21,7 @@ import { Shade } from '@/components/film';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
 import { GAP, kindOf, type Drag } from './Roll';
 import { FINAL, useEntered, type Entered } from './still';
-import { codeWords, refusedWords, useBestShots, useBoard, useContest, type BestShot, type Entry, type Slot } from '@/data/contest';
+import { codeWords, refusedWords, useBestShots, useBoard, useContest, useStoryShots, type BestShot, type Entry, type Slot } from '@/data/contest';
 import { useStore } from '@/data/store';
 import type { User } from '@/data/types';
 import { fail, land, select, success } from '@/lib/feedback';
@@ -532,11 +532,21 @@ export function useMyBits() {
   return entryBits(cards.map((c) => (c.pending?.state === 'sending' ? { status: 'scoring' } : c.entry)));
 }
 
-/** A face (or Add) with its name under it. */
-function Face({ name, label, onPress, children }: { name: string; label: string; onPress: () => void; children: ReactNode }) {
+/** Where a face is on screen: its box's corner and width, in window points. */
+export type FaceBox = { x: number; y: number; size: number };
+/** Friends in the order Home's row shows them: most shots in today first. The stories go through them in it. */
+export const ringOrder = <T extends { shotsToday: number }>(friends: readonly T[]): T[] =>
+  [...friends].sort((a, b) => countBits(b.shotsToday) - countBits(a.shotsToday));
+
+/** A face (or Add) with its name under it. `onPress` is told where the face is on screen, for what grows out of it. */
+function Face({ name, label, hint, onPress, children }: { name: string; label: string; hint?: string; onPress: (from: FaceBox | null) => void; children: ReactNode }) {
+  const ref = useRef<HostInstance>(null);
   return (
-    <Press onPress={onPress} accessibilityLabel={label} style={s.face}>
-      {children}
+    <Press
+      onPress={() => (ref.current ? ref.current.measureInWindow((x, y, size) => onPress({ x, y, size })) : onPress(null))}
+      accessibilityLabel={label} accessibilityHint={hint} style={s.face}
+    >
+      <View ref={ref} collapsable={false}>{children}</View>
       <Text variant="caption" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.name}>{name}</Text>
     </Press>
   );
@@ -544,13 +554,15 @@ function Face({ name, label, onPress, children }: { name: string; label: string;
 
 /**
  * You and your friends, each in their ring with their name, most shots first, centred and scrolling sideways when
- * they don't fit; Add at the end goes to Friends to add more. A face opens that person.
+ * they don't fit; Add at the end goes to Friends to add more. A friend's face opens their photos of today as a story
+ * (app/story/[id].tsx), or their page when they have none in that you can see.
  */
 export function FriendRings({ height, bits }: { height: number; bits: number }) {
   const { colors } = useTheme();
   const { me, user, friends, loaded } = useStore();
   const you = user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel };
-  const sorted = useMemo(() => [...friends].sort((a, b) => countBits(b.shotsToday) - countBits(a.shotsToday)), [friends]);
+  const stories = useStoryShots();
+  const sorted = ringOrder(stories.pretend ?? friends);
   // Until your friends have arrived, no row: Add alone would be shown to people who have friends.
   if (!loaded) return <View style={[s.cast, { height }]} />;
   return (
@@ -564,7 +576,12 @@ export function FriendRings({ height, bits }: { height: number; bits: number }) 
       {sorted.map((f) => (
         <Face
           key={f.id} name={f.username} label={`${f.username}, ${countBits(f.shotsToday)} of 3 shots in`}
-          onPress={() => router.navigate({ pathname: '/user/[id]', params: { id: f.id } })}
+          hint={stories.of(f.id).length ? 'Shows their photos from today' : 'Opens their page'}
+          onPress={(from) =>
+            stories.of(f.id).length
+              ? router.navigate({ pathname: '/story/[id]', params: { id: f.id, ...from } })
+              : router.navigate({ pathname: '/user/[id]', params: { id: f.id } })
+          }
         >
           <Ringed user={f} bits={f.shotsToday} size={HOME_FACE} />
         </Face>

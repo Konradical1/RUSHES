@@ -15,7 +15,7 @@ import { defaultChannel } from '@/theme';
 import * as dev from './contest-dev';
 import { shotsOn, useShotList } from './shots';
 import { DEV_TOOLS, useStore } from './store';
-import { toBadges, type BadgeId } from './types';
+import { toBadges, type BadgeId, type User } from './types';
 
 export type Slot = 0 | 1 | 2;
 export const KINDS = ['a thing', 'a place', 'a moment'] as const;
@@ -34,7 +34,7 @@ export type Entry = {
 };
 export type Contest = {
   day: string; open: boolean; closesAt: number; words: [string, string, string];
-  mine: [Entry | null, Entry | null, Entry | null]; unlocked: boolean; total: number; points: number;
+  mine: [Entry | null, Entry | null, Entry | null]; total: number; points: number;
   pretend: boolean; loading: boolean; refresh: () => Promise<void>;
   /** my_day failed (offline, a 500, no contest on the server): its code, for troubleWords; null when it answered. */
   failed: string | null;
@@ -58,7 +58,6 @@ const WORDS: Record<string, string> = {
   no_swaps: 'Three swaps is the limit. This one stays.',
   closed: "Today's closed. New three at midnight, New York time.",
   no_consent: 'Say yes to the AI judge first.',
-  locked: 'Enter one to unlock voting.',
   voted: 'You voted on that one.',
   own: "That one's yours.",
   not_found: "That photo's gone.",
@@ -90,12 +89,11 @@ type Scored = { status: Entry['status']; refused: Refusal | null; ai: number; fi
 // ---------- the one copy ----------
 
 type Three = [Entry | null, Entry | null, Entry | null];
-type Votes = { style: VotingStyle; cards: VoteCard[]; loaded: boolean; blocked: 'locked' | 'closed' | null };
+type Votes = { style: VotingStyle; cards: VoteCard[]; loaded: boolean; blocked: 'closed' | null };
 type State = {
   who: string; // the signed-in user all this is of; '' signed out
   pretend: boolean;
   late: boolean; // settings.contest_late: everyone may enter and vote after 21:00 (contest_late(), asked with my_day)
-  everyone: boolean; // settings.board_open: everyone sees the boards and votes without entering first (board_open(), asked with my_day)
   now: number; // the clock, moved at 21:00 and midnight New York and on return to the front, not every second
   front: number; // bumped with it: everything loads again
   day: string; // the day `mine` is of; '' until my_day first answers
@@ -108,7 +106,7 @@ type State = {
 const NONE: Three = [null, null, null];
 const NO_ROWS: BoardRow[] = [];
 const blank = () => ({ day: '', mine: NONE, boards: {}, votes: { style: 'stars', cards: [], loaded: false, blocked: null } as Votes, busy: {}, failed: {} });
-let state: State = { who: '', pretend: !configured, late: false, everyone: false, now: Date.now(), front: 0, ...blank() };
+let state: State = { who: '', pretend: !configured, late: false, now: Date.now(), front: 0, ...blank() };
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
 const get = () => state;
@@ -278,7 +276,6 @@ function useLive() {
   return { s, self };
 }
 
-const unlockedIn = (mine: Three) => state.everyone || mine.some((e) => e?.status === 'scored' && !e.hidden);
 /** Open for entries and votes. A dev build is held open after 21:00 as the server holds a dev account (Konrad tests in
  * the SF evening); anyone else on a dev build gets "today's closed." from the server then. */
 const openAt = (s: State) => s.pretend || DEV_TOOLS || s.late || isOpen(s.now);
@@ -303,16 +300,12 @@ function loadMine(): Promise<void> {
   if (!state.who) return Promise.resolve();
   return once('mine', async (g) => {
     try {
-      const [rows0, late, everyone] = await Promise.all([
-        rpc<DayRow[]>('my_day'),
-        rpc<boolean>('contest_late').catch(() => state.late),
-        rpc<boolean>('board_open').catch(() => state.everyone),
-      ]);
+      const [rows0, late] = await Promise.all([rpc<DayRow[]>('my_day'), rpc<boolean>('contest_late').catch(() => state.late)]);
       const rows = rows0 ?? [];
       if (g !== gen) return;
       const mine = [...NONE] as Three;
       for (const r of rows) mine[r.slot] = toEntry(r);
-      set({ day: rows[0]?.day ?? contestDay(Date.now()), mine, late: !!late, everyone: !!everyone });
+      set({ day: rows[0]?.day ?? contestDay(Date.now()), mine, late: !!late });
       failed('mine', null);
       await loadLinks(mine.map((e) => e?.id ?? null));
     } catch (e) {
@@ -431,7 +424,7 @@ export async function enter(slot: Slot, photo: { uri: string; takenAt: number })
   }
 }
 
-/** Your day: the three words, your entries, your total and lifetime points, and whether voting is open to you. */
+/** Your day: the three words, your entries, your total and lifetime points. */
 export function useContest(): Contest {
   const { s, self } = useLive();
   const list = useShotList();
@@ -446,7 +439,6 @@ export function useContest(): Contest {
     closesAt: closesAt(day),
     words: shotsOn(day, list).shots.map((x) => x.words) as [string, string, string],
     mine,
-    unlocked: unlockedIn(mine),
     total: mine.reduce((t, e) => t + (e?.score ?? 0), 0),
     points: s.pretend ? dev.POINTS : (self?.points ?? 0),
     pretend: s.pretend,
@@ -498,22 +490,17 @@ function loadBoard(slot: Slot | null): Promise<void> {
   });
 }
 
-/** Today's board: overall (null) or one shot's. Locked: everyone's rows, but only your photo. */
+/** Today's board: overall (null) or one shot's. */
 export function useBoard(slot: Slot | null) {
   const { s } = useLive();
   const key = boardKey(slot);
   useEffect(() => {
     if (s.who) void loadBoard(slot);
   }, [s.who, s.front, slot]);
-  useEffect(() => {
-    if (s.who && !s.day) void loadMine(); // `locked` needs your entries
-  }, [s.who, s.day]);
   const rows = s.boards[key] ?? NO_ROWS;
   return {
     rows,
     mine: rows.find((r) => r.isMe) ?? null,
-    // Not when your entries didn't load: "enter one" would be said to people who have.
-    locked: !unlockedIn(s.mine) && !s.failed.mine,
     final: !s.pretend && !isOpen(s.now),
     loading: !!s.busy[key] && !s.boards[key],
     refresh: () => loadBoard(slot),
@@ -523,17 +510,52 @@ export function useBoard(slot: Slot | null) {
 }
 
 /**
- * Someone's three today, by shot: 'none' (not shot yet), 'locked' (in, but you have not entered one) or the photo.
+ * Someone's three today, by shot: 'none' (not shot yet), 'hidden' (in, but not for you: a face in it and you are not
+ * friends, or you reported it) or the photo.
  * ponytail: read off the three shot boards, which list the top 100 per shot; someone below that shows blank. A
  * day_shots(who) function if the boards ever outgrow it.
  */
-export type DayShot = 'none' | 'locked' | { uri: string | null; row: BoardRow };
+export type DayShot = 'none' | 'hidden' | { uri: string | null; row: BoardRow };
 export function useDayShots(userId: string): DayShot[] {
   const boards = [useBoard(0), useBoard(1), useBoard(2)];
   return boards.map((b) => {
     const row = b.rows.find((r) => r.userId === userId);
-    return !row ? 'none' : row.entryId ? { uri: row.uri, row } : 'locked';
+    return !row ? 'none' : row.entryId ? { uri: row.uri, row } : 'hidden';
   });
+}
+
+/** One page of someone's story: a photo of theirs today that you can see, and the shot it is for. */
+export type StoryShot = { slot: Slot; row: BoardRow };
+/** What Home's row and a story need of a friend. */
+export type StoryFriend = Pick<User, 'id' | 'username' | 'color' | 'shotsToday' | 'house' | 'badges'>;
+/**
+ * Whose photos of today you can see, for the stories Home's circles open: `of(id)` is theirs in shot order, none when
+ * they have shot nothing (or nothing for your eyes). Read off the shot boards, as useDayShots. `pretend`: with the
+ * pretend contest on (dev tools), its made-up players to stand in Home's row for your friends, so the stories have
+ * someone in them in the simulator; null otherwise.
+ */
+export function useStoryShots() {
+  const { s } = useLive();
+  const boards = [useBoard(0), useBoard(1), useBoard(2)];
+  const pretend = new Map<string, StoryFriend>();
+  if (s.pretend) {
+    boards.forEach((b, slot) =>
+      b.rows.forEach((r) => {
+        if (r.isMe || r.house) return;
+        const f = pretend.get(r.userId) ?? { id: r.userId, username: r.username, color: r.color, shotsToday: 0, house: false, badges: r.badges };
+        pretend.set(r.userId, { ...f, shotsToday: f.shotsToday | (1 << slot) });
+      }),
+    );
+  }
+  return {
+    pretend: s.pretend ? [...pretend.values()] : null,
+    of: (userId: string): StoryShot[] =>
+      boards.flatMap((b, slot) => {
+        const row = b.rows.find((r) => r.userId === userId);
+        return row?.entryId ? [{ slot: slot as Slot, row }] : [];
+      }),
+    loading: boards.some((b) => b.loading),
+  };
 }
 
 // ---------- voting ----------
@@ -558,9 +580,8 @@ function loadQueue(style: VotingStyle): Promise<void> {
     } catch (e) {
       const code = codeOf(e);
       if (g !== gen || state.votes.style !== style) return;
-      set({ votes: { ...state.votes, loaded: true, blocked: code === 'locked' || code === 'closed' ? code : null } });
-      if (code === 'locked') void loadMine();
-      else if (code !== 'closed') {
+      set({ votes: { ...state.votes, loaded: true, blocked: code === 'closed' ? code : null } });
+      if (code !== 'closed') {
         failed(`votes:${style}`, code);
         if (__DEV__) console.warn('contest next_votes', e);
       }
@@ -587,7 +608,7 @@ async function send(choice: { stars: 1 | 2 | 3 | 4 | 5 } | { winner: string }, l
     return true;
   } catch (e) {
     const code = codeOf(e);
-    if (code === 'locked' || code === 'closed') set({ votes: { ...state.votes, blocked: code } });
+    if (code === 'closed') set({ votes: { ...state.votes, blocked: code } });
     return false; // voted, own, not_found: that one is skipped
   }
 }
@@ -595,29 +616,26 @@ async function send(choice: { stars: 1 | 2 | 3 | 4 | 5 } | { winner: string }, l
 /** The photos to vote on, one card at a time (`after`: the next, to load ahead). */
 export function useVotes(style: VotingStyle) {
   const { s } = useLive();
-  const unlocked = unlockedIn(s.mine);
   const open = openAt(s);
   useEffect(() => {
     if (s.who && !s.day) void loadMine();
   }, [s.who, s.day]);
   useEffect(() => {
-    if (s.who && unlocked && open) void loadQueue(style);
-  }, [s.who, s.front, style, unlocked, open]);
+    if (s.who && open) void loadQueue(style);
+  }, [s.who, s.front, style, open]);
   const v = s.votes.style === style ? s.votes : null;
   const cards = v?.cards ?? [];
-  // Your entries or the queue didn't load: say so rather than "enter one first" or "all caught up".
+  // Your entries or the queue didn't load: say so rather than "all caught up".
   const trouble = s.failed.mine ?? s.failed[`votes:${style}`] ?? null;
-  const locked = (!unlocked && !s.failed.mine) || v?.blocked === 'locked';
   const closed = !open || v?.blocked === 'closed';
   const asking = !!s.busy[`votes:${style}`];
-  const empty = !cards.length && !locked && !closed && (!!trouble || (!!v?.loaded && !asking));
+  const empty = !cards.length && !closed && (!!trouble || (!!v?.loaded && !asking));
   return {
     card: cards[0] ?? null,
     after: cards[1] ?? null,
-    locked,
     closed,
     empty,
-    loading: !locked && !closed && !cards.length && !empty,
+    loading: !closed && !cards.length && !empty,
     /** Nothing to vote on because a load failed: its code, for troubleWords. */
     failed: cards.length ? null : trouble,
     send,

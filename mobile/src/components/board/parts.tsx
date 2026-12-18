@@ -1,5 +1,5 @@
 // Pieces the board, the photo viewer and both voting screens share: a contest photo drawn whole, its thumbnail, the
-// locked stand-in for one you can't see yet, and the house players' mark.
+// stand-in for one you can't see, and the house players' mark.
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image, type ImageLoadEventData } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
@@ -92,8 +92,8 @@ export function Photo({ id, uri, onDisplay, style, children, place, onLoad, labe
 }
 
 /**
- * A row's or the podium's picture: the photo cropped to fill, or (`uri` null: you haven't entered today, or it is
- * not signed yet) a grey ground with a lock, which says "there is a photo here" without showing it.
+ * A row's or the podium's picture: the photo cropped to fill, or (`uri` null: a face in it and you are not friends,
+ * or it is not signed yet) a grey ground with a crossed eye, which says "there is a photo here" without showing it.
  */
 export function Thumb({ id, uri, style }: { id: string | null; uri: string | null; color: string; style?: StyleProp<ViewStyle> }) {
   const { colors } = useTheme();
@@ -103,10 +103,10 @@ export function Thumb({ id, uri, style }: { id: string | null; uri: string | nul
         <Image source={source(id, uri)} contentFit="cover" transition={motion.swapMs} style={StyleSheet.absoluteFill} />
       ) : (
         <>
-          {/* Grey, not the owner's colour (the page has one hue): a soft fall of light, and the lock on a small disc. */}
+          {/* Grey, not the owner's colour (the page has one hue): a soft fall of light, and the eye on a small disc. */}
           <LinearGradient colors={[colors.surface, colors.fill]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
           <View style={[s.lock, { backgroundColor: colors.surface }]}>
-            <SymbolView name="lock.fill" size={12} weight="semibold" tintColor={colors.textMuted} />
+            <SymbolView name="eye.slash.fill" size={12} weight="semibold" tintColor={colors.textMuted} />
           </View>
         </>
       )}

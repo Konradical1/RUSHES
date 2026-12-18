@@ -52,7 +52,7 @@ export const STEPS: Step[] = [
   },
   {
     id: 'vote', route: '/board', spot: 'vote', button: 'Next', pad: 6,
-    title: 'Vote', line: "Enter one photo to see everyone's and vote on them. No names are shown.",
+    title: 'Vote', line: "See everyone's photos and vote on them. No names are shown.",
   },
   {
     id: 'friends', route: '/board', tab: 3, button: 'Next',

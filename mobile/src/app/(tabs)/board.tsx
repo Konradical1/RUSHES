@@ -117,15 +117,13 @@ export default function Board() {
   });
   // The voting bonus, 0 to 100 on each of your photos; null with no photo in, or once the day is final. Held while
   // voting covers the board, so the bar fills and the number counts up as you come back.
-  const earned = contest.open && contest.unlocked ? (contest.mine.find((e) => e)?.bonus ?? null) : null;
+  const earned = contest.open ? (contest.mine.find((e) => e)?.bonus ?? null) : null;
   const [bonus, setBonus] = useState(earned);
   useEffect(() => {
     if (!voting) setBonus(earned);
   }, [voting, earned]);
-  const vote = !contest.open ? null : contest.unlocked ? (
+  const vote = !contest.open ? null : (
     <Button title={bonus === null ? 'Vote' : bonus >= 100 ? 'Keep voting' : 'Vote to earn points'} onPress={() => setVoting(true)} style={s.grow} />
-  ) : (
-    <Button title="Enter a photo to vote" onPress={() => router.navigate('/')} style={s.grow} />
   );
 
   return (

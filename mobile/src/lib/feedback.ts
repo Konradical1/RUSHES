@@ -2,6 +2,7 @@
 // UI sound. Ordinary taps get a haptic only. Sources and licences: assets/sounds/CREDITS.md.
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
+import { Platform } from 'react-native';
 
 import Photos from '../../modules/photos';
 
@@ -16,9 +17,12 @@ const options = { downloadFirst: true, keepAudioSessionActive: true, updateInter
 function voices(source: number, count = 2) {
   const players = Array.from({ length: count }, () => {
     const p = createAudioPlayer(source, options);
-    // Rewind when it ends, so playing it again is one call.
+    // Rewind when it ends, so playing it again is one call. Android's player still means to play when a sound ends, so
+    // there a rewind alone played it again, and again, three times a second until the app closed: it is paused first.
     p.addListener('playbackStatusUpdate', (s) => {
-      if (s.didJustFinish) p.seekTo(0, 0, 0).catch(() => {});
+      if (!s.didJustFinish) return;
+      if (Platform.OS === 'android') p.pause();
+      p.seekTo(0, 0, 0).catch(() => {});
     });
     return p;
   });

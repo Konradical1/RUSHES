@@ -1,9 +1,9 @@
-import { SymbolView } from 'expo-symbols';
 import { AccessibilityInfo, Modal, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ClipImage } from '@/components/ClipImage';
 import { Poster } from '@/components/film';
+import { SymbolView } from '@/components/Symbol';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';

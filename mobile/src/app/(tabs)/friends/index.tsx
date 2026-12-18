@@ -1,6 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useState, type ReactNode } from 'react';
 import { Keyboard, Share, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedRef, useReducedMotion } from 'react-native-reanimated';
@@ -15,6 +14,7 @@ import {
   Chip, ErrorLine, Heading, INVITE_URL, RelationAction, SearchField, Status, useNewComments, useRelation, useSearch, useStackedRows,
 } from '@/components/friends/pieces';
 import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
+import { SymbolView } from '@/components/Symbol';
 import { Avatar, Button, Press, Text, Wave } from '@/components/ui';
 import { useInvite } from '@/data/invite';
 import { useStore, type Relation } from '@/data/store';

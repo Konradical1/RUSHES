@@ -1,6 +1,5 @@
 import { Image } from 'expo-image';
 import { useIsFocused } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useContext, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   ActivityIndicator, AppState, Pressable, Text as RNText, ScrollView, StyleSheet, useWindowDimensions, View,
@@ -11,6 +10,7 @@ import Animated, {
   withTiming, type EntryAnimationsValues, type ExitAnimationsValues, type WithTimingConfig,
 } from 'react-native-reanimated';
 
+import { SymbolView } from '@/components/Symbol';
 import { reelTime, usePhoto } from '@/data/store';
 import type { User } from '@/data/types';
 import { tap } from '@/lib/feedback';

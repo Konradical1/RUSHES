@@ -7,12 +7,12 @@ import { Text as RNText, StyleSheet, View, type StyleProp, type ViewStyle } from
 import Animated, {
   ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
-import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Logo, useLaunching, Wordmark } from '@/components/brand';
 import { Card } from '@/components/chrome';
 import { Shade } from '@/components/film';
+import { SymbolView } from '@/components/Symbol';
 import { Button, Text } from '@/components/ui';
 import { previews } from '@/data/previews';
 import { RESULTS_NOTIFICATION } from '@/lib/contest';

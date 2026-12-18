@@ -1,6 +1,5 @@
 // Pieces shared by the Friends tab, a friend's page, Profile, Privacy and Terms.
 import { Stack, useIsFocused, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
@@ -10,6 +9,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { Badges, saidBadges } from '@/components/badges';
 import { Poster, Shade } from '@/components/film';
+import { SymbolView } from '@/components/Symbol';
 import { Avatar, Flame, Press, Text } from '@/components/ui';
 import type { Rect } from '@/components/board/Viewer';
 import type { DayShot, Trophies } from '@/data/contest';

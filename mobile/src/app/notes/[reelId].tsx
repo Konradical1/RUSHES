@@ -1,11 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, DeviceEventEmitter, KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Poster } from '@/components/film';
 import { dayLabel, REEL_GONE, SEEK } from '@/components/home/ReelPage';
+import { SymbolView } from '@/components/Symbol';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';

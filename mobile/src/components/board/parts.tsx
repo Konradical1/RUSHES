@@ -2,11 +2,11 @@
 // stand-in for one you can't see, and the house players' mark.
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image, type ImageLoadEventData } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 
+import { SymbolView } from '@/components/Symbol';
 import { Press } from '@/components/ui';
 import { HouseMark as Mark } from '@/components/friends/pieces';
 import { motion, radius, useTheme, videoChrome } from '@/theme';

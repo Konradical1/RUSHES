@@ -3,11 +3,10 @@ import { File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { SymbolView, type SFSymbol } from 'expo-symbols';
 import type { VideoPlayer } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, DeviceEventEmitter, Linking, StyleSheet, View, type StyleProp, type ViewStyle,
+  AccessibilityInfo, ActivityIndicator, Alert, DeviceEventEmitter, Linking, Platform, StyleSheet, View, type StyleProp, type ViewStyle,
 } from 'react-native';
 import { GestureDetector, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { FadeIn, FadeOut, interpolate, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -18,6 +17,8 @@ import { GlassButton } from '@/components/Glass';
 import { reportOrBlock } from '@/components/home/moderation';
 import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Post';
 import { ReelVideo } from '@/components/ReelVideo';
+import { prompt, showSheet } from '@/components/Sheet';
+import { SymbolView, type SymbolName } from '@/components/Symbol';
 import { Avatar, Press, Text } from '@/components/ui';
 import { CAPTION_MAX, DEV_TOOLS, useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
@@ -137,14 +138,13 @@ export function useOwnReel(reel: Reel, post: () => void, note?: () => void, gone
 
   // The line under the reel, the engine's to start with. Shows at once; the store puts it back and says why if refused.
   const caption = () =>
-    Alert.prompt(
+    prompt(
       'Edit caption',
       `Up to ${CAPTION_MAX} characters. Leave it empty for none.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Save', isPreferred: true, onPress: (text) => setCaption(reel.id, text ?? '') },
       ],
-      'plain-text',
       reel.title ?? '',
     );
 
@@ -179,7 +179,7 @@ export function useOwnReel(reel: Reel, post: () => void, note?: () => void, gone
       ...(TESTER && note ? [['Add a note', note] as [string, () => unknown]] : []),
       ['Delete reel', remove],
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       { options: [...items.map(([title]) => title), 'Cancel'], cancelButtonIndex: items.length, destructiveButtonIndex: items.length - 1 },
       (i) => items[i]?.[1](),
     );
@@ -505,7 +505,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
 }
 
 type ActionProps = {
-  icon: SFSymbol; label: string; onPress: () => void; count?: number; tint?: string; selected?: boolean; busy?: boolean;
+  icon: SymbolName; label: string; onPress: () => void; count?: number; tint?: string; selected?: boolean; busy?: boolean;
   onCount?: () => void; countLabel?: string;
 };
 
@@ -531,8 +531,11 @@ export function Action({ icon, label, onPress, count, tint = videoChrome.text, s
     >
       {busy ? (
         <ActivityIndicator color={videoChrome.text} style={s.spin} />
-      ) : (
+      ) : Platform.OS === 'ios' ? (
         <Image source={`sf:${icon}`} tintColor={tint} transition={SWAP} style={s.icon} />
+      ) : (
+        // expo-image's sf: source is iOS only.
+        <SymbolView name={icon} size={30} tintColor={tint} />
       )}
       {!onCount && number}
     </Press>

@@ -6,7 +6,6 @@
 // top, and take clips dropped on them.
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type HostInstance, type ScrollViewInstance } from 'react-native';
 import Animated, {
@@ -16,6 +15,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useTabAgain } from '@/components/chrome';
+import { SymbolView } from '@/components/Symbol';
 import { spot } from '@/components/Tutorial';
 import { Shade } from '@/components/film';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';

@@ -1,12 +1,12 @@
 // The contest's pictures in onboarding: Judge (a score counting up and the judge's line) and Podium (the board and
 // voting). Today's three are the opening (Pictures.tsx). Made of the bundled stills, so nothing is read or sent.
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { Card } from '@/components/chrome';
 import { Shade } from '@/components/film';
+import { SymbolView } from '@/components/Symbol';
 import { Text } from '@/components/ui';
 import { KINDS } from '@/data/contest';
 import { land } from '@/lib/feedback';

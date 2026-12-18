@@ -5,7 +5,6 @@
 // yes, it asks for that first.
 import { useEvent } from 'expo';
 import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -13,8 +12,10 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { useBack } from '@/components/chrome';
 import { ClipImage } from '@/components/ClipImage';
 import { useFilmstrip } from '@/components/ReelVideo';
+import { SymbolView } from '@/components/Symbol';
 import { Button, Press, Text } from '@/components/ui';
 import { kindOf, OPEN, type Entering } from './Roll';
 import { stillOf, useToldPublic, type Still } from './still';
@@ -51,6 +52,7 @@ export function EnterPanel({ entering, words, now, top, height, bottom, onBack, 
   const h = height - top;
   const e = useSharedValue(0);
   const [kept, setKept] = useState(entering); // still drawn while it goes back down
+  useBack(!!entering, onBack);
   useEffect(() => {
     if (entering) setKept(entering);
     else if (reduced) setKept(null);

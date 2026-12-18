@@ -1,7 +1,7 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/build/react-navigation/elements/index';
 import { useEffect, useState } from 'react';
-import { ActionSheetIOS, Alert, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Alert, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Viewer, type Opened } from '@/components/board/Viewer';
@@ -10,6 +10,7 @@ import { BestPhotos, BigPhoto, cancelRequest, ErrorLine, nudgeText, ProfileTop, 
 import { reportOrBlock } from '@/components/home/moderation';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Ringed } from '@/components/home/Shots';
+import { showSheet } from '@/components/Sheet';
 import { Button, Text, Wave } from '@/components/ui';
 import { KINDS, useBestShots, useContest, useDayShots } from '@/data/contest';
 import { useReels, useStore } from '@/data/store';
@@ -92,7 +93,7 @@ export default function UserPage() {
   // A friend's page also has Mute, ahead of the report sheet that reels and comments share.
   const more = () =>
     isFriend
-      ? ActionSheetIOS.showActionSheetWithOptions(
+      ? showSheet(
           { title: name, options: [isMuted ? `Unmute ${name}` : `Mute ${name}`, 'Report or block', 'Cancel'], cancelButtonIndex: 2 },
           (i) => (i === 0 ? mute() : i === 1 ? reportBlock() : undefined),
         )

@@ -1,5 +1,6 @@
-import { ActionSheetIOS, Alert } from 'react-native';
+import { Alert } from 'react-native';
 
+import { showSheet } from '@/components/Sheet';
 import { reportEntry } from '@/data/contest';
 
 /** Why someone reports a reel, a comment, an account or a contest photo: one list everywhere. */
@@ -34,13 +35,13 @@ export function reportOrBlock(
   ];
   const at = remove ? 1 : 0; // where Report is
   const red = [...(remove ? [0] : []), ...(block ? [at + 1] : [])];
-  ActionSheetIOS.showActionSheetWithOptions(
+  showSheet(
     { title: username || undefined, options, destructiveButtonIndex: red.length ? red : undefined, cancelButtonIndex: options.length - 1 },
     (i) => {
       if (remove && i === 0) remove();
       else if (i === at) {
         const reasons = what === 'photo' ? [IN_IT, ...REASONS] : REASONS;
-        ActionSheetIOS.showActionSheetWithOptions(
+        showSheet(
           { title: `Why are you reporting this ${what === 'user' ? 'account' : what}?`, options: [...reasons, 'Cancel'], cancelButtonIndex: reasons.length },
           (r) => {
             if (r >= reasons.length) return;

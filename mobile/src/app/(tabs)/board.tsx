@@ -6,7 +6,6 @@
 // their own.
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect, useNavigation } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -23,6 +22,7 @@ import { Header, useTabAgain } from '@/components/chrome';
 import { Grain } from '@/components/film';
 import { Ringed, useMyBits } from '@/components/home/Shots';
 import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
+import { SymbolView } from '@/components/Symbol';
 import { spot } from '@/components/Tutorial';
 import { Button, Press, Text, useNow } from '@/components/ui';
 import { KINDS, useBoard, useContest, type Slot } from '@/data/contest';

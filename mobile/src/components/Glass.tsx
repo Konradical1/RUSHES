@@ -1,9 +1,9 @@
 import { BlurView } from 'expo-blur';
 import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
-import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { SymbolView, type SymbolName } from '@/components/Symbol';
 import { Text } from '@/components/ui';
 import { tap } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, radius, space, videoChrome } from '@/theme';
@@ -41,7 +41,7 @@ export function Glass({ interactive = false, style, children }: GlassProps) {
 
 type GlassButtonProps = {
   label: string; // VoiceOver label
-  icon?: SFSymbol;
+  icon?: SymbolName;
   title?: string; // visible text; makes it a pill instead of a round button
   iconColor?: string; // the text stays cream: red text on glass over a bright frame falls under 4.5:1
   onPress: () => void;

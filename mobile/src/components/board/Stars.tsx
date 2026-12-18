@@ -2,7 +2,6 @@
 // up and they light one by one, a tick in the hand for each; let go to send, and the photo flies off as the next one
 // springs forward. Back down past where you held it is "let go to cancel": the photo stays. Everything that follows the finger runs on
 // the UI thread; JavaScript only hears each new star (for the tick and the word) and the release.
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -11,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { SymbolView } from '@/components/Symbol';
 import { Text } from '@/components/ui';
 import type { VoteCard } from '@/data/contest';
 import { land, select, tap } from '@/lib/feedback';

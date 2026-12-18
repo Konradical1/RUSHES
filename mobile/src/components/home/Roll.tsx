@@ -5,7 +5,6 @@
 // asked for. Opened from an empty shot's card (or its Swap), a tap on a clip enters it for that shot. A clip that can't
 // go in (not from today's contest day, a screenshot) stands dimmed, and a tap on it says why.
 import { router } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -14,7 +13,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { useBack } from '@/components/chrome';
 import { ClipImage } from '@/components/ClipImage';
+import { choose as ask } from '@/components/Sheet';
+import { SymbolView } from '@/components/Symbol';
 import { Button, Press, Text } from '@/components/ui';
 import { aimAt } from './still';
 import { codeWords, KINDS, type Slot } from '@/data/contest';
@@ -153,7 +155,7 @@ export function useRoll({ words, slotOf, why, zones, onChange }: RollProps) {
     if (no) return say(no);
     const takes = words.map((w, i) => ({ w, i })).filter(({ i }) => !why(i));
     if (!takes.length) return say(why(0) ?? codeWords('closed'));
-    Alert.alert('Which shot is this?', undefined, [
+    ask('Which shot is this?', undefined, [
       ...takes.map(({ w, i }) => ({ text: w, onPress: () => enter(i, item) })),
       { text: 'Cancel', style: 'cancel' as const },
     ]);
@@ -274,6 +276,7 @@ export function RollPanel({ mode, today, words, top, height, bottom }: { mode: R
   const { width } = useWindowDimensions();
   const { roll, me } = useStore();
   const { open, shown, picking, held, note, t, drag } = mode;
+  useBack(open, mode.hide);
   const h = height - top;
   const rise = useAnimatedStyle(() => ({ opacity: Math.min(1, t.get() * 1.6), transform: [{ translateY: (1 - t.get()) * h }] }));
   const clips = shown ? [...today].reverse() : []; // newest first

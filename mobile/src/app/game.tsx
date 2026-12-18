@@ -1,5 +1,4 @@
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
@@ -10,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Caps, Grain } from '@/components/film';
 import { CutIt } from '@/components/game/CutIt';
 import { KeepRolling } from '@/components/game/KeepRolling';
+import { SymbolView } from '@/components/Symbol';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import { fail, success } from '@/lib/feedback';

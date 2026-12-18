@@ -2,7 +2,6 @@
 // or that, as Profile's Voting style says. Photos come with the shot's words and nothing else: never whose they are.
 // The voter's own bonus sits top right and grows as they vote. The cards are a small deck: the one in front, the next
 // waiting behind it (already loaded), and the ones just voted on, flying off while the store catches up.
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
@@ -11,7 +10,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
+import { useBack } from '@/components/chrome';
 import { reportPhoto } from '@/components/home/moderation';
+import { SymbolView } from '@/components/Symbol';
 import { BigWords, Button, Press, Text, type Mascot } from '@/components/ui';
 import { codeWords, KINDS, troubleWords, useContest, useVotes, useVotingStyle, type VoteCard } from '@/data/contest';
 import { fail } from '@/lib/feedback';
@@ -45,6 +46,7 @@ export function Voting({ onClosed }: { onClosed: () => void }) {
     t.set(reduced ? 0 : withTiming(0, SINK));
     setTimeout(onClosed, reduced ? 0 : SINK_MS);
   };
+  useBack(true, close);
 
   const scrim = useAnimatedStyle(() => ({ opacity: 0.6 * t.get() }));
   const sheet = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - t.get()) * height }] }));

@@ -1,7 +1,6 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useState, type ComponentProps } from 'react';
 import { StyleSheet, Text as Digit, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -15,6 +14,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { ordinal } from '@/components/board/maths';
 import { Logo, useLaunching, Wordmark } from '@/components/brand';
+import { SymbolView } from '@/components/Symbol';
 import { Button, Press, Text } from '@/components/ui';
 import { dateLabel, type Replay, type ReplayShot } from '@/data/replay';
 import { land, pop, replayChime, success } from '@/lib/feedback';

@@ -4,7 +4,6 @@
 // behind the "…".
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -12,7 +11,9 @@ import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, w
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { useBack } from '@/components/chrome';
 import { reportPhoto } from '@/components/home/moderation';
+import { SymbolView } from '@/components/Symbol';
 import { Avatar, Press, Text } from '@/components/ui';
 import type { BoardRow } from '@/data/contest';
 import { useStore } from '@/data/store';
@@ -75,6 +76,7 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
     x.set(reduced ? 0 : withTiming(side * width, CLOSE));
     setTimeout(() => onClosed(changed.current), reduced ? 0 : CLOSE_MS);
   };
+  useBack(true, () => close());
   const gone = () => {
     changed.current = true;
     close();

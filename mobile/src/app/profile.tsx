@@ -3,13 +3,14 @@ import { pickerStyle, tag, tint } from '@expo/ui/swift-ui/modifiers';
 import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { Children, useEffect, useState, type ReactNode } from 'react';
-import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { Grain } from '@/components/film';
 import { BestPhotos, Chip, ErrorLine, Heading, ProfileTop, ReelsWall, useStackedRows } from '@/components/friends/pieces';
 import { Ringed, ringedSize, useMyBits } from '@/components/home/Shots';
+import { choose, prompt, showSheet } from '@/components/Sheet';
+import { SymbolView } from '@/components/Symbol';
 import { Avatar, Press, Text } from '@/components/ui';
 import { WAYS } from '@/components/onboarding/Way';
 import { useBestShots, useVotingStyle, type VotingStyle } from '@/data/contest';
@@ -89,7 +90,7 @@ export default function Profile() {
   // A native prompt with your name in it. A name in the wrong shape is caught here, the rest by the server; a refusal
   // says why and offers the prompt again with what was typed.
   const changeUsername = (typed = me.username) =>
-    Alert.prompt(
+    prompt(
       'Username',
       'You can change it once a month.',
       [
@@ -108,7 +109,6 @@ export default function Profile() {
           },
         },
       ],
-      'plain-text',
       typed,
     );
 
@@ -359,7 +359,7 @@ export default function Profile() {
               label="Onboarding from page…"
               chevron
               onPress={() =>
-                Alert.alert('Start onboarding at', 'Signed in, Sign in and Username step on to the next page.', [
+                choose('Start onboarding at', 'Signed in, Sign in and Username step on to the next page.', [
                   ...PAGES.map(([page, name], i) => ({ text: `${i + 1}. ${name}`, onPress: () => setMe({ onboarded: false, onboardingPage: page, replay: true, firstSeen: false }) })),
                   { text: 'Cancel', style: 'cancel' as const },
                 ])
@@ -369,7 +369,7 @@ export default function Profile() {
               label="Home shows…"
               chevron
               onPress={() =>
-                Alert.alert('Home shows', "Moves Home's clock and hides today's reel, so the make page shows. Making a reel is real.", [
+                choose('Home shows', "Moves Home's clock and hides today's reel, so the make page shows. Making a reel is real.", [
                   { text: 'Countdown (3 pm)', onPress: () => setMe({ devHome: 'countdown' }) },
                   { text: 'Last hour (8:40 pm)', onPress: () => setMe({ devHome: 'hour' }) },
                   { text: 'Turn to 9 (8:59:50 pm)', onPress: () => setMe({ devHome: 'nine' }) },
@@ -387,7 +387,7 @@ export default function Profile() {
               label="Reel day…"
               chevron
               onPress={() =>
-                Alert.alert('Reel day', "Home shows that day's camera roll alone, and its reel is filed on that day. Making a reel is real, and days before yesterday need the dev flag on your account.", [
+                choose('Reel day', "Home shows that day's camera roll alone, and its reel is filed on that day. Making a reel is real, and days before yesterday need the dev flag on your account.", [
                   { text: 'Today', onPress: () => setMe({ devDay: undefined }) },
                   ...[1, 2, 3, 4, 5, 6].map((back) => {
                     const day = shiftDay(isoDate(new Date()), -back);
@@ -406,7 +406,7 @@ export default function Profile() {
               label="Making screen…"
               chevron
               onPress={() =>
-                Alert.alert('Making screen', 'A pretend reel on a timer, so the steps can be watched. Nothing is sent.', [
+                choose('Making screen', 'A pretend reel on a timer, so the steps can be watched. Nothing is sent.', [
                   { text: 'Normal (40 s)', onPress: () => pretend('normal') },
                   { text: 'Instant (done at once)', onPress: () => pretend('instant') },
                   { text: 'Slow (100 s, says 40)', onPress: () => pretend('slow') },
@@ -419,7 +419,7 @@ export default function Profile() {
               label="Play a game…"
               chevron
               onPress={() =>
-                Alert.alert('Play a game', undefined, [
+                choose('Play a game', undefined, [
                   { text: 'Cut it', onPress: () => router.push({ pathname: '/game', params: { which: 'cut' } }) },
                   { text: 'Keep rolling', onPress: () => router.push({ pathname: '/game', params: { which: 'roll' } }) },
                   { text: 'Cancel', style: 'cancel' as const },
@@ -483,7 +483,7 @@ function PhotoButton() {
   };
   const press = () => {
     const options = ['Choose from Photos', 'Take a picture', ...(has ? ['Remove picture'] : []), 'Cancel'];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       { title: 'Profile picture', options, cancelButtonIndex: options.length - 1, destructiveButtonIndex: has ? 2 : undefined },
       (i) => {
         if (i === 0) use(() => ImagePicker.launchImageLibraryAsync(PICK));

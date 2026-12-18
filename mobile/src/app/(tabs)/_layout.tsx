@@ -1,7 +1,7 @@
 import { useNavigation, usePathname } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
 import { useEffect } from 'react';
-import { DynamicColorIOS, Platform } from 'react-native';
+import { DynamicColorIOS, Platform, useColorScheme } from 'react-native';
 
 import { tabAgain } from '@/components/chrome';
 import { useNewComments } from '@/components/friends/pieces';
@@ -24,8 +24,13 @@ export default function TabsLayout() {
   // The camera is dark whatever the system scheme, so over it the bar takes the dark set's colours (by day it would be
   // ink on dark glass). Set both ways, never left unset, so leaving the camera puts them back.
   const onCamera = path === '/camera';
-  const selected = onCamera ? dark.text : tint;
-  const idle = onCamera ? dark.textMuted : muted;
+  // Android's bar is a solid strip, not glass: its colours follow the scheme here, the dark set's over the camera, and
+  // none of Material's wallpaper colours (the pill behind the selected tab, the ripple) get in.
+  const scheme = useColorScheme();
+  const set = onCamera || scheme === 'dark' ? dark : light;
+  const android = Platform.OS === 'android' ? { backgroundColor: set.bg, indicatorColor: set.fill, rippleColor: set.line } : {};
+  const selected = onCamera ? dark.text : Platform.OS === 'android' ? set.text : tint;
+  const idle = onCamera ? dark.textMuted : Platform.OS === 'android' ? set.textMuted : muted;
   useEffect(() => {
     if (path === '/camera') navigation.setOptions(statusBar('light'));
     else if (path.startsWith('/friends') || path.startsWith('/board')) navigation.setOptions(statusBar('auto'));
@@ -43,6 +48,7 @@ export default function TabsLayout() {
       tintColor={selected}
       iconColor={{ default: idle, selected }}
       labelStyle={{ default: { color: idle }, selected: { color: selected } }}
+      {...android}
     >
       <NativeTabs.Trigger name="index" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>

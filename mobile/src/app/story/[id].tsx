@@ -7,7 +7,6 @@
 import type { ImageLoadEventData } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -21,6 +20,7 @@ import { placeIn } from '@/components/board/place';
 import { DARK, RISE } from '@/components/board/Viewer';
 import { reportPhoto } from '@/components/home/moderation';
 import { ringOrder } from '@/components/home/Shots';
+import { SymbolView } from '@/components/Symbol';
 import { Avatar, Press, Text } from '@/components/ui';
 import { KINDS, useContest, useStoryShots, type StoryFriend, type StoryShot } from '@/data/contest';
 import { useStore } from '@/data/store';

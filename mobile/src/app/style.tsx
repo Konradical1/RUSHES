@@ -1,6 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -10,6 +9,7 @@ import { Grain } from '@/components/film';
 import { TESTER } from '@/components/home/ReelPage';
 import { Review } from '@/components/style/Review';
 import { Backdrop, CENTRE, Wheel } from '@/components/style/Wheel';
+import { SymbolView } from '@/components/Symbol';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { CONSENT, consented, consentFor, useStore, yes } from '@/data/store';
 import { fail, success } from '@/lib/feedback';

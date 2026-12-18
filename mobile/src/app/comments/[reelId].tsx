@@ -1,13 +1,14 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
-import { ActionSheetIOS, ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Poster } from '@/components/film';
 import { reportOrBlock } from '@/components/home/moderation';
 import { dayLabel, Problem, REEL_GONE } from '@/components/home/ReelPage';
+import { showSheet } from '@/components/Sheet';
+import { SymbolView } from '@/components/Symbol';
 import { Avatar, BigWords, Press, Text } from '@/components/ui';
 import { COMMENT_MAX, useReels, useStore } from '@/data/store';
 import type { Comment } from '@/data/types';
@@ -184,7 +185,7 @@ export default function Comments() {
             };
             const menu = () =>
               mine
-                ? ActionSheetIOS.showActionSheetWithOptions(
+                ? showSheet(
                     { options: ['Delete comment', 'Cancel'], destructiveButtonIndex: 0, cancelButtonIndex: 1 },
                     (i) => i === 0 && remove(),
                   )

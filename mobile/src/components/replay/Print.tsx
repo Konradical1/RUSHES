@@ -2,7 +2,6 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { ActivityIndicator, Alert, PixelRatio, StyleSheet, Text as Label, View, type HostInstance } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
@@ -10,6 +9,7 @@ import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import { Logo, Wordmark } from '@/components/brand';
 import { ordinal } from '@/components/board/maths';
+import { SymbolView } from '@/components/Symbol';
 import { Button, Press, Text } from '@/components/ui';
 import { dateLabel, type Replay, type ReplayShot } from '@/data/replay';
 import { success } from '@/lib/feedback';

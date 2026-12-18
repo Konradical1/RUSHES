@@ -1,6 +1,5 @@
 import * as Notifications from 'expo-notifications';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, Linking, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, LayoutAnimationConfig, useReducedMotion, withTiming } from 'react-native-reanimated';
@@ -9,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Glow, Grain } from '@/components/film';
 import { READY_DOT, type Act } from '@/components/making/rig';
 import { Stage, STAGE } from '@/components/making/Stage';
+import { SymbolView } from '@/components/Symbol';
 import { BigWords, Button, Press, Text } from '@/components/ui';
 import { useStore } from '@/data/store';
 import { leave, useMaking, watchReel } from '@/lib/making';

@@ -1,10 +1,10 @@
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, type ReactNode } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { BackHandler, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Logo, Wordmark } from '@/components/brand';
 import type { PullLogo } from '@/components/Pull';
+import { SymbolView } from '@/components/Symbol';
 import { Press, Text } from '@/components/ui';
 import { FIXED_MAX_SCALE, radius, shadow, space, useTheme } from '@/theme';
 
@@ -30,6 +30,23 @@ export function useTabAgain(tab: Tab, fn: () => void) {
     (again[tab] ??= new Set()).add(call);
     return () => void again[tab]?.delete(call);
   }, [tab]);
+}
+
+/**
+ * Android's back button closes what is `open` over the screen (a photo up large, a panel, voting) instead of leaving the
+ * screen, or the app from a tab. The last one opened answers first. iOS has no back button: nothing there.
+ */
+export function useBack(open: boolean, close: () => void) {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (!open || Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      latest.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, [open]);
 }
 
 /**

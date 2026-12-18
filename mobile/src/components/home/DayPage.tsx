@@ -1,6 +1,5 @@
 import { Image } from 'expo-image';
 import { router, useIsFocused } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Alert, Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
@@ -21,6 +20,8 @@ import {
   Action, FirstComment, MusicCredit, NOT_LOADED, Pill, Reactions, SeenBy, useLoad, useNote, useOwnReel, type Insets,
 } from '@/components/home/ReelPage';
 import { ReelVideo } from '@/components/ReelVideo';
+import { choose } from '@/components/Sheet';
+import { SymbolView } from '@/components/Symbol';
 import { spot } from '@/components/Tutorial';
 import { BigWords, Button, clockNow, Countdown, Flame, Press, setDevClock, Text, useNow } from '@/components/ui';
 import { codeWords, troubleWords, useContest, type Slot } from '@/data/contest';
@@ -187,7 +188,7 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
       await addFromRoll();
       open();
     };
-    Alert.alert(
+    choose(
       n ? `Only ${n} ${n === 1 ? 'clip' : 'clips'} today` : 'Nothing from today yet',
       'Add a few more from your camera roll?',
       [
@@ -232,7 +233,7 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
   };
   // Never blocked, but asked: the reel is better with the three in it.
   const makeEarly = () =>
-    Alert.alert(
+    choose(
       left === 3 ? "None of today's three yet" : `${left} of today's three to go`,
       'Your reel is built around them. Get them in first?',
       [

@@ -1,4 +1,3 @@
-import { SymbolView } from 'expo-symbols';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler';
@@ -8,6 +7,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { SymbolView } from '@/components/Symbol';
 import { motion, radius, videoChrome } from '@/theme';
 
 export const MAX_CLIP_S = 15; // held

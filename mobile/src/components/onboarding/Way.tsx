@@ -2,12 +2,12 @@
 // phone and our server, and the three ways as rows under it. Each way has its own places for the two and its own
 // four-step loop of what moves between them; the line under the picture says each step as it plays.
 import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { CLIPS } from '@/components/onboarding/Pictures';
+import { SymbolView } from '@/components/Symbol';
 import { Press, Text } from '@/components/ui';
 import type { Way } from '@/data/types';
 import { capital, whyNot } from '@/lib/localreel';

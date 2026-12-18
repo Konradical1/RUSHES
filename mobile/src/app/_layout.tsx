@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Launch } from '@/components/brand';
+import { Dialogs } from '@/components/Sheet';
 import { Tutorial } from '@/components/Tutorial';
 import { StoreProvider, useStore } from '@/data/store';
 import '@/lib/feedback'; // the sound players are made as the app starts, so the first sound is not late
@@ -167,6 +168,8 @@ function App({ fontsReady }: { fontsReady: boolean }) {
         </GestureHandlerRootView>
       )}
       <Launch start={built} />
+      {/* Android's choice sheets and prompts (components/Sheet.tsx); iOS draws its own. */}
+      <Dialogs />
     </>
   );
 }

@@ -124,7 +124,7 @@ let me; // the signed-in user: the phone's session, and the token the media func
 const phone = { rpc: (...a) => rpc(me)(...a) };
 
 const FAKES = {
-  'react-native': 'export const AppState = globalThis.fake.AppState;',
+  'react-native': "export const AppState = globalThis.fake.AppState; export const Platform = { OS: 'ios' };",
   'expo-file-system': 'export const { File, Directory, Paths } = globalThis.fake;',
   'expo-notifications': 'export const scheduleNotificationAsync = async () => null, cancelScheduledNotificationAsync = async () => {}, SchedulableTriggerInputTypes = {};',
   '../../modules/photos': 'export default globalThis.fake.Photos;',

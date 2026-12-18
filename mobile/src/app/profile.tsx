@@ -5,8 +5,9 @@ import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Children, useEffect, useState, type ReactNode } from 'react';
-import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
+import { Viewer, type Opened } from '@/components/board/Viewer';
 import { Grain } from '@/components/film';
 import { BestPhotos, Chip, ErrorLine, Heading, ProfileTop, ReelsWall, useStackedRows } from '@/components/friends/pieces';
 import { Ringed, ringedSize, useMyBits } from '@/components/home/Shots';
@@ -19,7 +20,7 @@ import * as feedback from '@/lib/feedback';
 import { stopDay } from '@/lib/make';
 import { askNotifications, remindersOn, setReminders } from '@/lib/notify';
 import { dayStart, isoDate, PREPARE_DAY, shiftDay, usernameProblem } from '@/lib/rules';
-import { dark, radius, space, useTheme, videoChrome } from '@/theme';
+import { dark, defaultChannel, radius, space, useTheme, videoChrome } from '@/theme';
 
 const PHOTO = 72; // your picture at the top, in pt
 const PICK: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 };
@@ -45,6 +46,7 @@ export default function Profile() {
   const reels = useReels();
   const [voting, setVoting] = useVotingStyle();
   const trophies = useBestShots(me.id);
+  const [opened, setOpened] = useState<Opened | null>(null); // a best photo, big
   const [notif, setNotif] = useState<Notifications.NotificationPermissionsStatus | null>(null);
   const [reminders, setRemindersShown] = useState(true);
   const [deleting, setDeleting] = useState(false);
@@ -207,7 +209,12 @@ export default function Profile() {
           trophies={trophies}
         />
         <ErrorLine style={s.error} />
-        <BestPhotos trophies={trophies} mine />
+        <BestPhotos
+          trophies={trophies}
+          mine
+          who={{ userId: me.id, username: me.username, color: user(me.id)?.color ?? defaultChannel, house: !!user(me.id)?.house, badges: user(me.id)?.badges }}
+          onOpen={setOpened}
+        />
 
         <Heading count={mine.length || undefined}>your reels</Heading>
         {mine.length ? (
@@ -442,6 +449,11 @@ export default function Profile() {
       </View>
     </ScrollView>
     <Grain />
+    {opened && (
+      <Modal visible transparent animationType="none" onRequestClose={() => setOpened(null)}>
+        <Viewer opened={opened} onClosed={() => setOpened(null)} />
+      </Modal>
+    )}
     </>
   );
 }

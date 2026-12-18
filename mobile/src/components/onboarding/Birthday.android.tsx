@@ -25,9 +25,9 @@ export function Birthday({ value, onChange }: { value: Date; onChange: (date: Da
   return (
     <View style={s.wheels} accessibilityLabel="Birthday">
       <View pointerEvents="none" style={[s.band, { backgroundColor: colors.fill }]} />
-      <Wheel flex={1.5} items={MONTHS} index={m} onIndex={(i) => set(y, i, d).getMonth()} />
-      <Wheel flex={1} items={DAYS.slice(0, days)} index={d - 1} onIndex={(i) => set(y, m, i + 1).getDate() - 1} />
-      <Wheel flex={1.2} items={YEARS} index={y - FIRST_YEAR} onIndex={(i) => set(FIRST_YEAR + i, m, d).getFullYear() - FIRST_YEAR} />
+      <Wheel name="Month" flex={1.5} items={MONTHS} index={m} onIndex={(i) => set(y, i, d).getMonth()} />
+      <Wheel name="Day" flex={1} items={DAYS.slice(0, days)} index={d - 1} onIndex={(i) => set(y, m, i + 1).getDate() - 1} />
+      <Wheel name="Year" flex={1.2} items={YEARS} index={y - FIRST_YEAR} onIndex={(i) => set(FIRST_YEAR + i, m, d).getFullYear() - FIRST_YEAR} />
     </View>
   );
 }
@@ -41,7 +41,9 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocal
 const DAYS = Array.from({ length: 31 }, (_, i) => String(i + 1));
 const YEARS = Array.from({ length: new Date().getFullYear() - FIRST_YEAR + 1 }, (_, i) => String(FIRST_YEAR + i));
 
-function Wheel({ items, index, onIndex, flex }: { items: string[]; index: number; onIndex: (i: number) => number; flex: number }) {
+function Wheel({ name, items, index, onIndex, flex }: {
+  name: string; items: string[]; index: number; onIndex: (i: number) => number; flex: number;
+}) {
   const { colors } = useTheme();
   const ref = useRef<ScrollViewInstance>(null);
   // Only where it starts: Android scrolls to a changed contentOffset at once, so the wheel would jump under the finger.
@@ -69,35 +71,51 @@ function Wheel({ items, index, onIndex, flex }: { items: string[]; index: number
     setLit(i);
     if (i !== index) to(onIndex(i));
   };
+  // TalkBack hears one adjustable wheel ("Month, June"), turned a row at a time; its rows are hidden, or TalkBack would
+  // scroll the wheel (and change the date) just reading them.
+  const step = (by: number) => {
+    const i = Math.max(0, Math.min(items.length - 1, index + by));
+    if (i !== index) to(onIndex(i));
+  };
   return (
-    <ScrollView
-      ref={ref}
+    <View
       style={{ flex }}
-      contentOffset={{ x: 0, y: first * ROW }}
-      contentContainerStyle={s.pad}
-      snapToInterval={ROW}
-      decelerationRate="fast"
-      showsVerticalScrollIndicator={false}
-      nestedScrollEnabled
-      overScrollMode="never"
-      scrollEventThrottle={16}
-      onScroll={(e) => setLit(row(e.nativeEvent.contentOffset.y))}
-      // After every drag, fling and tap (an animated scrollTo). ponytail: a wheel caught mid-turn also commits the row it
-      // was caught on before the release commits the last one; a held-finger flag would skip it.
-      onMomentumScrollEnd={(e) => settle(row(e.nativeEvent.contentOffset.y))}
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={name}
+      accessibilityValue={{ text: items[index] }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(e) => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
     >
-      {items.map((label, i) => (
-        <Pressable key={label} style={s.row} onPress={() => to(i)}>
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-            style={[s.label, { color: i === lit ? colors.text : colors.textMuted, opacity: i === lit ? 1 : 0.6 }]}
-          >
-            {label}
-          </Text>
-        </Pressable>
-      ))}
-    </ScrollView>
+      <ScrollView
+        ref={ref}
+        importantForAccessibility="no-hide-descendants"
+        contentOffset={{ x: 0, y: first * ROW }}
+        contentContainerStyle={s.pad}
+        snapToInterval={ROW}
+        decelerationRate="fast"
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
+        overScrollMode="never"
+        scrollEventThrottle={16}
+        onScroll={(e) => setLit(row(e.nativeEvent.contentOffset.y))}
+        // After every drag, fling and tap (an animated scrollTo). ponytail: a wheel caught mid-turn also commits the row it
+        // was caught on before the release commits the last one; a held-finger flag would skip it.
+        onMomentumScrollEnd={(e) => settle(row(e.nativeEvent.contentOffset.y))}
+      >
+        {items.map((label, i) => (
+          <Pressable key={label} style={s.row} onPress={() => to(i)}>
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[s.label, { color: i === lit ? colors.text : colors.textMuted, opacity: i === lit ? 1 : 0.6 }]}
+            >
+              {label}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
   );
 }
 

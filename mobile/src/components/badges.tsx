@@ -1,6 +1,6 @@
 // The badges by a name (Konrad's picks, 2026-12-13): flat, ink and orange only, drawn here so they are sharp at any
 // size. Which ones someone wears is worked out by the server (20261213000000_invites.sql).
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import type { BadgeId } from '@/data/types';
@@ -9,7 +9,7 @@ import { useTheme } from '@/theme';
 /** Each badge's name, how it is said aloud, and how it is earned (for the invite page). */
 export const BADGES: Record<BadgeId, { name: string; said: string; how: string }> = {
   dev: { name: 'Dev', said: 'developer', how: 'Builds RUSHES.' },
-  beta: { name: 'Beta', said: 'beta tester', how: 'Here before the App Store.' },
+  beta: { name: 'Beta', said: 'beta tester', how: Platform.OS === 'ios' ? 'Here before the App Store.' : 'Here before Google Play.' },
   invite: { name: 'First Invite', said: 'invited a friend', how: 'One friend joins with your code.' },
   crew: { name: 'Crew of 3', said: 'invited three friends', how: 'Three friends join with your code.' },
 };

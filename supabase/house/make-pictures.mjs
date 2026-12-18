@@ -28,6 +28,7 @@ const file = (p, n, slot) => join(here, 'photos', p.username, `${n}-${slot}.jpg`
 const jobs = [];
 for (const day of SHOTS.filter((d) => d.n >= first && d.n <= last)) {
   players.forEach((p, i) => {
+    if (process.env.HOUSE_ONLY && !process.env.HOUSE_ONLY.split(',').includes(p.username)) return;
     const slots = [0, 1, 2].filter((s) => (day.n === LAUNCH || s !== (i + day.n) % 3) && !existsSync(file(p, day.n, s)) && day.shots[s].words);
     if (slots.length) jobs.push({ p, n: day.n, shots: slots.map((slot) => ({ slot, words: day.shots[slot].words })) });
   });
@@ -37,17 +38,27 @@ for (const j of jobs) console.log(`${j.p.username} ${j.n}: ${j.shots.map((s) => 
 console.log(`${wanted} pictures missing.`);
 if (process.argv.includes('--plan') || !wanted) process.exit(0);
 
-// Each thread answers alone, so twelve players landed on the same two ideas (paw prints, a mailbox, 2026-12-13):
-// the player's number pushes each past the first ideas, and HOUSE_AVOID names ideas already taken.
+// Konrad, 2026-12-17: the pictures "look way too AI", they should look "shot on an iPhone", less "wildly creative",
+// more "simple and basic". Real entries that day were the first literal thing near the player, shot carelessly in
+// whatever light there was (a ceiling fan, the sky through a windshield, a closet); ours were staged gags in pretty
+// light (four squirrels carrying bagels). So the prompt asks for the dull obvious answer and a forgettable snapshot.
+// Each thread answers alone: what keeps twelve players apart is where each one is (look in players.json), and
+// HOUSE_AVOID names ideas already taken. HOUSE_ONLY=name,name makes only those players' pictures.
 const ask = (p, shots) => `Generate images with your image generation tool (no code, no files): make exactly ${shots.length} separate image${shots.length > 1 ? 's' : ''}, one image generation call each, in exactly this order (never a grid or collage).
 
-Each is a photo someone took today on their iPhone for a daily photo game: everyone gets the same few words and shoots their own answer. It must look like a real camera-roll photo, not stock photography and not a render: natural light, true colours, normal phone sharpness and a little imperfection, an ordinary US home, street, office or school in December. Answer the words in a fresh, specific, slightly funny or clever way, the way a creative friend would, not the most obvious literal picture. ${players.length} friends answer the same words and you are number ${players.indexOf(p) + 1}: skip the first ${players.indexOf(p) + 2} ideas that come to mind, the others took them, and shoot the next one.${process.env.HOUSE_AVOID ? ` Already taken, do none of these: ${process.env.HOUSE_AVOID}.` : ''}
+Each is an ordinary photo from a real person's iPhone camera roll, taken today for a daily photo game: everyone gets the same few words and takes a quick picture of whatever near them fits. This person is not a photographer and did not try: they looked around, saw the first plain thing that fits the words, held up the phone and tapped once.
 
-Strictly NO people anywhere: no faces, no hands, no feet, no bodies, no silhouettes or reflections of people, no photos, posters or screens showing people, no faces on objects (no dolls, figurines, masks, smiley faces). Animals are fine. No readable text, letters or numbers, no logos or brand names.
+What it shows: the obvious, literal answer, found where this person already is. One ordinary thing or view, exactly as it was. Nothing arranged, posed or set up for the picture: no props, no visual joke, no lucky coincidence, no little story, no animal doing something. If the idea would make anyone say "clever" or "cute", pick a duller one. The place is lived in and not tidied: cables, bags, a jacket on a chair, cups, clutter at the edges.
 
-Portrait 2:3 (1024x1536). Each one in a different setting from the others.
+How it looks: straight out of the iPhone's main wide camera, handheld, untouched. Everything in focus from front to back: no blurred background, no macro, no depth-of-field effect. Only the light that is there: flat grey daylight from a window, ceiling lights, a lamp, a screen. Never golden hour, sunbeams, long pretty shadows, rim light or glow. The framing is careless: a little tilted, the subject off-centre, small or partly cut off, too much ceiling, floor or dashboard. The small faults phones make: a blown-out window or bulb, noise in a dim room, a little motion blur, a smudge of lens flare. Dull, true colours; no grading, no vignette, no film look. It should be a forgettable snapshot: a beautiful, striking or well-composed picture is a miss.
 
-The photographer's eye, the same for all of them: ${p.look}.
+Where: an ordinary US suburb in December: bedrooms, living rooms, kitchens, basements, cars, school classrooms and hallways, parking lots, driveways, strip-mall food places; bare trees, grey sky, old snow or none.${process.env.HOUSE_AVOID ? ` Already taken, do none of these: ${process.env.HOUSE_AVOID}.` : ''}
+
+Strictly NO people anywhere: no faces, no hands, no feet, no bodies, no silhouettes or reflections of people, no photos, posters or screens showing people, no faces on objects (no dolls, figurines, masks, smiley faces). A pet may be in the picture only if it is just lying or sitting there; no wild animals. No readable text, letters or numbers, no logos or brand names.
+
+Portrait 2:3 (1024x1536).
+
+Where this person is and how they hold the phone, the same for all of them: ${p.look}.
 
 ${shots.map((s, i) => `${i + 1}. ${KINDS[s.slot]}: "${s.words}"`).join('\n')}
 Then reply with one short line.`;

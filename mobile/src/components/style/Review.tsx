@@ -21,13 +21,14 @@ export function Review({ open, onClose }: { open: boolean; onClose: () => void }
   const { roll, me, addFromRoll } = useStore();
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const inIds = new Set(roll.picked.map((i) => i.id));
   const full = inIds.size >= MAX_ITEMS;
   const w = (width - 2 * space.side - 2 * space.s) / 3;
   return (
     <Modal visible={open} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={onClose}>
-      <View style={[s.grow, { backgroundColor: colors.bg }]}>
+      {/* iOS's page sheet starts under the status bar; Android's Modal fills the screen, so there the sheet starts under it. */}
+      <View style={[s.grow, { backgroundColor: colors.bg }, ANDROID && { paddingTop: top }]}>
         <ScrollView contentContainerStyle={s.sheet}>
           <BigWords words={['what', 'goes', 'in.']} variant="displayMedium" />
           <Text color="textMuted">

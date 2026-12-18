@@ -2,8 +2,8 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
-import { useRef, useState, type Ref } from 'react';
-import { Alert, PixelRatio, StyleSheet, Text as Label, View, type HostInstance } from 'react-native';
+import { useEffect, useRef, useState, type Ref } from 'react';
+import { Alert, PixelRatio, Platform, StyleSheet, Text as Label, View, type HostInstance } from 'react-native';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import { Logo, Wordmark } from '@/components/brand';
@@ -93,6 +93,10 @@ export function Print({ replay, username, shot, restart, retry, close }: Props) 
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [box, setBox] = useState({ width: 0, height: 0 });
+  // Android's share sheet is done before the app picked there may have read the file, so the print last shared is kept
+  // till the next capture or the page closing. iOS's sheet ends after the share, and the file goes at once.
+  const shared = useRef<string>(undefined);
+  useEffect(() => () => { if (shared.current) releaseCapture(shared.current); }, []);
   const k = Math.min(box.width / W, box.height / H) || 1;
   const sets = [replay.shots, [shot]];
   const photos = sets[+poster];
@@ -102,6 +106,8 @@ export function Print({ replay, username, shot, restart, retry, close }: Props) 
     setBusy(true);
     let file: string | undefined;
     try {
+      if (shared.current) releaseCapture(shared.current);
+      shared.current = undefined;
       file = await captureRef(poster ? big : ticket, { format: 'png', width: 1080 / PixelRatio.get(), height: 1920 / PixelRatio.get() });
       if (save) {
         if (!(await requestPermissionsAsync(true)).granted) {
@@ -112,13 +118,14 @@ export function Print({ replay, username, shot, restart, retry, close }: Props) 
         success();
         Alert.alert(`Saved to ${SAVED_TO}`);
       } else {
+        if (Platform.OS === 'android') shared.current = file;
         await Sharing.shareAsync(file, { mimeType: 'image/png', UTI: 'public.png' });
       }
     } catch {
       Alert.alert(save ? 'Couldn’t save the print' : 'Couldn’t share the print', 'Try again.');
     } finally {
       setBusy(false);
-      if (file) releaseCapture(file);
+      if (file && file !== shared.current) releaseCapture(file);
     }
   };
   const share = () => {

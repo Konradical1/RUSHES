@@ -112,7 +112,9 @@ export function useOwnReel(reel: Reel, post: () => void, note?: () => void, gone
   const share = () =>
     withFile('share', async (file) => {
       await Sharing.shareAsync(file.uri, { mimeType: 'video/mp4', UTI: 'public.mpeg-4' });
-      if (file.exists) file.delete(); // the sheet is done with it
+      // iOS's sheet is done with it. Android's is done before the app picked there may have read it, so there it stays,
+      // as after Save, till the next share or save of that day writes over it.
+      if (Platform.OS !== 'android' && file.exists) file.delete();
     });
 
   // Saved reels stay out of the roll (lib/roll saveReel, load), so tomorrow's reel isn't made of this one.

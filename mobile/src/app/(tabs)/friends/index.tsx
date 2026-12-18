@@ -60,7 +60,8 @@ export default function Friends() {
   const [nudged, setNudged] = useState<Record<string, true>>({}); // friends nudged from here
   const unNudge = (id: string) => setNudged(({ [id]: _, ...rest }) => rest);
   // A push to them; one who gets no pushes (notifications off, an older app) gets the message from your share sheet,
-  // and stays un-nudged if that sheet is closed without sending.
+  // and stays un-nudged if that sheet is closed without sending. Android's sheet always answers shared, so there the
+  // nudge stands either way (the server has counted it, and refuses another for a few hours all the same).
   const nudgeFriend = async (u: Person) => {
     setNudged((n) => ({ ...n, [u.id]: true }));
     const sent = await push(u.id);

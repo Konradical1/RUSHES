@@ -102,7 +102,8 @@ export default function UserPage() {
         )
       : reportBlock();
 
-  // As on Friends: a push, or for one who gets no pushes the share sheet; un-nudged if that is closed without sending.
+  // As on Friends: a push, or for one who gets no pushes the share sheet; un-nudged if that is closed without sending
+  // (on iOS: Android's sheet always answers shared).
   const nudgeThem = async () => {
     setNudged(true);
     const sent = await nudge(id);

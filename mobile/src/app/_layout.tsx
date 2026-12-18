@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications';
 import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Launch } from '@/components/brand';
@@ -103,6 +104,8 @@ function App({ fontsReady }: { fontsReady: boolean }) {
                 headerBackButtonDisplayMode: 'minimal',
                 headerTitleStyle: { fontFamily: fonts.strong },
                 headerTintColor: colors.text,
+                // Android's screens fall back to white status bar text where no screen says: follow the scheme instead.
+                ...(Platform.OS === 'android' ? statusBar('auto') : {}),
               }}
             >
               <Stack.Protected guard={inApp} redirectTo="/onboarding">

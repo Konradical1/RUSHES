@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { NavigationContext } from 'expo-router/build/react-navigation/native/index';
+import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { BackHandler, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -38,17 +39,21 @@ export function useTabAgain(tab: Tab, fn: () => void) {
  */
 export function useBack(open: boolean, close: () => void) {
   const latest = useRef(close);
+  // The screen it is on (none for what sits over the navigator, the tutorial): with a page pushed over that screen
+  // (Terms over sign in, Profile over Home's roll), the press is the page's, not this one's.
+  const navigation = useContext(NavigationContext);
   useEffect(() => {
     latest.current = close;
   });
   useEffect(() => {
     if (!open || Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (navigation && !navigation.isFocused()) return false;
       latest.current();
       return true;
     });
     return () => sub.remove();
-  }, [open]);
+  }, [open, navigation]);
 }
 
 /**

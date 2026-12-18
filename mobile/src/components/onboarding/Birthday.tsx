@@ -4,7 +4,7 @@ import { StyleSheet } from 'react-native';
 
 import { space, useTheme } from '@/theme';
 
-/** Onboarding's birthday: iOS's wheels. Android types it in (Birthday.android.tsx), so `onChange` can get null there. */
+/** Onboarding's birthday: iOS's wheels. Android has its own wheels (Birthday.android.tsx). */
 export function Birthday({ value, onChange }: { value: Date; onChange: (date: Date | null) => void }) {
   const { isDark } = useTheme();
   return (

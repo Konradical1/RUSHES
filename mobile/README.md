@@ -61,6 +61,20 @@ xcrun simctl launch booted com.konradfischer.rushes
 on the sign-in page with a test account from `../supabase/seed-test-users.mjs`. `ios/` is generated and not
 committed. Change `.env` and the native project needs a new prebuild (the Google URL scheme comes from it).
 
+Android (JDK 17 and the Android SDK; `google-services.json` from Firebase next to this file for push):
+
+```sh
+LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 npx expo prebuild -p android --clean
+cd android && ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:bundleRelease   # the Play upload: prebuild with RUSHES_BUILD=<build number> first (versionCode)
+```
+
+Release is signed with the upload key when `~/.rushes-android/keystore.properties` (or the file `RUSHES_ANDROID_SIGNING`
+names) has `storeFile`, `storePassword`, `keyAlias` and `keyPassword`; without it, with the debug key
+(`plugins/with-android-signing.js`). An emulator looks for Metro at 10.0.2.2: `adb reverse tcp:8081 tcp:8081` and
+set the dev server to `localhost:8081` in the dev menu. `android/` is generated and not committed.
+
 ## The reel maker on the phone (words only, on phone)
 
 **On unless turned off:** every prebuild links the maker in. A prebuild run with `RUSHES_LOCALREEL=0` leaves it out: the app then has no `LocalReel` module and only "our server" can be chosen (`app.config.js`).

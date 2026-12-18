@@ -3,7 +3,7 @@ import { CameraView, useCameraPermissions, useMicrophonePermissions, type Camera
 import { Image } from 'expo-image';
 import { router, useIsFocused } from 'expo-router';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Alert, AppState, Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Alert, AppState, Linking, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, useCompetingGestures, usePinchGesture, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-screens/experimental';
@@ -190,8 +190,10 @@ export default function CameraScreen() {
   };
 
   // "Add photos" picks from the whole camera roll, but a reel can only use what RUSHES may read: with some photos
-  // allowed, a pick outside them would be a blank card.
+  // allowed, a pick outside them would be a blank card. On Android the system photo picker hands over a copy of each,
+  // so anything picked can go in.
   const addPhotos = async () => {
+    if (Platform.OS === 'android') return void addFromRoll();
     if (roll.access === 'none') return photosOff();
     if (roll.access === 'limited') {
       return Alert.alert('RUSHES can see only some photos', 'To add others, choose more first.', [
@@ -291,13 +293,15 @@ export default function CameraScreen() {
   if (!cam) return <View style={s.root} />;
 
   // No viewfinder to show: say why. The reel still has the photos and videos already on the phone, if it may read them.
+  // Android's has only what was shot here and what is added by hand (lib/roll.ts).
   const canRead = roll.access === 'all' || roll.access === 'limited';
+  const others = Platform.OS === 'android' ? ' you can still add photos and videos from your phone.' : null;
   const problem = !cam.granted
     ? cam.canAskAgain
       ? { words: ['film', 'your day.'], line: 'rushes uses your camera for photos and your microphone for the sound in clips. they go to your Photos.', main: 'Continue', act: allow }
-      : { words: ['no', 'camera.'], line: `turn on Camera in Settings to film here.${canRead ? ' your reel still uses the photos and videos already on your phone.' : ''}`, main: 'Open Settings', act: Linking.openSettings }
+      : { words: ['no', 'camera.'], line: `turn on Camera in Settings to film here.${canRead ? others ?? ' your reel still uses the photos and videos already on your phone.' : ''}`, main: 'Open Settings', act: Linking.openSettings }
     : noCamera
-      ? { words: ['no', 'camera', 'here.'], line: `this device doesn't have one.${canRead ? ' your reel uses the photos and videos already on it.' : ''}` }
+      ? { words: ['no', 'camera', 'here.'], line: `this device doesn't have one.${canRead ? others ?? ' your reel uses the photos and videos already on it.' : ''}` }
       : startFailed
         ? { words: ['camera', 'stalled.'], line: "it didn't start.", main: 'Try again', act: () => { setReady(false); setStartFailed(false); } }
         : null;

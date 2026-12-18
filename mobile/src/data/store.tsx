@@ -1131,7 +1131,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await loadRoll().catch(fail);
         return a;
       },
-      pickMore: () => roll.pickMore().catch(fail),
+      // Android's picker changes no library for the listener below to hear: the roll is loaded again here.
+      pickMore: () => roll.pickMore().then(() => (Platform.OS === 'android' ? loadRoll() : undefined)).catch(fail),
       removeFromRoll,
       choose: (id, inReel) => {
         const next = { ...chosen, [id]: inReel };

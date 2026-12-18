@@ -45,6 +45,8 @@ function Wheel({ items, index, onIndex, flex }: { items: string[]; index: number
   // Where the wheel itself stands: a scroll reports only a change from it, and a value set from outside (a day pulled
   // back to the month's end) moves the wheel only when it is somewhere else.
   const at = useRef(index);
+  // Only where it starts: Android scrolls to a changed contentOffset at once, so the wheel would jump under the finger.
+  const first = useRef(index).current;
   useEffect(() => {
     if (at.current !== index) {
       at.current = index;
@@ -55,7 +57,7 @@ function Wheel({ items, index, onIndex, flex }: { items: string[]; index: number
     <ScrollView
       ref={ref}
       style={{ flex }}
-      contentOffset={{ x: 0, y: index * ROW }}
+      contentOffset={{ x: 0, y: first * ROW }}
       contentContainerStyle={s.pad}
       snapToInterval={ROW}
       decelerationRate="fast"

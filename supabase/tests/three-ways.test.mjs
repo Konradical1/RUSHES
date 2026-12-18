@@ -5,7 +5,7 @@
 // 20261205000001_inbox.sql, held back on purpose) and on every file, as the other tests do. Then the media, account,
 // voice, judge, push and contest functions' own index.ts on the live set, with stand-ins only at their edges: the
 // Supabase client (rpc and the few table calls they make, run as the caller's role), the bucket's HTTP under the real
-// _shared/s3.ts, Fish Audio, Apple's revoke and Anthropic.
+// _shared/s3.ts, Fish Audio, Apple's revoke, Anthropic, and Google's token endpoint, FCM and APNs for pushes.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -435,7 +435,7 @@ const objects = new Map(); // bucket key -> bytes
 const deletes = []; // [key, status]
 /** supabase-js's from(table) for the calls the functions make: select/eq/in/maybeSingle and delete/eq/select. */
 const from = (w, who, table) => {
-  let cols = '*', ret = 'id', del = false;
+  let cols = '*', ret = '*', del = false; // a delete with no select after it (push_tokens has no id) returns whole rows
   const where = [], params = [];
   const run = async () => {
     const cond = where.length ? ` where ${where.join(' and ')}` : '';
@@ -456,6 +456,8 @@ const from = (w, who, table) => {
 const fish = { calls: [], answers: [] }; // answers: [status, body, headers] in turn
 const apple = { calls: [], answers: [] }; // answers: [status, body], or an Error to throw, in turn
 const claude = { calls: [] }; // what the judge sent Anthropic
+// Google's token endpoint (refuse: it says no), FCM (UNREGISTERED for a dead token) and APNs.
+const pushes = { calls: [], dead: new Set(), refuse: false };
 const realFetch = globalThis.fetch;
 let served;
 Object.assign(globalThis, {
@@ -466,6 +468,17 @@ Object.assign(globalThis, {
       const a = apple.answers.shift() ?? [200, ''];
       if (a instanceof Error) throw a;
       return new Response(a[1], { status: a[0] });
+    }
+    if (String(url) === 'https://oauth2.googleapis.com/token') {
+      pushes.calls.push({ url: String(url), form: Object.fromEntries(new URLSearchParams(String(init.body))) });
+      if (pushes.refuse) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      return Response.json({ access_token: 'ya29.test', expires_in: 3599, token_type: 'Bearer' });
+    }
+    if (String(url).startsWith('https://fcm.googleapis.com/') || String(url).includes('push.apple.com/')) {
+      const body = JSON.parse(init.body);
+      pushes.calls.push({ url: String(url), headers: init.headers, body });
+      if (!pushes.dead.has(body.message?.token)) return Response.json({ name: 'projects/rushes-516500/messages/1' });
+      return Response.json({ error: { code: 404, status: 'NOT_FOUND', details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' }] } }, { status: 404 });
     }
     if (String(url) !== 'https://api.fish.audio/v1/tts') return realFetch(url, init);
     fish.calls.push({ headers: init.headers, body: JSON.parse(init.body) });
@@ -697,5 +710,61 @@ test('account: a failed Apple revoke is logged, never with the token, and the ac
     assert.ok(said.every((s) => !s.includes('rt-secret-token')), said.join('\n'));
   } finally {
     console.error = log;
+  }
+});
+
+test('push: a nudge reaches an iPhone through APNs and an Android phone through FCM; a token FCM no longer knows is dropped; a key Google refuses, or no FCM secrets, still reaches the iPhone', async () => {
+  const w = worlds.live;
+  const { a, b } = w.U;
+  const ios = 'cd'.repeat(32), android = `fcm-b:${'x'.repeat(140)}`, gone = `fcm-gone:${'y'.repeat(140)}`;
+  await w.q(b, 'select save_push_token(token => $1, sandbox => false)', [ios]); // as the released iPhone builds call it
+  for (const t of [android, gone]) await w.q(b, `select save_push_token(token => $1, sandbox => false, platform => 'android')`, [t]);
+  pushes.dead.add(gone);
+  Object.assign(ENV, { APNS_KEY_ID: 'KEY', APNS_P8: 'p8', FCM_CLIENT_EMAIL: 'push@rushes-516500.iam.gserviceaccount.com', FCM_PRIVATE_KEY: 'pk' });
+  const said = [];
+  const log = console.error;
+  console.error = (...x) => said.push(x.map(String).join(' '));
+  const nudge = async () => {
+    await w.sql('delete from nudges'); // past the gap between nudges
+    pushes.calls.length = 0;
+    return (await post(push, 'push/nudge', a, { friend: b })).body;
+  };
+  const to = (start) => pushes.calls.filter((c) => c.url.startsWith(start));
+  try {
+    // Google refuses the key: logged, the Android phones skipped, the iPhone still reached.
+    pushes.refuse = true;
+    assert.deepEqual(await nudge(), { sent: 1 });
+    assert.deepEqual([to('https://oauth2').length, to('https://fcm').length, to('https://api.push.apple.com').length], [1, 0, 1]);
+    assert.ok(said.some((s) => s.includes('no FCM token') && s.includes('400')), said.join('\n'));
+    pushes.refuse = false;
+
+    assert.deepEqual(await nudge(), { sent: 2 }); // the iPhone and the live Android token
+    assert.deepEqual(to('https://oauth2').map((c) => c.form), [{ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: 'jwt' }]);
+    assert.deepEqual(to('https://api.push.apple.com').map((c) => c.url), [`https://api.push.apple.com/3/device/${ios}`]);
+    const fcm = to('https://fcm');
+    assert.deepEqual(fcm.map((c) => [c.url, c.headers.authorization]), [android, gone].map(() => ['https://fcm.googleapis.com/v1/projects/rushes-516500/messages:send', 'Bearer ya29.test']));
+    const name = (await w.sql('select username from profiles where id = $1', [a]))[0].username;
+    const { message } = fcm.find((c) => c.body.message.token === android).body;
+    assert.deepEqual(message.notification, { title: `${name} nudged you.`, body: 'film a bit of your day. it goes in your reel tonight.' });
+    assert.equal(message.android.notification.channel_id, 'default'); // the channel src/lib/notify.ts makes
+    assert.deepEqual(JSON.parse(message.data.body), { type: 'nudge' }); // what a tap is routed by (_layout.tsx)
+    assert.deepEqual(await w.sql('select token, platform, sandbox from push_tokens where user_id = $1 order by platform', [b]),
+      [{ token: android, platform: 'android', sandbox: false }, { token: ios, platform: 'ios', sandbox: false }]);
+
+    // Google's token is kept for the hour: the next push asks for none.
+    assert.deepEqual(await nudge(), { sent: 2 });
+    assert.equal(to('https://oauth2').length, 0);
+
+    // No FCM secrets: nothing goes to Android phones, the iPhone still gets its push.
+    delete ENV.FCM_CLIENT_EMAIL;
+    assert.deepEqual(await nudge(), { sent: 1 });
+    assert.equal(to('https://fcm').length, 0);
+  } finally {
+    console.error = log;
+    pushes.refuse = false;
+    pushes.dead.clear();
+    for (const k of ['APNS_KEY_ID', 'APNS_P8', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY']) delete ENV[k];
+    await w.sql('delete from push_tokens where user_id = $1', [b]);
+    await w.sql('delete from nudges');
   }
 });

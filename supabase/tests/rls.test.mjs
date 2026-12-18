@@ -769,3 +769,25 @@ test('nudge: friends only, once per friend every few hours, a few a day; push to
   await q(U.b, 'select drop_push_token($1)', [tok]);
   assert.equal((await sql('select count(*)::int as n from push_tokens'))[0].n, 0);
 });
+
+test('push tokens: an Android phone saves its FCM token; the released iPhone builds\' (token, sandbox) call still lands as an iPhone', async () => {
+  const apns = 'ef'.repeat(32), fcm = `cK9x_-Ab:APA91b${'Q'.repeat(140)}`;
+  // As PostgREST calls it: by name, the old builds without platform.
+  await q(U.a, 'select save_push_token(token => $1, sandbox => true)', [apns]);
+  await q(U.a, `select save_push_token(token => $1, sandbox => true, platform => 'android')`, [fcm]);
+  assert.deepEqual(await sql('select token, platform, sandbox from push_tokens order by platform'),
+    [{ token: fcm, platform: 'android', sandbox: false }, { token: apns, platform: 'ios', sandbox: true }]); // no sandbox off an iPhone
+  await q(U.b, `select save_push_token(token => $1, sandbox => false, platform => 'android')`, [fcm]); // the phone signed in to b
+  assert.equal((await sql('select user_id from push_tokens where token = $1', [fcm]))[0].user_id, U.b);
+  // Each service's own shape of token, and only the two services.
+  await assert.rejects(q(U.a, 'select save_push_token($1, false)', [fcm]), /push_tokens_token_check/);
+  await assert.rejects(q(U.a, `select save_push_token($1, false, 'android')`, ['not a token']), /push_tokens_token_check/);
+  await assert.rejects(q(U.a, `select save_push_token($1, false, 'web')`, [fcm]), /check/);
+  // One function of the name, so PostgREST can choose; for signed-in users only.
+  assert.equal((await sql(`select to_regprocedure('public.save_push_token(text,boolean)') as f`))[0].f, null);
+  const [g] = await sql(`select has_function_privilege('anon', 'public.save_push_token(text,boolean,text)', 'execute') as anon,
+                                has_function_privilege('authenticated', 'public.save_push_token(text,boolean,text)', 'execute') as signed_in`);
+  assert.deepEqual(g, { anon: false, signed_in: true });
+  for (const t of [apns, fcm]) await q(t === fcm ? U.b : U.a, 'select drop_push_token($1)', [t]);
+  assert.equal((await sql('select count(*)::int as n from push_tokens'))[0].n, 0);
+});

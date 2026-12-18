@@ -11,10 +11,14 @@ const bgSync = process.env.RUSHES_BG_SYNC === '1';
 // native/LocalReelModule.swift, so all three ways can be picked. A prebuild with RUSHES_LOCALREEL=0 leaves it out
 // (no node or ffmpeg at hand, say): src/lib/localreel.ts then finds no module and only "our server" can be chosen.
 const localReel = process.env.RUSHES_LOCALREEL !== '0';
-// A release build without the server settings would ship a sign-in page with nothing to sign in to: stop it instead.
-// Xcode sets CONFIGURATION for the build phases that read this file (expo-constants' app.config, the JS bundle).
-if (process.env.CONFIGURATION === 'Release' && !(process.env.EXPO_PUBLIC_SUPABASE_URL && process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY)) {
-  throw new Error('Release build without EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY: add them to mobile/.env');
+// A release build without the server settings, or the Google web client id (on Android the only way in), would ship a
+// sign-in page with nothing to sign in to: stop it instead. Xcode sets CONFIGURATION for the build phases that read this
+// file (expo-constants' app.config, the JS bundle); Gradle's release bundle runs `expo export:embed`, which loads .env
+// in production mode and so sets NODE_ENV. A debug prebuild or Metro loads it in development mode and still works.
+const required = ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY', 'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID'];
+const missing = required.filter((k) => !process.env[k]);
+if ((process.env.CONFIGURATION === 'Release' || process.env.NODE_ENV === 'production') && missing.length) {
+  throw new Error(`Release build without ${missing.join(', ')}: add them to mobile/.env`);
 }
 
 // Apple's required reasons for the APIs React Native and Expo modules touch (privacy manifest).
@@ -55,6 +59,8 @@ module.exports = {
       // Google Play refuses a version code it has seen: the same number as the iPhone build.
       versionCode: Number(process.env.RUSHES_BUILD ?? 1),
       predictiveBackGestureEnabled: false,
+      // Android 11 and older; 12 on, plugins/with-android-settings.js's rules keep it out of backups and transfers too.
+      allowBackup: false,
       // The logo on the iOS icon's own cream (icon.png), so the two icons match; monochrome for themed icons.
       adaptiveIcon: {
         foregroundImage: './assets/images/adaptive-icon.png',
@@ -65,6 +71,10 @@ module.exports = {
       // The modules still ask for theirs (expo-media-library: the gallery and storage), so those are taken out again;
       // SYSTEM_ALERT_WINDOW comes with the template. Saving to the gallery needs none from Android 11 on; Android 10 and
       // older would need WRITE_EXTERNAL_STORAGE, which reads the whole gallery there too, so saving fails on those.
+      // The modules also bring, and these stay: MODIFY_AUDIO_SETTINGS (expo-audio, recording a clip's sound),
+      // ACCESS_NETWORK_STATE, WAKE_LOCK, c2dm RECEIVE (FCM) and RECEIVE_BOOT_COMPLETED (expo-notifications puts the 9 am
+      // and 9 pm reminders back after a restart). Out too: the launcher badge ones (ShortcutBadger: the app never sets a
+      // badge) and the Play install referrer (expo-application: never asked).
       permissions: ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICATIONS', 'INTERNET', 'VIBRATE'],
       blockedPermissions: [
         'android.permission.READ_MEDIA_IMAGES',
@@ -74,6 +84,27 @@ module.exports = {
         'android.permission.READ_EXTERNAL_STORAGE',
         'android.permission.WRITE_EXTERNAL_STORAGE',
         'android.permission.SYSTEM_ALERT_WINDOW',
+        'com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE',
+        'android.permission.READ_APP_BADGE',
+        'com.android.launcher.permission.INSTALL_SHORTCUT',
+        'com.android.launcher.permission.READ_SETTINGS',
+        'com.android.launcher.permission.UNINSTALL_SHORTCUT',
+        'com.android.launcher.permission.WRITE_SETTINGS',
+        'com.anddoes.launcher.permission.UPDATE_COUNT',
+        'com.htc.launcher.permission.READ_SETTINGS',
+        'com.htc.launcher.permission.UPDATE_SHORTCUT',
+        'com.huawei.android.launcher.permission.CHANGE_BADGE',
+        'com.huawei.android.launcher.permission.READ_SETTINGS',
+        'com.huawei.android.launcher.permission.WRITE_SETTINGS',
+        'com.majeur.launcher.permission.UPDATE_BADGE',
+        'com.oppo.launcher.permission.READ_SETTINGS',
+        'com.oppo.launcher.permission.WRITE_SETTINGS',
+        'com.sec.android.provider.badge.permission.READ',
+        'com.sec.android.provider.badge.permission.WRITE',
+        'com.sonyericsson.home.permission.BROADCAST_BADGE',
+        'com.sonymobile.home.permission.PROVIDER_INSERT_BADGE',
+        'me.everything.badger.permission.BADGE_COUNT_READ',
+        'me.everything.badger.permission.BADGE_COUNT_WRITE',
       ],
       ...(googleServices ? { googleServicesFile: './google-services.json' } : {}),
     },
@@ -94,6 +125,8 @@ module.exports = {
         {
           cameraPermission: 'RUSHES uses the camera to take photos and clips for your day, and your profile picture.',
           microphonePermission: 'RUSHES uses the microphone to record sound with your clips.',
+          // Read only by expo-camera's source build, so Android builds it from source (package.json expo.autolinking):
+          // the prebuilt one brings ML Kit's barcode and document scanners whatever this says.
           barcodeScannerEnabled: false,
         },
       ],
@@ -134,6 +167,8 @@ module.exports = {
       ['./plugins/with-accent-color', { color: '#B8430A', dark: '#FF6A13' }],
       // Android release builds signed with the Play upload key from outside the repo (~/.rushes-android).
       './plugins/with-android-signing',
+      // Portrait on big screens, no backups, no document scanner (the plugin says why).
+      './plugins/with-android-settings',
       // The LocalReel package and the store engine root.
       ...(localReel ? ['./plugins/with-local-reel'] : []),
     ],

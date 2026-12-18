@@ -50,5 +50,12 @@
     "test": "node --test src/lib/ src/components/making/ src/components/game/ src/components/style/ src/components/board/",
     "typecheck": "tsc --noEmit"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": ["expo-camera"]
+      }
+    }
+  }
 }

@@ -3,7 +3,7 @@
 // dimmed app and a prompt is a card with a field, both drawn by <Dialogs />, mounted once in app/_layout.tsx. On iOS
 // every call here is the system call it replaced, with the same arguments.
 import { useEffect, useState } from 'react';
-import { ActionSheetIOS, Alert, Modal, Platform, Pressable, StyleSheet, TextInput, View, type AlertButton } from 'react-native';
+import { ActionSheetIOS, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type AlertButton } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Text } from '@/components/ui';
@@ -77,6 +77,7 @@ const MODAL = { transparent: true, visible: true, animationType: 'fade', statusB
 function Choices({ sheet, done, close }: { sheet: SheetOptions; done: (i: number) => void; close: () => void }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const cancel = sheet.cancelButtonIndex;
   const red = [sheet.destructiveButtonIndex ?? []].flat();
   // Closed first: `done` may open the next sheet (report, then why).
@@ -96,17 +97,20 @@ function Choices({ sheet, done, close }: { sheet: SheetOptions; done: (i: number
             {!!sheet.message && <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{sheet.message}</Text>}
           </View>
         )}
-        {rows.map(({ label, i }, n) => (
-          <Pressable
-            key={i}
-            onPress={() => pick(i)}
-            onPressIn={tap}
-            accessibilityRole="button"
-            style={({ pressed }) => [s.row, n > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line }, pressed && { backgroundColor: colors.line }]}
-          >
-            <Text color={red.includes(i) ? 'red' : 'text'} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{label}</Text>
-          </Pressable>
-        ))}
+        {/* A long list (Profile's styles) scrolls inside the sheet, under its title and over Cancel. */}
+        <ScrollView bounces={false} style={{ maxHeight: height * 0.6 }}>
+          {rows.map(({ label, i }, n) => (
+            <Pressable
+              key={i}
+              onPress={() => pick(i)}
+              onPressIn={tap}
+              accessibilityRole="button"
+              style={({ pressed }) => [s.row, n > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line }, pressed && { backgroundColor: colors.line }]}
+            >
+              <Text color={red.includes(i) ? 'red' : 'text'} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
         {cancel !== undefined && <Button variant="grey" title={sheet.options[cancel]} onPress={dismiss} style={s.cancel} />}
       </View>
     </Modal>
@@ -138,7 +142,6 @@ function Ask({ title, message, buttons, value, close }: { title: string; message
           autoFocus
           selectTextOnFocus
           selectionColor={colors.accent}
-          autoCapitalize="none"
           returnKeyType="done"
           maxFontSizeMultiplier={FIXED_MAX_SCALE}
           accessibilityLabel={title}

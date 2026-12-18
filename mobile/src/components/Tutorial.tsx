@@ -133,7 +133,8 @@ export function Tutorial() {
   /** Where a step's thing is now. Null: not on the page (yet). `lit` null: the step lights nothing. */
   const place = (s: Step): { lit: Lit | null } | null => {
     if (s.tab != null) {
-      const bar = tabs ?? tabRects(width, height, safe.bottom, GLASS);
+      // Android's bar is Material 3's, 80 dp tall to the classic iOS bar's 49: its buttons' middles sit 16 dp higher.
+      const bar = tabs ?? tabRects(width, height, safe.bottom + (Platform.OS === 'android' ? 16 : 0), GLASS);
       return { lit: hole(tabHole(bar[s.tab], bar[1].x - bar[0].x), s, width, height) };
     }
     if (!s.spot) return { lit: null };

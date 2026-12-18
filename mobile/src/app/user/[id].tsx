@@ -10,7 +10,7 @@ import { BestPhotos, cancelRequest, ErrorLine, nudgeText, ProfileTop, ReelsWall,
 import { reportOrBlock } from '@/components/home/moderation';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Ringed } from '@/components/home/Shots';
-import { Button, Text } from '@/components/ui';
+import { Button, Text, Wave } from '@/components/ui';
 import { KINDS, useBestShots, useContest, useDayShots } from '@/data/contest';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
@@ -179,7 +179,7 @@ export default function UserPage() {
             {nudged ? (
               <Status label={`${name} was nudged`}>Nudged</Status>
             ) : (
-              <Button variant="quiet" title={`Nudge ${name}`} accessibilityHint="Asks them to shoot today's three" onPress={nudgeThem} style={s.quiet} />
+              <Button variant="quiet" title={`Nudge ${name}`} accessibilityHint="Asks them to shoot today's three" onPress={nudgeThem} style={s.quiet} after={<Wave />} />
             )}
           </View>
         )}

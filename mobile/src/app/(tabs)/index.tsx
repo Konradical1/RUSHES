@@ -10,7 +10,7 @@ import { useTabAgain } from '@/components/chrome';
 import { DayPage, useDay } from '@/components/home/DayPage';
 import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
 import { Problem, ReelPage } from '@/components/home/ReelPage';
-import { Countdown, Text } from '@/components/ui';
+import { Countdown, Flame, Text } from '@/components/ui';
 import { useContest } from '@/data/contest';
 import { useReels, useStore } from '@/data/store';
 import type { Reel } from '@/data/types';
@@ -171,6 +171,7 @@ function DayPill({ streak, onPress }: { streak: number; onPress: () => void }) {
           {streak > 0 && (
             <>
               <View style={s.divider} />
+              <Flame size={18} />
               <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} accessibilityLabel={`${days} in a row`}>{days}</Text>
             </>
           )}

@@ -22,7 +22,7 @@ import {
 } from '@/components/home/ReelPage';
 import { ReelVideo } from '@/components/ReelVideo';
 import { spot } from '@/components/Tutorial';
-import { BigWords, Button, clockNow, Countdown, Press, setDevClock, Text, useNow } from '@/components/ui';
+import { BigWords, Button, clockNow, Countdown, Flame, Press, setDevClock, Text, useNow } from '@/components/ui';
 import { codeWords, troubleWords, useContest, type Slot } from '@/data/contest';
 import { filmFor, useShots } from '@/data/shots';
 import { DEV_TOOLS, reelTime, useReels, useStore } from '@/data/store';
@@ -246,7 +246,7 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
   return (
     <View style={[s.page, { height, backgroundColor: colors.bg, paddingTop: insets.top }]}>
       <View onLayout={(e) => setHead(Math.round(e.nativeEvent.layout.height))} style={s.head}>
-        <Header launch logo={logo} right={<Me />} />
+        <Header launch logo={logo} right={<View style={s.topRight}><MyStreak /><Me /></View>} />
       </View>
       <ShotDeck
         h={viewer} words={contest.words} cards={cards} got={shots.got} friends={friends.length} awake={awake} live={live} front={front} onFront={setFront}
@@ -401,6 +401,19 @@ function Me() {
   );
 }
 
+/** Your streak beside your picture on Home: the fire and its days. Nothing at 0. */
+function MyStreak() {
+  const { me, user } = useStore();
+  const streak = user(me.id)?.streak ?? 0;
+  if (!streak) return null;
+  return (
+    <View accessible accessibilityLabel={`${streak} ${streak === 1 ? 'day' : 'days'} in a row`} style={s.streak}>
+      <Flame size={24} />
+      <Text variant="button" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{streak}</Text>
+    </View>
+  );
+}
+
 /** Over your reel: what it is, the streak, and your picture. */
 function TopBar({ words }: { words: string[] }) {
   const { me, user } = useStore();
@@ -410,6 +423,7 @@ function TopBar({ words }: { words: string[] }) {
     <View style={s.top}>
       <BigWords words={words} variant="displaySmall" />
       <View style={s.topRight}>
+        {streak > 0 && <Flame size={18} />}
         {streak > 0 && <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} accessibilityLabel={`${days} in a row`}>{days}</Text>}
         <Me />
       </View>
@@ -623,6 +637,7 @@ const s = StyleSheet.create({
   head: { marginHorizontal: -space.side }, // the header brings its own margins
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: TOP },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: space.s },
+  streak: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, // a card's shadow falls below the row
   hero: { gap: space.xs, transformOrigin: 'left bottom' },
   end: { alignItems: 'flex-end' },

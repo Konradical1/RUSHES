@@ -15,7 +15,7 @@ import {
   Chip, ErrorLine, Heading, INVITE_URL, RelationAction, SearchField, Status, useNewComments, useRelation, useSearch, useStackedRows,
 } from '@/components/friends/pieces';
 import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
-import { Avatar, Button, Press, Text } from '@/components/ui';
+import { Avatar, Button, Press, Text, Wave } from '@/components/ui';
 import { useInvite } from '@/data/invite';
 import { useStore, type Relation } from '@/data/store';
 import type { User } from '@/data/types';
@@ -195,7 +195,7 @@ export default function Friends() {
                     {n === 3 ? null : nudged[u.id] ? (
                       <Status label={`${u.username} was nudged`}>Nudged</Status>
                     ) : (
-                      <Chip title="Nudge" accessibilityLabel={`Nudge ${u.username}`} onPress={() => nudgeFriend(u)} />
+                      <Chip title="Nudge" accessibilityLabel={`Nudge ${u.username}`} onPress={() => nudgeFriend(u)} after={<Wave size={15} />} />
                     )}
                   </PersonRow>
                 );

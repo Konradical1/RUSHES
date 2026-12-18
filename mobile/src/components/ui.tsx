@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import { useIsFocused } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useContext, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   ActivityIndicator, AppState, Pressable, Text as RNText, ScrollView, StyleSheet, useWindowDimensions, View,
@@ -118,6 +119,8 @@ type ButtonProps = {
   disabled?: boolean;
   accessibilityHint?: string;
   style?: StyleProp<ViewStyle>;
+  /** After the title, in the same row: `<Wave />` on Nudge. Not read out; the title is the label. */
+  after?: ReactNode;
 };
 
 /**
@@ -127,7 +130,7 @@ type ButtonProps = {
  * and a spinner stands in for its title, in the same box; a synchronous one can be pressed again at once, so make the
  * action safe to repeat.
  */
-export function Button({ title, onPress, variant = 'main', disabled = false, accessibilityHint, style }: ButtonProps) {
+export function Button({ title, onPress, variant = 'main', disabled = false, accessibilityHint, style, after }: ButtonProps) {
   const { colors } = useTheme();
   const [pending, setPending] = useState(false);
   const main = variant === 'main';
@@ -152,11 +155,88 @@ export function Button({ title, onPress, variant = 'main', disabled = false, acc
       style={[main ? [s.main, { backgroundColor: colors.accent }] : grey ? [s.grey, { backgroundColor: colors.fill }] : s.quiet, pending && !disabled && s.pending, style]}
     >
       {/* Still laid out while the spinner shows, so the button keeps its size. */}
-      <RNText maxFontSizeMultiplier={FIXED_MAX_SCALE} style={[s.label, { color: ink }, pending && s.hidden]}>
-        {title}
-      </RNText>
+      <View style={[s.titled, pending && s.hidden]}>
+        <RNText maxFontSizeMultiplier={FIXED_MAX_SCALE} style={[s.label, { color: ink }]}>
+          {title}
+        </RNText>
+        {after}
+      </View>
       {pending && <ActivityIndicator color={ink} style={StyleSheet.absoluteFill} />}
     </Press>
+  );
+}
+
+// ---------- Wave and Flame ----------
+
+// Four quick waves from the wrist, then a rest, every 2.4 s.
+const waving = {
+  animationName: {
+    '0%': { transform: [{ rotate: '0deg' }] },
+    '8%': { transform: [{ rotate: '16deg' }] },
+    '16%': { transform: [{ rotate: '-10deg' }] },
+    '24%': { transform: [{ rotate: '16deg' }] },
+    '32%': { transform: [{ rotate: '-6deg' }] },
+    '40%': { transform: [{ rotate: '12deg' }] },
+    '50%': { transform: [{ rotate: '0deg' }] },
+    '100%': { transform: [{ rotate: '0deg' }] },
+  },
+  animationDuration: 2400,
+  animationTimingFunction: 'ease-in-out',
+  animationIterationCount: 'infinite',
+} as const;
+
+/** The waving hand after "Nudge": iOS's own emoji, waving from the wrist. Still under Reduce Motion. Not read out. */
+export function Wave({ size = 17 }: { size?: number }) {
+  const reduced = useReducedMotion();
+  return (
+    <Animated.Text
+      allowFontScaling={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      style={[{ fontSize: size, lineHeight: size * 1.3, transformOrigin: '70% 80%' }, !reduced && waving]}
+    >
+      👋
+    </Animated.Text>
+  );
+}
+
+// A flame licking: taller and thinner, then shorter and wider, leaning a little each way, from its base.
+const flicker = {
+  animationName: {
+    '0%': { transform: [{ rotate: '0deg' }, { scaleX: 1 }, { scaleY: 1 }] },
+    '22%': { transform: [{ rotate: '-3deg' }, { scaleX: 0.95 }, { scaleY: 1.08 }] },
+    '45%': { transform: [{ rotate: '2deg' }, { scaleX: 1.04 }, { scaleY: 0.96 }] },
+    '70%': { transform: [{ rotate: '3deg' }, { scaleX: 0.96 }, { scaleY: 1.06 }] },
+    '100%': { transform: [{ rotate: '0deg' }, { scaleX: 1 }, { scaleY: 1 }] },
+  },
+  animationDuration: 1100,
+  animationTimingFunction: 'ease-in-out',
+  animationIterationCount: 'infinite',
+} as const;
+const FLAME_CORE = '#FFD23F'; // bulb yellow, by day too: the amber day bulb reads as a shadow inside the orange
+// The inner flame keeps its own time, so the two never move as one.
+const flickerInner = { ...flicker, animationDuration: 730, animationDirection: 'reverse' } as const;
+
+/**
+ * The streak's fire. Lit (a streak of a day or more) it is orange and flickers, with a brighter flame inside; out, it
+ * is a still grey flame. `children` (a profile's number on its disc) sit over it and hold still, in place of the inner
+ * flame. Still under Reduce Motion. Not read out: say the streak on whatever holds it.
+ */
+export function Flame({ size, lit = true, children }: { size: number; lit?: boolean; children?: ReactNode }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const live = lit && !reduced;
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[s.flame, { width: size, height: size }]}>
+      <Animated.View style={[s.flameBase, live && flicker]}>
+        <SymbolView name="flame.fill" size={size} weight="semibold" tintColor={lit ? colors.accent : colors.fill} />
+      </Animated.View>
+      {children ?? (lit && (
+        <Animated.View style={[s.flameBase, s.flameInner, { bottom: size * 0.06 }, live && flickerInner]}>
+          <SymbolView name="flame.fill" size={size * 0.5} weight="semibold" tintColor={FLAME_CORE} />
+        </Animated.View>
+      ))}
+    </View>
   );
 }
 
@@ -473,6 +553,10 @@ const s = StyleSheet.create({
   pending: { opacity: 1 },
   hidden: { opacity: 0 },
   label: { ...type.button, textAlign: 'center' },
+  titled: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs },
+  flame: { alignItems: 'center', justifyContent: 'center' },
+  flameBase: { transformOrigin: '50% 90%' },
+  flameInner: { position: 'absolute' },
   words: { flexDirection: 'row', flexWrap: 'wrap' },
   dotted: { flexDirection: 'row', alignItems: 'flex-end' },
   row: { flexDirection: 'row' },

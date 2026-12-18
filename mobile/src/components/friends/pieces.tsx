@@ -7,7 +7,7 @@ import { AccessibilityInfo, Alert, Linking, ScrollView, StyleSheet, TextInput, u
 
 import { Badges, saidBadges } from '@/components/badges';
 import { Poster, Shade } from '@/components/film';
-import { Press, Text } from '@/components/ui';
+import { Flame, Press, Text } from '@/components/ui';
 import type { Rect } from '@/components/board/Viewer';
 import type { DayShot, Trophies } from '@/data/contest';
 import { useReels, useStore, type Relation, type Store } from '@/data/store';
@@ -167,13 +167,13 @@ export function Heading({ children, count }: { children: string; count?: number 
   );
 }
 
-type ChipProps = { title: string; onPress: () => void; disabled?: boolean; haptic?: boolean; accessibilityLabel: string };
+type ChipProps = { title: string; onPress: () => void; disabled?: boolean; haptic?: boolean; accessibilityLabel: string; after?: ReactNode };
 
 /**
  * Small pill for row actions (Add, Accept, Nudge, Unblock), the same everywhere: a grey pill with ink words. 36 pt plus
  * hitSlop makes a 44 pt target. A finished state is <Status>.
  */
-export function Chip({ title, onPress, disabled, haptic, accessibilityLabel }: ChipProps) {
+export function Chip({ title, onPress, disabled, haptic, accessibilityLabel, after }: ChipProps) {
   const { colors } = useTheme();
   return (
     <Press
@@ -185,6 +185,7 @@ export function Chip({ title, onPress, disabled, haptic, accessibilityLabel }: C
       style={[s.chip, { backgroundColor: colors.fill }]}
     >
       <Text variant="button" maxFontSizeMultiplier={1.4} style={s.chipText}>{title}</Text>
+      {after}
     </Press>
   );
 }
@@ -231,15 +232,14 @@ export function ProfileTop({ photo, user, name, streak, points = 0, house = fals
           ) : null}
         </View>
         {!house && (
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={s.flame}>
-            <SymbolView name="flame.fill" size={FLAME} weight="semibold" tintColor={lit ? colors.accent : colors.fill} />
+          <Flame size={FLAME} lit={lit}>
             {/* A disc in the flame's colour over the symbol's inner flame, so the number sits on solid colour. */}
             <View style={[s.flameDisc, { backgroundColor: lit ? colors.accent : colors.fill }]}>
               <Text variant="displaySmall" maxFontSizeMultiplier={1} numberOfLines={1} adjustsFontSizeToFit color={lit ? 'onAccent' : 'textMuted'} style={s.flameNumber}>
                 {streak > 99 ? '99+' : String(streak)}
               </Text>
             </View>
-          </View>
+          </Flame>
         )}
       </View>
       <View style={[s.statRow, { borderColor: colors.line }]}>
@@ -277,17 +277,28 @@ export function BestPhotos({ trophies, mine }: { trophies: Trophies | null; mine
       <Heading>best photos</Heading>
       {trophies.shots.length ? (
         <View style={s.trophies}>
-          {trophies.shots.map((x) => (
-            <View
-              key={x.id}
-              accessible
-              accessibilityRole="image"
-              accessibilityLabel={`${dayLabel(x.day)}, ${x.score.toLocaleString('en-US')} points`}
-              style={[s.trophy, { backgroundColor: colors.fill }]}
-            >
-              {x.uri && <Image source={{ uri: x.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />}
-              <Shade height="45%" />
-              <Text variant="label" style={[s.trophyScore, { color: videoChrome.text }]}>{x.score.toLocaleString('en-US')}</Text>
+          {/* Rows of three equal cells, as Today's Three: a wrapping row of percent-wide squares took its room and drew nothing. */}
+          {[0, 3].filter((at) => at < trophies.shots.length).map((at) => (
+            <View key={at} style={s.todayRow}>
+              {[0, 1, 2].map((i) => {
+                const x = trophies.shots[at + i];
+                return (
+                  <View key={i} style={s.todayCell}>
+                    {x && (
+                      <View
+                        accessible
+                        accessibilityRole="image"
+                        accessibilityLabel={`${dayLabel(x.day)}, ${x.score.toLocaleString('en-US')} points`}
+                        style={[s.trophy, { backgroundColor: colors.fill }]}
+                      >
+                        {x.uri && <Image source={{ uri: x.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />}
+                        <Shade height="45%" />
+                        <Text variant="label" style={[s.trophyScore, { color: videoChrome.text }]}>{x.score.toLocaleString('en-US')}</Text>
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
             </View>
           ))}
         </View>
@@ -513,6 +524,7 @@ const s = StyleSheet.create({
   semibold: { fontWeight: '600' },
   chip: {
     minHeight: control.chip, minWidth: 44, borderRadius: radius.pill, paddingHorizontal: space.l, alignItems: 'center', justifyContent: 'center',
+    flexDirection: 'row', gap: space.xs,
   },
   chipText: { fontSize: type.subhead.fontSize, lineHeight: type.subhead.lineHeight },
   status: { paddingHorizontal: space.l, paddingVertical: space.s },
@@ -527,7 +539,6 @@ const s = StyleSheet.create({
   topName: { flex: 1, gap: space.xs },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.s, maxWidth: '100%' },
   shrink: { flexShrink: 1 },
-  flame: { width: FLAME, height: FLAME, alignItems: 'center', justifyContent: 'center' },
   flameDisc: {
     position: 'absolute', top: FLAME * 0.42, width: FLAME * 0.5, height: FLAME * 0.5, borderRadius: FLAME * 0.25,
     alignItems: 'center', justifyContent: 'center',
@@ -537,8 +548,8 @@ const s = StyleSheet.create({
   stat: { flex: 1, alignItems: 'center', paddingHorizontal: space.xs },
   statLine: { width: StyleSheet.hairlineWidth },
   statNumber: { fontSize: type.heading.fontSize },
-  trophies: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  trophy: { width: '32.4%', aspectRatio: 1, borderRadius: radius.tile, overflow: 'hidden' },
+  trophies: { gap: space.xs },
+  trophy: { aspectRatio: 1, borderRadius: radius.tile, overflow: 'hidden' },
   trophyScore: { position: 'absolute', left: space.s, bottom: space.xs },
   todayRow: { flexDirection: 'row', gap: space.xs },
   todayCell: { flex: 1 },

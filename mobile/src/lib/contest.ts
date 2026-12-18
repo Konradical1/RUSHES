@@ -91,11 +91,22 @@ export function closesAt(day: string): number {
 export const isOpen = (now: number): boolean => now < closesAt(contestDay(now));
 /** Until 21:00 New York, in ms; 0 once the day's board is final. */
 export const timeToClose = (now: number): number => Math.max(0, closesAt(contestDay(now)) - now);
-/**
- * When "results are in." goes off for a phone whose evening reminder is at `localNine` (21:00 on its own clock): then,
- * or as the board goes final, whichever is first. West of New York the board is final before 9 pm (18:00 in SF), and
- * by 9 pm there a new contest day has begun, so the Board would show that one. Noon that day says which contest day.
- */
-export const resultsAt = (localNine: number): number => Math.min(localNine, closesAt(contestDay(localNine - 9 * 3_600_000)));
+/** Shared by the evening reminder and its onboarding preview. */
+export const RESULTS_NOTIFICATION = { title: 'The results are in.', body: 'See how you did.' } as const;
+
+/** A notification belongs to a specific New York contest, even if opened days later. */
+export function replayDay(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+  const date = new Date(value + 'T12:00:00Z');
+  if (Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value) return value;
+}
+
+/** The next seven final boards. Advance calendar dates, not 24-hour intervals across DST. */
+export function resultsReminder(now: number, index: number) {
+  const today = contestDay(now);
+  const noon = Date.parse(today + 'T12:00:00Z');
+  const day = new Date(noon + (index + Number(now >= closesAt(today))) * 86_400_000).toISOString().slice(0, 10);
+  return { date: new Date(closesAt(day)), data: { type: 'results' as const, day } };
+}
 /** Taken on today's contest day. ponytail: the server trusts the phone's timestamp. */
 export const takenToday = (at: number, now: number): boolean => contestDay(at) === contestDay(now);

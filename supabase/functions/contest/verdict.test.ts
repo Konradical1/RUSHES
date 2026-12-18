@@ -53,7 +53,7 @@ test('refusal: unsafe first, then not a photo; a face refuses nothing', () => {
 
 test('the schema asks for every field; the ask names the kind and the words', () => {
   assert.deepEqual([...SCHEMA.required].sort(), Object.keys(SCHEMA.properties).sort());
-  assert.deepEqual([...SCHEMA.required].sort(), Object.keys(ok).sort());
+  assert.deepEqual([...SCHEMA.required].sort(), [...Object.keys(ok), 'title', 'note', 'focus_x', 'focus_y'].sort());
   assert.equal(ask('where you wait', 1), 'The shot: a place, "where you wait".');
 });
 
@@ -99,4 +99,14 @@ test('the checklist: every question in the words is in the schema, and nothing e
   const asked = [...LOOK.matchAll(/^- (\w+):/gm)].map((m) => m[1]);
   assert.deepEqual(asked.sort(), [...LOOK_SCHEMA.required].sort());
   assert.deepEqual(Object.keys(LOOK_SCHEMA.properties).sort(), [...LOOK_SCHEMA.required].sort());
+});
+
+test('replay notes are optional, bounded, and never mark a face or survive refusal', () => {
+  const v = { ...ok, title: 'Air time', note: 'The gap shows the height.', focus_x: 75, focus_y: 60 };
+  const check = (patch = {}) => verdict(JSON.stringify({ ...v, ...patch }))?.replay;
+  assert.deepEqual(check(), { title: v.title, body: v.note, x: 75, y: 60 });
+  for (const patch of [{ face: true }, { focus_y: -1 }, { focus_x: 150 }]) {
+    assert.deepEqual(check(patch), { title: v.title, body: v.note });
+  }
+  for (const patch of [{ unsafe: true }, { not_a_photo: true }, { note: '' }]) assert.equal(check(patch), undefined);
 });

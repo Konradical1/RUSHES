@@ -10,6 +10,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
 import { closesAt, contestDay, isOpen, voteScore, type AiParts } from '@/lib/contest';
+import { mergePage, PAGE_SIZE, type PageInfo } from '@/lib/boardPages';
 import { call, configured, supabase } from '@/lib/supabase';
 import { defaultChannel } from '@/theme';
 import * as dev from './contest-dev';
@@ -41,6 +42,7 @@ export type Contest = {
 };
 export type EnterResult = { ok: true; entry: Entry } | { ok: false; code: string; words: string };
 export type BoardRow = {
+  position: number;
   rank: number; userId: string; username: string; color: string; score: number;
   entryId: string | null; uri: string | null; line: string | null; house: boolean; isMe: boolean;
   /** They have a photo in that you may not see: a face in it, and you are not friends. */
@@ -81,7 +83,7 @@ type DayRow = {
   fits: number | null; creative: number | null; funny: number | null; craft: number | null;
   ai: number; votes: number; bonus: number; score: number; line: string | null; swaps_left: number; rank: number | null; hidden: boolean; entrants?: number; face?: boolean;
 };
-type BoardRpcRow = { rank: number; user_id: string; username: string; color: string | null; score: number; entry_id: string | null; line: string | null; house: boolean; is_me: boolean; badges?: string[]; friends_only?: boolean };
+type BoardRpcRow = { position_no: number; visible_count: number; my_position: number | null; contest_date: string; rank: number; user_id: string; username: string; color: string | null; score: number; entry_id: string | null; line: string | null; house: boolean; is_me: boolean; badges?: string[]; friends_only?: boolean };
 type QueueRow = { slot: Slot; words: string; a: string; b: string | null };
 type Upload = { entry_id: string; url: string; headers: Record<string, string>; swaps_left: number };
 type Scored = { status: Entry['status']; refused: Refusal | null; ai: number; fits: number; creative: number; funny: number; craft: number; line: string | null };
@@ -98,6 +100,7 @@ type State = {
   front: number; // bumped with it: everything loads again
   day: string; // the day `mine` is of; '' until my_day first answers
   mine: Three;
+  pages: Record<string, PageInfo>;
   boards: Record<string, BoardRow[]>; // 'all', '0', '1', '2'
   votes: Votes;
   busy: Record<string, boolean>; // 'mine', 'votes' and the board keys, while a load is out
@@ -105,7 +108,7 @@ type State = {
 };
 const NONE: Three = [null, null, null];
 const NO_ROWS: BoardRow[] = [];
-const blank = () => ({ day: '', mine: NONE, boards: {}, votes: { style: 'stars', cards: [], loaded: false, blocked: null } as Votes, busy: {}, failed: {} });
+const blank = () => ({ day: '', mine: NONE, boards: {}, pages: {}, votes: { style: 'stars', cards: [], loaded: false, blocked: null } as Votes, busy: {}, failed: {} });
 let state: State = { who: '', pretend: !configured, late: false, now: Date.now(), front: 0, ...blank() };
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
@@ -114,7 +117,12 @@ function set(patch: Partial<State>) {
   state = { ...state, ...patch };
   listeners.forEach((fn) => fn());
 }
-const busy = (key: string, on: boolean) => set({ busy: { ...state.busy, [key]: on } });
+function busy(key: string, on: boolean) {
+  const busy = { ...state.busy };
+  if (on) busy[key] = true;
+  else delete busy[key];
+  set({ busy });
+}
 /** A load's outcome: `code` when it threw, null when it answered. */
 const failed = (key: string, code: string | null) => {
   if ((state.failed[key] ?? null) === code) return;
@@ -454,7 +462,7 @@ const boardKey = (slot: Slot | null) => (slot === null ? 'all' : String(slot));
 const toRow = (r: BoardRpcRow): BoardRow => {
   const gone = !!r.entry_id && reported.has(r.entry_id);
   return {
-    rank: r.rank, userId: r.user_id, username: r.username, color: r.color ?? defaultChannel, score: r.score ?? 0,
+    position: r.position_no, rank: r.rank, userId: r.user_id, username: r.username, color: r.color ?? defaultChannel, score: r.score ?? 0,
     entryId: gone ? null : r.entry_id, uri: gone ? null : uriOf(r.entry_id), line: gone ? null : r.line, house: !!r.house, isMe: !!r.is_me, friendsOnly: !gone && !!r.friends_only,
     badges: toBadges(r.badges),
   };
@@ -463,29 +471,48 @@ const toRow = (r: BoardRpcRow): BoardRow => {
  * The badges of everyone on a board, asked for once the rows are up. Not through rpc(): a server without badges_of
  * must not turn the contest to pretend; its rows just go without.
  */
-async function wear(key: string, g: number) {
+async function wear(key: string, g: number, rows: BoardRow[]) {
   if (state.pretend) return; // the pretend rows carry their own
-  const { data } = await supabase.rpc('badges_of', { ids: (state.boards[key] ?? []).map((r) => r.userId) });
+  const { data } = await supabase.rpc('badges_of', { ids: rows.map((r) => r.userId) });
   if (g !== gen || !data?.length) return;
   const by = new Map<string, BadgeId[]>(data.map((b: { id: string; badges: string[] }) => [b.id, toBadges(b.badges)]));
   set({ boards: { ...state.boards, [key]: (state.boards[key] ?? []).map((r) => ({ ...r, badges: by.get(r.userId) ?? r.badges })) } });
 }
-function loadBoard(slot: Slot | null): Promise<void> {
+function loadBoard(slot: Slot | null, start = 0): Promise<void> {
   const key = boardKey(slot);
-  if (!state.who) return Promise.resolve();
-  return once(key, async (g) => {
+  const info = state.pages[key];
+  const day = contestDay(Date.now());
+  if (!state.who || (start && (!info || info.loaded.includes(start)))) return Promise.resolve();
+  const request = start ? `${key}:${info.version}:${start}` : key;
+  return once(request, async (g) => {
     try {
-      const rows = ((await rpc<BoardRpcRow[]>('board', { slot })) ?? []).map(toRow);
-      if (g !== gen) return;
-      // The badges come a moment after the rows (wear): until then everyone keeps the ones they had, so none blink.
-      const had = new Map((state.boards[key] ?? []).map((r) => [r.userId, r.badges]));
-      set({ boards: { ...state.boards, [key]: rows.map((r) => (r.badges?.length ? r : { ...r, badges: had.get(r.userId) ?? r.badges })) } });
-      failed(key, null);
-      void wear(key, g);
-      await loadLinks(rows.map((r) => r.entryId));
+      // Old servers only support board(). Keep that rollout fallback separate from real pagination.
+      const result = state.pretend ? null : await supabase.rpc('board_page', { slot, start_at: start });
+      let data: BoardRpcRow[];
+      if (!result || result.error?.code === 'PGRST202') {
+        const all = await rpc<BoardRpcRow[]>('board', { slot });
+        const mine = all.findIndex(r => r.is_me) + 1;
+        data = all.slice(start, start + PAGE_SIZE).map((r, i) => ({
+          ...r, position_no: start + i + 1, visible_count: all.length, my_position: mine || null, contest_date: day,
+        }));
+      } else if (result.error) throw result.error;
+      else data = result.data ?? [];
+      const current = state.pages[key];
+      if (g !== gen || (start && current?.version !== info.version) || contestDay(Date.now()) !== day) return;
+      if (start && data[0] && data[0].contest_date !== day) return;
+      const old = state.boards[key] ?? [];
+      const badges = new Map(old.map(r => [r.userId, r.badges]));
+      const incoming = data.map(toRow).map(r => r.badges?.length ? r : { ...r, badges: badges.get(r.userId) });
+      const total = data[0]?.visible_count ?? start;
+      const { rows, loaded } = mergePage(start ? old : [], incoming, start, total, start ? current.loaded : []);
+      const page = { total, loaded, mine: data[0]?.my_position ?? null, version: (current?.version ?? 0) + (start ? 0 : 1) };
+      set({ boards: { ...state.boards, [key]: rows }, pages: { ...state.pages, [key]: page } });
+      failed(request, null);
+      void wear(key, g, incoming);
+      await loadLinks(incoming.map(r => r.entryId));
     } catch (e) {
       if (__DEV__) console.warn('contest board', e);
-      if (g === gen) failed(key, codeOf(e));
+      if (g === gen) failed(request, codeOf(e));
     }
   });
 }
@@ -500,6 +527,9 @@ export function useBoard(slot: Slot | null) {
   const rows = s.boards[key] ?? NO_ROWS;
   return {
     rows,
+    pages: s.pages[key],
+    loadPage: (start: number) => loadBoard(slot, start),
+    pageFailed: (start: number) => !!s.failed[`${key}:${s.pages[key]?.version}:${start}`],
     mine: rows.find((r) => r.isMe) ?? null,
     final: !s.pretend && !isOpen(s.now),
     loading: !!s.busy[key] && !s.boards[key],
@@ -510,16 +540,55 @@ export function useBoard(slot: Slot | null) {
 }
 
 /**
+ * The shot boards' rows for people the pager has not loaded: a board holds 50 places at a time, and a friend or a
+ * profile can be anywhere on it. `ids[slot]`: who to look for on that shot's board.
+ * ponytail: one board_page(only_user) call per person per shot, again whenever a board reloads. A day_shots(ids)
+ * function if friends lists get long.
+ */
+function useDeepRows(ids: string[][]) {
+  const { s } = useLive();
+  const boards = [useBoard(0), useBoard(1), useBoard(2)];
+  const [found, setFound] = useState<{ of: string; rows: Map<string, BoardRow> }>();
+  const missing = boards.map((b, slot) =>
+    !b.pages || b.pages.total <= PAGE_SIZE ? [] : ids[slot].filter((id) => !b.rows.some((r) => r.userId === id)));
+  const of = `${s.who}|${s.front}`;
+  const ask = [of, boards.map((b) => b.pages?.version ?? 0).join(','), missing.map((m) => m.join(' ')).join(',')].join('|');
+  useEffect(() => {
+    if (s.pretend || !s.who || !missing.some((m) => m.length)) return;
+    let alive = true;
+    const g = gen;
+    const asks = missing.flatMap((m, slot) =>
+      m.map(async (id) => {
+        const { data } = await supabase.rpc('board_page', { slot, only_user: id });
+        if (!data?.[0]) return null;
+        await loadLinks([data[0].entry_id]);
+        return [`${slot}:${id}`, toRow(data[0])] as const; // after the links: the row carries its photo's
+      }),
+    );
+    Promise.all(asks)
+      .then((rows) => {
+        if (alive && gen === g) setFound({ of, rows: new Map(rows.filter((r) => !!r)) });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [ask, s.pretend]);
+  return {
+    boards,
+    row: (slot: number, id: string) => boards[slot].rows.find((r) => r.userId === id) ?? (found?.of === of ? found.rows.get(`${slot}:${id}`) : undefined),
+  };
+}
+
+/**
  * Someone's three today, by shot: 'none' (not shot yet), 'hidden' (in, but not for you: a face in it and you are not
  * friends, or you reported it) or the photo.
- * ponytail: read off the three shot boards, which list the top 100 per shot; someone below that shows blank. A
- * day_shots(who) function if the boards ever outgrow it.
  */
 export type DayShot = 'none' | 'hidden' | { uri: string | null; row: BoardRow };
 export function useDayShots(userId: string): DayShot[] {
-  const boards = [useBoard(0), useBoard(1), useBoard(2)];
-  return boards.map((b) => {
-    const row = b.rows.find((r) => r.userId === userId);
+  const deep = useDeepRows([[userId], [userId], [userId]]);
+  return deep.boards.map((_, slot) => {
+    const row = deep.row(slot, userId);
     return !row ? 'none' : row.entryId ? { uri: row.uri, row } : 'hidden';
   });
 }
@@ -536,7 +605,10 @@ export type StoryFriend = Pick<User, 'id' | 'username' | 'color' | 'shotsToday' 
  */
 export function useStoryShots() {
   const { s } = useLive();
-  const boards = [useBoard(0), useBoard(1), useBoard(2)];
+  const { friends } = useStore();
+  // A friend's circle says which shots they have in (shotsToday), so only those are looked for past the loaded places.
+  const deep = useDeepRows([0, 1, 2].map((slot) => friends.filter((f) => f.shotsToday & (1 << slot)).map((f) => f.id)));
+  const boards = deep.boards;
   const pretend = new Map<string, StoryFriend>();
   if (s.pretend) {
     boards.forEach((b, slot) =>
@@ -550,8 +622,8 @@ export function useStoryShots() {
   return {
     pretend: s.pretend ? [...pretend.values()] : null,
     of: (userId: string): StoryShot[] =>
-      boards.flatMap((b, slot) => {
-        const row = b.rows.find((r) => r.userId === userId);
+      boards.flatMap((_, slot) => {
+        const row = deep.row(slot, userId);
         return row?.entryId ? [{ slot: slot as Slot, row }] : [];
       }),
     loading: boards.some((b) => b.loading),

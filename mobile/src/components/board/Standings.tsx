@@ -3,14 +3,15 @@
 // (the Board tab's jump button scrolls to it). Global: everyone who entered today. Before you have entered, names and
 // scores show but the photos stay locked.
 import { useIsFocused } from 'expo-router';
-import { Fragment, useEffect, useRef, type RefObject } from 'react';
-import { StyleSheet, View, type HostInstance } from 'react-native';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { ActivityIndicator, StyleSheet, View, type HostInstance } from 'react-native';
 
 import { Badges, saidBadges } from '@/components/badges';
 import { Card } from '@/components/chrome';
 import { Shade } from '@/components/film';
 import { Avatar, Press, Text } from '@/components/ui';
 import { KINDS, troubleWords, type BoardRow, type Slot, type useBoard } from '@/data/contest';
+import { pageOf, PAGE_SIZE } from '@/lib/boardPages';
 import { success } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, OnVideo, radius, space, useTheme } from '@/theme';
 import { ordinal } from './maths';
@@ -23,6 +24,7 @@ type Props = {
   slot: Slot | null; // null: overall
   words: string; // the shot's, today
   width: number;
+  first: number; visible: number; rowHeight: number;
   board: Board; // useBoard(slot), held by the Board tab
   /** The page in view: it reloads when it comes into view, when the tab does, and when `stamp` changes. */
   active: boolean;
@@ -37,18 +39,33 @@ type Props = {
 const THUMB = { width: 40, height: 50 };
 const ASPECT = 1.5; // a top-three card's height to its width
 
-export function Standings({ slot, words, width, board, active, stamp, onMine, onOpen }: Props) {
+export function Standings({ slot, words, width, board, active, stamp, onMine, onOpen, first, visible, rowHeight }: Props) {
   const { colors } = useTheme();
   const focused = useIsFocused();
   const cheered = useRef(false);
   const { rows, final, loading } = board;
   const show: Open = (row, from) => onOpen(row, from, labelOf(slot, words));
   const won = final && !!rows[0]?.isMe;
-  const meAt = rows.findIndex((r) => r.isMe);
+  const [top, setTop] = useState(0);
+  const mine = board.pages?.mine;
   useEffect(() => {
-    if (meAt < 3) onMine(null); // in the top three, or not on it: nothing to jump to below the podium
-  }, [meAt]);
+    onMine(mine ? (mine <= 3 ? 0 : top + (mine - 4) * rowHeight) : null);
+  }, [mine, top, rowHeight]);
 
+  // Spacer views keep native scrolling and Jump to you exact without mounting every row.
+  // Offscreen pages cannot determine the active board's scroll height.
+  const count = Math.max(0, (board.pages?.total ?? 0) - 3);
+  const from = Math.min(count, Math.max(0, first - 18));
+  const end = Math.min(count, first + visible + 18);
+  const low = pageOf(from + 4);
+  const high = pageOf(end + 3);
+  useEffect(() => {
+    if (!active || !focused || !count) return;
+    for (let start = Math.max(PAGE_SIZE, low); start <= high; start += PAGE_SIZE) {
+      if (!board.pageFailed(start)) void board.loadPage(start);
+    }
+  }, [active, focused, low, high, count, board.pages?.version]);
+  const byPosition = new Map(rows.map(r => [r.position, r]));
   useEffect(() => {
     if (active && focused) board.refresh();
   }, [active, focused, stamp]);
@@ -60,25 +77,34 @@ export function Standings({ slot, words, width, board, active, stamp, onMine, on
   }, [won, active]);
 
   return (
-    <View style={[s.content, { width }]}>
+    <View style={[s.content, { width }, !active && s.inactive]}>
       {final && rows[0] && (
         <Text color="textMuted" style={s.said}>{won ? 'You won this one. Take a bow.' : `${rows[0].username} takes it.`}</Text>
       )}
       {!rows.length && <Text color="textMuted" style={s.said}>{loading ? 'Getting the board…' : board.failed ? troubleWords(board.failed) : 'Nobody yet. Be the first.'}</Text>}
       {rows.length > 0 && <Podium rows={rows.slice(0, 3)} width={width} onOpen={show} />}
-      {rows.slice(3).map((r, i) => (
-        <Fragment key={r.userId}>
-          {/* No line against your row's wash. */}
-          {i > 0 && !r.isMe && !rows[i + 2]?.isMe && <View style={[s.hairline, { backgroundColor: colors.line }]} />}
-          {r.isMe ? (
-            <View onLayout={(e) => onMine(e.nativeEvent.layout.y)} style={[s.mine, { backgroundColor: `${colors.accent}1F` }]}>
-              <Row row={r} onOpen={show} />
+      <View onLayout={e => setTop(e.nativeEvent.layout.y)}>
+        <View style={{ height: from * rowHeight }} />
+        {Array.from({ length: Math.max(0, end - from) }, (_, j) => {
+          const position = from + j + 4;
+          const row = byPosition.get(position);
+          const start = pageOf(position);
+          return (
+            <View key={position} style={[s.cell, { height: rowHeight, borderBottomColor: colors.line },
+              row?.isMe && [s.mine, { backgroundColor: colors.accent + '1F' }]]}>
+              {row ? <Row key={row.userId} row={row} onOpen={show} />
+                : board.pageFailed(start) ? (
+                  <Press onPress={() => void board.loadPage(start)} style={s.retry}>
+                    <Text color="accentText">Couldn’t load. Tap to retry.</Text>
+                  </Press>
+                ) : board.pages?.loaded.includes(start) ? (
+                  <Press onPress={board.refresh} style={s.retry}><Text color="textMuted">Rank changed. Refresh</Text></Press>
+                ) : <ActivityIndicator accessibilityLabel="Loading standings" color={colors.textMuted} />}
             </View>
-          ) : (
-            <Row row={r} onOpen={show} />
-          )}
-        </Fragment>
-      ))}
+          );
+        })}
+        <View style={{ height: (count - end) * rowHeight }} />
+      </View>
     </View>
   );
 }
@@ -103,7 +129,7 @@ function Row({ row, onOpen }: { row: BoardRow; onOpen: Open }) {
   const thumb = useRef<HostInstance>(null);
   return (
     <Press onPress={opener(thumb, row, onOpen)} accessibilityLabel={said(row)} accessibilityHint="Shows the photo" style={s.row}>
-      <Text color={row.isMe ? 'accentText' : 'textMuted'} style={[s.rank, s.digits, row.isMe && s.bold]}>{row.rank}</Text>
+      <Text color={row.isMe ? 'accentText' : 'textMuted'} numberOfLines={1} adjustsFontSizeToFit style={[s.rank, s.digits, row.isMe && s.bold]}>{row.rank}</Text>
       <Avatar user={{ id: row.userId, username: row.username, color: row.color }} size={36} />
       <View style={s.who}>
         <View style={s.nameLine}>
@@ -179,7 +205,9 @@ const s = StyleSheet.create({
   place: { position: 'absolute', top: space.l, left: space.m },
   marks: { position: 'absolute', top: space.l, right: space.m },
   foot: { position: 'absolute', left: space.m, right: space.m, bottom: space.m },
-  hairline: { height: StyleSheet.hairlineWidth },
+  cell: { justifyContent: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
+  inactive: { height: 1, overflow: 'visible' },
+  retry: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 64, paddingVertical: space.s },
   rank: { width: 32 },
   digits: { fontVariant: ['tabular-nums'] },

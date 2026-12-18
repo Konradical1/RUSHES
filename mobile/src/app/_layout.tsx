@@ -9,6 +9,7 @@ import { Launch } from '@/components/brand';
 import { Tutorial } from '@/components/Tutorial';
 import { StoreProvider, useStore } from '@/data/store';
 import '@/lib/feedback'; // the sound players are made as the app starts, so the first sound is not late
+import { replayDay } from '@/lib/contest';
 import { pushData, scheduleWeek } from '@/lib/notify';
 import { fonts, statusBar, useTheme, videoChrome } from '@/theme';
 
@@ -55,29 +56,30 @@ function App({ fontsReady }: { fontsReady: boolean }) {
 
   // A tapped notification opens its page: "your reel is ready." that reel, once the store has it (the app may have been
   // away the whole make); a comment that reel's comments, a friend request the Friends tab, each after a reload so it is
-  // there; a nudge or the daily "film what you're doing" the camera; the 9 pm "results are in." the Board, which loads
-  // its own. "today's three." and a failed make stay on Home.
+  // there; a nudge or the daily "film what you're doing" the camera; results open their dated Daily Replay. "today's three." and a failed make stay on Home.
   const tapped = Notifications.useLastNotificationResponse();
   useEffect(() => {
-    const { type, reelId } = pushData(tapped?.notification);
+    const { type, reelId, day } = pushData(tapped?.notification);
     const toCamera = type === 'nudge' || type === 'film';
-    const toBoard = type === 'results';
+    const toReplay = type === 'results';
     const open =
       toCamera ? () => router.navigate('/camera')
-      : toBoard ? () => router.navigate('/board')
+      : toReplay ? () => router.navigate({ pathname: '/replay', params: { day: replayDay(day) ?? '' } })
       : type === 'reel' && reelId ? () => router.push({ pathname: '/reel/[id]', params: { id: reelId, sound: '1' } })
       : type === 'comment' && reelId ? () => router.push({ pathname: '/comments/[reelId]', params: { reelId } })
       : type === 'request' ? () => router.navigate('/friends')
       : null;
     if (!ready || !open) return;
+    // A cold launch needs a mounted navigator. Let the tutorial finish before consuming a replay.
+    if (toReplay && inApp && (!built || me.tutorial === 'due')) return;
     // Opened once, not again on the next render or launch, nor on Home right after onboarding's last page.
     Notifications.clearLastNotificationResponse();
     if (!inApp) return;
     // Not under the tutorial, which is on its own way round the tabs and would turn straight back.
-    if (me.tutorial === 'due' && (toCamera || toBoard || type === 'request')) return;
-    if (toCamera || toBoard) open();
+    if (me.tutorial === 'due' && (toCamera || type === 'request')) return;
+    if (toCamera || toReplay) open();
     else refresh().finally(open);
-  }, [tapped, inApp, ready]);
+  }, [tapped, inApp, ready, built, me.tutorial]);
 
   const onDark = { ...statusBar('light'), contentStyle: { backgroundColor: videoChrome.bg } };
   const base = isDark ? DarkTheme : DefaultTheme;
@@ -107,6 +109,7 @@ function App({ fontsReady }: { fontsReady: boolean }) {
                 {/* Dev tools only (the page sends anyone else Home); declared here so a link can't open it signed out. */}
                 <Stack.Screen name="background-upload" />
                 <Stack.Screen name="profile" options={{ headerShown: true, title: 'Profile' }} />
+                <Stack.Screen name="replay" options={{ animation: 'fade', gestureEnabled: false }} />
                 <Stack.Screen name="invite" options={{ headerShown: true, title: 'Invite Friends' }} />
                 <Stack.Screen name="way" options={{ headerShown: true, title: "Where it's made" }} />
                 <Stack.Screen name="user/[id]" options={{ headerShown: true, title: '' }} />

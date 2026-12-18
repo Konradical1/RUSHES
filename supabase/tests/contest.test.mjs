@@ -663,6 +663,67 @@ test('faces: a face photo goes to friends only and still ranks; "I\'m in this ph
   assert.equal((await row(face)).score, 0);
 });
 
+test('Daily Replay: only my finished entries, tied ranks, history across midnight and no early results', async () => {
+  const replay = async (who, day = null) => (await q(U[who] ?? '', 'select daily_replay($1) as r', [day]))[0].r;
+  await assert.rejects(replay('signed-out'), /not_signed_in/);
+  const day = '2026-12-11';
+  assert.deepEqual(await replay('e', day), { day, pending: true });
+  const before = await replay('b');
+  assert.equal(before.day, D1);
+  const note = { title: 'Soft light.', body: 'The reflection doubles the light.', x: 32, y: 44 };
+  await sql('update entries set replay_note=$1 where user_id=$2 and day=$3', [note, U.b, day]);
+  await at('2026-12-12T02:00:00Z');
+  const r = await replay('b');
+  const them = await replay('e');
+  assert.equal(r.day, day);
+  assert.equal(r.older, D1);
+  assert.equal(r.newer, null);
+  assert.equal(r.players, 2);
+  assert.equal(r.shots.length, 1);
+  assert.equal(r.shots[0].entrants, 2);
+  assert.equal(r.shots[0].rank, 1);
+  assert.equal(r.rank, them.rank);
+  assert.equal(r.total, r.shots[0].score);
+  assert.equal(r.total, (await board('b')).find(x => x.is_me).score);
+  assert.deepEqual(r.shots[0].note, note);
+  assert.equal(them.shots[0].note, null);
+  assert.ok(r.shots[0].prompt);
+  assert.deepEqual((await replay('d', day)).shots, []); // hidden
+  assert.deepEqual((await replay('a', day)).shots, []); // unjudged
+  assert.equal((await replay('b', D1)).newer, day);
+  await at('2026-12-12T15:00:00Z');
+  assert.deepEqual(await replay('b', day), r);
+  assert.deepEqual(await replay('b'), r);
+});
+
+test('board pages continue through ties beyond 100, without leaking blocked or friends-only shots', async () => {
+  await at('2026-12-12T15:00:00Z');
+  const ids = Array.from({ length: 127 }, () => crypto.randomUUID()).sort();
+  await sql('insert into auth.users(id) select unnest($1::uuid[])', [ids]);
+  await sql(`insert into profiles(id, color, username) select id, '#123456', 'test.' || row_number() over () from unnest($1::uuid[]) id`, [ids]);
+  await myDay('b');
+  await sql(`insert into entries(user_id, day, slot, photo_key, taken_at, status, face)
+    select id, '2026-12-12', 0, id::text, now(), 'scored', true from unnest($1::uuid[]) id`, [ids]);
+  const me = ids.at(-1);
+  await sql('insert into blocks(blocker, blocked) values ($1, $2)', [me, ids[0]]);
+  const page = (slot, start) => q(me, 'select * from board_page($1, $2)', [slot, start]);
+  for (const slot of [null, 0]) {
+    const rows = (await Promise.all([0, 50, 100, 150].map(start => page(slot, start)))).flat();
+    assert.deepEqual(rows.map(r => r.user_id), ids.slice(1));
+    assert.ok(rows.every((r,i) => Number(r.position_no) === i+1 && Number(r.my_position) === 126 &&
+      Number(r.visible_count) === 126 && r.rank === 1 && (r.is_me ? !!r.entry_id : r.friends_only && !r.entry_id)));
+  }
+  const profile = id => q(me, 'select * from board_page(0, only_user => $1)', [id]);
+  assert.deepEqual(await profile(ids[0]), []);
+  const [deep] = await profile(ids[111]);
+  assert.equal(deep.user_id, ids[111]);
+  assert.equal(deep.entry_id, null);
+  assert.equal(Number(deep.position_no), 111);
+  assert.deepEqual(await page(1, 0), []);
+  await assert.rejects(page(3, 0), /bad_slot/);
+  await assert.rejects(page(null, -1), /bad_offset/);
+});
+
 test('the streak counts a day with a shot or a daily reel; a refused or hidden photo is no shot', async () => {
   // The test's clock is behind the real one, so "today" here is the contest's day (20261217000000_streak_shots.sql).
   await at('2026-12-16T15:00:00Z');

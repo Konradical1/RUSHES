@@ -14,6 +14,19 @@ profiles, friends, reels, likes, comments, reports and blocks are Supabase rows 
 the camera roll (`src/lib/roll.ts`). Making a reel creates a job, uploads up to 24 items (12 of the day, 4 more for each missed day since your last reel) to the bucket and waits for
 the worker (`src/lib/make.ts`). The 9 pm and daytime reminders are local notifications (`src/lib/notify.ts`).
 
+## Daily Replay and Board
+
+The reminder fires at 21:00 New York time. It opens `rushes://replay?day=YYYY-MM-DD` for that contest.
+Board → Daily Replay opens the latest completed day with a ranked entry. The date arrows skip missed days.
+A replay reads the current standings for the date, including late judging and moderation changes.
+Photo notes come from the existing judge call. Older entries use the original reaction.
+
+Apply `20261218000000_daily_replay.sql` and `20261218000100_board_pages.sql` before rolling out the
+`contest` function and the new app. The previous app still calls `board`. The new `board_page` serves
+50 visible positions per page, including the total and the user's position for direct jumps. Keep the
+page size in sync with `src/lib/boardPages.ts`. Run `npm test` here and in `../supabase/tests` for
+notification dates, replay visibility, page boundaries, ties and blocks.
+
 ## Setup
 
 Copy `.env.example` to `.env` and fill in the Supabase URL and anon key and the two Google client ids. The full
@@ -26,8 +39,8 @@ says "not connected" on the sign-in page.
   stills (`src/data/previews.ts`). Styles without one (Quandale, new engine styles) show a colour card.
   Sources and licences: `assets/previews/CREDITS.md`.
 - `assets/clips/`: four stills for the onboarding pictures.
-- `assets/sounds/`: three recorded CC0 samples (shutter, pop, stamp), played only through `src/lib/feedback.ts`.
-  Sources: `assets/sounds/CREDITS.md`. Nobody has listened to them yet.
+- `assets/sounds/`: three recorded CC0 samples (shutter, pop, stamp) and the synthesized replay chime, played through `src/lib/feedback.ts`.
+  Sources: `assets/sounds/CREDITS.md`.
 
 ## Run it
 

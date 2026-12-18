@@ -31,6 +31,7 @@ function voices(source: number, count = 2) {
 }
 
 const pool = {
+  replay: voices(require('../../assets/sounds/replay.wav'), 1),
   shutter: voices(require('../../assets/sounds/shutter.wav')),
   pop: voices(require('../../assets/sounds/pop.wav')),
   stamp: voices(require('../../assets/sounds/stamp.wav')),
@@ -122,3 +123,6 @@ export const stamp = () => {
   success();
   sound('stamp');
 };
+
+/** The optional flourish as the placement lands. */
+export const replayChime = () => { sound('replay'); };

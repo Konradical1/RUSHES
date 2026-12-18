@@ -34,7 +34,7 @@ const PAGES: (Slot | null)[] = [null, 0, 1, 2];
 
 export default function Board() {
   const { colors } = useTheme();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const reduced = useReducedMotion();
   const navigation = useNavigation();
   const { me, user } = useStore();
@@ -52,6 +52,15 @@ export default function Board() {
   const boards = [useBoard(PAGES[0]), useBoard(PAGES[1]), useBoard(PAGES[2]), useBoard(PAGES[3])];
   const pulling = usePull(() => boards[index].refresh());
   const pullLogo = usePullLogo(pulling);
+  // One vertical scroll owns the header, swipe pager and rows. Move its render window in
+  // eight-row increments, without sending every scroll event to the React thread.
+  const rowHeight = Math.max(68, Math.ceil(44 * Math.min(fontScale, FIXED_MAX_SCALE)) + space.l);
+  const [first, setFirst] = useState(0);
+  const offset = pulling.offset;
+  useAnimatedReaction(
+    () => Math.max(0, Math.floor((offset.get() - pagerY) / rowHeight / 8) * 8),
+    (next, prev) => { if (next !== prev) scheduleOnRN(setFirst, next); },
+  );
   const safe = useSafeAreaInsets();
   const slot = PAGES[index];
   const [voting, setVoting] = useState(false);
@@ -145,6 +154,11 @@ export default function Board() {
               </Press>
             }
           />
+          <Press style={[s.replay, { backgroundColor: colors.fill }]} onPress={() => router.push('/replay')} accessibilityLabel="Daily Replay, watch your results">
+            <SymbolView name="play.circle.fill" size={23} tintColor={colors.accentText} />
+            <Text variant="button" style={s.grow}>Daily Replay</Text>
+            <SymbolView name="chevron.right" size={15} weight="semibold" tintColor={colors.textMuted} />
+          </Press>
           <View style={s.row}>
             <Chips chips={chips} index={index} page={page} jump={jump} pager={pager} span={width} onPick={go} />
             <Closes to={contest.closesAt} open={contest.open} onFinal={final} />
@@ -168,6 +182,9 @@ export default function Board() {
                 words={slot === null ? '' : contest.words[slot]}
                 width={width}
                 board={boards[i]}
+                first={first}
+                visible={Math.ceil(seen / rowHeight)}
+                rowHeight={rowHeight}
                 active={index === i}
                 stamp={stamp}
                 open={contest.open}
@@ -403,6 +420,8 @@ function Short({ left, title }: { left: number; title: string }) {
 }
 
 const s = StyleSheet.create({
+  replay: { flexDirection: 'row', alignItems: 'center', gap: space.s, marginHorizontal: space.side, marginVertical: space.s,
+    paddingHorizontal: space.l, minHeight: control.pill, borderRadius: radius.pill },
   root: { flex: 1 },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.side, marginTop: space.l },

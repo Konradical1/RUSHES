@@ -344,7 +344,7 @@ export default function Onboarding() {
           case 'push':
             return (
               <>
-                <Words title="9 AM, 9 PM" line="A nudge at 9 AM with today's three, and one at 9 PM when the results are in." />
+                <Words title="Daily reminders" line="Today’s three at 9 AM. Your Daily Replay when the board closes at 9 PM New York time." />
                 <Stage>{(w, h) => <Buzz w={w} h={h} />}</Stage>
               </>
             );

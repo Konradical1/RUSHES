@@ -83,7 +83,7 @@ module.exports = {
         {
           photosPermission:
             "RUSHES looks through this week's photos and videos to pick the best for your reel and the day's three. After you agree, small previews go to AI to help pick, and the ones picked or entered go to our server and AI services.",
-          savePhotosPermission: 'RUSHES saves what you film in the app, and the reels you save, to your Photos.',
+          savePhotosPermission: 'RUSHES saves what you film in the app, your saved replays and reels, to your Photos.',
         },
       ],
       [

@@ -35,3 +35,5 @@ came from.
   it cannot undo the clipping.
 - The edits are one ffmpeg chain per file: `atrim`, `aformat=channel_layouts=mono`, `aresample=48000`, `afade` in
   and out, `volume`, written with `-c:a pcm_s16le`.
+
+- `replay.wav` — original synthesized Daily Replay chime, four sine tones (A4, C♯5, E5, A5) 74 ms apart. No samples.

@@ -327,7 +327,7 @@ export default function Profile() {
                 value={reminders}
                 onValueChange={turnReminders}
                 accessibilityLabel="Daily reminders"
-                accessibilityHint="Today's three at 9 am, and the results at 9 pm"
+                accessibilityHint="Today's three at 9 am, and Daily Replay at 9 pm New York time"
               />
             </Row>
           </Group>

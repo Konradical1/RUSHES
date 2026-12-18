@@ -1,6 +1,6 @@
 // Two local notifications a day, scheduled a week ahead every time the app opens: the day's three shots at 9 am (the
 // list as the phone last had it; one edited in Studio since shows the old words until the app is next opened), and
-// "results are in." at 9 pm or as the board goes final if that is sooner (18:00 in SF), which opens the Board. Clearing everything first and scheduling again makes it safe to
+// "The results are in." when the New York board goes final, opening that day’s Replay. Clearing everything first and scheduling again makes it safe to
 // call any number of times.
 // The Daily reminders switch in Profile turns both off, on this phone only.
 // Pushes from the server (supabase/functions/push): a friend's nudge, a friend request, a comment on your reel, and a
@@ -11,22 +11,21 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
 import { supabase } from './supabase';
-import { REEL_HOUR } from './time';
 import { keptList, shotsOn } from '@/data/shots';
-import { contestDay, resultsAt } from './contest';
+import { contestDay, RESULTS_NOTIFICATION, resultsReminder } from './contest';
 import { listed } from './shots';
 
 /** What a notification carries: a nudge, a friend request, a comment (on reelId), a reel ready (its id), a make that
  *  failed for good (server pushes, in the payload's "body"), the daily "film what you're doing" reminder or the 9 pm
  *  results (local). A tap opens its page (_layout.tsx). */
-export type PushData = { type?: 'nudge' | 'request' | 'comment' | 'reel' | 'failed' | 'film' | 'results'; reelId?: string | null };
+export type PushData = { type?: 'nudge' | 'request' | 'comment' | 'reel' | 'failed' | 'film' | 'results'; day?: string; reelId?: string | null };
 export const pushData = (n: Notifications.Notification | undefined) => (n?.request.content.data ?? {}) as PushData;
 
-// With the app open a nudge, a request or a comment still shows; a reel's push does not, since the app already shows
+// With the app open a nudge, request, comment or result still shows; a reel's push does not, since the app already shows
 // the reel coming in.
 Notifications.setNotificationHandler({
   handleNotification: async (n) => {
-    const show = ['nudge', 'request', 'comment'].includes(pushData(n).type ?? '');
+    const show = ['nudge', 'request', 'comment', 'results'].includes(pushData(n).type ?? '');
     return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
   },
 });
@@ -88,12 +87,10 @@ async function runWeek(now = new Date()): Promise<void> {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
     const morning = new Date(day.getFullYear(), day.getMonth(), day.getDate(), THREE_HOUR);
     // The words are the contest day's (New York) at that moment, which is the same date anywhere in the US.
-    // ponytail: east of New York 9 pm here comes before the board is final; always closesAt() if the app goes abroad.
-    const nine = new Date(day.getFullYear(), day.getMonth(), day.getDate(), REEL_HOUR).getTime();
-    const results = resultsAt(nine);
+    const results = resultsReminder(now.getTime(), d);
     const plan: [Date, string, string, PushData][] = [
       [morning, "today's three.", listed(shotsOn(contestDay(morning.getTime()), list)), {}],
-      [new Date(results), 'results are in.', results < nine ? 'see how your three did.' : "see how your three did, then make tonight's reel.", { type: 'results' }],
+      [results.date, RESULTS_NOTIFICATION.title, RESULTS_NOTIFICATION.body, results.data],
     ];
     for (const [date, title, body, data] of plan) {
       if (date > now) {

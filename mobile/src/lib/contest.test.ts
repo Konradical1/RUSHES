@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { aiScore, bonus, closesAt, contestDay, isOpen, photoAvg, resultsAt, takenToday, timeToClose, voteScore, type CastVote } from './contest.ts';
+import { aiScore, bonus, closesAt, contestDay, isOpen, photoAvg, replayDay, resultsReminder, takenToday, timeToClose, voteScore, type CastVote } from './contest.ts';
 
 // The vectors of the contract (§1e); supabase/tests/contest.test.mjs asserts the same ones against the SQL.
 
@@ -93,11 +93,16 @@ test('taken today means today in New York', () => {
   assert.equal(takenToday(Date.parse('2026-12-09T04:59:00Z'), now), false); // 23:59 the night before
 });
 
-test('results are in: at the close for the West, at 9 pm local for New York and east', () => {
-  const close = Date.parse('2026-12-11T02:00:00Z'); // 21:00 New York, 10 December
-  assert.equal(resultsAt(Date.parse('2026-12-11T05:00:00Z')), close); // 21:00 in SF: the board went final at 18:00 there
-  assert.equal(resultsAt(Date.parse('2026-12-11T03:00:00Z')), close); // 21:00 in Denver
-  assert.equal(resultsAt(close), close); // 21:00 in New York
-  assert.equal(resultsAt(Date.parse('2026-12-10T21:00:00Z')), Date.parse('2026-12-10T21:00:00Z')); // London: before the close
-  assert.equal(resultsAt(Date.parse('2026-07-11T04:00:00Z')), Date.parse('2026-07-11T01:00:00Z')); // SF in summer, EDT
+test('results reminder pairs each final board with its contest date, across midnight and DST', () => {
+  const at = Date.parse('2026-12-10T21:00:00Z'); // 9 pm London, not final yet
+  const close = new Date('2026-12-11T02:00:00Z');
+  const first = resultsReminder(at, 0);
+  assert.deepEqual(first, { date: close, data: { type: 'results', day: '2026-12-10' } });
+  assert.equal(resultsReminder(+close, 0).data.day, '2026-12-11');
+  assert.equal(resultsReminder(+close, 6).data.day, '2026-12-17');
+  assert.equal(resultsReminder(Date.parse('2026-03-07T22:00:00Z'), 1).date.toISOString(), '2026-03-09T01:00:00.000Z');
+  assert.equal(resultsReminder(Date.parse('2026-10-31T22:00:00Z'), 1).date.toISOString(), '2026-11-02T02:00:00.000Z');
+  assert.equal(replayDay(first.data.day), '2026-12-10');
+  for (const bad of ['2026-02-29', 'yesterday', '2026-11-31', '2026-14-01', undefined, ['2026-11-12']])
+    assert.equal(replayDay(bad), undefined);
 });

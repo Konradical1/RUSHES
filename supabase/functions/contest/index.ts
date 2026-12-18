@@ -14,7 +14,7 @@
 //        house player's picture for shot row n, keeps it at house/{user_id}/{n}-{slot}.jpg and in house_photos.
 //        -> {ai, line}; 409 refused when a check fails, or there is a face: house pictures are made by AI,
 //        and RUSHES shows no made-up people.
-// Nothing else is kept: the photo goes to Haiku for the call only; the scores, the line and the judged copy are stored.
+// Nothing else is kept: the photo goes to Haiku for the call only; the scores, private photo note, the line and the judged copy are stored.
 import Anthropic from 'npm:@anthropic-ai/sdk@1.14.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 
@@ -148,6 +148,12 @@ Deno.serve(async (req) => {
         entry: e.id, fits: v.fits, creative: v.creative, funny: v.funny, craft: v.craft, line: v.line, refused, key: ok, face: v.face,
       });
       if (notSaved) throw notSaved;
+      // The note is optional. A failed write must not undo a score or interfere with upload cleanup.
+      if (status === 'scored' && v.replay) {
+        await admin.from('entries').update({ replay_note: v.replay }).eq('id', e.id)
+          .eq('status', 'scored').then(({ error }) => { if (error) console.warn('Replay note unavailable', error.code); },
+            () => console.warn('Replay note unavailable'));
+      }
       // The upload key goes either way: refused, or its judged copy is what voters see now. A row swapped out meanwhile
       // (null) takes the copy with it; account/delete sweeps entries/{uid}/ for anything left.
       if (status === 'refused' || status === 'scored') await remove(e.photo_key);

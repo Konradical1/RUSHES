@@ -15,6 +15,7 @@ import { Card } from '@/components/chrome';
 import { Shade } from '@/components/film';
 import { Button, Text } from '@/components/ui';
 import { previews } from '@/data/previews';
+import { RESULTS_NOTIFICATION } from '@/lib/contest';
 import { land } from '@/lib/feedback';
 import { displayType, FIXED_MAX_SCALE, light, motion, OnVideo, radius, shadow, space, type, useTheme, videoChrome } from '@/theme';
 
@@ -213,7 +214,7 @@ export function Buzz({ w, h }: Box) {
   const phoneH = (phoneW * 16) / 9;
 
   return (
-    <View style={s.centre} accessible accessibilityLabel="A notification from RUSHES at 9 pm on three phones: results are in.">
+    <View style={s.centre} accessible accessibilityLabel={`A notification from RUSHES at 9 pm on three phones: ${RESULTS_NOTIFICATION.title} ${RESULTS_NOTIFICATION.body}`}>
       <Animated.View style={[{ width: phoneW, height: phoneH }, shaking]}>
         {PHONES.map((p, i) => (
           <Photo key={i} source={p.wallpaper} tilt={p.tilt} style={[s.phone, { width: phoneW, left: p.x * phoneW, top: p.y * phoneH }]}>
@@ -233,7 +234,7 @@ export function Buzz({ w, h }: Box) {
               <Text variant="subhead" maxFontSizeMultiplier={1.3} style={s.strong}>RUSHES</Text>
               <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3}>now</Text>
             </View>
-            <Text variant="subhead" maxFontSizeMultiplier={1.3}>Results are in.</Text>
+            <Text variant="subhead" maxFontSizeMultiplier={1.3}>{RESULTS_NOTIFICATION.title} {RESULTS_NOTIFICATION.body}</Text>
           </View>
         </Card>
       </Animated.View>

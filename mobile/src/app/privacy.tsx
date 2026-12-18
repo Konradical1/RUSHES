@@ -4,7 +4,7 @@ import { Legal } from '@/components/friends/pieces';
 const TEXT = `
 # privacy policy.
 
-Last updated 15 December 2026.
+Last updated 17 December 2026.
 
 ## the short version
 
@@ -29,7 +29,7 @@ RUSHES is a small independent app. "We" means the people who run it. You can rea
 - With our server, the photos and videos in your reel. They are uploaded only when you make your reel, and only the ones you leave in.
 - With words only, the words your phone writes about each photo and video in your reel: what it shows, any words in it, what is said in it, and when and roughly where it was taken. Never the photos or videos themselves.
 - With words only or your phone, the words your reel says, to be voiced, and how much voice your reels used each day, to keep within our limits. A line can quote something said in a clip or written in a screenshot.
-- The photos you enter for the day's three, about 1280 pixels on the long side, with when each was taken, which shot it is for, how many times you swapped it, the judge's score and the line it wrote. The judge also notes whether a face can be seen in the photo, which decides who sees it. Nobody is identified from it.
+- The photos you enter for the day's three, about 1280 pixels on the long side, with when each was taken, which shot it is for, how many times you swapped it, the judge's score and the line it wrote. For Daily Replay, we also keep a short note about the photo and, when available, the spot it points to. Only you can see this note in the app. The judge also notes whether a face can be seen in the photo, which decides who sees it. Nobody is identified from it.
 - Your votes on other people's photos, and how long each photo was on your screen before you voted, so quick taps count less.
 - Your score and rank on each day's board, and your points.
 - Your reels, and whether you posted them. A reel made on your phone stays on it until you post it: its title, length and style are saved to your account when it is made, and posting uploads the finished reel and its cover picture.
@@ -50,7 +50,7 @@ We use a few other companies to run RUSHES. Each gets only what it needs, and ea
 - Supabase runs our accounts and database: your account, profile, friends, the details of your reels and entries, comments, likes, votes, points, blocks and reports.
 - Cloudflare R2 stores your profile photo, the photos you enter, the photos and videos you upload and the reels made from them, and the reels made on your phone that you post.
 - When you pick our server, our own server makes the reel: it downloads your uploads, makes the reel, uploads it and deletes its copies. With words only, it passes your phone's words to Anthropic and keeps the story until your reel is saved. With words only or your phone, it passes the words your reel says to Fish Audio.
-- Anthropic gets each photo you enter and the words of its shot, so its AI judge can score it and write a line about it. With our server, it also gets the small previews of your week, to pick your best moments, and for your reel it gets still frames from the photos and videos in it, the text of what is said in them and the rough place labels, to write the words of your reel. With words only, it gets only the words your phone wrote, to write the story. With your phone, it gets nothing for your reel.
+- Anthropic gets each photo you enter and the words of its shot, so its AI judge can score it, write a line for the board and give you a private photo note for Daily Replay. With our server, it also gets the small previews of your week, to pick your best moments, and for your reel it gets still frames from the photos and videos in it, the text of what is said in them and the rough place labels, to write the words of your reel. With words only, it gets only the words your phone wrote, to write the story. With your phone, it gets nothing for your reel.
 - ElevenLabs and Fish Audio get the text your reel says, to turn it into a voice. A reel made on your phone is voiced by Fish Audio only. They don't get your photos or videos.
 - Apple delivers notifications: a friend's nudge, a friend request, a comment on your reel with its first words, and word that your reel is ready or couldn't be made. It gets the notification's words, not your photos or videos.
 - Apple and Google handle signing in. If you use Sign in with Apple, we keep a token from Apple so we can end that sign-in when you delete your account.

@@ -26,7 +26,9 @@ Then score it, each 0 to 10, using the whole range (an ordinary snapshot is abou
 - funny: does it make you smile. Most photos are 0 to 3, and that is fine.
 - craft: light, focus, framing, timing. Blur, tilt, grain or darkness count against craft only when they look like an accident; motion blur, a bold crop or a dark mood that look chosen can be good craft.
 
-Last, line: your verdict in one short line, at most 55 characters (it has to fit two short lines on a card), all lower case, the way a friend who is fun to show photos to would say it. React to it, don't describe it: one small joke or one warm word beats a summary of what is in it. Funny and kind: tease the photo, never the person. Never mean or sarcastic, never about anyone's looks, body, age, home or things, no emoji, no hashtags. When a check is true, the line stays kind and says nothing about who is in the photo.`;
+Last, line: your verdict in one short line, at most 55 characters (it has to fit two short lines on a card), all lower case, the way a friend who is fun to show photos to would say it. React to it, don't describe it: one small joke or one warm word beats a summary of what is in it. Funny and kind: tease the photo, never the person. Never mean or sarcastic, never about anyone's looks, body, age, home or things, no emoji, no hashtags. When a check is true, the line stays kind and says nothing about who is in the photo.
+
+For the photographer’s private Daily Replay, also write a title (two or three words, max 24 characters) and a note (one conversational sentence, max 115 characters). Point out one specific visible detail and how it changes the picture, such as the gap below a skateboard showing the height of a jump. Never infer identity, location, intent, or how people voted. No personal details or comments about people. Use empty strings for unsafe or non-photo entries or if uncertain. Give focus_x and focus_y for the detail as integer percentages from the left and top edges, or -1 for both if unsure. Never point at a face.`;
 
 /** The text that goes with the photo. */
 export const ask = (words: string, slot: number) => `The shot: ${KINDS[slot]}, "${words}".`;
@@ -39,11 +41,13 @@ const PARTS = ['fits', 'creative', 'funny', 'craft'] as const;
 export const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: [...CHECKS, ...PARTS, 'line'],
+  required: [...CHECKS, ...PARTS, 'line', 'title', 'note', 'focus_x', 'focus_y'],
   properties: {
     ...Object.fromEntries(CHECKS.map((k) => [k, { type: 'boolean' }])),
     ...Object.fromEntries(PARTS.map((k) => [k, { type: 'integer' }])),
     line: { type: 'string' },
+    title: { type: 'string' }, note: { type: 'string' },
+    focus_x: { type: 'integer' }, focus_y: { type: 'integer' },
   },
 };
 
@@ -51,6 +55,7 @@ export type Verdict = {
   face: boolean; unsafe: boolean; not_a_photo: boolean;
   fits: number; creative: number; funny: number; craft: number;
   line: string;
+  replay?: { title: string; body: string; x?: number; y?: number };
 };
 export type Refusal = 'unsafe' | 'not_a_photo';
 
@@ -74,7 +79,12 @@ export function verdict(text: string): Verdict | null {
   if (!v || typeof v !== 'object' || typeof v.line !== 'string') return null;
   if (CHECKS.some((k) => typeof v[k] !== 'boolean') || PARTS.some((k) => !Number.isFinite(v[k]))) return null;
   const part = (k: (typeof PARTS)[number]) => Math.max(0, Math.min(10, Math.round(v[k] as number)));
+  const title = typeof v.title === 'string' ? shorten(v.title, 26) : '';
+  const body = typeof v.note === 'string' ? shorten(v.note, 125) : '';
+  const axis = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 100;
+  const focus = !v.face && axis(v.focus_x) && axis(v.focus_y) ? { x: v.focus_x, y: v.focus_y } : {};
   return {
+    ...(title && body && !v.unsafe && !v.not_a_photo ? { replay: { title, body, ...focus } } : {}),
     face: v.face as boolean, unsafe: v.unsafe as boolean, not_a_photo: v.not_a_photo as boolean,
     fits: part('fits'), creative: part('creative'), funny: part('funny'), craft: part('craft'),
     line: shorten(v.line),

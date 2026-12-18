@@ -38,7 +38,7 @@ export const useLaunching = () => useSyncExternalStore(subscribe, () => launch.p
  * RUSHES, `width` pt wide (4.8 times its height). With `launch` it is where the launch animation lands: one per
  * screen, hidden until the animated wordmark has arrived on top of it.
  */
-export function Wordmark({ width, launch: lands }: { width: number; launch?: boolean }) {
+export function Wordmark({ width, launch: lands, ink }: { width: number; launch?: boolean; ink?: string }) {
   const { colors } = useTheme();
   const hidden = useLaunching() && lands;
   const ref = useRef<HostInstance>(null);
@@ -56,7 +56,7 @@ export function Wordmark({ width, launch: lands }: { width: number; launch?: boo
   return (
     <View ref={ref} collapsable={false} accessible accessibilityRole="header" accessibilityLabel="Rushes" style={{ width, height, opacity: hidden ? 0 : 1 }}>
       <Svg width={width} height={height} viewBox={`0 0 ${WORD.w} ${WORD.h}`}>
-        {LETTERS.map((letter, i) => <Path key={i} d={letter.d} fill={colors.accent} fillRule="evenodd" />)}
+        {LETTERS.map((letter, i) => <Path key={i} d={letter.d} fill={ink ?? colors.accent} fillRule="evenodd" />)}
       </Svg>
     </View>
   );

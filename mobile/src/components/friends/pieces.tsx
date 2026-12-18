@@ -23,8 +23,13 @@ import { control, motion, radius, scrim, space, type, useTheme, videoChrome } fr
 /** True at the accessibility text sizes, where rows stack their controls under the label instead of squeezing it. */
 export const useStackedRows = () => useWindowDimensions().fontScale >= 1.5;
 
-/** Where an invite sends people: the App Store page, or another link (a public TestFlight one) set at build time. */
-export const INVITE_URL = process.env.EXPO_PUBLIC_INVITE_URL || 'https://apps.apple.com/app/id6842667731';
+/**
+ * Where an invite sends people: the App Store page, or another link (a public TestFlight one) set at build time. From
+ * Android, rushes.day/get, which sends an Android phone to Google Play and any other to the App Store (site/vercel.json):
+ * the friend's phone decides, not the sender's.
+ */
+export const INVITE_URL =
+  process.env.EXPO_PUBLIC_INVITE_URL || (Platform.OS === 'android' ? 'https://rushes.day/get' : 'https://apps.apple.com/app/id6842667731');
 
 /** For a friend who gets no pushes: the same nudge from your share sheet, with the link in case they lost the app. */
 export const nudgeText = (username: string) => `hey ${username}, film a bit of your day? it goes in your reel tonight at 9.\n${INVITE_URL}`;

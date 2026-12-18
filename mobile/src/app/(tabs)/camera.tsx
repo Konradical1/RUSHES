@@ -303,7 +303,8 @@ export default function CameraScreen() {
     : noCamera
       ? { words: ['no', 'camera', 'here.'], line: `this device doesn't have one.${canRead ? others ?? ' your reel uses the photos and videos already on it.' : ''}` }
       : startFailed
-        ? { words: ['camera', 'stalled.'], line: "it didn't start.", main: 'Try again', act: () => { setReady(false); setStartFailed(false); } }
+        // Android phones and tablets can have no front camera at all: there Try again goes back to the back one.
+        ? { words: ['camera', 'stalled.'], line: "it didn't start.", main: 'Try again', act: () => { setReady(false); setStartFailed(false); if (Platform.OS === 'android') setFacing('back'); } }
         : null;
 
   // One line at the top, most pressing first: a capture failed, captures cannot reach Photos, no microphone (only

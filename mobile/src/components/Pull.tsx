@@ -2,7 +2,7 @@
 // the phone knocks. Let go there and the page holds open while the dot and the wink play leapfrog (the dot hops over
 // the wink, the wink ducks and slides under) until the new things are in; then they land as the logo and the page closes.
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { AccessibilityInfo, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Platform, RefreshControl, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing, Extrapolation, interpolate, useAnimatedProps, useAnimatedReaction, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue,
   withDelay, withRepeat, withSequence, withSpring, withTiming, type SharedValue,
@@ -49,8 +49,10 @@ export type Pulling = {
 };
 
 /**
- * Pull to refresh for one scroll view. Give `onScroll` and `held` (as a style) to an Animated.ScrollView or
- * Animated.FlatList, and the whole result to a <PullMascot> drawn over it. `refresh` is awaited.
+ * Pull to refresh for one scroll view. Give `onScroll`, `held` (as a style) and `refreshControl` to an
+ * Animated.ScrollView or Animated.FlatList, and the whole result to a <PullMascot> drawn over it. `refresh` is awaited.
+ * Android's lists never scroll past their top, so the logo is never pulled there: `refreshControl` is the system's
+ * pull to refresh on Android, in orange, and nothing on iOS.
  */
 export function usePull(refresh: () => Promise<unknown>) {
   const reduced = useReducedMotion();
@@ -66,6 +68,19 @@ export function usePull(refresh: () => Promise<unknown>) {
   useEffect(() => {
     latest.current = refresh;
   });
+  const { colors } = useTheme();
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshControl = Platform.OS === 'android' ? (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={() => {
+        setRefreshing(true);
+        latest.current().catch(() => {}).finally(() => setRefreshing(false));
+      }}
+      colors={[colors.accent]}
+      progressBackgroundColor={colors.surface}
+    />
+  ) : undefined;
 
   const run = useCallback(async () => {
     // No tap here: the knock at the mark already said it.
@@ -108,7 +123,7 @@ export function usePull(refresh: () => Promise<unknown>) {
   });
   const held = useAnimatedStyle(() => ({ transform: [{ translateY: hold.get() }] }));
 
-  return { onScroll, held, pull, hold, busy, hop, pop, offset, dragging };
+  return { onScroll, held, pull, hold, busy, hop, pop, offset, dragging, refreshControl };
 }
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);

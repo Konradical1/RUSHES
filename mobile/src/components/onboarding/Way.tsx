@@ -3,7 +3,7 @@
 // four-step loop of what moves between them; the line under the picture says each step as it plays.
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { CLIPS } from '@/components/onboarding/Pictures';
@@ -77,7 +77,10 @@ const move = (delay = 0) =>
   ({ transitionProperty: BOTH, transitionDuration: [MOVE_MS, 180], transitionDelay: delay, transitionTimingFunction: motion.easeCss });
 const place = { transitionProperty: BOTH, transitionDuration: PLACE_MS, transitionTimingFunction: motion.easeCss };
 
-/** `onlyCan`: leave out the ways this phone can't make a reel by (the first ask), where Profile shows them and says why. */
+/**
+ * `onlyCan`: leave out the ways this phone can't make a reel by (the first ask), where Profile shows them and says why.
+ * Android always leaves them out: it has no on-phone maker, so only our server is there.
+ */
 type Props = { w: number; h: number; way: Way; onPick: (way: Way) => void; onlyCan?: boolean };
 
 /** The picture, the step being played in words, and the three ways as rows. Fills the room it is given. */
@@ -257,7 +260,7 @@ export function WayPicture({ w, h, way, onPick, onlyCan }: Props) {
       {/* The three ways: plain rows with a hairline between, the chosen one ticked in orange. One this phone can't
           make reels by says why first. */}
       <View accessibilityRole="radiogroup" style={{ width: W }}>
-        {ORDER.filter((id) => !onlyCan || !whyNot(id)).map((id, i) => {
+        {ORDER.filter((id) => (!onlyCan && Platform.OS === 'ios') || !whyNot(id)).map((id, i) => {
           const no = whyNot(id);
           const on = id === way;
           return (

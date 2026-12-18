@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -179,6 +179,8 @@ export default function StyleScreen() {
   const start = () => {
     if (!me.way) {
       picking.current = true;
+      // Android has one way, our server (no on-phone maker): nothing to ask, the effect below goes on with it.
+      if (Platform.OS === 'android') return void setMe({ way: 'server' });
       return router.push({ pathname: '/way', params: { first: '1' } });
     }
     consented(me, way) ? go() : ask();

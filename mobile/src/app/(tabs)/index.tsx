@@ -120,6 +120,7 @@ export default function Home() {
         scrollEnabled={!rolling}
         maintainVisibleContentPosition={HOLD}
         onScroll={pulling.onScroll} // pull down on page 1 to refresh
+        refreshControl={pulling.refreshControl}
         onMomentumScrollEnd={(e) => setSettled(Math.round(e.nativeEvent.contentOffset.y / height))}
         showsVerticalScrollIndicator={false}
         scrollsToTop={false}

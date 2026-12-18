@@ -80,6 +80,7 @@ export default function Friends() {
         <Animated.ScrollView
           ref={list}
           onScroll={pulling.onScroll}
+          refreshControl={pulling.refreshControl}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           style={pulling.held}

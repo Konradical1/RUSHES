@@ -1,10 +1,7 @@
-import { DatePicker, Host } from '@expo/ui/swift-ui';
-import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers';
-import { AppleAuthenticationButton, AppleAuthenticationButtonStyle, AppleAuthenticationButtonType } from 'expo-apple-authentication';
 import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Keyboard, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +9,8 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { TopBar } from '@/components/chrome';
 import { Grain } from '@/components/film';
+import { AppleButton } from '@/components/onboarding/AppleButton';
+import { ASK, Birthday } from '@/components/onboarding/Birthday';
 import { Judge, Podium } from '@/components/onboarding/Contest';
 import { Buzz, Credit, Opening, Rating, Stage } from '@/components/onboarding/Pictures';
 import { Roll, Wall } from '@/components/onboarding/Roll';
@@ -57,7 +56,7 @@ const WAIT = type.display.fontSize; // the hopping dot while the profile is look
 export default function Onboarding() {
   const store = useStore();
   const { me, setMe, session, error, clearError, roll } = store;
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
 
   // Set up before, then signed out by the server (the session ran out): straight back to signing in, saying why.
@@ -237,21 +236,16 @@ export default function Onboarding() {
         return (
           <>
             {/* Neutral: no age limit and no age shown before the answer (the lock page says it after). */}
-            <Words title="How Old Are You?" line="Turn the wheels to your birthday. Nobody else sees it." />
+            <Words title="How Old Are You?" line={`${ASK}. Nobody else sees it.`} />
             <View style={s.centre}>
-              <Host matchContents={{ vertical: true }} alignment="top" colorScheme={isDark ? 'dark' : 'light'} style={s.wheels}>
-                <DatePicker
-                  title="Birthday"
-                  selection={birthday}
-                  range={{ start: new Date(1900, 0, 1), end: new Date() }}
-                  displayedComponents={['date']}
-                  onDateChange={(d) => {
-                    setBirthday(d);
-                    setAnswered(true);
-                  }}
-                  modifiers={[datePickerStyle('wheel'), labelsHidden()]}
-                />
-              </Host>
+              {/* Null only on Android, while a typed date is half there. */}
+              <Birthday
+                value={birthday}
+                onChange={(d) => {
+                  if (d) setBirthday(d);
+                  setAnswered(!!d);
+                }}
+              />
             </View>
           </>
         );
@@ -375,7 +369,7 @@ export default function Onboarding() {
       case 3:
         return <Button title="Next" onPress={settled(() => go(page + 1))} />;
       case 4:
-        return <Button title="That's me" onPress={confirmAge} disabled={!answered} accessibilityHint={answered ? undefined : 'Turn the wheels to your birthday first.'} />;
+        return <Button title="That's me" onPress={confirmAge} disabled={!answered} accessibilityHint={answered ? undefined : `${ASK} first.`} />;
       case 5:
         // A build made without its server settings (mobile/.env) has nothing to sign in to: say so rather than fail on a tap.
         if (!configured) {
@@ -387,19 +381,12 @@ export default function Onboarding() {
         }
         return (
           <>
-            {/* Apple's own button, above Google's, as Apple asks. Keyed by scheme: its colours are set when it is made. */}
-            {/* Both wait while a sign in is running. */}
-            <View pointerEvents={signingIn ? 'none' : 'auto'} style={signingIn && s.waiting}>
-              <AppleAuthenticationButton
-                key={isDark ? 'dark' : 'light'}
-                buttonType={AppleAuthenticationButtonType.CONTINUE}
-                buttonStyle={isDark ? AppleAuthenticationButtonStyle.WHITE : AppleAuthenticationButtonStyle.BLACK}
-                cornerRadius={control.main / 2}
-                onPress={() => signIn(store.signInWithApple)}
-                style={s.apple}
-              />
-            </View>
-            {store.hasGoogle && <Button variant="grey" title="Continue with Google" disabled={signingIn} onPress={() => signIn(store.signInWithGoogle)} />}
+            {/* Apple's own button, above Google's, as Apple asks; both wait while a sign in is running. Android has no
+                Apple button: Google's is the one way in there, so it is the page's orange one. */}
+            <AppleButton waiting={signingIn} onPress={() => signIn(store.signInWithApple)} />
+            {store.hasGoogle && (
+              <Button variant={Platform.OS === 'ios' ? 'grey' : 'main'} title="Continue with Google" disabled={signingIn} onPress={() => signIn(store.signInWithGoogle)} />
+            )}
             <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3} style={[s.middle, s.legal]}>
               By continuing you agree to the Terms and the Privacy Policy.
             </Text>
@@ -561,9 +548,6 @@ const s = StyleSheet.create({
   centre: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   controls: { paddingHorizontal: space.side, paddingTop: space.m, gap: space.s },
   error: { paddingVertical: space.xs },
-  wheels: { alignSelf: 'stretch', marginHorizontal: space.side },
-  apple: { height: control.main, alignSelf: 'stretch' },
-  waiting: { opacity: 0.4 },
   legal: { marginTop: space.xs },
   links: { flexDirection: 'row', justifyContent: 'center', gap: space.l },
   linkHit: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.s },

@@ -3,7 +3,7 @@
 // ways this phone can make a reel by, and the make goes on once it is answered.
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { Alert, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Stage } from '@/components/onboarding/Pictures';
@@ -21,7 +21,8 @@ export default function WayScreen() {
   const { colors } = useTheme();
   const first = !!useLocalSearchParams<{ first?: string }>().first;
   const insets = useSafeAreaInsets();
-  const top = insets.top + 44; // the header lies over the screen: the status bar and a navigation bar
+  // iOS's header lies over the screen (the status bar and a navigation bar); Android's sits above it.
+  const top = Platform.OS === 'ios' ? insets.top + 44 : 0;
   const [way, setWay] = useState<Way>(me.way ?? 'server');
   const cannot = whyNot(way); // a way this phone can't make reels by says why, on the button
   return (

@@ -11,7 +11,8 @@ import { reportOrBlock } from '@/components/home/moderation';
 import { PullMascot, usePull } from '@/components/Pull';
 import { Ringed } from '@/components/home/Shots';
 import { showSheet } from '@/components/Sheet';
-import { Button, Text, Wave } from '@/components/ui';
+import { SymbolView } from '@/components/Symbol';
+import { Button, Press, Text, Wave } from '@/components/ui';
 import { KINDS, useBestShots, useContest, useDayShots } from '@/data/contest';
 import { useReels, useStore } from '@/data/store';
 import { success } from '@/lib/feedback';
@@ -35,8 +36,10 @@ export default function UserPage() {
   const name = u?.username ?? username;
   const pulling = usePull(() => Promise.all([refresh(), loadUser(id)]));
   // The header's room as padding, not iOS's automatic inset: the pull reads the offset, and that inset read as a page
-  // already pulled down, so the logo sat at the top of the screen under the island.
-  const header = useHeaderHeight();
+  // already pulled down, so the logo sat at the top of the screen under the island. Android's header is not over the
+  // page but above it: no room to keep there.
+  const headerHeight = useHeaderHeight();
+  const header = Platform.OS === 'ios' ? headerHeight : 0;
   const today = useDayShots(id); // their three today
   const { words } = useContest();
   const [opened, setOpened] = useState<Opened | null>(null); // one of today's three, big
@@ -146,14 +149,26 @@ export default function UserPage() {
       <Animated.ScrollView
         contentInsetAdjustmentBehavior="never"
         onScroll={pulling.onScroll}
+        refreshControl={pulling.refreshControl}
         style={[{ backgroundColor: colors.bg }, pulling.held]}
         contentContainerStyle={[s.content, { paddingTop: header }]}
       >
-        {!isMe && (
+        {!isMe && (Platform.OS === 'ios' ? (
           <Stack.Toolbar placement="right">
             <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel={isFriend ? 'More' : 'Report or block'} onPress={more} />
           </Stack.Toolbar>
-        )}
+        ) : (
+          // Android's toolbar buttons take a picture, not a symbol name: our own button in the header instead.
+          <Stack.Screen
+            options={{
+              headerRight: () => (
+                <Press onPress={more} accessibilityLabel={isFriend ? 'More' : 'Report or block'} style={s.more}>
+                  <SymbolView name="ellipsis" size={24} tintColor={colors.text} />
+                </Press>
+              ),
+            }}
+          />
+        ))}
         <ProfileTop
           photo={
             <BigPhoto user={{ id, username: name, color: u?.color ?? dark.textMuted }}>
@@ -219,4 +234,5 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s },
   wall: { marginTop: space.xl },
   gone: { marginTop: space.s },
+  more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

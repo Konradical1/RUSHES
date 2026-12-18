@@ -141,6 +141,7 @@ export default function Board() {
         <Animated.ScrollView
           ref={whole}
           onScroll={pulling.onScroll}
+          refreshControl={pulling.refreshControl}
           style={[s.root, pulling.held]}
           showsVerticalScrollIndicator={false}
           onLayout={(e) => setSeen(e.nativeEvent.layout.height)}

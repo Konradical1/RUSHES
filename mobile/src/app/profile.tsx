@@ -1,14 +1,13 @@
-import { Host, Picker, Text as SwiftText } from '@expo/ui/swift-ui';
-import { pickerStyle, tag, tint } from '@expo/ui/swift-ui/modifiers';
 import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { Children, useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { Grain } from '@/components/film';
 import { BestPhotos, Chip, ErrorLine, Heading, ProfileTop, ReelsWall, useStackedRows } from '@/components/friends/pieces';
 import { Ringed, ringedSize, useMyBits } from '@/components/home/Shots';
+import { MenuPicker } from '@/components/MenuPicker';
 import { choose, prompt, showSheet } from '@/components/Sheet';
 import { SymbolView } from '@/components/Symbol';
 import { Avatar, Press, Text } from '@/components/ui';
@@ -25,6 +24,8 @@ import { dark, radius, space, useTheme, videoChrome } from '@/theme';
 const PHOTO = 72; // your picture at the top, in pt
 const PICK: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 };
 const CONTACT = 'konrad@konradfischer.com'; // as in the Privacy Policy and Terms
+// iOS's photo library is the Photos app; Android has no one app by that name.
+const FROM_PHOTOS = Platform.OS === 'ios' ? 'from Photos' : 'from your phone';
 // Onboarding's pages by their numbers (onboarding.tsx ORDER: 1 and 7 are gone).
 const PAGES: [number, string][] = [[0, 'Three shots'], [2, 'The judge'], [3, 'The board'], [4, 'Age'], [5, 'Sign in'], [6, 'Username'], [8, 'Permissions']];
 /** What turning on send as you go (rules.ts PREPARE_DAY) agrees to. The worker deletes what went ahead from 3 am the
@@ -41,7 +42,7 @@ const PUSHES = [
 
 export default function Profile() {
   const router = useRouter();
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const { me, setMe, setUsername, user, clips, genres, loaded, error, blocked, unblock, signOut, deleteAccount, devMake, refresh } = useStore();
   const reels = useReels();
   const [voting, setVoting] = useVotingStyle();
@@ -226,36 +227,22 @@ export default function Profile() {
             </Text>
           </Row>
           <Row label="Style">
-            <Host matchContents colorScheme={isDark ? 'dark' : 'light'} alignment="trailing">
-              <Picker
-                label="Style"
-                // A saved style that is gone (no longer offered) shows as Surprise me, which is what making then does.
-                selection={genres.some((g) => g.id === me.style) ? me.style : 'surprise'}
-                onSelectionChange={(style: Me['style']) => setMe({ style })}
-                modifiers={[pickerStyle('menu'), tint(colors.textMuted)]}
-              >
-                <SwiftText modifiers={[tag('surprise')]}>Surprise me</SwiftText>
-                {genres.map((g) => (
-                  <SwiftText key={g.id} modifiers={[tag(g.id)]}>
-                    {g.name}
-                  </SwiftText>
-                ))}
-              </Picker>
-            </Host>
+            <MenuPicker
+              label="Style"
+              // A saved style that is gone (no longer offered) shows as Surprise me, which is what making then does.
+              selection={genres.some((g) => g.id === me.style) ? me.style : 'surprise'}
+              onChange={(style: Me['style']) => setMe({ style })}
+              options={[{ value: 'surprise', label: 'Surprise me' }, ...genres.map((g) => ({ value: g.id, label: g.name }))]}
+            />
           </Row>
           {/* Both ways of voting are built until one is picked: one photo and 1 to 5 stars, or two photos and a tap. */}
           <Row label="Voting style">
-            <Host matchContents colorScheme={isDark ? 'dark' : 'light'} alignment="trailing">
-              <Picker
-                label="Voting style"
-                selection={voting}
-                onSelectionChange={(style: VotingStyle) => setVoting(style)}
-                modifiers={[pickerStyle('menu'), tint(colors.textMuted)]}
-              >
-                <SwiftText modifiers={[tag('stars')]}>Stars</SwiftText>
-                <SwiftText modifiers={[tag('duel')]}>This or that</SwiftText>
-              </Picker>
-            </Host>
+            <MenuPicker<VotingStyle>
+              label="Voting style"
+              selection={voting}
+              onChange={setVoting}
+              options={[{ value: 'stars', label: 'Stars' }, { value: 'duel', label: 'This or that' }]}
+            />
           </Row>
           <Row
             label="Notifications"
@@ -267,7 +254,13 @@ export default function Profile() {
               {notifValue}
             </Text>
           </Row>
-          <Row label="Where it's made" chevron onPress={() => router.push('/way')} hint="On our server, from words only, or on your phone">
+          <Row
+            label="Where it's made"
+            chevron
+            onPress={() => router.push('/way')}
+            // Android makes reels on our server only (no on-phone maker there): the page shows how.
+            hint={Platform.OS === 'ios' ? 'On our server, from words only, or on your phone' : 'Shows how your reel is made'}
+          >
             <Text color="textMuted">{WAYS[me.way ?? 'server'].name}</Text>
           </Row>
           <Row label={toAi}>
@@ -298,7 +291,7 @@ export default function Profile() {
           />
           <Row label="Privacy" chevron onPress={() => router.push('/privacy')} />
           <Row label="Terms" chevron onPress={() => router.push('/terms')} />
-          <Row label="Contact us" chevron hint="Opens Mail" onPress={() => Linking.openURL(`mailto:${CONTACT}`).catch(() => Alert.alert('No mail app', `Write to ${CONTACT}.`))} />
+          <Row label="Contact us" chevron hint={Platform.OS === 'ios' ? 'Opens Mail' : 'Opens your email app'} onPress={() => Linking.openURL(`mailto:${CONTACT}`).catch(() => Alert.alert('No mail app', `Write to ${CONTACT}.`))} />
         </Group>
         {notif?.status === 'denied' && (
           <Text variant="caption" color="textMuted" style={s.footer}>
@@ -465,7 +458,7 @@ function PhotoButton() {
       setBusy(true);
       await setPhoto(got.assets[0].uri); // a failure lands in the error line above the reels
     } catch {
-      Alert.alert("That didn't open", 'Try again, or pick a picture from Photos.'); // e.g. no camera on the simulator
+      Alert.alert("That didn't open", `Try again, or pick a picture ${FROM_PHOTOS}.`); // e.g. no camera on the simulator
     } finally {
       setBusy(false);
     }
@@ -482,7 +475,7 @@ function PhotoButton() {
     return null;
   };
   const press = () => {
-    const options = ['Choose from Photos', 'Take a picture', ...(has ? ['Remove picture'] : []), 'Cancel'];
+    const options = [`Choose ${FROM_PHOTOS}`, 'Take a picture', ...(has ? ['Remove picture'] : []), 'Cancel'];
     showSheet(
       { title: 'Profile picture', options, cancelButtonIndex: options.length - 1, destructiveButtonIndex: has ? 2 : undefined },
       (i) => {
@@ -501,7 +494,7 @@ function PhotoButton() {
       onPress={press}
       disabled={busy}
       accessibilityLabel={has ? 'Profile picture' : 'Add a profile picture'}
-      accessibilityHint={has ? 'Change or remove your picture' : 'Choose one from Photos or take one'}
+      accessibilityHint={has ? 'Change or remove your picture' : `Choose one ${FROM_PHOTOS} or take one`}
     >
       <Ringed user={{ id: me.id, username: me.username, color: user(me.id)?.color ?? dark.textMuted }} bits={bits} size={PHOTO} />
       {busy && <ActivityIndicator color={videoChrome.text} style={[StyleSheet.absoluteFill, s.photoBusy]} />}

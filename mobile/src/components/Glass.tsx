@@ -1,7 +1,7 @@
 import { BlurView } from 'expo-blur';
 import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { SymbolView, type SymbolName } from '@/components/Symbol';
 import { Text } from '@/components/ui';
@@ -25,13 +25,18 @@ function useGlass() {
   return glassAvailable && !reduceTransparency;
 }
 
-/** Liquid glass for controls over video, or a dark blur where glass is missing or Reduce Transparency is on. Never fade it with opacity. */
+/**
+ * Liquid glass for controls over video, or a dark blur where glass is missing or Reduce Transparency is on. Never fade
+ * it with opacity. Android has no glass, and its blur is costly (live blurs made lists choppy on iOS too): ink at 70%.
+ */
 export function Glass({ interactive = false, style, children }: GlassProps) {
   return useGlass() ? (
     // The ink tint keeps cream text and orange digits readable over a bright or orange frame, where untinted glass turns clear.
     <GlassView colorScheme="dark" tintColor={`${videoChrome.bg}A6`} isInteractive={interactive} style={style}>
       {children}
     </GlassView>
+  ) : Platform.OS === 'android' ? (
+    <View style={[style, s.clip, s.ink]}>{children}</View>
   ) : (
     <BlurView tint="systemThinMaterialDark" style={[style, s.clip]}>
       {children}
@@ -78,6 +83,7 @@ export function GlassButton({ label, icon, title, iconColor = videoChrome.text, 
 
 const s = StyleSheet.create({
   clip: { overflow: 'hidden' },
+  ink: { backgroundColor: `${videoChrome.bg}B3` },
   round: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
   pill: {
     minHeight: 44, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',

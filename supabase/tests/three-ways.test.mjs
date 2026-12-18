@@ -456,8 +456,9 @@ const from = (w, who, table) => {
 const fish = { calls: [], answers: [] }; // answers: [status, body, headers] in turn
 const apple = { calls: [], answers: [] }; // answers: [status, body], or an Error to throw, in turn
 const claude = { calls: [] }; // what the judge sent Anthropic
-// Google's token endpoint (refuse: it says no), FCM (UNREGISTERED for a dead token) and APNs.
-const pushes = { calls: [], dead: new Set(), refuse: false };
+// Google's token endpoint (refuse: it says no), FCM (UNREGISTERED for a dead token, INVALID_ARGUMENT for junk, a dropped
+// line when offline) and APNs.
+const pushes = { calls: [], dead: new Set(), junk: new Set(), refuse: false, offline: false };
 const realFetch = globalThis.fetch;
 let served;
 Object.assign(globalThis, {
@@ -477,6 +478,10 @@ Object.assign(globalThis, {
     if (String(url).startsWith('https://fcm.googleapis.com/') || String(url).includes('push.apple.com/')) {
       const body = JSON.parse(init.body);
       pushes.calls.push({ url: String(url), headers: init.headers, body });
+      if (pushes.offline && String(url).startsWith('https://fcm')) throw new TypeError('network down');
+      if (pushes.junk.has(body.message?.token)) {
+        return Response.json({ error: { code: 400, message: 'The registration token is not a valid FCM registration token', status: 'INVALID_ARGUMENT', details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'INVALID_ARGUMENT' }] } }, { status: 400 });
+      }
       if (!pushes.dead.has(body.message?.token)) return Response.json({ name: 'projects/rushes-516500/messages/1' });
       return Response.json({ error: { code: 404, status: 'NOT_FOUND', details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' }] } }, { status: 404 });
     }
@@ -713,7 +718,7 @@ test('account: a failed Apple revoke is logged, never with the token, and the ac
   }
 });
 
-test('push: a nudge reaches an iPhone through APNs and an Android phone through FCM; a token FCM no longer knows is dropped; a key Google refuses, or no FCM secrets, still reaches the iPhone', async () => {
+test('push: a nudge reaches an iPhone through APNs and an Android phone through FCM; a token FCM no longer knows is dropped; one FCM calls junk is dropped too; a key Google refuses, an FCM out of reach, or no FCM secrets, still reaches the iPhone', async () => {
   const w = worlds.live;
   const { a, b } = w.U;
   const ios = 'cd'.repeat(32), android = `fcm-b:${'x'.repeat(140)}`, gone = `fcm-gone:${'y'.repeat(140)}`;
@@ -755,6 +760,17 @@ test('push: a nudge reaches an iPhone through APNs and an Android phone through 
     assert.deepEqual(await nudge(), { sent: 2 });
     assert.equal(to('https://oauth2').length, 0);
 
+    // A string FCM says is no token at all is dropped too; an FCM out of reach still lets the iPhone's push through.
+    const junk = `junk:${'z'.repeat(140)}`;
+    await w.q(b, `select save_push_token(token => $1, sandbox => false, platform => 'android')`, [junk]);
+    pushes.junk.add(junk);
+    assert.deepEqual(await nudge(), { sent: 2 });
+    assert.equal((await w.sql('select count(*)::int as n from push_tokens where token = $1', [junk]))[0].n, 0);
+    pushes.offline = true;
+    assert.deepEqual(await nudge(), { sent: 1 });
+    assert.ok(said.some((s) => s.includes('push: FCM') && s.includes('network down')), said.join('\n'));
+    pushes.offline = false;
+
     // No FCM secrets: nothing goes to Android phones, the iPhone still gets its push.
     delete ENV.FCM_CLIENT_EMAIL;
     assert.deepEqual(await nudge(), { sent: 1 });
@@ -762,7 +778,9 @@ test('push: a nudge reaches an iPhone through APNs and an Android phone through 
   } finally {
     console.error = log;
     pushes.refuse = false;
+    pushes.offline = false;
     pushes.dead.clear();
+    pushes.junk.clear();
     for (const k of ['APNS_KEY_ID', 'APNS_P8', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY']) delete ENV[k];
     await w.sql('delete from push_tokens where user_id = $1', [b]);
     await w.sql('delete from nudges');

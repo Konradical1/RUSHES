@@ -29,6 +29,7 @@ const TEAM = 'QH96BJ4G7W'; // the Apple team the app is signed by (app.config.js
 const TOPIC = 'com.konradfischer.rushes'; // the bundle id
 const FCM_PROJECT = 'rushes-516500'; // the Google Cloud project the Android app's Firebase is in
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
+const GOOGLE_WAIT = 10_000; // ms: a Google that stalls must not hold the iPhones' pushes or the friends after this one
 const KNOWN = ['not_signed_in', 'not_friends', 'too_soon', 'too_many'];
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -54,6 +55,7 @@ async function fcmToken() {
   const res = await fetch(GOOGLE_TOKEN, {
     method: 'POST',
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+    signal: AbortSignal.timeout(GOOGLE_WAIT),
   });
   const got = await res.json().catch(() => ({}));
   if (!res.ok || !got.access_token) throw new Error(`Google's token endpoint said ${res.status} ${got.error ?? ''}`);
@@ -78,11 +80,15 @@ async function apns(admin: SupabaseClient, auth: string, { token, sandbox }: Row
   return 0;
 }
 
-/** One alert to one Android phone; a token FCM says is no longer registered (the app gone, its data cleared) is dropped. */
+/**
+ * One alert to one Android phone; a token FCM says is no longer registered (the app gone, its data cleared) or not a
+ * token at all is dropped (the payload is ours and small, so FCM's INVALID_ARGUMENT naming the token means the token).
+ */
 async function fcm(admin: SupabaseClient, auth: string, { token }: Row, title: string, body: string, data: Record<string, unknown>) {
   const res = await fetch(`https://fcm.googleapis.com/v1/projects/${FCM_PROJECT}/messages:send`, {
     method: 'POST',
     headers: { authorization: `Bearer ${auth}`, 'content-type': 'application/json' },
+    signal: AbortSignal.timeout(GOOGLE_WAIT),
     body: JSON.stringify({
       message: {
         token,
@@ -98,7 +104,8 @@ async function fcm(admin: SupabaseClient, auth: string, { token }: Row, title: s
   const error = (await res.json().catch(() => ({}))).error;
   const code = error?.details?.find((d: { errorCode?: string }) => d.errorCode)?.errorCode;
   console.error(JSON.stringify({ fcm: res.status, code: code ?? error?.status }));
-  if (code === 'UNREGISTERED') await admin.from('push_tokens').delete().eq('token', token);
+  const notToken = (code ?? error?.status) === 'INVALID_ARGUMENT' && /registration token/i.test(error?.message ?? '');
+  if (code === 'UNREGISTERED' || notToken) await admin.from('push_tokens').delete().eq('token', token);
   return 0;
 }
 
@@ -121,13 +128,14 @@ async function send(admin: SupabaseClient, user: string, kind: string | null, ti
   const phones = (rows ?? []) as Row[];
   const isAndroid = (r: Row) => r.platform === 'android';
   const apnsAuth = ios && phones.some((r) => !isAndroid(r)) ? await apnsToken() : '';
-  // A key Google refuses is logged and skips the Android phones; the iPhones still get theirs.
-  const fcmAuth = android && phones.some(isAndroid)
-    ? await fcmToken().catch((e) => (console.error(`push: no FCM token: ${e instanceof Error ? e.message : e}`), ''))
-    : '';
-  const sent = await Promise.all(phones.map((r) => {
-    if (isAndroid(r)) return fcmAuth ? fcm(admin, fcmAuth, r, title, body, data) : 0;
-    return apnsAuth ? apns(admin, apnsAuth, r, title, body, data) : 0;
+  // Google is asked beside the iPhones' pushes, never before them. A key Google refuses, a Google that stalls or a line
+  // that drops is logged and skips the Android phones; the iPhones still get theirs.
+  const said = (what: string) => (e: unknown) => (console.error(`push: ${what}: ${e instanceof Error ? e.message : e}`), 0 as const);
+  const fcmAuth = android && phones.some(isAndroid) ? fcmToken().catch(said('no FCM token')) : Promise.resolve(0 as const);
+  const sent = await Promise.all(phones.map(async (r) => {
+    if (!isAndroid(r)) return apnsAuth ? apns(admin, apnsAuth, r, title, body, data) : 0;
+    const auth = await fcmAuth;
+    return auth ? fcm(admin, auth, r, title, body, data).catch(said('FCM')) : 0;
   }));
   return sent.reduce((a: number, b) => a + b, 0);
 }

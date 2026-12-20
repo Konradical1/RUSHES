@@ -1,13 +1,13 @@
 # Google Play listing: RUSHES
 
-Started 2026-12-17. App record created in the Play Console the same night (account: Kyle Fischer, package `com.konradfischer.rushes`, app, free): https://play.google.com/console/u/1/developers/8103070631853223966/app/4974495943695689580/app-dashboard. Nothing is sent for review until Konrad says so.
+Started 2026-12-17. App record created in the Play Console the same night (account: Kyle Fischer, package `com.konradfischer.rushes`, app, free): https://play.google.com/console/u/1/developers/8103070631853223966/app/4974495943695689580/app-dashboard. Konrad authorized production submission on December 19.
 
 The wording is set A from [the App Store variants](../app-store/listing-variants.md), which Konrad picked on 2026-12-13, fitted to Google's fields. Google has no keyword field: it searches the name, the short description and the full description.
 
 ## Main store listing
 
 - App name (30): `RUSHES: Daily Photo Challenge` (29)
-- Short description (80): `Three shots a day with friends. Shoot, get scored, vote, climb the board.` (73). ENTERED AND SAVED AS A DRAFT in the Play Console 2026-12-17 with the full description below.
+- Short description (80): `Three shots a day with friends. Shoot, get scored, vote, climb the board.` (73). Saved with the full description below.
 - Full description (4,000):
 
 ```
@@ -38,32 +38,15 @@ GOOD TO KNOW
 • Free.
 ```
 
-- Category: Photography. Tags: to pick in the console.
-- Contact email: Konrad's pick (shown publicly). Website: https://rushes.day
-- Privacy policy: https://rushes.day/privacy
+## Production submission · December 20, 2026
 
-## Graphics Google asks for
+[Publishing overview](https://play.google.com/console/u/1/developers/8103070631853223966/app/4974495943695689580/publishing) showed **Changes in review** after a reload at 02:37 ET. Google was still running quick checks. Approval and public availability have not been verified.
 
-- [ ] App icon, 512 × 512 PNG (from `mobile/assets/images/icon.png`)
-- [ ] Feature graphic, 1024 × 500 (new; nothing like it exists for the App Store)
-- [ ] Phone screenshots, 2 to 8, 9:16, each side 320 to 3840 px. To be taken from the Android build, not reused from the iPhone set (they show the iPhone interface).
-
-## App content forms (Policy → App content)
-
-Answers follow the App Store ones in [listing.md](../app-store/listing.md) unless Android differs.
-
-- [ ] Privacy policy URL
-- [ ] App access: sign-in needed (Google only on Android). Reviewers need a way in: a test Google account, or instructions.
-- [ ] Ads: none
-- [ ] Content rating questionnaire: user-generated content, social, contests, crude humour in the roast style
-- [ ] Target audience: 13 and over (the app has an age check)
-- [ ] Data safety: photos and videos, name and email (Google sign-in), user id, friends, device push token (Firebase Cloud Messaging), AI processing of photos; all for app functionality, nothing sold, deletion in the app. Also App info and performance (diagnostics) and App activity (usage) collected by Google's ML Kit face detection, anonymous, not shared (Google's ML Kit data disclosure page)
-- [ ] User-generated content: report, block, moderation (in the app)
-- [ ] Government app, financial features, health: no
-- [ ] Photo and video permissions: not requested (camera and the system photo picker only), so no declaration
-
-## Release
-
-- [ ] Upload `rushes-1.1.0-23.aab` to Internal testing first (no review wait, up to 100 testers by email)
-- [ ] Play App Signing: once it is on, add its SHA-1 as a third Android client in Google Cloud (project rushes-516500) and in Firebase, or Google sign-in fails in Play installs
-- [ ] Production: Konrad's button
+- Production 1.1.0 (24), full rollout, 176 named countries and regions plus Rest of World. Mainland China excluded. Internal testing originally used build 23.
+- Built from the Android branch with RUSHES_BUILD=24 (generated Gradle versionCode 24), target SDK 36. The signed AAB SHA-256 is `fdba0bab6bf60fdb7fd2720f648a4e638890308d233f48204a4780e391ea5b94`. Use a higher version code for a new upload.
+- Photography, konrad@konradfischer.com, https://rushes.day. The listing has a 512 × 512 icon, 1024 × 500 feature graphic and five 1350 × 2400 Android screenshots.
+- The account's trader status applies. Terms at https://rushes.day/terms and privacy at https://rushes.day/privacy. Account deletion and other data requests link to the corresponding privacy sections.
+- Target audience 13 and up. IARC Social or Communication, ESRB Teen, Users Interact. No ads or paid features.
+- Data safety covers identity, age, embedded media location, messages, photos, videos, audio, friend relationships, diagnostics, interactions and device identifiers. Reassess before changing providers or functionality.
+- Review access uses a dedicated ordinary Supabase account. Select Already playing?, set an eligible birthday, tap That's me, then Review account and sign in using the password in Play Console. No password in the bundle or repository. Keep the account available for future review and update Console instructions when rotating credentials.
+- Verified 145 tests, type checking, account login and authenticated profile reads, release signing and Play bundle acceptance. A physical-device walkthrough of the new sign-in screen is still outstanding.

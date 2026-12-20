@@ -67,6 +67,7 @@ export default function Onboarding() {
   // "That's me" waits until the wheels have been turned, so a double tap on "Get started" cannot answer with the default.
   const [answered, setAnswered] = useState(me.birthday !== null);
   const [email, setEmail] = useState(''); // the dev sign-in
+  const [reviewing, setReviewing] = useState(false);
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [free, setFree] = useState<boolean | null | 'checking'>(); // the username check; undefined while there is nothing to check
@@ -114,6 +115,7 @@ export default function Onboarding() {
   };
 
   useEffect(() => {
+    if (page !== SIGN_IN) { setReviewing(false); setPassword(''); }
     cutAt.current = Date.now();
   }, [id]);
 
@@ -384,10 +386,30 @@ export default function Onboarding() {
         }
         return (
           <>
-            {/* Apple's own button, above Google's, as Apple asks; both wait while a sign in is running. Android has no
-                Apple button: Google's is the one way in there, so it is the page's orange one. */}
+            {/* Apple's own button, above Google's, as Apple asks; both wait while a sign in is running. Google is primary on Android. */}
             <AppleButton waiting={signingIn} onPress={() => signIn(store.signInWithApple)} />
-            {store.hasGoogle && (
+            {store.reviewSignIn && reviewing ? (
+              <>
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Review password"
+                  accessibilityLabel="Review password"
+                  placeholderTextColor={colors.textMuted}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoFocus
+                  editable={!signingIn}
+                  style={[s.field, field]}
+                />
+                <Button title="Sign in" disabled={signingIn || !password} onPress={() => {
+                  Keyboard.dismiss();
+                  void signIn(() => store.reviewSignIn!(password));
+                  setPassword('');
+                }} />
+              </>
+            ) : store.hasGoogle && (
               <Button variant={Platform.OS === 'ios' ? 'grey' : 'main'} title="Continue with Google" disabled={signingIn} onPress={() => signIn(store.signInWithGoogle)} />
             )}
             <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3} style={[s.middle, s.legal]}>
@@ -402,6 +424,10 @@ export default function Onboarding() {
                 <Text variant="caption" color="textMuted" maxFontSizeMultiplier={1.3} style={s.link}>Privacy Policy</Text>
               </Press>
             </View>
+            {store.reviewSignIn && (
+              <Button variant="quiet" title={reviewing ? 'Back to Google' : 'Review account'} disabled={signingIn}
+                onPress={() => { clearError(); setPassword(''); setReviewing(!reviewing); }} />
+            )}
             {store.devSignIn && (
               <View style={s.dev}>
                 <TextInput

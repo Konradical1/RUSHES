@@ -10,7 +10,7 @@
  *   hasGoogle                false when this build has no Google client id: hide the Google button
  *   signInWithApple()        Sign in with Apple; resolves false when cancelled or refused. Signing in sets me.termsAt.
  *                            iPhone only: false on Android, which never loads expo-apple-authentication
- *   signInWithGoogle()       the same with Google (on Android the only way in; a phone without Google Play services is told)
+ *   signInWithGoogle()       the same with Google (a phone without Google Play services is told)
  *   devSignIn?(email, pw)    __DEV__ builds only (undefined otherwise): password sign-in for a seeded test account
  *   signOut()                signs out; this phone forgets your onboarding and goes back to the age card (AGE_PAGE)
  *   deleteAccount()          deletes your account, rows and media on the server, then signs out; false when it failed
@@ -161,6 +161,7 @@ export type Store = {
   hasGoogle: boolean;
   signInWithApple: () => Promise<boolean>;
   signInWithGoogle: () => Promise<boolean>;
+  reviewSignIn?: (password: string) => Promise<boolean>;
   devSignIn?: (email: string, password: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<boolean>;
@@ -914,6 +915,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
+    // Play reviewers cannot use a personal Google account. This is a normal player with no extra permissions.
+    reviewSignIn: Platform.OS === 'android' && !__DEV__
+      ? async (password) => {
+          try {
+            const { error: refused } = await supabase.auth.signInWithPassword({
+              email: 'rushes-play-review@example.com', password,
+            });
+            if (refused) throw refused;
+            accepted();
+            return true;
+          } catch (e) {
+            signInFailed(e);
+            return false;
+          }
+        }
+      : undefined,
     devSignIn: __DEV__
       ? async (email, password) => {
           const { error: refused } = await supabase.auth.signInWithPassword({ email, password });

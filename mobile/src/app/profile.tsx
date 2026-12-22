@@ -168,7 +168,7 @@ export default function Profile() {
 
   // Asked twice, because nothing comes back after it.
   const confirmDelete = () =>
-    Alert.alert('Delete your account?', 'Your reels, comments, likes, friends and everything you uploaded are deleted.', [
+    Alert.alert('Delete your account?', `Your reels, comments, likes, friends and everything you uploaded are deleted.${gold.data.plan ? ' This doesn’t cancel your Gold subscription. Do that in Gold → Manage subscription first.' : ''}`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Continue',

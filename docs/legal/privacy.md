@@ -1,7 +1,7 @@
 <!-- The app shows this same text in mobile/src/app/privacy.tsx: change both together (mobile/src/lib/legal.test.ts checks). -->
 # privacy policy.
 
-Last updated 18 December 2026.
+Last updated 22 December 2026.
 
 ## the short version
 
@@ -29,6 +29,9 @@ RUSHES is a small independent app. "We" means the people who run it. You can rea
 - The photos you enter for the day's three, about 1280 pixels on the long side, with when each was taken, which shot it is for, how many times you swapped it, the judge's score and the line it wrote. For Daily Replay, we also keep a short note about the photo and, when available, the spot it points to. Only you can see this note in the app. The judge also notes whether a face can be seen in the photo, which decides who sees it. Nobody is identified from it.
 - Your votes on other people's photos, and how long each photo was on your screen before you voted, so quick taps count less.
 - Your score and rank on each day's board, and your points.
+- If you use Crews: the Crews you are in or host, a Crew's name, picture and Fourth Shots, the photos you add for them, and your likes on other players' Fourth Shots.
+- If you make a Motion Shot, the short silent clip and the still you picked from it.
+- If you use RUSHES Gold: your challenges and Golden Tickets, whether Incognito is on, which plan you have and when it ends. Apple or Google takes the payment. We never see your card.
 - Your reels, and whether you posted them. A reel made on your phone stays on it until you post it: its title, length and style are saved to your account when it is made, and posting uploads the finished reel and its cover picture.
 - The comments and likes you leave, your friends and friend requests, the people you block and the reports you send.
 - Which of your friends' reels you watch. When you watch one for 2 seconds, we note it, so that friend can see you watched it.
@@ -45,11 +48,12 @@ Photos and videos can have the place they were taken saved inside them. Our own 
 We use a few other companies to run RUSHES. Each gets only what it needs, and each is bound by its terms with us to protect it.
 
 - Supabase runs our accounts and database: your account, profile, friends, the details of your reels and entries, comments, likes, votes, points, blocks and reports.
-- Cloudflare R2 stores your profile photo, the photos you enter, the photos and videos you upload and the reels made from them, and the reels made on your phone that you post.
+- Cloudflare R2 stores your profile photo, the photos you enter, Fourth Shots, Crew pictures and Motion Shots, the photos and videos you upload and the reels made from them, and the reels made on your phone that you post.
 - When you pick our server, our own server makes the reel: it downloads your uploads, makes the reel, uploads it and deletes its copies. With words only, it passes your phone's words to Anthropic and keeps the story until your reel is saved. With words only or your phone, it passes the words your reel says to Fish Audio.
-- Anthropic gets each photo you enter and the words of its shot, so its AI judge can score it, write a line for the board and give you a private photo note for Daily Replay. With our server, it also gets the small previews of your week, to pick your best moments, and for your reel it gets still frames from the photos and videos in it, the text of what is said in them and the rough place labels, to write the words of your reel. With words only, it gets only the words your phone wrote, to write the story. With your phone, it gets nothing for your reel.
+- Anthropic gets each photo you enter and the words of its shot, so its AI judge can score it, write a line for the board and give you a private photo note for Daily Replay. It also gets each Fourth Shot and Crew picture, to check it is safe to show. It never gets the clip of a Motion Shot, only its still. With our server, it also gets the small previews of your week, to pick your best moments, and for your reel it gets still frames from the photos and videos in it, the text of what is said in them and the rough place labels, to write the words of your reel. With words only, it gets only the words your phone wrote, to write the story. With your phone, it gets nothing for your reel.
 - ElevenLabs and Fish Audio get the text your reel says, to turn it into a voice. A reel made on your phone is voiced by Fish Audio only. They don't get your photos or videos.
-- Apple delivers notifications to iPhones, and Google's Firebase Cloud Messaging to Android phones: a friend's nudge, a friend request, a comment on your reel with its first words, and word that your reel is ready or couldn't be made. They get the notification's words, not your photos or videos.
+- Apple delivers notifications to iPhones, and Google's Firebase Cloud Messaging to Android phones: a friend's nudge, a friend request, a comment on your reel with its first words, a challenge, news from your Crew with its Fourth Shot, and word that your reel is ready or couldn't be made. They get the notification's words, not your photos or videos.
+- RevenueCat keeps track of Gold subscriptions for us. When you open the Gold offer it gets a random account number, not your name or email, basic details about your phone and app version, and what Apple or Google says you bought.
 - On an Android phone, Google's ML Kit finds faces in your photos on the phone itself, and your photos never leave it for that. ML Kit sends Google anonymous data about how it runs (diagnostics and usage), not your photos.
 - Apple and Google handle signing in. If you use Sign in with Apple, we keep a token from Apple so we can end that sign-in when you delete your account.
 
@@ -59,6 +63,9 @@ Before your photos, or words about them, go to Anthropic, the app asks you to ag
 
 - Anyone signed in to RUSHES can find your username, colour, streak and points, unless one of you has blocked the other.
 - Anyone signed in to RUSHES can see the photos you enter, vote on them, and see your score, rank and the judge's line on the day's board, with your username, unless one of you has blocked the other. A photo with a face in it is the exception: only you and your friends see it and vote on it, and everyone else sees your score, rank and the judge's line without the photo. When people vote, they don't see whose photo it is.
+- Everyone signed in to RUSHES can see a Crew's name and picture, whether it is public or private, how many players it has and how many played today. Only its players see who they are, their points and their Fourth Shots. A Fourth Shot is seen on the day it was taken.
+- A Motion Shot is seen by your friends, on the day you took it, once they have voted on its photo.
+- With Incognito on, the World board shows your photo, score and rank without your username, picture or a link to your profile. Your friends' stories, your Crews and your profile still show you.
 - Nobody sees who voted on what. People see only the points and the rank a photo got.
 - Your profile photo is seen by you, your friends and people you have a friend request with.
 - Only your friends see the reels you post, the comments and likes on them, and how many photos and videos you have today.
@@ -71,6 +78,7 @@ Before your photos, or words about them, go to Anthropic, the app asks you to ag
 
 - The small previews used to pick your best moments are not kept by us.
 - The photos you enter are kept with the day's board until you delete your account. A photo you swap out, or one the judge turns down, is deleted straight away.
+- Fourth Shots, Crew pictures and Motion Shots are kept until you delete your account, though nobody sees a Fourth Shot or a Motion Shot after its day. One that fails the safety check is never shown, and its photo is deleted.
 - The photos and videos you upload for a reel are deleted once the reel is made. Written notes on what they show and what is said in them are kept on our own server for up to a day, so making the reel again does not study them twice, and are then deleted.
 - With words only, the words your phone wrote are deleted once the story is written or your phone stops waiting for it, and the story once your reel is saved, or after a day if it never is.
 - A reel made on your phone is kept on your phone until you delete it or your account.
@@ -78,12 +86,13 @@ Before your photos, or words about them, go to Anthropic, the app asks you to ag
 - Feedback you send is kept until you delete it or your account.
 - Your reels are kept until you delete them or your account. Deleting a reel deletes its comments, its likes and the list of who watched it too.
 - Your comments are kept until you delete them or your account.
+- Apple, Google and RevenueCat keep their own records of what you bought, as the law and their policies ask, also after you delete your account.
 - Everything else is kept while you have an account.
 - Our providers may keep what they get, and short technical logs such as IP addresses, for a limited time to run and protect their service. Copies in their routine backups expire on their own schedule.
 
 ## deleting your account
 
-In the app, go to Profile, then Delete account. It deletes your account, profile, profile photo, reels, the photos you entered, your votes, comments, likes, friends and everything you uploaded, and the reels kept on that phone, and ends Sign in with Apple for RUSHES. It can't be undone. You can also ask us at konrad@konradfischer.com.
+In the app, go to Profile, then Delete account. It deletes your account, profile, profile photo, reels, the photos you entered, your votes, comments, likes, friends and everything you uploaded, and the reels kept on that phone, and ends Sign in with Apple for RUSHES. It also closes the Crews you host. It can't be undone, and it does not cancel a Gold subscription: cancel that with Apple or Google. You can also ask us at konrad@konradfischer.com.
 
 ## age
 

@@ -25,7 +25,7 @@ Build 27 uses the normal iOS bundle ID, Apple sign-in, camera roll, Supabase pro
 - Wars → Challenge a Crew lists eligible opponents without asking for a join code. Either host can cancel a pending match. Only the challenged host can accept. One-day matches close at 9 PM Eastern. Seven-day matches begin on acceptance or the following day after close. Both average World points over the roster at acceptance. Recent results are shown for 14 days. The trophy page shows up to four completed Sunday standings calculated from eligible current members. A departed player no longer appears.
 - Profile has direct links for stats, Rivals, Incognito and Golden Ticket. Tap a day in the graph for that score, or a photo under People’s Verdict for the anonymous distribution. A challenge uses one of today's actual shot scores. No automatic external invitations or real charges.
 
-Apply 20261219000200_crew_directory.sql and 20261219000300_crew_competition.sql in order before distributing build 25. The existing gold-media service signs banner URLs through gold_keys_v1. Build 25 uses gold_state_v2, gold_action_v2, crew_match_v1 and crew_search_v1. Build 24 retains its original daily view and does not track multi-day matches correctly. Use build 25 on both sides to test Wars.
+Applied: 20261219000200_crew_directory.sql and 20261219000300_crew_competition.sql, before build 25. The existing gold-media service signs banner URLs through gold_keys_v1. Build 25 uses gold_state_v2, gold_action_v2, crew_match_v1 and crew_search_v1. Build 24 retains its original daily view and does not track multi-day matches correctly. Use build 25 on both sides to test Wars.
 
 ## Update policy
 
@@ -43,8 +43,29 @@ The SQL below is a rollback, not an activation step.
 update private.ios_policy set minimum = 0, latest = 0 where singleton;
 ```
 
-## Before a public rollout
+## Selling Gold
 
-The beta offer is a preview. No payment, subscription, or automatic renewal happens. The developer account has access and invited players can claim a seven-day test. A real launch needs StoreKit purchases, restores, receipt verification, expiry and refund handling. This beta uses private invite codes and a friends-only Motion reveal. Review moderation, retention and abuse handling before widening access. The normal account-deletion path covers the entries/{uid}/gold/ object prefix. Removing a Crew immediately revokes future URL issuance, but previously signed reads can last five minutes and object lifecycle cleanup is still needed. A failed clip upload leaves its graded still in place.
+Built 2026-12-22 (migration 20261222000000_gold_open.sql, functions gold-store, gold-media and push). It replaces the beta notes above where they differ: every Crew is listed for everyone, any account can use Gold screens, and a host whose Gold ends keeps a read-only Crew for seven days.
 
-For regression checks run npm run typecheck and npm test in mobile, then npm test in supabase/tests. The cloud project intentionally lacks the optional older inbox migration. Inspect the migration dry run before any push. Keep unrelated migrations out of a Gold rollout.
+How a purchase works: the app buys through RevenueCat with the Supabase user id, then calls gold-store/sync. The server asks RevenueCat what that person owns and saves it. Nothing the phone says is trusted. RevenueCat's webhook calls gold-store too, only to say whose purchase to look up again (renewals, refunds, cancellations).
+
+Order for a deploy: the migration, then the functions gold-media, gold-store and push. Older builds keep working. Hold back 20261205000001_inbox.sql, which the cloud project does not have on purpose.
+
+Function secrets: REVENUECAT_KEY (a public app key is enough). REVENUECAT_TEST_STORE=1 only while trying Test Store purchases, and never once Gold is on sale. REVENUECAT_WEBHOOK_AUTH if the webhook sends an authorization header.
+
+Before Gold is on sale:
+
+1. App Store Connect: Paid Apps agreement, bank and tax, Small Business Program (the account holder does these).
+2. A subscription group with rushes_gold_monthly and rushes_gold_yearly, sent for review together with the first build that sells them.
+3. RevenueCat: add the App Store app with an In-App Purchase key, attach both products to the entitlement rushes_gold and to the default offering. The same again for Google Play, after a build with the purchase library is uploaded there.
+4. App builds: EXPO_PUBLIC_REVENUECAT_IOS_KEY and EXPO_PUBLIC_REVENUECAT_ANDROID_KEY, EXPO_PUBLIC_GOLD_PREVIEW=1, and a full native build. Never ship the test key.
+5. App Store privacy answers: add Purchases, linked to the user, for app functionality. App description: a link to the Terms.
+6. On launch day, the one switch. It ends the free seven-day beta trial and sends Crew and challenge notifications to everyone, not only testers:
+
+```sql
+update private.gold_policy set launched = true;
+```
+
+Known limits: the clip of a Motion Shot is not checked by AI, only its still, but it can be reported. Files of removed Fourth Shots stay in storage until the account is deleted. A signed picture link works for five minutes after access ends.
+
+For regression checks run npm run typecheck and npm test in mobile, then npm test in supabase/tests.

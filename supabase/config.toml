@@ -23,3 +23,6 @@ verify_jwt = false
 
 [functions.gold-media]
 verify_jwt = false
+
+[functions.gold-store]
+verify_jwt = false

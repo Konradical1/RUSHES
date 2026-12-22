@@ -50,3 +50,10 @@ GOOD TO KNOW
 - Data safety covers identity, age, embedded media location, messages, photos, videos, audio, friend relationships, diagnostics, interactions and device identifiers. Reassess before changing providers or functionality.
 - Review access uses a dedicated ordinary Supabase account. Select Already playing?, set an eligible birthday, tap That's me, then Review account and sign in using the password in Play Console. No password in the bundle or repository. Keep the account available for future review and update Console instructions when rotating credentials.
 - Verified 145 tests, type checking, account login and authenticated profile reads, release signing and Play bundle acceptance. A physical-device walkthrough of the new sign-in screen is still outstanding.
+
+## Build 25 · December 22, 2026
+
+Konrad said to send the print-size fix now, knowing it could restart the review. [Publishing overview](https://play.google.com/console/u/1/developers/8103070631853223966/app/4974495943695689580/publishing) showed production **25 (1.1.0), full rollout**, under Changes in review in place of build 24, with Google's quick checks still running. The review that began December 20 was cancelled and restarted.
+
+- Only app change from build 24: the Daily Replay print and the share ticket save at 1080 x 1920 on Android, not 411 x 731 (70881371).
+- Signed AAB SHA-256 `78c693debdb404e06c2a174a9f59be807c226a597161176ebef78b1f4a8ef22d`, release notes copied from build 24. The next upload needs build 26.

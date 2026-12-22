@@ -57,8 +57,8 @@ before(async () => {
 });
 test('no update gate, no account escalation, code joins free, host controls prompts', async () => {
   assert.deepEqual((await sql('select rushes_ios_release() s'))[0].s,{minimum:0,latest:0});
-  assert.equal((await state('a')).tester,false);
-  await assert.rejects(act('a','trial'),/invite_only/);
+  assert.equal((await state('a')).tester,true);
+  assert.equal((await state('a')).paid,false);
   await assert.rejects(act('a','join',{text:'wrong'}),/no_crew/);
   await assert.rejects(q(U.a,'select * from private.gold_testers'),/permission denied/);
   assert.equal((await state('dev')).paid,true);
@@ -167,7 +167,17 @@ test('trials, tickets, challenges, wars and host expiry are enforced on the serv
   await act('a','accept',{crew:team,war});
   assert.equal((await state('dev')).crews[0].wars[0].accepted,true);
   await sql("update private.gold_testers set until_at=now()-interval '1 day' where uid=$1",[U.a]);
-  assert.equal((await state('a')).crews.some(c=>c.id===team),false);
+  const lapsed=async k=>(await me2(k)).crews.find(c=>c.id===team);
+  assert.equal((await lapsed('a')).asleep,false);
+  assert.ok(Date.parse((await lapsed('a')).ends)>Date.now());
+  await assert.rejects(v2('a','prompt',{crew:team,text:'Too late'}),/gold_required/);
+  const {file}=await v2('a','prepare',{crew:team});
+  await sql('delete from private.gold_files where id=$1',[file]);
+  await sql("update private.gold_testers set until_at=now()-interval '8 days' where uid=$1",[U.a]);
+  assert.equal((await lapsed('a')).asleep,true);
+  assert.equal((await lapsed('a')).prompt,null);
+  await assert.rejects(v2('a','prepare',{crew:team}),/crew_asleep/);
+  assert.equal((await search('d','Tide')).length,0);
   assert.equal((await state('a')).incognito,false);
   await assert.rejects(act('a','trial'),/trial_used/);
   await assert.rejects(act('b','join',{text:code}),/no_crew/);
@@ -179,12 +189,13 @@ const search = async (k,term='',war=null) => (await q(U[k],'select crew_search_v
 
 test('directory keeps both join modes discoverable without disclosing private data or granting Gold',async()=>{
   await sql('insert into private.gold_testers(uid) values($1)',[U.c]);
-  assert.deepEqual(await search('d'),[]);
+  assert.equal((await search('d')).find(c=>c.id===crew).joined,false);
+  assert.deepEqual(await search('d','no such crew'),[]);
   assert.deepEqual((await me2('c')).crews,[]);
   const [row]=await search('c','HOURS');
   assert.equal(row.id,crew);
   assert.equal(row.public,false);
-  assert.deepEqual(Object.keys(row).sort(),['art','cover','id','joined','name','players','public','removed']);
+  assert.deepEqual(Object.keys(row).sort(),['art','cover','id','joined','name','players','public','removed','today']);
   await assert.rejects(v2('c','join_public',{crew}),/code_required/);
   await assert.rejects(v2('b','customize',{crew,public:true}),/host_only/);
   await v2('dev','customize',{crew,public:true,art:'swell'});
@@ -218,7 +229,7 @@ test('only hosts can set staged photos and trophies. Only current banners can be
   await v2('dev','customize',{crew,cover:file});
   assert.equal((await get('dev',file,true)).length,0);
   assert.equal((await get('a',file)).length,1);
-  assert.equal((await get('d',file)).length,0);
+  assert.equal((await get('d',file)).length,1);
   assert.equal((await me2('a')).crews[0].photos.length,1);
   await v2('dev','customize',{crew,art:'orbit',cover:null});
   assert.equal((await get('a',file)).length,0);
@@ -269,4 +280,115 @@ test('weeklong wars keep their accepted roster, cross midnight, finish, and allo
   war=(await card()).id;
   await match('dev','decline',{crew,war});
   await v2('b','close',{crew:opponent});
+});
+
+const service = (text,params) => q('service',text,params);
+const pushes = async k => service('select * from take_gold_pushes($1)',[U[k]]);
+test('a host plans a week of prompts, an empty day fills itself, and the first shot locks the day', async()=>{
+  await sql("select set_config('rushes.now','2027-01-05T15:00:00Z',false)");
+  const team=(await v2('dev','create',{text:'Planners',public:true})).crew;
+  await v2('b','join_public',{crew:team});
+  const of=async k=>(await me2(k)).crews.find(c=>c.id===team);
+  const {week}=await of('dev');
+  assert.deepEqual(week.map(d=>d.day),[5,6,7,8,9,10,11].map(n=>'2027-01-'+String(n).padStart(2,'0')));
+  assert.ok(week.every(d=>d.auto&&d.prompt));
+  assert.equal(new Set(week.map(d=>d.prompt)).size,7);
+  assert.equal((await of('b')).week,null);
+  assert.equal((await of('b')).prompt,week[0].prompt);
+  await v2('dev','prompt',{crew:team,day:'2027-01-07',text:'Find a red door'});
+  assert.deepEqual((await of('dev')).week[2],{day:'2027-01-07',prompt:'Find a red door',auto:false});
+  await v2('dev','prompt',{crew:team,day:'2027-01-07',text:null});
+  assert.deepEqual((await of('dev')).week[2],week[2]);
+  for (const day of ['2027-01-04','2027-01-12']) await assert.rejects(v2('dev','prompt',{crew:team,day,text:'Any'}),/bad_day/);
+  await assert.rejects(v2('b','prompt',{crew:team,day:'2027-01-07',text:'Mine'}),/host_only/);
+  const {file}=await v2('b','prepare',{crew:team});
+  await assert.rejects(v2('dev','prompt',{crew:team,text:'Changed'}),/prompt_locked/);
+  await v2('dev','prompt',{crew:team,day:'2027-01-06',text:'Tomorrow is still open'});
+  // Nobody sees it before the check, and what is checked is what is shown.
+  await v2('b','publish',{file});
+  const key=async k=>(await q(U[k],'select * from gold_keys_v2($1)',[[file]]))[0];
+  assert.equal((await key('dev')).checked,false);
+  await assert.rejects(q(U.b,'select gold_check_done($1,true)',[file]),/permission denied/);
+  assert.equal((await service('select gold_check_start($1) k',[file]))[0].k,`entries/${U.b}/gold/${file}`);
+  await service('select gold_check_done($1,true)',[file]);
+  assert.match((await key('dev')).obj,/\.ok\.jpg$/);
+  assert.equal((await service('select gold_check_start($1) k',[file]))[0].k,null);
+  // Reported: gone for the one who reported it, and for everyone after a second person.
+  const report=(k,kind,id,why='Spam')=>q(U[k],'select report_gold($1,$2,$3)',[kind,id,why]);
+  await v2('d','join_public',{crew:team});
+  await assert.rejects(report('c','photo',file),/not_found/);
+  await assert.rejects(report('b','photo',file),/not_found/);
+  await report('dev','photo',file);
+  assert.equal(await key('dev'),undefined);
+  assert.equal((await of('dev')).photos.length,0);
+  assert.equal((await of('d')).photos.length,1);
+  await report('d','photo',file);
+  assert.equal((await of('b')).photos.length,0);
+  assert.equal((await sql('select count(*)::int n from reports where gold_file=$1',[file]))[0].n,2);
+  // One turned down tells its owner, and only them.
+  const next=(await v2('d','prepare',{crew:team})).file;
+  await v2('d','publish',{file:next});
+  await service('select gold_check_done($1,false)',[next]);
+  assert.equal((await of('d')).refused,true);
+  assert.equal((await of('d')).photos.length,0);
+  assert.equal((await of('b')).refused,false);
+  for (const k of ['a','c','d']) await report(k,'crew',team);
+  assert.deepEqual(await search('b','Planners'),[]);
+  await sql('update profile_private set ai_consent_at=null where id=$1',[U.b]);
+  await assert.rejects(v2('b','prepare',{crew:team}),/no_consent/);
+  await sql('update profile_private set ai_consent_at=now() where id=$1',[U.b]);
+});
+test('the prompts picked for a Crew are the app’s own words', async()=>{
+  const app=readFileSync(new URL('../../mobile/src/lib/fourthIdeas.ts',import.meta.url),'utf8');
+  const ideas=await sql('select * from private.fourth_ideas');
+  assert.equal(ideas.length,50);
+  for (const {words} of ideas) assert.ok(app.includes(`'${words}'`),words);
+});
+test('a store purchase and a gift never overwrite each other; a late answer from the store is ignored', async()=>{
+  await sql('delete from private.gold_testers where uid=$1',[U.e]);
+  const save=(until,asOf,renews=true)=>service('select save_gold_purchase($1,$2,$3,$4,$5,$6)',[U.e,until,'rushes_gold_monthly','app_store',renews,asOf]);
+  const day=n=>new Date(Date.now()+n*86400000).toISOString();
+  await assert.rejects(q(U.e,'select save_gold_purchase($1,$2,null,null,true,now())',[U.e,day(9)]),/permission denied/);
+  await save(day(30),day(0));
+  assert.equal((await me2('e')).paid,true);
+  assert.equal((await me2('e')).plan.renews,true);
+  await save(day(-1),day(-2)); // older than what is kept
+  assert.equal((await me2('e')).paid,true);
+  await sql('insert into private.gold_testers(uid,until_at) values($1,$2)',[U.e,day(5)]);
+  await save(day(-1),day(1),false); // refunded
+  assert.equal((await me2('e')).paid,true);
+  assert.equal((await me2('e')).plan,null);
+  await sql('update private.gold_testers set until_at=null where uid=$1',[U.e]);
+  assert.equal((await me2('e')).paid,false);
+  await sql('update private.gold_policy set launched=true');
+  assert.equal((await me2('e')).trial,false);
+  await assert.rejects(act('e','trial'),/store_only/);
+  await sql('update private.gold_policy set launched=false');
+});
+test('a challenge, a War and the first Fourth Shot push once each, never to someone blocked', async()=>{
+  await sql("update private.gold_pushes set sent=true");
+  await sql("select set_config('rushes.now','2027-01-20T15:00:00Z',false)");
+  await v2('dev','challenge',{target:U.a,slot:0});
+  await v2('dev','challenge',{target:U.a,slot:1});
+  const [one,...rest]=await pushes('dev');
+  assert.equal(rest.length,0);
+  assert.equal(one.target,U.a);
+  assert.equal(one.title,'tester.dev challenged you.');
+  assert.deepEqual(await pushes('dev'),[]);
+  await assert.rejects(q(U.dev,'select * from take_gold_pushes($1)',[U.dev]),/permission denied/);
+  const team=(await v2('dev','create',{text:'Pushers',public:true})).crew;
+  for (const k of ['b','c','d']) await v2(k,'join_public',{crew:team});
+  await sql('insert into blocks(blocker,blocked) values($1,$2)',[U.c,U.b]);
+  for (const k of ['b','d']) await v2(k,'publish',{file:(await v2(k,'prepare',{crew:team})).file});
+  assert.deepEqual((await pushes('b')).map(p=>p.target).sort(),[U.d,U.dev].sort());
+  assert.deepEqual((await pushes('d')).map(p=>p.target),[U.c]);
+  await sql("update private.gold_testers set until_at=now()+interval '1 day' where uid=$1",[U.b]);
+  const rival=(await v2('b','create',{text:'Rivals'})).crew;
+  const match=(k,op,args)=>q(U[k],'select crew_match_v1($1,$2)',[op,JSON.stringify(args)]);
+  await match('b','duel',{crew:rival,target:team});
+  assert.equal((await pushes('b'))[0].kind,'war');
+  const {id}=(await me2('dev')).crews.find(c=>c.id===team).wars[0];
+  await match('dev','accept',{crew:team,war:id});
+  assert.deepEqual((await pushes('dev')).map(p=>p.target).sort(),[U.b,U.c,U.d].sort());
+  await q(U.a,"update profile_private set push_off='{crew}' where id=$1",[U.a]);
 });

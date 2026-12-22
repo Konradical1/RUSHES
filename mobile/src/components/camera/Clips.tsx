@@ -171,9 +171,9 @@ export function ClipPreview({ clips, onClose, onDelete }: ClipPreviewProps) {
     onDelete(clip);
   };
 
-  // It only leaves the reel: the photo or video stays in Photos.
+  // Leaving a reel does not remove an original from the system library.
   const confirmDelete = () =>
-    Alert.alert("Leave this out of tonight's reel?", 'It stays in your Photos.', [
+    Alert.alert("Leave this out of tonight's reel?", clip.id.startsWith('rushes-photo:') ? 'This picture won’t be saved to your camera roll.' : 'It stays in your Photos.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Leave out', style: 'destructive', onPress: leaveOut },
     ]);

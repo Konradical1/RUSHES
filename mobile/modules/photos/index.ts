@@ -31,8 +31,15 @@ export type Score = {
 export type Preview = { id: string; jpeg: string };
 
 type Photos = {
+  keepPicture(uri: string, owner: string, taken: number): Promise<void>;
+  keptPictures(owner: string, start: number): Promise<{ id: string; uri: string; at: number }[]>;
+  clearPictures(owner: string): Promise<void>;
   /** "1.0.0 (12)": this build's version and build number. */
   app: string;
+  copyCrewCode?: (code: string) => Promise<void>;
+  currentIcon?: () => Promise<string | null>;
+  changeIcon?: (name: string | null) => Promise<void>;
+  motionShot?: (id: string, second: number, bounce: boolean) => Promise<string>;
   /** Lets haptics play while the camera records sound. Absent from a build older than the slide-to-lock. */
   allowHapticsWhileRecording?: () => void;
   /** A TestFlight build (sandbox receipt). Absent from a build older than this check: use isTestFlight(). */

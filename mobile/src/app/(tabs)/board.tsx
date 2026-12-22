@@ -1,3 +1,5 @@
+import { useGold } from '@/data/gold';
+import { BoardScope, Crews } from '@/components/gold/Crews';
 // The Board tab: today's contest. Four pages to swipe between, overall and one per shot, picked with the chips; beside
 // them how long is left before it closes (9 pm New York time), then "Final". At the foot, over the board, your voting
 // bonus as a bar (what voting is worth, and how much of it you have), the Vote button and a round button that scrolls
@@ -5,9 +7,9 @@
 // and a photo seen large open over this tab in place (components/board/Voting.tsx and Viewer.tsx), not as screens of
 // their own.
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useFocusEffect, useNavigation } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, scrollTo, useDerivedValue, useReducedMotion, useSharedValue, withSpring, withTiming, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
@@ -21,7 +23,7 @@ import { Viewer, type Opened } from '@/components/board/Viewer';
 import { explainBonus, Voting } from '@/components/board/Voting';
 import { Header, useTabAgain } from '@/components/chrome';
 import { Grain } from '@/components/film';
-import { Ringed, useMyBits } from '@/components/home/Shots';
+import { ProfileShortcut } from '@/components/ProfileShortcut';
 import { PullMascot, usePull, usePullLogo } from '@/components/Pull';
 import { spot } from '@/components/Tutorial';
 import { Button, Press, Text, useNow } from '@/components/ui';
@@ -29,7 +31,7 @@ import { KINDS, useBoard, useContest, type Slot } from '@/data/contest';
 import { warmReplay } from '@/data/replay';
 import { DEV_TOOLS, useStore } from '@/data/store';
 import { select } from '@/lib/feedback';
-import { control, defaultChannel, FIXED_MAX_SCALE, motion, radius, space, statusBar, type, useTheme } from '@/theme';
+import { control, FIXED_MAX_SCALE, motion, radius, space, statusBar, type, useTheme } from '@/theme';
 
 const PAGES: (Slot | null)[] = [null, 0, 1, 2];
 
@@ -38,7 +40,14 @@ export default function Board() {
   const { width, fontScale } = useWindowDimensions();
   const reduced = useReducedMotion();
   const navigation = useNavigation();
-  const { me, user } = useStore();
+  const { me } = useStore();
+  const gold = useGold();
+  const [crews, setCrews] = useState(false);
+  const params = useLocalSearchParams<{ crews?: string }>();
+  useEffect(() => { if (params.crews && gold.enabled) setCrews(true); }, [params.crews, gold.enabled]);
+  useFocusEffect(useCallback(() => {
+    if (crews) void gold.reload();
+  }, [crews, gold.reload]));
   const contest = useContest();
   const pager = useAnimatedRef<Animated.ScrollView>();
   const page = useSharedValue(0); // the pager's place, in pages
@@ -48,10 +57,18 @@ export default function Board() {
   const [pagerY, setPagerY] = useState(0); // where the pages start in the whole scroll
   const [seen, setSeen] = useState(0); // the whole scroll's height on screen
   const [mineY, setMineY] = useState<(number | null)[]>([null, null, null, null]); // your row's place on each page
-  const myBits = useMyBits();
   // One board per page, held here: the whole tab pulls to refresh the page in view.
   const boards = [useBoard(PAGES[0]), useBoard(PAGES[1]), useBoard(PAGES[2]), useBoard(PAGES[3])];
-  const pulling = usePull(() => boards[index].refresh());
+  const lastPrivacy = useRef(gold.data.incognito);
+  useEffect(() => {
+    if (lastPrivacy.current === gold.data.incognito) return;
+    lastPrivacy.current = gold.data.incognito;
+    for (const board of boards) void board.refresh();
+  }, [gold.data.incognito]);
+  const pulling = usePull(async () => {
+    if (crews) await gold.reload();
+    else await Promise.all([boards[index].refresh(), gold.reload()]);
+  });
   const pullLogo = usePullLogo(pulling);
   // One vertical scroll owns the header, swipe pager and rows. Move its render window in
   // eight-row increments, without sending every scroll event to the React thread.
@@ -105,6 +122,7 @@ export default function Board() {
   // Board pressed while Board is showing: back to Overall at the top, with nothing open over it.
   const whole = useAnimatedRef<Animated.ScrollView>();
   useTabAgain('board', () => {
+    setCrews(false);
     setVoting(false);
     setOpened(null);
     go(0);
@@ -144,20 +162,21 @@ export default function Board() {
       <SafeAreaView edges={{ top: true, bottom: true }} style={s.root}>
         <Animated.ScrollView
           ref={whole}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={crews}
           onScroll={pulling.onScroll}
           style={[s.root, pulling.held]}
           showsVerticalScrollIndicator={false}
           onLayout={(e) => setSeen(e.nativeEvent.layout.height)}
-          contentContainerStyle={{ paddingBottom: foot + space.xl }}
+          contentContainerStyle={{ paddingBottom: (crews ? 0 : foot) + space.xl }}
         >
-          <Header
-            logo={pullLogo.logo}
-            right={
-              <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
-                <Ringed user={user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel }} bits={myBits} size={32} />
-              </Press>
-            }
-          />
+          <Header logo={pullLogo.logo} right={<ProfileShortcut />} />
+          {gold.enabled && <BoardScope crews={crews} change={on => {
+            setCrews(on);
+            whole.current?.scrollTo({ y: 0, animated: false });
+            if (!on) { setIndex(0); page.set(0); jump.set(-1); }
+          }} />}
+          {crews ? <Crews /> : <>
           <Press style={[s.replay, { backgroundColor: colors.fill }]} onPress={() => router.push('/replay')} accessibilityLabel="Daily Replay, watch your results">
             <SymbolView name="play.circle.fill" size={23} tintColor={colors.accentText} />
             <Text variant="button" style={s.grow}>Daily Replay</Text>
@@ -198,8 +217,9 @@ export default function Board() {
             ))}
           </Animated.ScrollView>
           </View>
+          </>}
         </Animated.ScrollView>
-        {(!!vote || mine !== null) && (
+        {!crews && (!!vote || mine !== null) && (
           <View pointerEvents="box-none" onLayout={(e) => setFoot(e.nativeEvent.layout.height)} style={s.foot}>
             {/* The board fades out under the bar rather than stopping at a line. */}
             <LinearGradient pointerEvents="none" colors={[`${colors.bg}00`, colors.bg]} style={s.fade} />
@@ -427,7 +447,6 @@ const s = StyleSheet.create({
   replay: { flexDirection: 'row', alignItems: 'center', gap: space.s, marginHorizontal: space.side, marginVertical: space.s,
     paddingHorizontal: space.l, minHeight: control.pill, borderRadius: radius.pill },
   root: { flex: 1 },
-  hit: { minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.side, marginTop: space.l },
   track: { flex: 1, height: control.chip + space.xs * 2, borderRadius: radius.pill, overflow: 'hidden' },
   thumb: { position: 'absolute', left: space.xs, top: space.xs, height: control.chip, borderRadius: radius.pill, overflow: 'hidden' },

@@ -1,3 +1,4 @@
+import { GhostFaces } from '@/components/Ghost';
 // Home's three shots, the day's photo contest: the deck of three cards (a thing, a place, a moment), the pager's dots,
 // and the row of friends with a ring in three parts round each (a part lit for each shot they entered). A card is the
 // shot's words until a photo is in for it; then the photo, its score counting up, the judge's line and Swap. One card
@@ -21,7 +22,7 @@ import { Shade } from '@/components/film';
 import { Avatar, BigWords, Button, Press, Text } from '@/components/ui';
 import { GAP, kindOf, type Drag } from './Roll';
 import { FINAL, useEntered, type Entered } from './still';
-import { codeWords, refusedWords, useBestShots, useBoard, useContest, useStoryShots, type BestShot, type Entry, type Slot } from '@/data/contest';
+import { codeWords, refusedWords, useBestShots, useContest, useStoryShots, type BestShot, type Entry, type Slot } from '@/data/contest';
 import { useStore } from '@/data/store';
 import type { User } from '@/data/types';
 import { fail, land, select, success } from '@/lib/feedback';
@@ -332,7 +333,8 @@ function Wanted({ index, words, ghost, got, h, t, live, open, canPick, note, onS
  */
 function Ghost({ slot, own }: { slot: Slot; own: BestShot | null }) {
   const { friends } = useStore();
-  const theirs = useBoard(slot).rows.find((r) => r.uri && !r.isMe && friends.some((f) => f.id === r.userId));
+  const stories = useStoryShots();
+  const theirs = friends.flatMap(f => stories.of(f.id)).find(x => x.slot === slot && x.row.uri)?.row;
   const id = theirs?.entryId ?? own?.id;
   const uri = theirs?.uri ?? own?.uri;
   return (
@@ -559,12 +561,12 @@ function Face({ name, label, hint, onPress, children }: { name: string; label: s
  */
 export function FriendRings({ height, bits }: { height: number; bits: number }) {
   const { colors } = useTheme();
-  const { me, user, friends, loaded } = useStore();
+  const { me, user, friends, loaded, error } = useStore();
   const you = user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel };
   const stories = useStoryShots();
   const sorted = ringOrder(stories.pretend ?? friends);
-  // Until your friends have arrived, no row: Add alone would be shown to people who have friends.
-  if (!loaded) return <View style={[s.cast, { height }]} />;
+  // Reserve the exact row while the friend list arrives, so Add never flashes by itself.
+  if (!loaded && !error) return <View style={[s.cast, { height, justifyContent: 'center' }]}><GhostFaces /></View>;
   return (
     <ScrollView
       horizontal showsHorizontalScrollIndicator={false} alwaysBounceHorizontal={false}

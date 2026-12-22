@@ -1,10 +1,13 @@
+import { MotionReveal } from '@/components/gold/Motion';
+import { useGold } from '@/data/gold';
+import { Ghost, Bone } from '@/components/Ghost';
 // Voting, over the Board tab rather than a screen of its own: it rises from the bottom and sinks back. Stars or this
 // or that, as Profile's Voting style says. Photos come with the shot's words and nothing else: never whose they are.
 // The voter's own bonus sits top right and grows as they vote. The cards are a small deck: the one in front, the next
 // waiting behind it (already loaded), and the ones just voted on, flying off while the store catches up.
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing, FadeIn, FadeInDown, FadeOut, FadeOutUp, LayoutAnimationConfig, useAnimatedStyle, useReducedMotion, useSharedValue,
   withSequence, withSpring, withTiming,
@@ -67,6 +70,13 @@ function Body({ onClose }: { onClose: () => void }) {
   const [style] = useVotingStyle();
   const votes = useVotes(style);
   const { mine } = useContest();
+  const { data } = useGold();
+  const [reveal, show] = useState('');
+  useEffect(() => {
+    if (!reveal) return;
+    const timer = setTimeout(() => show(''), 4800);
+    return () => clearTimeout(timer);
+  },[reveal]);
   const [gone, setGone] = useState<string[]>([]); // cards voted on (or reported) from here, whatever the store still says
   const [leaving, setLeaving] = useState<VoteCard[]>([]);
   const [area, setArea] = useState<{ w: number; h: number } | null>(null);
@@ -96,7 +106,11 @@ function Body({ onClose }: { onClose: () => void }) {
     // The store moves on at once and skips a card the server refused (voted already, gone, closed), so there is
     // nothing to put back: only say so.
     votes.send(choice, lookMs).catch(() => false).then((ok) => {
-      if (ok) return;
+      if (ok) {
+        const id = 'winner' in choice ? choice.winner : card.a.id;
+        if (data.motions.includes(id)) show(id);
+        return;
+      }
       fail();
       say("that one didn't count. on to the next.");
     });
@@ -163,7 +177,7 @@ function Body({ onClose }: { onClose: () => void }) {
               />
             ),
           )}
-        {state === 'loading' && <ActivityIndicator color={colors.text} style={s.centre} />}
+        {state === 'loading' && <Ghost label="Loading photos"><Bone w="100%" h={area?.h ?? 300} r={radius.card}/></Ghost>}
         {state === 'closed' && <Empty words={["that's", 'a', 'wrap.']} line={codeWords('closed')} action="Back to the board" onAction={onClose} />}
         {state === 'empty' && (
           <Empty
@@ -174,6 +188,7 @@ function Body({ onClose }: { onClose: () => void }) {
             onAction={onClose}
           />
         )}
+        {!!reveal && <MotionReveal key={reveal} entry={reveal} close={()=>show('')} />}
       </View>
 
       <Animated.View style={[s.how, pop]}>

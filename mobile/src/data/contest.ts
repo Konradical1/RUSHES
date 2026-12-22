@@ -42,6 +42,7 @@ export type Contest = {
 };
 export type EnterResult = { ok: true; entry: Entry } | { ok: false; code: string; words: string };
 export type BoardRow = {
+  incognito?: boolean;
   position: number;
   rank: number; userId: string; username: string; color: string; score: number;
   entryId: string | null; uri: string | null; line: string | null; house: boolean; isMe: boolean;
@@ -101,6 +102,7 @@ type State = {
   day: string; // the day `mine` is of; '' until my_day first answers
   mine: Three;
   pages: Record<string, PageInfo>;
+  stories: { day: string; list: StoryShot[]; fallback: boolean } | null;
   boards: Record<string, BoardRow[]>; // 'all', '0', '1', '2'
   deep: { at: string; rows: Record<string, BoardRow | null> }; // useDeepRows' finds by `slot:id` (null: not on it), for deepAt
   votes: Votes;
@@ -109,7 +111,7 @@ type State = {
 };
 const NONE: Three = [null, null, null];
 const NO_ROWS: BoardRow[] = [];
-const blank = () => ({ day: '', mine: NONE, boards: {}, pages: {}, deep: { at: '', rows: {} }, votes: { style: 'stars', cards: [], loaded: false, blocked: null } as Votes, busy: {}, failed: {} });
+const blank = () => ({ stories: null, day: '', mine: NONE, boards: {}, pages: {}, deep: { at: '', rows: {} }, votes: { style: 'stars', cards: [], loaded: false, blocked: null } as Votes, busy: {}, failed: {} });
 let state: State = { who: '', pretend: !configured, late: false, now: Date.now(), front: 0, ...blank() };
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
@@ -240,6 +242,7 @@ function hide(id: string) {
   AsyncStorage.setItem(REPORTED, JSON.stringify([...reported].slice(-200))).catch(() => {});
   const gone = (r: BoardRow) => (r.entryId === id ? { ...r, entryId: null, uri: null, line: null } : r);
   set({
+    stories: state.stories && { ...state.stories, list: state.stories.list.filter(x => x.row.entryId !== id) },
     boards: Object.fromEntries(Object.entries(state.boards).map(([k, rows]) => [k, rows.map(gone)])),
     votes: { ...state.votes, cards: state.votes.cards.filter((c) => c.a.id !== id && c.b?.id !== id) },
   });
@@ -466,7 +469,7 @@ export function useContest(): Contest {
     total: mine.reduce((t, e) => t + (e?.score ?? 0), 0),
     points: s.pretend ? dev.POINTS : (self?.points ?? 0),
     pretend: s.pretend,
-    loading: !!s.busy.mine && !s.day,
+    loading: !s.day && !s.failed.mine,
     refresh: loadMine,
     failed: s.failed.mine ?? null,
   };
@@ -478,6 +481,7 @@ const boardKey = (slot: Slot | null) => (slot === null ? 'all' : String(slot));
 const toRow = (r: BoardRpcRow): BoardRow => {
   const gone = !!r.entry_id && reported.has(r.entry_id);
   return {
+    incognito: r.username === 'Incognito' && r.user_id.startsWith('00000000-'),
     position: r.position_no, rank: r.rank, userId: r.user_id, username: r.username, color: r.color ?? defaultChannel, score: r.score ?? 0,
     entryId: gone ? null : r.entry_id, uri: gone ? null : uriOf(r.entry_id), line: gone ? null : r.line, house: !!r.house, isMe: !!r.is_me, friendsOnly: !gone && !!r.friends_only,
     badges: toBadges(r.badges),
@@ -489,7 +493,9 @@ const toRow = (r: BoardRpcRow): BoardRow => {
  */
 async function wear(key: string, g: number, rows: BoardRow[]) {
   if (state.pretend) return; // the pretend rows carry their own
-  const { data } = await supabase.rpc('badges_of', { ids: rows.map((r) => r.userId) });
+  const ids = rows.filter((r) => !r.incognito).map((r) => r.userId);
+  if (!ids.length) return;
+  const { data } = await supabase.rpc('badges_of', { ids });
   if (g !== gen || !data?.length) return;
   const by = new Map<string, BadgeId[]>(data.map((b: { id: string; badges: string[] }) => [b.id, toBadges(b.badges)]));
   const rows0 = state.boards[key] ?? [];
@@ -538,12 +544,12 @@ function loadBoard(slot: Slot | null, start = 0): Promise<void> {
 }
 
 /** Today's board: overall (null) or one shot's. */
-export function useBoard(slot: Slot | null) {
+export function useBoard(slot: Slot | null, enabled = true) {
   const { s } = useLive();
   const key = boardKey(slot);
   useEffect(() => {
-    if (s.who && !fresh(key)) void loadBoard(slot);
-  }, [s.who, s.front, slot]);
+    if (enabled && s.who && !fresh(key)) void loadBoard(slot);
+  }, [s.who, s.front, slot, enabled]);
   const rows = s.boards[key] ?? NO_ROWS;
   return {
     rows,
@@ -552,7 +558,7 @@ export function useBoard(slot: Slot | null) {
     pageFailed: (start: number) => !!s.failed[`${key}:${s.pages[key]?.version}:${start}`],
     mine: rows.find((r) => r.isMe) ?? null,
     final: !s.pretend && !isOpen(s.now),
-    loading: !!s.busy[key] && !s.boards[key],
+    loading: !s.boards[key] && !s.failed[key],
     refresh: () => loadBoard(slot),
     /** The board didn't load: its code, for troubleWords. */
     failed: (s.boards[key] ? null : s.failed[key]) ?? null,
@@ -567,9 +573,9 @@ export function useBoard(slot: Slot | null) {
  * ponytail: one board_page(only_user) call per person per shot, again whenever a board reloads. A day_shots(ids)
  * function if friends lists get long.
  */
-function useDeepRows(ids: string[][]) {
+function useDeepRows(ids: string[][], enabled = true) {
   const { s } = useLive();
-  const boards = [useBoard(0), useBoard(1), useBoard(2)];
+  const boards = [useBoard(0, enabled), useBoard(1, enabled), useBoard(2, enabled)];
   const at = deepAt(s);
   const found = s.deep.at === at ? s.deep.rows : {};
   const ask = boards
@@ -577,8 +583,8 @@ function useDeepRows(ids: string[][]) {
     .filter((k) => !(k in found))
     .join(',');
   useEffect(() => {
-    if (!s.pretend && s.who && ask) void lookDeep(at, ask.split(','));
-  }, [at, ask, s.pretend]);
+    if (enabled && !s.pretend && s.who && ask) void lookDeep(at, ask.split(','));
+  }, [at, ask, s.pretend, enabled]);
   return {
     boards,
     row: (slot: number, id: string) => boards[slot].rows.find((r) => r.userId === id) ?? found[`${slot}:${id}`] ?? undefined,
@@ -628,16 +634,42 @@ export type StoryShot = { slot: Slot; row: BoardRow };
 export type StoryFriend = Pick<User, 'id' | 'username' | 'color' | 'shotsToday' | 'house' | 'badges'>;
 /**
  * Whose photos of today you can see, for the stories Home's circles open: `of(id)` is theirs in shot order, none when
- * they have shot nothing (or nothing for your eyes). Read off the shot boards, as useDayShots. `pretend`: with the
+ * they have shot nothing (or nothing for your eyes). Read once for every friend, with the boards as fallback. `pretend`: with the
  * pretend contest on (dev tools), its made-up players to stand in Home's row for your friends, so the stories have
  * someone in them in the simulator; null otherwise.
  */
 export function useStoryShots() {
   const { s } = useLive();
   const { friends } = useStore();
-  // A friend's circle says which shots they have in (shotsToday), so only those are looked for past the loaded places.
-  const deep = useDeepRows([0, 1, 2].map((slot) => friends.filter((f) => f.shotsToday & (1 << slot)).map((f) => f.id)));
+  const fallback = s.pretend || !!s.stories?.fallback;
+  const day = contestDay(s.now);
+  useEffect(() => {
+    if (!s.who || fallback || (s.stories?.day === day && fresh('stories'))) return;
+    const front = s.front;
+    void once('stories', async g => {
+      try {
+        const { data, error } = await supabase.rpc('rushes_friend_shots_v1');
+        if (error || !Array.isArray(data)) throw new Error();
+        if (gen !== g) return;
+        const rows = data as (BoardRpcRow & { slot: Slot })[];
+        await loadLinks(rows.map(r => r.entry_id));
+        if (gen !== g) return;
+        answered.set('stories', { front, at: Date.now() });
+        set({ stories: { day, fallback: false, list: rows.map(r => ({ slot: r.slot, row: toRow(r) })) } });
+      } catch {
+        if (gen === g && !state.stories) set({ stories: { day, fallback: true, list: [] } });
+      }
+    });
+  }, [s.who, s.front, day, fallback]);
+  const deep = useDeepRows([0, 1, 2].map((slot) => fallback ? friends.filter((f) => f.shotsToday & (1 << slot)).map((f) => f.id) : []), fallback);
   const boards = deep.boards;
+  if (!fallback) {
+    const list = s.stories?.day === day ? s.stories.list : [];
+    return {
+      pretend: null, loading: !s.stories,
+      of: (userId: string) => list.filter(x => x.row.userId === userId && !!x.row.entryId),
+    };
+  }
   const pretend = new Map<string, StoryFriend>();
   if (s.pretend) {
     boards.forEach((b, slot) =>

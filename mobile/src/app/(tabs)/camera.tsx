@@ -1,21 +1,24 @@
+import { useGold } from '@/data/gold';
+import { Press as GoldPress } from '@/components/ui';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CameraView, useCameraPermissions, useMicrophonePermissions, type CameraType, type CameraViewProps } from 'expo-camera';
 import { Image } from 'expo-image';
 import { router, useIsFocused } from 'expo-router';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Alert, AppState, Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { GestureDetector, useCompetingGestures, usePinchGesture, useTapGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import { GestureDetector, useCompetingGestures, usePanGesture, usePinchGesture, useTapGesture } from 'react-native-gesture-handler';
+import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-screens/experimental';
 
 import Photos from '../../../modules/photos';
 import { ClipPreview, ClipStack } from '@/components/camera/Clips';
 import { MAX_CLIP_S, MAX_LOCKED_S, Shutter } from '@/components/camera/Shutter';
-import { Caps, Glow, Grain, Poster, Shade } from '@/components/film';
+import { Glow, Grain, Poster, Shade } from '@/components/film';
 import { Glass, GlassButton } from '@/components/Glass';
-import { aimed } from '@/components/home/still';
+import { aimAt, aimed, unaim } from '@/components/home/still';
 import { BigWords, Button, Text } from '@/components/ui';
-import { useContest } from '@/data/contest';
+import { filmFor, cancelFilming } from '@/data/shots';
+import { useContest, type Slot } from '@/data/contest';
 import { useStore } from '@/data/store';
 import { holdAudio, lock, select, shutter, tap } from '@/lib/feedback';
 import { FIXED_MAX_SCALE, motion, OnVideo, radius, space, videoChrome } from '@/theme';
@@ -48,13 +51,13 @@ const photosOff = () =>
 // (a lone capital before a lowercase one), so Photos, Settings and RUSHES keep theirs.
 const lower = (text: string) => text.replace(/(^|\. )[A-Z](?=[a-z])/g, (m) => m.toLowerCase());
 
-type ViewfinderProps = CameraViewProps & { camera: RefObject<CameraView | null>; canFlip: boolean; onFlip: () => void };
+type ViewfinderProps = CameraViewProps & { camera: RefObject<CameraView | null>; onSwipe: (step: -1 | 1) => void; canFlip: boolean; onFlip: () => void };
 
 /**
  * The live picture: pinch to zoom, double-tap to flip. Its own component, so a pinch re-renders only the camera. The
  * shutter and buttons sit over it in their own views, so their touches and VoiceOver actions never reach these.
  */
-function Viewfinder({ camera, canFlip, onFlip, facing, ...props }: ViewfinderProps) {
+function Viewfinder({ camera, canFlip, onFlip, onSwipe, facing, ...props }: ViewfinderProps) {
   const [zoom, setZoom] = useState(0);
   const at = useRef(0); // the zoom as last set, read by the gesture between renders
   const from = useRef(0); // the zoom when this pinch began
@@ -88,7 +91,18 @@ function Viewfinder({ camera, canFlip, onFlip, facing, ...props }: ViewfinderPro
       onFlip();
     },
   });
-  const gesture = useCompetingGestures(pinch, doubleTap);
+  const pan = usePanGesture({
+    runOnJS: true,
+    enabled: canFlip,
+    maxPointers: 1,
+    activeOffsetX: [-18, 18],
+    failOffsetY: [-20, 20],
+    onDeactivate: ({ translationX: x, translationY: y, velocityX, canceled }) => {
+      if (!canceled && Math.abs(x) > Math.abs(y) && (Math.abs(x) > 44 || Math.abs(velocityX) > 500))
+        onSwipe(x < 0 ? 1 : -1);
+    },
+  });
+  const gesture = useCompetingGestures(pinch, doubleTap, pan);
 
   return (
     <GestureDetector gesture={gesture}>
@@ -98,8 +112,9 @@ function Viewfinder({ camera, canFlip, onFlip, facing, ...props }: ViewfinderPro
 }
 
 export default function CameraScreen() {
-  const { clips, addClip, addFromRoll, removeClip, roll, genres, error, clearError } = useStore();
+  const { me, clips, addClip, addFromRoll, removeClip, roll, genres, error, clearError } = useStore();
   const { width, height, fontScale } = useWindowDimensions();
+  const appOnly = me.savePictures === false;
   const [cam, requestCam, getCam] = useCameraPermissions();
   const [mic, requestMic, getMic] = useMicrophonePermissions();
   const camera = useRef<CameraView>(null);
@@ -123,11 +138,35 @@ export default function CameraScreen() {
   const blink = useSharedValue(0);
   const blinkStyle = useAnimatedStyle(() => ({ opacity: blink.get() }));
   // Opened for one of today's shots (Home's "Film something red"): the label says which, and the capture goes back to
-  // Home once it is in Photos, where it comes up large to be entered (components/home/still.ts).
-  const { words } = useContest();
+  // Home once saved, where it comes up large to be entered (components/home/still.ts).
+  const { words, open, mine, day, loading, failed } = useContest();
   const aim = focused ? aimed() : null;
-  const backHome = (saved: Promise<void>) => {
-    if (aimed()) saved.then(() => router.navigate('/'));
+  const focusedRef = useRef(focused);
+  useEffect(() => { focusedRef.current = focused; }, [focused]);
+  const [slot, setSlot] = useState<Slot>(aim?.slot ?? 0);
+  useEffect(() => {
+    if (!focused) return;
+    const next = mine.findIndex((entry) => !entry);
+    setSlot(aim?.slot ?? (next < 0 ? 0 : next as Slot));
+  }, [focused, day, aim?.since]);
+  const switchPrompt = (step: -1 | 1) => {
+    if (busy.current || rolling.current || viewing) return;
+    select();
+    setSlot((i) => ((i + step + 3) % 3) as Slot);
+  };
+  const gold = useGold();
+  // A canceled shutter or a failed save must never claim a later, unrelated photo.
+  const saveCapture = async (uri: string, kind: 'photo' | 'video', since: number) => {
+    const eligible = open && !loading && !failed && mine[slot]?.swapsLeft !== 0;
+    if (eligible) {
+      aimAt(slot, kind === 'video' && aim?.motion, since);
+      if (!mine[slot]) filmFor(slot, since);
+    } else unaim();
+    const saved = await addClip({ uri, kind, at: since });
+    if (!saved) {
+      if (aimed()?.since === since) unaim();
+      cancelFilming(since);
+    } else if (eligible && focusedRef.current && AppState.currentState === 'active') router.navigate('/');
   };
 
   const live = focused && appState === 'active';
@@ -180,7 +219,7 @@ export default function CameraScreen() {
     camera.current?.getAvailableLensesAsync().then((lenses) => setNoCamera(lenses.length === 0), () => {});
   };
 
-  // Captures go to Photos: with no way in there is nowhere to keep them, so nothing is taken. Not asked yet, this
+  // Clips and opted-in pictures need Photos access. If not asked yet, this
   // press asks and the next one takes it. Synchronous, so VoiceOver's record-and-lock still starts before it locks.
   const canSave = () => {
     if (roll.access === 'all' || roll.access === 'limited') return true;
@@ -203,18 +242,19 @@ export default function CameraScreen() {
     if (roll.access === 'all' || (await roll.askAccess()) === 'all') addFromRoll();
   };
 
-  // A capture goes to Photos, where the roll (and so tonight's reel) picks it up. Saving it can still fail on its own
+  // Both capture destinations feed the same in-app roll. Saving can still fail on its own
   // (a full phone): the store says so in `error`, shown at the top here.
   const takePhoto = async () => {
-    if (busy.current || !canSave()) return; // one exposure at a time; the next tap after it lands is taken
+    if (busy.current || rolling.current || (!appOnly && !canSave())) return; // one exposure at a time; the next tap after it lands is taken
     busy.current = true;
+    const since = Date.now();
     shutter();
     // A blink of ink over the viewfinder: the photo shows it was taken on the frame of the click, not once it is saved.
     blink.set(withSequence(withTiming(0.6, BLINK), withTiming(0, BLINK)));
     try {
       // Our recorded shutter is the sound of a photo here, so the system's is turned off.
       const photo = await camera.current?.takePictureAsync({ shutterSound: false });
-      if (photo) backHome(addClip({ uri: photo.uri, kind: 'photo' }));
+      if (photo) await saveCapture(photo.uri, 'photo', since);
     } catch {
       Alert.alert("That photo didn't save", 'Try again.');
     } finally {
@@ -228,16 +268,17 @@ export default function CameraScreen() {
       await requestMic(); // the first hold asks; the next one records
       return;
     }
-    if (rolling.current) return;
+    if (rolling.current || busy.current) return;
+    const since = Date.now();
     holding.current = true;
     rolling.current = true;
     setRecording(true);
     // Recorded up to the locked limit; a clip still held at 15 s is stopped here, a locked one runs on to 60 s.
     heldLimit.current = setTimeout(() => !lockedRef.current && camera.current?.stopRecording(), MAX_CLIP_S * 1000);
     try {
-      const clip = await camera.current?.recordAsync({ maxDuration: MAX_LOCKED_S, progressUpdateInterval: 0.25 });
+      const clip = await camera.current?.recordAsync({ maxDuration: aim?.motion ? 3 : MAX_LOCKED_S, progressUpdateInterval: 0.25 });
       if (clip) {
-        backHome(addClip({ uri: clip.uri, kind: 'video' }));
+        await saveCapture(clip.uri, 'video', since);
         if (!taught) {
           setTaught(true);
           AsyncStorage.setItem(TAUGHT, '1').catch(() => {});
@@ -294,7 +335,7 @@ export default function CameraScreen() {
   const canRead = roll.access === 'all' || roll.access === 'limited';
   const problem = !cam.granted
     ? cam.canAskAgain
-      ? { words: ['film', 'your day.'], line: 'rushes uses your camera for photos and your microphone for the sound in clips. they go to your Photos.', main: 'Continue', act: allow }
+      ? { words: ['film', 'your day.'], line: appOnly ? 'pictures stay in RUSHES. video clips use your microphone and save to Photos.' : 'rushes uses your camera for photos and your microphone for the sound in clips. they go to your Photos.', main: 'Continue', act: allow }
       : { words: ['no', 'camera.'], line: `turn on Camera in Settings to film here.${canRead ? ' your reel still uses the photos and videos already on your phone.' : ''}`, main: 'Open Settings', act: Linking.openSettings }
     : noCamera
       ? { words: ['no', 'camera', 'here.'], line: `this device doesn't have one.${canRead ? ' your reel uses the photos and videos already on it.' : ''}` }
@@ -306,9 +347,9 @@ export default function CameraScreen() {
   // with a viewfinder: without one there is nothing to hold).
   const notice = failure
     ? { title: lower(failure), line: null, button: 'OK', act: clearError }
-    : roll.access === 'none'
+    : !appOnly && roll.access === 'none'
       ? { title: 'clips are saved to your Photos.', line: 'turn on Photos access in Settings so they go in your reel.', button: 'Open Settings', act: Linking.openSettings }
-      : roll.access === 'undetermined'
+      : !appOnly && roll.access === 'undetermined'
         ? { title: 'clips are saved to your Photos.', line: 'allow Photos so they go in your reel.', button: 'Continue', act: roll.askAccess }
         : !problem && mic && !mic.granted && !mic.canAskAgain
           ? { title: 'holding to record needs the microphone.', line: 'photos still work. turn on Microphone in Settings.', button: 'Open Settings', act: Linking.openSettings }
@@ -321,7 +362,7 @@ export default function CameraScreen() {
       {/* Any day's photos and videos join today's reel. Hidden while a clip rolls. Flash at the top left, as in the
           iPhone's own camera; set before a clip, which keeps the torch on while it rolls. */}
       {!recording && (
-        <View style={s.addRow}>
+        <View pointerEvents="box-none" style={s.addRow}>
           {!problem && (
             <View style={s.flash}>
               <GlassButton
@@ -362,7 +403,8 @@ export default function CameraScreen() {
         {cam.granted && !noCamera && !startFailed && (
           <Viewfinder
             camera={camera}
-            canFlip={!recording}
+            canFlip={!recording && !viewing}
+            onSwipe={switchPrompt}
             onFlip={flip}
             active={cameraOn}
             facing={facing}
@@ -396,9 +438,7 @@ export default function CameraScreen() {
                         <Poster style={[s.waiting, { width: fanWidth }]}>
                           {cover != null && <Image source={cover} blurRadius={30} contentFit="cover" style={StyleSheet.absoluteFill} />}
                           <Shade />
-                          <Caps size={Math.round(fanWidth * 0.16)} color="bulb" accessibilityElementsHidden style={s.waitingClip}>
-                            clip 1
-                          </Caps>
+                          <Text variant="title" numberOfLines={3} adjustsFontSizeToFit style={s.waitingClip}>{words[slot]}</Text>
                         </Poster>
                       )}
                       <ClipStack clips={clips} width={fanWidth} from={{ x: 0, y: fanWidth * 0.5, scale: 1.3 }} onOpen={() => setViewing(true)} />
@@ -429,22 +469,32 @@ export default function CameraScreen() {
               {top}
 
               <View pointerEvents="box-none" style={s.bottom}>
-                {/* The clip about to be shot, or the shot it is for. Red while it is rolling. */}
-                <Caps
-                  size={24}
-                  color={recording ? 'red' : 'bulb'}
-                  accessibilityLabel={aim ? `${recording ? 'Recording' : 'Shooting'} for ${words[aim.slot]}` : recording ? `Recording clip ${clips.length + 1}` : `Clip ${clips.length + 1}`}
-                >
-                  {aim ? words[aim.slot] : `clip ${clips.length + 1}`}
-                </Caps>
+                {gold.enabled && !recording && <GoldPress onPress={() => gold.open('motion')} style={{ alignSelf:'center', paddingHorizontal:16, minHeight:40, borderRadius:24, backgroundColor:'#15120FAD', justifyContent:'center' }}>
+                  <Text variant="subhead" style={{fontWeight:'700',color:'#FFF1D1'}}>{aim?.motion ? '∞  Hold to film your Motion Shot' : '∞  Motion Shot'}</Text>
+                </GoldPress>}
+                <View pointerEvents="none" style={s.prompts} accessible accessibilityRole="adjustable"
+                  accessibilityLabel={recording ? 'Recording' : 'Daily shot'}
+                  accessibilityValue={{ text: `${words[slot]}, ${slot + 1} of 3` }}
+                  accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                  onAccessibilityAction={({ nativeEvent }) => switchPrompt(nativeEvent.actionName === 'increment' ? 1 : -1)}>
+                  <Animated.View key={slot} entering={FadeIn.duration(160)} style={s.promptTitle}>
+                    <Text variant="title" adjustsFontSizeToFit numberOfLines={1}
+                      style={{ fontSize: 26, textAlign: 'center', color: recording ? videoChrome.red : videoChrome.bulb }}>
+                      {words[slot]}
+                    </Text>
+                  </Animated.View>
+                  <View style={s.dots}>
+                    {words.map((_, i) => <View key={i} style={[s.dot, i === slot && s.activeDot]} />)}
+                  </View>
+                </View>
                 {/* Until the first clip on this phone: how to film one, then how to keep it rolling hands-free. VoiceOver
                     has the shutter's own hint instead. */}
                 {!taught && canRecord && (
-                  <Text variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} accessibilityElementsHidden>
+                  <Text pointerEvents="none" variant="subhead" color="textMuted" maxFontSizeMultiplier={FIXED_MAX_SCALE} accessibilityElementsHidden>
                     {recording ? (locked ? 'tap to stop.' : 'slide left to keep filming.') : 'tap for a photo. hold for a clip.'}
                   </Text>
                 )}
-                <View style={s.controls}>
+                <View pointerEvents="box-none" style={s.controls}>
                   <Animated.View style={[s.side, fade, { opacity: recording ? 0 : 1, pointerEvents: recording ? 'none' : 'auto' }]}>
                     <ClipStack
                       clips={clips}
@@ -467,7 +517,7 @@ export default function CameraScreen() {
                     onLock={lockClip}
                     onStop={stopClip}
                   />
-                  <View style={s.side}>
+                  <View pointerEvents="box-none" style={s.side}>
                     {!recording && (
                       <GlassButton label="Flip camera" icon="arrow.triangle.2.circlepath.camera" onPress={flip} />
                     )}
@@ -516,7 +566,12 @@ const s = StyleSheet.create({
   ask: { flexGrow: 1 },
   fan: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: space.m },
   waiting: { position: 'absolute' },
-  waitingClip: { position: 'absolute', left: space.s, bottom: space.s },
+  waitingClip: { position: 'absolute', left: space.s, right: space.s, bottom: space.s },
+  prompts: { alignSelf: 'stretch', alignItems: 'center', gap: 9, paddingHorizontal: space.side },
+  promptTitle: { alignSelf: 'stretch', minHeight: 34, justifyContent: 'center' },
+  dots: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 10 },
+  dot: { width: 7, height: 7, borderRadius: 5, backgroundColor: '#FFF8EA73' },
+  activeDot: { width: 10, height: 10, backgroundColor: '#FF7628', borderWidth: 1.5, borderColor: '#FFF2D9' },
   askText: { gap: space.m, paddingHorizontal: space.side, paddingBottom: space.xl },
   askButtons: { paddingHorizontal: space.side, paddingTop: space.m, paddingBottom: space.l },
 });

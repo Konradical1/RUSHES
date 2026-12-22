@@ -20,3 +20,6 @@ verify_jwt = false
 
 [functions.contest]
 verify_jwt = false
+
+[functions.gold-media]
+verify_jwt = false

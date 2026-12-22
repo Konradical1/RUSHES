@@ -66,6 +66,19 @@ const isId = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
 
 Deno.serve(async (req) => {
   try {
+    // Never redirect an Incognito client to the storage URL. Its path identifies the author.
+    // This bearer link has the same lifetime and scope as the normal signed photo URL.
+    const url = new URL(req.url);
+    if (req.method === 'GET' && url.pathname.endsWith('/world-photo')) {
+      const receipt = url.searchParams.get('receipt');
+      if (!isId(receipt)) return json({ error: 'not_found' }, 404);
+      const admin = createClient(Deno.env.get('SUPABASE_URL')!, SERVICE_KEY, { auth: { persistSession: false } });
+      const { data: key, error } = await admin.rpc('resolve_world_photo', { receipt });
+      if (error || !key) return json({ error: 'not_found' }, 404);
+      const photo = await fetch(await presign('GET', key, 30));
+      if (!photo.ok) return json({ error: 'not_found' }, 404);
+      return new Response(photo.body, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' } });
+    }
     const token = req.headers.get('Authorization')?.replace(/^Bearer /, '');
     if (req.method !== 'POST' || !token) return json({ error: 'not_signed_in' }, 401);
     // A client acting as the caller, so RLS decides every row it gets back.
@@ -269,7 +282,9 @@ Deno.serve(async (req) => {
       // 10 minutes, not an hour: a photo hidden after reports, or from someone who blocked you, stops opening soon
       // after (the app asks again before then).
       await Promise.all((rows as { id: string; photo_key: string }[]).map(async (e) => {
-        out[e.id] = await presign('GET', e.photo_key, 600);
+        out[e.id] = e.photo_key.startsWith('masked/')
+          ? `${Deno.env.get('SUPABASE_URL')}/functions/v1/media/world-photo?receipt=${e.photo_key.slice(7)}`
+          : await presign('GET', e.photo_key, 600);
       }));
       return json(out);
     }

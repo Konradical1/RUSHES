@@ -1,3 +1,4 @@
+import { Name } from '@/components/gold/Shared';
 // Pieces shared by the Friends tab, a friend's page, Profile, Privacy and Terms.
 import { Stack, useIsFocused, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -8,7 +9,7 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useReducedMotion, ZoomIn } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { Badges, saidBadges } from '@/components/badges';
+import { ProfileBadges } from './ProfileBadges';
 import { Poster, Shade } from '@/components/film';
 import { Avatar, Flame, Press, Text } from '@/components/ui';
 import type { Opened, Rect } from '@/components/board/Viewer';
@@ -253,23 +254,22 @@ export function ProfileTop({ photo, user, name, streak, points = 0, house = fals
   const best = trophies?.shots[0]?.score;
   const wins = trophies?.wins ?? 0;
   const days = `${streak} ${streak === 1 ? 'day' : 'days'} in a row`;
-  const said = [name + saidBadges(badges), house ? 'house player' : days, known ? `number ${place} of ${circle.length} among friends` : null].filter(Boolean).join(', ');
+  const said = [name, house ? 'house player' : days, known ? `number ${place} of ${circle.length} among friends` : null].filter(Boolean).join(', ');
   const lit = streak > 0;
   return (
     <View style={s.top}>
       <View style={s.topRow}>
         {photo}
-        <View accessible accessibilityRole="header" accessibilityLabel={said} style={s.topName}>
-          <View style={s.nameRow}>
-            <Text variant="title" numberOfLines={1} adjustsFontSizeToFit style={s.shrink}>{name}</Text>
-            {house && <HouseMark size={18} />}
-            <Badges ids={badges} size={20} />
+        <View style={s.topName}>
+          <View accessible accessibilityRole="header" accessibilityLabel={said} style={s.nameRow}>
+            <Name big id={user} showMark={false}>{name}</Name>
           </View>
           {house ? (
             <Text variant="subhead" color="textMuted">House player</Text>
           ) : known ? (
             <Text variant="label" color="textMuted">{`#${place} OF ${circle.length} FRIENDS`}</Text>
           ) : null}
+          <ProfileBadges user={user} ids={badges} house={house} />
         </View>
         {!house && (
           <Flame size={FLAME} lit={lit}>

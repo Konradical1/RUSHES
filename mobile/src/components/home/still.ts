@@ -15,7 +15,7 @@ import Photos from '../../../modules/photos';
 const STALL_MS = 60_000; // an iCloud photo with no progress for this long is given up
 
 /** An entry's photo: a JPEG in the cache. Whether there is a face in it (then friends only) is the judge's call, not the phone's. */
-export type Still = { uri: string; width: number; height: number };
+export type Still = { motionUri?: string; uri: string; width: number; height: number };
 
 /** The photo to enter from a clip: a photo itself (from iCloud if need be), or a video's frame at `seconds` (default its middle). */
 export async function stillOf(item: RollItem, seconds?: number): Promise<Still> {
@@ -107,9 +107,11 @@ export type Entered = ReturnType<typeof useEntered>[number];
 
 // "Film something red" opens the camera for that shot (as data/shots.ts filmFor does for the reel): the next capture
 // comes back to Home, where it opens the frame picker for that shot.
-let aim: { slot: Slot; since: number } | null = null;
+let aim: { slot: Slot; since: number; motion: boolean; captured: boolean } | null = null;
 const AIM_MS = 10 * 60_000;
-export const aimAt = (slot: Slot) => void (aim = { slot, since: Date.now() });
+export const aimAt = (slot: Slot, motion = false, since?: number) => {
+  aim = { slot, since: since ?? Date.now(), motion, captured: since != null };
+};
 /** The shot the camera is filming for, if any. */
 export const aimed = () => (aim && Date.now() - aim.since < AIM_MS ? aim : null);
 export const unaim = () => void (aim = null);

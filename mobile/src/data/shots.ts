@@ -79,7 +79,8 @@ export async function keptList(): Promise<ShotDay[]> {
 // "Film shot" opens the camera for one slot: the next clip taken goes in it.
 let filming: { slot: number; since: number } | null = null;
 const FILMING_MS = 10 * 60_000;
-export const filmFor = (slot: number) => void (filming = { slot, since: Date.now() });
+export const filmFor = (slot: number, since: number) => void (filming = { slot, since });
+export const cancelFilming = (since: number) => { if (filming?.since === since) filming = null; };
 
 const judging = new Set<string>(); // ids with the judge now, so two screens never ask twice
 

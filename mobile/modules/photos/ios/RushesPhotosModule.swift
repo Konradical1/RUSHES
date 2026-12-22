@@ -14,6 +14,82 @@ import UIKit
 import UniformTypeIdentifiers
 import Vision
 
+// Camera photos kept outside the system library. IDs survive an app container move.
+// Only our own, strictly shaped filenames can reach the file-based readers.
+struct KeptPhoto: Record {
+  @Field var id = ""
+  @Field var uri = ""
+  @Field var at: Double = 0
+}
+
+private enum CameraRoll {
+  static let prefix = "rushes-photo:"
+  static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    .appendingPathComponent("Camera", isDirectory: true)
+
+  static func folder(_ owner: String) throws -> URL {
+    guard let uuid = UUID(uuidString: owner) else { throw fail("account") }
+    return root.appendingPathComponent(uuid.uuidString, isDirectory: true)
+  }
+
+  static func picture(_ name: String) -> KeptPhoto? {
+    let parts = name.components(separatedBy: "_")
+    guard parts.count == 3, let dir = try? folder(parts[0]), let at = Int64(parts[1]),
+          parts[2].hasSuffix(".jpg"), UUID(uuidString: String(parts[2].dropLast(4))) != nil else { return nil }
+    let photo = KeptPhoto()
+    photo.id = prefix + name
+    photo.uri = dir.appendingPathComponent(name).absoluteString
+    photo.at = Double(at)
+    return photo
+  }
+
+  static func file(_ id: String) -> URL? {
+    guard id.hasPrefix(prefix), let photo = picture(String(id.dropFirst(prefix.count))) else { return nil }
+    return URL(string: photo.uri)
+  }
+
+  static func keep(_ source: String, _ owner: String, _ at: Double) throws {
+    let fm = FileManager.default
+    var dir = try folder(owner)
+    guard let url = URL(string: source), url.isFileURL, at.isFinite, at > 0, at < 1e15,
+          url.resolvingSymlinksInPath().path.hasPrefix(fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].resolvingSymlinksInPath().path + "/")
+    else { throw fail("file") }
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try dir.setResourceValues(values)
+    let name = "\(dir.lastPathComponent)_\(Int64(at))_\(UUID().uuidString).jpg"
+    try fm.moveItem(at: url, to: dir.appendingPathComponent(name))
+  }
+
+  static func list(_ owner: String, _ start: Double) throws -> [KeptPhoto] {
+    let fm = FileManager.default
+    let mine = try folder(owner)
+    guard fm.fileExists(atPath: root.path) else { return [] }
+    var result: [KeptPhoto] = []
+    for dir in try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+      guard UUID(uuidString: dir.lastPathComponent) != nil else { continue }
+      for name in try fm.contentsOfDirectory(atPath: dir.path) {
+        guard name.hasPrefix(dir.lastPathComponent + "_"), let p = picture(name) else { continue }
+        if p.at < start { try? fm.removeItem(at: dir.appendingPathComponent(name)) }
+        else if dir.lastPathComponent == mine.lastPathComponent { result.append(p) }
+      }
+    }
+    return result
+  }
+
+  static func describe(_ url: URL) -> Described? {
+    guard let image = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let props = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any] else { return nil }
+    let d = Described()
+    d.ext = "jpg"
+    d.w = props[kCGImagePropertyPixelWidth] as? Int ?? 0
+    d.h = props[kCGImagePropertyPixelHeight] as? Int ?? 0
+    d.bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Double.init)
+    return d
+  }
+}
+
 struct Described: Record {
   @Field var ext: String = ""
   @Field var seconds: Double = 0
@@ -76,6 +152,49 @@ public class RushesPhotosModule: Module {
   public func definition() -> ModuleDefinition {
     Name("RushesPhotos")
 
+    AsyncFunction("keepPicture") { (uri: String, owner: String, taken: Double) in
+      try CameraRoll.keep(uri, owner, taken)
+    }
+    AsyncFunction("keptPictures") { (owner: String, start: Double) -> [KeptPhoto] in
+      try CameraRoll.list(owner, start)
+    }
+    AsyncFunction("clearPictures") { (owner: String) in
+      let dir = try CameraRoll.folder(owner)
+      if FileManager.default.fileExists(atPath: dir.path) { try FileManager.default.removeItem(at: dir) }
+    }
+
+    AsyncFunction("copyCrewCode") { (code: String) in
+      UIPasteboard.general.string = code
+    }.runOnQueue(.main)
+
+    AsyncFunction("currentIcon") { () -> String? in
+      return UIApplication.shared.alternateIconName
+    }.runOnQueue(.main)
+
+    AsyncFunction("changeIcon") { (name: String?, promise: Promise) in
+      guard UIApplication.shared.supportsAlternateIcons else { return promise.reject("icon", "Alternate icons unavailable") }
+      UIApplication.shared.setAlternateIconName(name) { error in
+        if let error { promise.reject("icon", error.localizedDescription) } else { promise.resolve(nil) }
+      }
+    }.runOnQueue(.main)
+
+    // Render only the chosen window, with no audio, location, or other source metadata.
+    AsyncFunction("motionShot") { (id: String, second: Double, bounce: Bool) async throws -> String in
+      guard let asset = find(id), asset.mediaType == .video else { throw fail("gone") }
+      let stall = Stall(ms: 60000)
+      defer { stall.stop() }
+      let session = try await exportSession(asset, preset: AVAssetExportPresetMediumQuality, network: true, stall: stall)
+      let url = try cacheFile("mp4")
+      do {
+        try await renderMotion(session.asset, center: second, bounce: bounce, url: url)
+        return url.absoluteString
+      } catch {
+        try? FileManager.default.removeItem(at: url)
+        throw error
+      }
+    }
+
+
     // "1.0.0 (12)": the version and build this phone runs, for the phone's report.
     Constant("app") { () -> String in
       let info = Bundle.main.infoDictionary ?? [:]
@@ -121,6 +240,7 @@ public class RushesPhotosModule: Module {
     // The original as Photos keeps it, without the network: its type, length, pixel size, bytes and the name of the
     // file it was saved from. Null when gone.
     Function("describe") { (id: String) -> Described? in
+      if let url = CameraRoll.file(id) { return CameraRoll.describe(url) }
       guard let asset = find(id) else { return nil }
       let resources = PHAssetResource.assetResources(for: asset)
       let original = resources.first { $0.type == .video || $0.type == .photo } ?? resources.first
@@ -267,6 +387,20 @@ public class RushesPhotosModule: Module {
     // The photo as Photos shows it (edits rendered in), in its own format (HEIC, JPEG, PNG...).
     AsyncFunction("fetchPhoto") { (id: String, network: Bool, stallMs: Double) async throws -> Fetched in
       let started = Date()
+      if let source = CameraRoll.file(id) {
+        guard let d = CameraRoll.describe(source), let bytes = d.bytes else { throw fail("gone") }
+        // Entry and reel clients delete the returned copy when finished.
+        let url = try cacheFile(d.ext)
+        try FileManager.default.copyItem(at: source, to: url)
+        let result = Fetched()
+        result.uri = url.absoluteString
+        result.ext = d.ext
+        result.bytes = bytes
+        result.w = d.w
+        result.h = d.h
+        result.ms = Date().timeIntervalSince(started) * 1000
+        return result
+      }
       guard let asset = find(id) else { throw fail("gone") }
       let stall = Stall(ms: stallMs)
       defer { stall.stop() }
@@ -312,12 +446,22 @@ private let judging: OperationQueue = {
   return q
 }()
 
-/// `work` on each item still in Photos, on `judging`; its nils are left out.
-private func each<T>(_ ids: [String], _ work: @escaping (String, PHAsset) -> T?) async -> [T] {
-  let local = ids.map { $0.hasPrefix("ph://") ? String($0.dropFirst("ph://".count)) : $0 }
+private enum Picture {
+  case library(PHAsset)
+  case camera(URL)
+}
+
+private func each<T>(_ ids: [String], _ work: @escaping (String, Picture) -> T?) async -> [T] {
+  let local = ids.filter { !$0.hasPrefix(CameraRoll.prefix) }.map { $0.hasPrefix("ph://") ? String($0.dropFirst(5)) : $0 }
   var assets: [String: PHAsset] = [:]
-  PHAsset.fetchAssets(withLocalIdentifiers: local, options: nil).enumerateObjects { a, _, _ in assets[a.localIdentifier] = a }
-  let items = zip(ids, local).compactMap { id, l in assets[l].map { (id, $0) } }
+  if !local.isEmpty {
+    PHAsset.fetchAssets(withLocalIdentifiers: local, options: nil).enumerateObjects { a, _, _ in assets[a.localIdentifier] = a }
+  }
+  let items = ids.compactMap { id -> (String, Picture)? in
+    if let url = CameraRoll.file(id) { return (id, .camera(url)) }
+    let key = id.hasPrefix("ph://") ? String(id.dropFirst(5)) : id
+    return assets[key].map { (id, .library($0)) }
+  }
   let out = Results<T>(items.count)
   let ops = items.enumerated().map { n, item in
     BlockOperation { autoreleasepool { out.set(n, work(item.0, item.1)) } }
@@ -350,16 +494,18 @@ private final class Results<T>: @unchecked Sendable {
   var all: [T] { lock.withLock { list.compactMap { $0 } } }
 }
 
-private func judge(_ id: String, _ asset: PHAsset) -> Score? {
+private func judge(_ id: String, _ picture: Picture) -> Score? {
   let s = Score()
   s.id = id
-  s.favorite = asset.isFavorite
-  s.burst = asset.burstIdentifier != nil
-  s.screen = asset.mediaSubtypes.contains(.photoScreenshot) || asset.mediaSubtypes.contains(.videoScreenRecording)
-  s.live = asset.mediaSubtypes.contains(.photoLive)
-  s.slomo = asset.mediaSubtypes.contains(.videoHighFrameRate)
-  s.seconds = asset.duration
-  guard let image = preview(asset, 320) else { return s }
+  if case .library(let asset) = picture {
+    s.favorite = asset.isFavorite
+    s.burst = asset.burstIdentifier != nil
+    s.screen = asset.mediaSubtypes.contains(.photoScreenshot) || asset.mediaSubtypes.contains(.videoScreenRecording)
+    s.live = asset.mediaSubtypes.contains(.photoLive)
+    s.slomo = asset.mediaSubtypes.contains(.videoHighFrameRate)
+    s.seconds = asset.duration
+  }
+  guard let image = preview(picture, 320) else { return s }
   let faces = VNDetectFaceRectanglesRequest()
   let scene = VNClassifyImageRequest()
   var requests: [VNRequest] = [faces, scene]
@@ -382,7 +528,16 @@ private func judge(_ id: String, _ asset: PHAsset) -> Score? {
 /// (its first frame is often the dullest moment), else the thumbnail Photos keeps (a clip's poster frame), downloaded
 /// from iCloud when the phone has none. Nil when there is none to be had (offline). Called on `judging`, never the
 /// main thread: both requests wait.
-private func preview(_ asset: PHAsset, _ px: CGFloat) -> CGImage? {
+private func preview(_ picture: Picture, _ px: CGFloat) -> CGImage? {
+  if case .camera(let url) = picture {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: Int(px)
+    ] as CFDictionary)
+  }
+  guard case .library(let asset) = picture else { return nil }
   if asset.mediaType == .video, let frame = middle(asset, px) { return frame }
   let options = PHImageRequestOptions()
   options.isSynchronous = true
@@ -818,4 +973,74 @@ final class Stall: @unchecked Sendable {
     }
     stop?()
   }
+}
+
+// The sole track is H.264. Decode the return trip backwards so playback also works on players without reverse seek.
+private func renderMotion(_ asset: AVAsset, center: Double, bounce: Bool, url: URL) async throws {
+  let length = try await asset.load(.duration).seconds
+  guard length.isFinite, length > 0, center.isFinite else { throw fail("duration") }
+  let span = min(3, length)
+  let start = max(0, min(length - span, center - span / 2))
+  let frames = max(1, Int(span * 24))
+  let generator = AVAssetImageGenerator(asset: asset)
+  generator.appliesPreferredTrackTransform = true
+  generator.maximumSize = CGSize(width: 640, height: 640)
+  generator.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 30)
+  generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 30)
+  // Request the ordered window in one decode pass. Repeated reverse seeks to the last keyframe
+  // made a three-second clip take longer to preview than to watch. Keep the return trip compressed.
+  let times = (0..<frames).map { CMTime(seconds: start + Double($0) / 24, preferredTimescale: 600) }
+  var pictures = [Int: Data]()
+  for await result in generator.images(for: times) {
+    switch result {
+    case .success(let at, let image, _):
+      let index = Int(((at.seconds - start) * 24).rounded())
+      guard let bytes = autoreleasepool(invoking: { UIImage(cgImage: image).jpegData(compressionQuality: 0.94) }) else { throw fail("frame") }
+      pictures[index] = bytes
+    case .failure(_, let error): throw error
+    }
+  }
+  func frame(_ index: Int) throws -> CGImage {
+    guard let data = pictures[index], let image = UIImage(data: data)?.cgImage else { throw fail("frame") }
+    return image
+  }
+  let first = try frame(0)
+  let w = first.width & ~1, h = first.height & ~1
+  let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+  let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+    AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
+    AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 1_800_000]
+  ])
+  let adapter = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+    kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h
+  ])
+  guard writer.canAdd(input) else { throw fail("encode") }
+  writer.add(input)
+  guard writer.startWriting() else { throw fail("encode") }
+  writer.startSession(atSourceTime: .zero)
+  defer { if writer.status == .writing { writer.cancelWriting() } }
+  let count = bounce && frames > 2 ? frames * 2 - 2 : frames
+  for n in 0..<count {
+    let image = n == 0 ? first : try frame(n < frames ? n : 2 * frames - 2 - n)
+    let deadline = Date().addingTimeInterval(8)
+    while !input.isReadyForMoreMediaData {
+      guard writer.status == .writing, Date() < deadline else { throw fail("encode") }
+      try await Task.sleep(nanoseconds: 5_000_000)
+    }
+    var buffer: CVPixelBuffer?
+    guard let pool = adapter.pixelBufferPool,
+          CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess, let pixel = buffer else { throw fail("buffer") }
+    CVPixelBufferLockBaseAddress(pixel, [])
+    let context = CGContext(data: CVPixelBufferGetBaseAddress(pixel), width: w, height: h, bitsPerComponent: 8,
+      bytesPerRow: CVPixelBufferGetBytesPerRow(pixel), space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    context?.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+    CVPixelBufferUnlockBaseAddress(pixel, [])
+    guard context != nil, adapter.append(pixel, withPresentationTime: CMTime(value: Int64(n), timescale: 24)) else { throw fail("encode") }
+  }
+  writer.endSession(atSourceTime: CMTime(value: Int64(count), timescale: 24))
+  input.markAsFinished()
+  await writer.finishWriting()
+  guard writer.status == .completed else { throw fail("encode") }
 }

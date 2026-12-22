@@ -1,3 +1,5 @@
+import { GoldLink } from '@/components/gold/Shared';
+import { GhostRows } from '@/components/Ghost';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -10,7 +12,8 @@ import { SafeAreaView } from 'react-native-screens/experimental';
 import { Badges, saidBadges } from '@/components/badges';
 import { Header, useTabAgain } from '@/components/chrome';
 import { Grain } from '@/components/film';
-import { Ringed, useMyBits } from '@/components/home/Shots';
+import { ProfileShortcut } from '@/components/ProfileShortcut';
+import { Ringed } from '@/components/home/Shots';
 import {
   Chip, ErrorLine, Heading, INVITE_URL, RelationAction, SearchField, Status, useNewComments, useRelation, useSearch, useStackedRows,
 } from '@/components/friends/pieces';
@@ -37,10 +40,9 @@ const AVATAR = 40; // a row's picture, and how far stacked actions are indented 
 
 export default function Friends() {
   const { colors } = useTheme();
-  const { me, user, error, loaded, genres, friends, requests, suggestions, acceptRequest, ignoreRequest, nudge: push, refresh, seeComments } =
+  const { user, error, loaded, genres, friends, requests, suggestions, acceptRequest, ignoreRequest, nudge: push, refresh, seeComments } =
     useStore();
   const pulling = usePull(refresh);
-  const myBits = useMyBits();
   const pullLogo = usePullLogo(pulling);
   const safe = useSafeAreaInsets();
   const relationOf = useRelation();
@@ -85,21 +87,15 @@ export default function Friends() {
           style={pulling.held}
           contentContainerStyle={s.content}
         >
-          <Header
-            logo={pullLogo.logo}
-            right={
-              <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
-                <Ringed user={user(me.id) ?? { id: me.id, username: me.username, color: NO_COLOUR }} bits={myBits} size={32} />
-              </Press>
-            }
-          />
+          <Header logo={pullLogo.logo} right={<ProfileShortcut />} />
           <View style={s.pad}>
             <SearchField value={query} onChangeText={setQuery} />
+            {!q && <GoldLink friends />}
 
             {q ? (
               // Searching: anyone on RUSHES, with what you can do about each.
               !found || (found.q !== q && !found.list?.length) ? (
-                <Text color="textMuted" style={s.empty}>Looking…</Text>
+                <GhostRows count={3} label="Looking for friends" />
               ) : !found.list ? (
                 <Text color="textMuted" style={s.empty}>Couldn't search right now. Check your connection.</Text>
               ) : found.list.length ? (
@@ -115,7 +111,7 @@ export default function Friends() {
               )
             ) : (
               <>
-                {loading && <Text color="textMuted" style={s.empty}>Getting your friends…</Text>}
+                {loading && <GhostRows label="Loading friends" />}
                 {/* Someone new: the code of whoever invited them goes in here, for their first two weeks. */}
                 {invite?.canRedeem && (
                   <View style={s.code}>
@@ -275,7 +271,6 @@ const s = StyleSheet.create({
   // The header sits straight under the safe area, as on every tab; the last row clears the fade.
   content: { paddingBottom: FADE + space.s },
   pad: { paddingHorizontal: space.side },
-  hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   error: { marginBottom: space.s },
   empty: { gap: space.m, marginTop: space.xl },
   who: { flexGrow: 1, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.s },

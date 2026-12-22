@@ -1,3 +1,5 @@
+import { GoldProvider } from '@/data/gold';
+import { ReleaseGate } from '@/components/ReleaseGate';
 import { useFonts } from 'expo-font';
 import * as Notifications from 'expo-notifications';
 import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
@@ -94,6 +96,7 @@ function App({ fontsReady }: { fontsReady: boolean }) {
       {shown && (
         <GestureHandlerRootView style={{ flex: 1 }} onLayout={() => setBuilt(true)}>
           <ThemeProvider value={navTheme}>
+            <GoldProvider>
             {/* Screen titles use the display face, like the Friends tab's large title. On Liquid Glass the title takes its
                 colour from headerTintColor (system white or black without it); it also tints the header buttons. */}
             <Stack
@@ -106,6 +109,8 @@ function App({ fontsReady }: { fontsReady: boolean }) {
             >
               <Stack.Protected guard={inApp} redirectTo="/onboarding">
                 <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="crew" />
+                <Stack.Screen name="gold" options={{ presentation: 'card', animation: 'slide_from_bottom' }} />
                 {/* Dev tools only (the page sends anyone else Home); declared here so a link can't open it signed out. */}
                 <Stack.Screen name="background-upload" />
                 <Stack.Screen name="profile" options={{ headerShown: true, title: 'Profile' }} />
@@ -163,10 +168,12 @@ function App({ fontsReady }: { fontsReady: boolean }) {
             </Stack>
             {/* Over everything, the tab bar too: the app dimmed, one thing lit at a time. */}
             {inApp && me.tutorial === 'due' && <Tutorial />}
+            </GoldProvider>
           </ThemeProvider>
         </GestureHandlerRootView>
       )}
       <Launch start={built} />
+      {built && <ReleaseGate />}
     </>
   );
 }

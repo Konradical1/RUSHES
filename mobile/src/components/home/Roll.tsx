@@ -18,7 +18,6 @@ import { ClipImage } from '@/components/ClipImage';
 import { Button, Press, Text } from '@/components/ui';
 import { aimAt } from './still';
 import { codeWords, KINDS, type Slot } from '@/data/contest';
-import { filmFor } from '@/data/shots';
 import { DEV_TOOLS, useStore } from '@/data/store';
 import type { RollItem } from '@/data/types';
 import { takenToday } from '@/lib/contest';
@@ -49,7 +48,7 @@ export type Drag = {
   settle: (held: Held, to: number) => void;
 };
 /** A clip up large, to be entered for a shot. */
-export type Entering = { slot: Slot; item: RollItem };
+export type Entering = { slot: Slot; item: RollItem; motion?: boolean };
 export type RollMode = ReturnType<typeof useRoll>;
 
 /** A shot's kind as a name: "Thing", "Place", "Moment". */
@@ -124,13 +123,13 @@ export function useRoll({ words, slotOf, why, zones, onChange }: RollProps) {
     go(0);
   };
   /** The clip comes up large for that shot (opening the roll under it if it was closed: a capture from the camera). */
-  const enter = (slot: number, item: RollItem) => {
+  const enter = (slot: number, item: RollItem, motion = false) => {
     const no = why(slot) ?? refusal(item);
     if (!open) rise(); // a capture from the camera arrives with the roll closed: its bar says why, if it can't go in
     if (no) return say(no);
     land();
     setPicking(slot);
-    setEntering({ slot: slot as Slot, item });
+    setEntering({ slot: slot as Slot, item, motion });
   };
   /** From the clip up large back to the grid. */
   const back = () => setEntering(null);
@@ -278,11 +277,10 @@ export function RollPanel({ mode, today, words, top, height, bottom }: { mode: R
   const rise = useAnimatedStyle(() => ({ opacity: Math.min(1, t.get() * 1.6), transform: [{ translateY: (1 - t.get()) * h }] }));
   const clips = shown ? [...today].reverse() : []; // newest first
   const cell = (width - 2 * space.side - 2 * GAP) / 3;
-  const seeing = roll.access === 'all' || roll.access === 'limited';
+  const seeing = me.savePictures === false || roll.access === 'all' || roll.access === 'limited';
   const hint = note ?? (picking !== null ? `Pick your “${words[picking]}”.` : clips.length ? 'Tap a photo or video for a shot, or drag it onto one.' : 'Today.');
   const film = () => {
     if (picking !== null) {
-      filmFor(picking); // the reel's shot too
       aimAt(picking as Slot); // the capture comes back here, up large for this shot
     }
     mode.hide();
@@ -314,20 +312,21 @@ export function RollPanel({ mode, today, words, top, height, bottom }: { mode: R
         {!clips.length && (
           <View style={s.empty}>
             <Text variant="body" color="textMuted" style={s.centre}>
-              {roll.access === 'none' ? "RUSHES can't see your photos."
+              {me.savePictures === false ? 'Pictures you take in RUSHES will show up here.'
+                : roll.access === 'none' ? "RUSHES can't see your photos."
                 : roll.access === 'undetermined' ? `Today's photos and videos show here. They stay on your phone until you enter one${(me.way ?? 'server') === 'server' ? ' or make a reel' : ''}.`
                 : 'Nothing from today yet.'}
             </Text>
           </View>
         )}
         <View style={s.more}>
-          {roll.access === 'undetermined' ? <Button title="Show today's camera roll" onPress={roll.askAccess} />
-            : roll.access === 'none' ? <Button title="Open Settings" onPress={() => Linking.openSettings()} />
+          {roll.access === 'undetermined' ? <Button variant={seeing ? 'quiet' : 'main'} title="Show today's camera roll" onPress={roll.askAccess} />
+            : roll.access === 'none' ? <Button variant={seeing ? 'quiet' : 'main'} title={seeing ? 'Allow access to Apple Photos' : 'Open Settings'} onPress={() => Linking.openSettings()} />
             : roll.access === 'limited' ? <Button variant={clips.length ? 'quiet' : 'main'} title="Pick more photos" onPress={roll.pickMore} />
             : null}
           {/* Shooting it now is the other way in: the main button with nothing to pick from, a quiet one under the grid. */}
-          {seeing && (picking !== null || !clips.length) && (
-            <Button variant={clips.length || roll.access === 'limited' ? 'quiet' : 'main'} title={picking !== null ? 'Shoot it now' : 'Film something'} onPress={film} accessibilityHint="Opens the camera" />
+          {seeing && (picking !== null || !clips.length || me.savePictures === false) && (
+            <Button variant={roll.access === 'limited' || (clips.length && roll.access === 'all') ? 'quiet' : 'main'} title={picking !== null ? 'Shoot it now' : me.savePictures === false ? 'Take a picture' : 'Film something'} onPress={film} accessibilityHint="Opens the camera" />
           )}
         </View>
       </ScrollView>

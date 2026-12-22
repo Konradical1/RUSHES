@@ -57,7 +57,7 @@
  *                            after AI consent), leaveOutOfFirst(id) (the next best takes its place while there are fewer
  *                            than 12), addToFirst() (iOS's photo picker, any day; resolves to how many were added)
  *   clips                    today's own, oldest first
- *   addClip({ uri, kind })   saves a capture to Photos, then refreshes the roll
+ *   addClip({ uri, kind, at }) saves a capture using the camera preference, then refreshes the roll
  *   removeClip(id)           roll.removeFromRoll(id)
  *   addFromRoll()            iOS's photo picker, any day: the picks join today's reel (and clips) whatever day they were
  *                            taken; resolves to how many were added (0: all already in), null when cancelled, false
@@ -220,7 +220,7 @@ export type Store = {
   };
   clips: RollItem[];
   addFromRoll: () => Promise<number | null | false>;
-  addClip: (clip: { uri: string; kind: RollItem['kind'] }) => Promise<void>;
+  addClip: (clip: { uri: string; kind: RollItem['kind']; at: number }) => Promise<boolean>;
   removeClip: (id: string) => void;
   job: Job | null;
   makeReel: (kind: Job['kind'], genre?: Style, keep?: boolean) => Promise<void>;
@@ -279,7 +279,7 @@ type Local = Omit<Me, 'id'> & {
   reported: string[]; blockedCards: Record<string, Omit<Person, 'id'>>; muted: string[]; commentsSeenAt: number | null;
 };
 const fresh: Local = {
-  onboarded: false, onboardingPage: 0, under13Lock: false, username: '', birthday: null, style: 'surprise', likedStyles: [],
+  savePictures: true, onboarded: false, onboardingPage: 0, under13Lock: false, username: '', birthday: null, style: 'surprise', likedStyles: [],
   termsAt: null, aiConsentAt: null, prepareAt: null, reported: [], blockedCards: {}, muted: [], commentsSeenAt: null,
 };
 /** The Me fields that live in profile_private, and their columns. prepare_at is read only with PREPARE_DAY on: a server
@@ -459,12 +459,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const rollSequence = useRef(0);
   async function loadRoll() {
+    const owner = uidRef.current;
+    const sequence = ++rollSequence.current;
     const a = await roll.getAccess();
+    const day = isoDate(new Date());
+    const [items, added, chosen] = await Promise.all([
+      roll.load(7, owner, a === 'all' || a === 'limited'),
+      roll.loadAdded(day), roll.loadChosen(day),
+    ]);
+    if (owner !== uidRef.current || sequence !== rollSequence.current) return;
     setAccess(a);
-    if (a === 'all' || a === 'limited') setWeek(await roll.load(7));
-    setAdded(await roll.loadAdded(isoDate(new Date())));
-    setChosen(await roll.loadChosen(isoDate(new Date())));
+    setWeek(items);
+    setAdded(added);
+    setChosen(chosen);
   }
 
   async function loadProfile(id: string) {
@@ -600,7 +609,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const id = uidRef.current;
     await Promise.all([
       loadRoll().catch(fail),
-      id ? loadProfile(id).then(() => loadRest(id)).catch(fail) : null,
+      id ? loadProfile(id).catch(fail) : null,
+      id ? loadRest(id).catch(fail) : null,
       id ? scheduleWeek().catch(fail) : null,
     ]);
   }
@@ -651,10 +661,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Launch: this phone's saved state, then the session (the first auth event carries the stored one).
   useEffect(() => {
     let unsubscribe = () => {};
-    AsyncStorage.getItem(KEY)
-      .then((saved) => saved && setLocal({ ...fresh, ...JSON.parse(saved) }))
+    let mounted = true;
+    const authKey = configured ? supabase.auth['storageKey'] : null;
+    // One read across the native bridge. The auth callback still owns a refreshed or revoked session.
+    let stored: Session | null = null;
+    AsyncStorage.multiGet(authKey ? [KEY, authKey] : [KEY])
+      .then((pairs) => {
+        if (!mounted) return;
+        const saved = pairs[0]?.[1];
+        if (saved) setLocal({ ...fresh, ...JSON.parse(saved) });
+        if (pairs[1]?.[1]) stored = JSON.parse(pairs[1][1]);
+      })
       .catch(() => {}) // unreadable storage: start fresh rather than crash
       .finally(() => {
+        if (!mounted) return;
         if (!configured) return setBooted(true);
         let heard = false;
         const { data } = supabase.auth.onAuthStateChange((_event, s) => {
@@ -666,18 +686,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         unsubscribe = () => data.subscription.unsubscribe();
         // The first auth event waits on a network refresh when the token is old (any open after an hour away), so the
         // app opens on the stored session meanwhile; the event replaces it, and a refused token signs out then.
-        AsyncStorage.getItem(supabase.auth['storageKey'])
-          .then((raw) => {
-            const stored = raw ? (JSON.parse(raw) as Session) : null;
-            if (!heard && stored?.user?.id) {
-              setSession(stored);
-              setBooted(true);
-            }
-          })
-          .catch(() => {});
+        if (!heard && stored?.user?.id) {
+          setSession(stored);
+          setBooted(true);
+        }
       });
-    loadRoll().catch(fail);
-    return () => unsubscribe();
+    return () => { mounted = false; unsubscribe(); };
   }, []);
 
   useEffect(() => {
@@ -688,6 +702,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!booted) return;
     uidRef.current = uid;
+    setWeek([]);
+    setFirst(null);
+    if (uid) void loadRoll().catch(fail);
     forget(); // the day inbox's ledger is the last account's
     setLoaded(false);
     setHasProfile(null);
@@ -723,7 +740,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       .finally(() => setReady(true))
       .then(() => (known ? undefined : loadRest(uid)))
       .catch(fail);
-    scheduleWeek().catch(fail);
+    // The root schedules reminders when this account has completed onboarding.
   }, [uid, booted]);
 
   // Back to the front: everything again.
@@ -907,7 +924,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await stopWords(); // while there is still a session to cancel it with
       const { error: refused } = await supabase.auth.signOut({ scope: 'local' });
       if (refused) return fail(refused);
-      setLocal((l) => ({ ...fresh, under13Lock: l.under13Lock, tutorial: l.tutorial, onboardingPage: AGE_PAGE })); // the tutorial is once per phone
+      setLocal((l) => ({ ...fresh, savePictures: l.savePictures, under13Lock: l.under13Lock, tutorial: l.tutorial, onboardingPage: AGE_PAGE })); // the tutorial is once per phone
     },
     deleteAccount: async () => {
       try {
@@ -917,6 +934,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return false;
       }
       await cancelWeek(); // no reminders for an account that is gone
+      await Photos.clearPictures(uid).catch(fail);
       await dropAll(uid).catch(() => {}); // nor reels made on this phone
       here.clear();
       await supabase.auth.signOut({ scope: 'local' }); // the user is gone on the server; this only clears the phone
@@ -1166,7 +1184,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    addClip: ({ uri }) => roll.save(uri).then(loadRoll).catch(fail),
+    addClip: async ({ uri, kind, at }) => {
+      if (!uid || uid !== uidRef.current) return false;
+      try {
+        if (kind === 'photo' && local.savePictures === false) await Photos.keepPicture(uri, uid, at);
+        else await roll.save(uri);
+        await loadRoll();
+        return uid === uidRef.current;
+      } catch (e) {
+        fail(e);
+        return false;
+      }
+    },
     removeClip: removeFromRoll,
 
     job,

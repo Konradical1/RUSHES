@@ -1,3 +1,4 @@
+import { Ghost, Bone } from '@/components/Ghost';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
@@ -433,7 +434,7 @@ export function ReelPage({ reel, height, insets, near, active, muted, onToggleMu
             onError={load.onError} onEnd={mine ? watched : undefined}
           />
         )}
-        {!reel.videoUrl && !load.failed && <Text variant="subhead" style={s.loading}>loading this reel.</Text>}
+        {!reel.videoUrl && !load.failed && <View style={s.loading}><Ghost label="Loading reel"><Bone w="100%" h={6} /></Ghost></View>}
         {/* The status bar, the pill and a back button read on bright footage. */}
         <Shade from="top" height={insets.top + 96} />
         <Shade height="45%" />

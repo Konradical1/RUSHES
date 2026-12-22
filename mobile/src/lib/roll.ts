@@ -1,5 +1,4 @@
-// The camera roll is the one source of clips: the last N days' photos and videos from Photos, minus the ones the user
-// took out (kept per day in AsyncStorage). Clips filmed in the app are saved to Photos, so they come back in here.
+// One timeline for iOS library assets and the current account’s app-only camera pictures.
 // expo-media-library 58's Query API: the legacy getAssetsAsync throws in SDK 58.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
@@ -41,21 +40,22 @@ async function readRemoved(): Promise<Removed> {
  * RUSHES's own reels saved back to Photos (saved from a file named rushes-*, by Save to Photos or by the share sheet's
  * Save Video), so the next reel is never made of the last one.
  */
-export async function load(days: number): Promise<RollItem[]> {
+export async function load(days: number, owner: string, library: boolean): Promise<RollItem[]> {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   start.setDate(start.getDate() - (days - 1));
-  const [rows, removed] = await Promise.all([
-    new Query()
+  const [rows, removed, local] = await Promise.all([
+    library ? new Query()
       .within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO])
       .gte(AssetField.CREATION_TIME, start.getTime())
       .orderBy({ key: AssetField.CREATION_TIME, ascending: true })
-      .exeForMetadata(), // cheap: no file paths resolved. On iOS each id is already a ph:// address
+      .exeForMetadata() : [], // cheap: no file paths resolved. On iOS each id is already a ph:// address
     readRemoved(),
+    owner ? Photos.keptPictures(owner, start.getTime()) : [],
   ]);
   const out = new Set(Object.values(removed).flat()); // by id: Photos may date a saved reel by its own metadata
   const reel = (r: (typeof rows)[number]) => !!r.filename?.startsWith(REEL_FILE) || (r.mediaType === MediaType.VIDEO && savedReel(r.id));
-  return rows.flatMap((r): RollItem[] =>
+  const items = rows.flatMap((r): RollItem[] =>
     r.creationTime == null || out.has(r.id) || reel(r)
       ? []
       : [{
@@ -64,6 +64,10 @@ export async function load(days: number): Promise<RollItem[]> {
           screen: !!r.mediaSubtypes?.some((s) => s === MediaSubtype.SCREENSHOT || s === MediaSubtype.SCREEN_RECORDING),
         }],
   );
+  for (const item of local) {
+    if (!out.has(item.id)) items.push({ ...item, kind: 'photo', duration: null, mod: item.at });
+  }
+  return local.length ? items.sort((a, b) => a.at - b.at) : items;
 }
 
 // Whether a video was saved from one of RUSHES's reel files, by its original file name: Photos often renames what it is

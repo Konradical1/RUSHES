@@ -1,3 +1,6 @@
+import { useGold } from '@/data/gold';
+import { Action as GoldAction } from '@/components/gold/CrewKit';
+import { GhostReels, GhostRows } from '@/components/Ghost';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/build/react-navigation/elements/index';
 import { useEffect, useState } from 'react';
@@ -21,6 +24,7 @@ export default function UserPage() {
   // Friends and search pass the name (and how you relate) along, so a stranger's page has them too.
   const { id, username, relation } = useLocalSearchParams<{ id: string; username?: string; relation?: string }>();
   const router = useRouter();
+  const gold = useGold();
   const { colors } = useTheme();
   const {
     me, user, friends, requests, sent, loaded, error, sendRequest, acceptRequest, ignoreRequest, removeFriend, muted, setMuted, block, report, refresh,
@@ -53,7 +57,7 @@ export default function UserPage() {
     return (
       <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={s.content}>
         {!looked && !error ? (
-          <Text color="textMuted" style={s.wall}>Getting their page…</Text>
+          <View style={s.wall}><GhostRows count={1} label="Loading profile" /><GhostReels /></View>
         ) : (
           <>
             <Text variant="hero" accessibilityRole="header" style={s.photo}>Nobody Here</Text>
@@ -178,6 +182,10 @@ export default function UserPage() {
             }}
           />
         )}
+        {isFriend && gold.enabled && !u?.house && <View style={{paddingHorizontal:space.side}}>
+          <GoldAction icon="flag.2.crossed.fill" title="Head to head" note={'Compare scores with '+name} locked={!gold.paid} press={()=>gold.open('rivals',id)}/>
+          <GoldAction icon="bolt.fill" title={'Challenge '+name} note="Pick one of today’s shots" locked={!gold.paid} press={()=>gold.open('challenge',id)}/>
+        </View>}
         {canNudge && (
           <View style={s.action}>
             {nudged ? (
@@ -197,10 +205,9 @@ export default function UserPage() {
         <View style={s.wall}>
           {theirs.length ? (
             <ReelsWall reels={theirs} />
-          ) : (
+          ) : loading ? <GhostReels /> : (
             <Text color="textMuted">
-              {loading ? 'Getting their reels…'
-                : u?.house ? 'House players enter every day, so the board is never empty. Their photos are made by AI. No reels.'
+              {u?.house ? 'House players enter every day, so the board is never empty. Their photos are made by AI. No reels.'
                 : isFriend || isMe ? 'No reels in the last two weeks.' : "You'll see their reels once you're friends."}
             </Text>
           )}

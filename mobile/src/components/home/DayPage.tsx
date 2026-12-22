@@ -1,3 +1,9 @@
+import { ProfileShortcut } from '@/components/ProfileShortcut';
+import { Four } from '@/components/gold/Four';
+import { visit } from '@/components/gold/CrewKit';
+import { useGold } from '@/data/gold';
+import { File as MotionFile } from 'expo-file-system';
+import { Ghost as LoadingGhost, Bone } from '@/components/Ghost';
 import { Image } from 'expo-image';
 import { router, useIsFocused } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -15,7 +21,7 @@ import { AddFriends, PostButton, PostStamp, usePost } from '@/components/home/Po
 import { GAP, Ghost, kindOf, RollPanel, useRoll, type Entering } from '@/components/home/Roll';
 import { useTicket } from '@/components/home/Ticket';
 import { EnterPanel } from '@/components/home/Scrubber';
-import { castHeight, FriendRings, Pips, Ringed, rowOf, ShotDeck, useMyBits, type CardAct } from '@/components/home/Shots';
+import { castHeight, FriendRings, Pips, rowOf, ShotDeck, type CardAct } from '@/components/home/Shots';
 import { aimAt, aimed, drop, retry, send, unaim, useEntered, type Still } from '@/components/home/still';
 import {
   Action, FirstComment, MusicCredit, NOT_LOADED, Pill, Reactions, SeenBy, useLoad, useNote, useOwnReel, type Insets,
@@ -24,7 +30,7 @@ import { ReelVideo } from '@/components/ReelVideo';
 import { spot } from '@/components/Tutorial';
 import { BigWords, Button, clockNow, Countdown, Flame, Press, setDevClock, Text, useNow } from '@/components/ui';
 import { codeWords, troubleWords, useContest, type Slot } from '@/data/contest';
-import { filmFor, useShots } from '@/data/shots';
+import { useShots } from '@/data/shots';
 import { DEV_TOOLS, reelTime, useReels, useStore } from '@/data/store';
 import type { Job, Reel } from '@/data/types';
 import { closesAt, contestDay } from '@/lib/contest';
@@ -32,7 +38,7 @@ import { success, tap } from '@/lib/feedback';
 import { entryBits } from '@/lib/frames';
 import { countBits, hasBit } from '@/lib/shots';
 import { useMaking } from '@/lib/making';
-import { control, defaultChannel, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, type, useTheme, videoChrome } from '@/theme';
+import { control, DISPLAY_MAX_SCALE, FIXED_MAX_SCALE, motion, OnVideo, radius, space, type, useTheme, videoChrome } from '@/theme';
 
 type Props = {
   height: number;
@@ -144,7 +150,13 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
   const cast = castHeight(scale);
   // The deck's top: under the header and the deck's own top margin (Shots.tsx s.deck).
   const deckTop = insets.top + head + space.l;
-  const viewer = height - deckTop - under - cast - BUTTON - insets.bottom - 4 * space.l;
+  const gold = useGold();
+  const crew = gold.data.crews.find(c=>c.id===gold.selected) ?? gold.data.crews[0];
+  const fourth = !making && crew && (crew.prompt || crew.host===me.id) ? crew : undefined;
+  const room = height - deckTop - under - cast - BUTTON - insets.bottom - 4 * space.l;
+  const fullRow = !!fourth && room >= 344 && scale <= 1.25;
+  const viewer = room - (fullRow ? 59 : 0);
+  const goFourth=()=>{if(fourth)visit(fourth.prompt?'fourth':'editor',fourth.id);};
   // Today's camera roll opens in this page: the cards go to a row where the deck's top was, the grid comes up under it.
   const row = rowOf(width, viewer);
   const mode = useRoll({
@@ -160,7 +172,7 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
   const early = isEarly(to);
   // You deleted this day's reel: its done job still counts on the server, so no other is made of it.
   const spent = !making && me.spentDay === roll.day;
-  const seeing = roll.access === 'all' || roll.access === 'limited';
+  const seeing = me.savePictures === false || roll.items.length > 0 || roll.access === 'all' || roll.access === 'limited';
   // Clips to make it from, and nothing in the way: after 9 the page lights up (see useLit).
   const primed = !making && !spent && !onSeeReel && roll.items.length > 0 && seeing;
   const ready = primed && !early;
@@ -198,23 +210,31 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
     );
   };
   const film = (slot: number) => {
-    filmFor(slot); // tonight's reel: the next clip is this shot
     aimAt(slot as Slot); // the contest: the capture comes back here, up large for this shot
     router.navigate('/camera');
   };
   // A capture made for a shot (above, or the roll's "Shoot it now") arrives in the roll: up large here, to be entered.
   useEffect(() => {
     const a = aimed();
-    const got = a && [...shots.today].reverse().find((i) => i.at >= a.since);
+    const got = a?.captured && [...shots.today].reverse().find((i) => i.at >= a.since);
     if (!a || !got) return;
     unaim();
-    mode.enter(a.slot, got);
+    mode.enter(a.slot, got, a.motion);
   }, [shots.today]);
   // "Enter it": the reel takes the clip as that shot, the roll goes back down, and the card shows it sending.
   const enter = (at: Entering, still: Still) => {
     shots.put(at.slot, at.item.id);
     mode.hide();
-    void send(at.slot, still, at.item.at);
+    const clip = still.motionUri;
+    void send(at.slot, still, at.item.at).then(async result => {
+      if (!clip) return;
+      if (result.ok && !contest.pretend) {
+        if (!await gold.post(clip, {entry:result.entry.id})) {
+          Alert.alert('Your still went in', 'The clip didn’t upload. Your photo will still be scored.');
+        }
+      }
+      try { new MotionFile(clip).delete(); } catch {}
+    });
   };
   const ticket = useTicket();
   const onAct = (i: number, act: CardAct) => {
@@ -246,12 +266,19 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
   return (
     <View style={[s.page, { height, backgroundColor: colors.bg, paddingTop: insets.top }]}>
       <View onLayout={(e) => setHead(Math.round(e.nativeEvent.layout.height))} style={s.head}>
-        <Header launch logo={logo} right={<View style={s.topRight}><MyStreak /><Me /></View>} />
+        <Header launch logo={logo} right={<ProfileShortcut />} />
       </View>
-      <ShotDeck
+      {contest.loading ? <View style={{ height: viewer, marginTop: space.l, justifyContent: 'center' }}>
+        <LoadingGhost label="Loading your shots"><View style={{ alignItems: 'center' }}><Bone w="69%" h={Math.max(1, viewer)} r={radius.card} /></View></LoadingGhost>
+      </View> : <ShotDeck
         h={viewer} words={contest.words} cards={cards} got={shots.got} friends={friends.length} awake={awake} live={live} front={front} onFront={setFront}
         onOpen={onOpen} onShoot={film} onAct={onAct} t={mode.t} open={mode.open} picking={mode.picking} drag={mode.drag}
-      />
+      />}
+      {fourth && fullRow && <Press onPress={goFourth} style={{flexDirection:'row',alignItems:'center',gap:12,height:51,marginTop:8}}>
+        <View style={[s.hit,{borderRadius:13,backgroundColor:colors.accent}]}><Four size={25} color={colors.onAccent} /></View>
+        <View style={s.grow}><Text variant="button">Fourth Shot</Text><Text variant="caption" numberOfLines={1} color="textMuted">{fourth.name} · {fourth.photos.some(p=>p.uid===me.id)?'Entered':fourth.prompt?'Open until midnight ET':'Set today’s prompt'}</Text></View>
+        <SymbolView name="chevron.right" size={15} weight="bold" tintColor={colors.textMuted}/>
+      </Press>}
       <View style={[s.under, { height: under }]}>
         {/* The tutorial lights the countdown here, the deck (Shots.tsx) and the Film button below (spot). After 9
             there is no countdown, and the tutorial goes past that step. */}
@@ -261,7 +288,8 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
             : <Hero spent={spent} empty={!roll.items.length} primed={primed} onClock={setTo} />}
         </View>
         <Pips front={front} />
-        <View style={[s.grow, s.end]}>
+        <View style={[s.grow, {flexDirection:'row',justifyContent:'flex-end',alignItems:'center',gap:6}]}>
+          {fourth && !fullRow && <Press onPress={goFourth} accessibilityLabel={'Fourth Shot, '+fourth.name} style={[s.hit,{backgroundColor:colors.accent,borderRadius:14}]}><Four size={25} color={colors.onAccent} /></Press>}
           <Press onPress={() => mode.show()} accessibilityLabel="Today's camera roll" accessibilityHint="Shows every clip from today and which shot each is" style={s.hit}>
             <SymbolView name="square.grid.2x2.fill" size={24} weight="semibold" tintColor={colors.text} />
           </Press>
@@ -277,9 +305,9 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
             accessibilityHint="Shows how far your reel has got"
             style={s.grow}
           />
-        ) : roll.access === 'none' ? (
+        ) : !seeing && roll.access === 'none' ? (
           <Button title="Open Settings" onPress={() => Linking.openSettings()} accessibilityHint="Lets RUSHES see your photos" style={s.grow} />
-        ) : roll.access === 'undetermined' ? (
+        ) : !seeing && roll.access === 'undetermined' ? (
           <Button title="Continue" onPress={roll.askAccess} accessibilityHint="Lets RUSHES see today's photos and videos" style={s.grow} />
         ) : spent ? (
           <Button title="New reel tomorrow" onPress={() => {}} disabled style={s.grow} />
@@ -317,7 +345,7 @@ function Day({ height, insets, active, making, onRoll, onSeeReel, logo }: Props 
       </View>
       <RollPanel mode={mode} today={shots.today} words={contest.words} top={panelTop} height={height} bottom={insets.bottom} />
       <EnterPanel
-        entering={mode.entering} words={contest.words} now={cards.map((c) => c.entry)} top={panelTop} height={height} bottom={insets.bottom}
+        entering={mode.entering} words={contest.words} now={cards.map((c) => c.entry)} top={gold.enabled && mode.entering?.item.kind === 'video' ? insets.top + space.s : panelTop} height={height} bottom={insets.bottom}
         onBack={mode.back} onEnter={enter}
       />
       <Ghost held={mode.held} drag={mode.drag} />
@@ -388,32 +416,6 @@ function Halo({ lit, awake }: { lit: SharedValue<number>; awake: boolean }) {
 // Out of sight (another tab, a screen over Home, friends' reels below) a loop holds where it is instead of running unseen.
 const paused = { animationPlayState: 'paused' } as const;
 
-/** Your picture, which opens Profile. */
-function Me() {
-  const { me, user } = useStore();
-  const bits = useMyBits();
-  // Your card arrives with your profile; until then your name and the default colour stand in.
-  const you = user(me.id) ?? { id: me.id, username: me.username, color: defaultChannel };
-  return (
-    <Press onPress={() => router.navigate('/profile')} accessibilityLabel="Profile" style={s.hit}>
-      <Ringed user={you} bits={bits} size={32} />
-    </Press>
-  );
-}
-
-/** Your streak beside your picture on Home: the fire and its days. Nothing at 0. */
-function MyStreak() {
-  const { me, user } = useStore();
-  const streak = user(me.id)?.streak ?? 0;
-  if (!streak) return null;
-  return (
-    <View accessible accessibilityLabel={`${streak} ${streak === 1 ? 'day' : 'days'} in a row`} style={s.streak}>
-      <Flame size={24} />
-      <Text variant="button" maxFontSizeMultiplier={FIXED_MAX_SCALE}>{streak}</Text>
-    </View>
-  );
-}
-
 /** Over your reel: what it is, the streak, and your picture. */
 function TopBar({ words }: { words: string[] }) {
   const { me, user } = useStore();
@@ -425,7 +427,7 @@ function TopBar({ words }: { words: string[] }) {
       <View style={s.topRight}>
         {streak > 0 && <Flame size={18} />}
         {streak > 0 && <Text variant="subhead" maxFontSizeMultiplier={FIXED_MAX_SCALE} accessibilityLabel={`${days} in a row`}>{days}</Text>}
-        <Me />
+        <ProfileShortcut pictureOnly />
       </View>
     </View>
   );
@@ -557,7 +559,7 @@ function MyReel({ reel, height, insets, near, active, muted, onToggleMute, frien
             onError={load.onError} onEnd={() => setEnded(true)}
           />
         )}
-        {!reel.videoUrl && !load.failed && <Text variant="subhead" style={[s.onVideo, s.loading]}>Loading your reel.</Text>}
+        {!reel.videoUrl && !load.failed && <View style={[s.loading, { marginHorizontal: space.side }]}><LoadingGhost label="Loading your reel"><Bone w="100%" h={6} /></LoadingGhost></View>}
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={() => {
@@ -637,7 +639,6 @@ const s = StyleSheet.create({
   head: { marginHorizontal: -space.side }, // the header brings its own margins
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: TOP },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: space.s },
-  streak: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   hit: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, // a card's shadow falls below the row
   hero: { gap: space.xs, transformOrigin: 'left bottom' },
   end: { alignItems: 'flex-end' },

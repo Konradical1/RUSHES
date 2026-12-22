@@ -1,7 +1,8 @@
+import { GhostReels } from '@/components/Ghost';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DailyReplay } from '@/components/replay/DailyReplay';
@@ -55,7 +56,7 @@ function Load({ initial, pretend }: { initial: string; pretend: boolean }) {
       <View style={s.body}>
         <Text variant="label" color="textMuted">{dateLabel(day).toUpperCase()}</Text>
         <Text variant="heading">Daily Replay</Text>
-        {state === 'loading' ? <ActivityIndicator accessibilityLabel="Getting your results" color={colors.accentText} /> : (
+        {state === 'loading' ? <GhostReels /> : (
           <>
             <Text style={s.center} color="textMuted">
               {state === 'pending' ? 'The board closes at 9 PM New York time.'

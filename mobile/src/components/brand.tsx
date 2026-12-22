@@ -84,9 +84,9 @@ const W = WORD.w * K;
 const H = WORD.h * K;
 const ROOM = 60; // units of air round the morph, which overshoots the wordmark's box
 const OX = (WORD.w - LOGO.w) / 2; // the logo starts centred in the wordmark's box
-const HOLD = 80; // ms on the still logo before it moves (the native splash already held it while the app loaded)
+const HOLD = 24; // ms on the still logo before it moves (the native splash already held it while the app loaded)
 const END = 1260; // the morph's length in timeline ms: the times below are all on this timeline
-const SPEED = 1.5; // it plays this much faster than written, 840 ms
+const SPEED = 2.8; // 450 ms before landing on Home
 const R_DONE = 510; // from here the true letters stand in for the morphed dot and wink
 const S_DONE = 580;
 
@@ -222,7 +222,7 @@ export function Launch({ start }: { start: boolean }) {
     };
     if (reduced) {
       t.set(END);
-      const wait = setTimeout(leave, 300);
+      const wait = setTimeout(leave, 0);
       return () => clearTimeout(wait);
     }
     t.set(0);

@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Stack } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState, type ComponentProps } from 'react';
-import { StyleSheet, Text as Digit, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text as Digit, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   FadeIn, FadeInDown, ZoomIn, useAnimatedProps, useAnimatedStyle, useReducedMotion,
@@ -286,7 +286,13 @@ export function DailyReplay(props: Props) {
   if (launching) return null;
 
   const frame = (
-    <View style={[s.screen, { paddingTop: safe.top + space.s, paddingBottom: Math.max(space.l, safe.bottom), backgroundColor: notes ? dark.bg : colors.bg }]}>
+    <Pressable accessible={false}
+      onPress={({ nativeEvent }) => {
+        if (nativeEvent.pageX < width / 2) go(page - 1);
+        else if (page === 3) close();
+        else go(page + 1);
+      }}
+      style={[s.screen, { paddingTop: safe.top + space.s, paddingBottom: Math.max(space.l, safe.bottom), backgroundColor: notes ? dark.bg : colors.bg }]}>
       <Stack.Screen options={statusBar(notes || isDark ? 'light' : 'dark')} />
       {notes && <Detail key={shot.id} shot={shot} fail={fail} />}
       <View style={s.meter}>
@@ -320,7 +326,7 @@ export function DailyReplay(props: Props) {
           </Press>
         </>
       )}
-    </View>
+    </Pressable>
   );
   return <GestureDetector gesture={swipe}>{notes ? <OnVideo>{frame}</OnVideo> : frame}</GestureDetector>;
 }

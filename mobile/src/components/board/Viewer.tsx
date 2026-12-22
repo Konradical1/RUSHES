@@ -1,3 +1,6 @@
+import { Incognito } from './Incognito';
+import { supabase } from '@/lib/supabase';
+import { MotionReveal } from '@/components/gold/Motion';
 // A board photo, full screen, over the Board tab rather than a screen of its own: it grows out of the thumbnail that
 // was tapped, with where it stands (big), whose it is and the judge's line under it. Swipe up or down for the next or last
 // person on that board, like a feed; swipe it left or right (or tap around it) and it closes. Report and Block sit
@@ -6,7 +9,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -53,7 +56,7 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
   const { width, height } = useWindowDimensions();
   const safe = useSafeAreaInsets();
   const reduced = useReducedMotion();
-  const { block } = useStore();
+  const { block, refresh } = useStore();
   const [at, setAt] = useState(rows.start);
   const row = rows.list[at];
   const t = useSharedValue(0); // 0 the thumbnail, 1 open
@@ -82,10 +85,23 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
     changed.current = true;
     close();
   };
+  const blockAuthor = async () => {
+    if (row.incognito) {
+      try {
+        const { error } = await supabase.rpc('block_world_entry', { photo: row.entryId });
+        if (error) throw error;
+        void refresh();
+      } catch {
+        Alert.alert('Couldn’t block this player', 'Refresh the board and try again.');
+        return;
+      }
+    } else block(row.userId);
+    gone();
+  };
   const more = () =>
     reportPhoto(
       row.entryId!,
-      row.isMe ? undefined : { username: row.username, block: () => { block(row.userId); gone(); } },
+      row.isMe ? undefined : { username: row.username, block: blockAuthor },
       gone,
     );
 
@@ -138,6 +154,7 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
               <Page
                 key={r.entryId ?? r.userId}
                 row={r}
+                active={i === at}
                 i={i}
                 label={opened.labels?.[i] ?? label}
                 from={i === rows.start ? from : null}
@@ -166,12 +183,13 @@ export function Viewer({ opened, onClosed }: { opened: Opened; onClosed: (change
 }
 
 type PageProps = {
+  active: boolean;
   row: BoardRow; i: number; label: string; from: Rect | null; close: (side?: number) => void;
   t: SharedValue<number>; pos: SharedValue<number>; x: SharedValue<number>; flung: SharedValue<number>;
 };
 
 /** One person's photo and words, a screen tall; the one that was tapped grows out of its thumbnail. */
-function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
+function Page({ active, row, i, label, from, close, t, pos, x, flung }: PageProps) {
   const { width, height } = useWindowDimensions();
   const safe = useSafeAreaInsets();
   const seen = !!row.entryId && !!row.uri;
@@ -213,6 +231,7 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
         ) : (
           <Thumb id={null} uri={null} color={row.color} style={StyleSheet.absoluteFill} />
         )}
+        {active && seen && <MotionReveal key={row.entryId} entry={row.entryId!} />}
       </Animated.View>
 
       {/* Dark at the top for the bar, and a blurred, darkened fade at the bottom for the words. */}
@@ -225,12 +244,17 @@ function Page({ row, i, label, from, close, t, pos, x, flung }: PageProps) {
         <View style={s.head}>
           {row.rank > 0 && <Text variant="displayMedium" accessibilityLabel={`number ${row.rank}`} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.place}>{`#${row.rank}`}</Text>}
           <View style={s.about}>
-            <Press onPress={visit} accessibilityLabel={`${row.username}${row.house ? ', house player' : ''}${saidBadges(row.badges)}`} accessibilityHint="Opens their page" style={s.who}>
+            {row.incognito ? (
+              <View style={s.who}>
+                <Incognito size={28} />
+                <Text style={s.name} numberOfLines={1} adjustsFontSizeToFit>{row.isMe ? 'You · Incognito' : 'Incognito'}</Text>
+              </View>
+            ) : <Press onPress={visit} accessibilityLabel={`${row.username}${row.house ? ', house player' : ''}${saidBadges(row.badges)}`} accessibilityHint="Opens their page" style={s.who}>
               <Avatar user={{ id: row.userId, username: row.username, color: row.color }} size={28} />
               <Text numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.name}>{row.isMe ? 'You' : row.username}</Text>
               {row.house && <HouseMark color={videoChrome.textMuted} />}
               <Badges ids={row.badges} />
-            </Press>
+            </Press>}
             <Text variant="label" color="textMuted" numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{facts.toUpperCase()}</Text>
           </View>
         </View>

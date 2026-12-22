@@ -1,10 +1,13 @@
+import { Incognito } from './Incognito';
+import { Name } from '@/components/gold/Shared';
+import { GhostRows } from '@/components/Ghost';
 // One page of the Board: the top three as photo cards (first in the middle, larger), then everyone else in plain rows,
 // right under them. Your own place is marked where it is: an orange ring on your card, or an orange wash on your row
 // (the Board tab's jump button scrolls to it). Global: everyone who entered today. Before you have entered, names and
 // scores show but the photos stay locked.
 import { useIsFocused } from 'expo-router';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ActivityIndicator, StyleSheet, View, type HostInstance } from 'react-native';
+import { StyleSheet, View, type HostInstance } from 'react-native';
 
 import { Badges, saidBadges } from '@/components/badges';
 import { Card } from '@/components/chrome';
@@ -81,7 +84,8 @@ export function Standings({ slot, words, width, board, active, stamp, onMine, on
       {final && rows[0] && (
         <Text color="textMuted" style={s.said}>{won ? 'You won this one. Take a bow.' : `${rows[0].username} takes it.`}</Text>
       )}
-      {!rows.length && <Text color="textMuted" style={s.said}>{loading ? 'Getting the board…' : board.failed ? troubleWords(board.failed) : 'Nobody yet. Be the first.'}</Text>}
+      {!rows.length && loading && active && <GhostRows board label="Loading standings" />}
+      {!rows.length && !loading && <Text color="textMuted" style={s.said}>{board.failed ? troubleWords(board.failed) : 'Nobody yet. Be the first.'}</Text>}
       {rows.length > 0 && <Podium rows={rows.slice(0, 3)} width={width} onOpen={show} />}
       <View onLayout={e => setTop(e.nativeEvent.layout.y)}>
         <View style={{ height: from * rowHeight }} />
@@ -99,7 +103,7 @@ export function Standings({ slot, words, width, board, active, stamp, onMine, on
                   </Press>
                 ) : board.pages?.loaded.includes(start) ? (
                   <Press onPress={board.refresh} style={s.retry}><Text color="textMuted">Rank changed. Refresh</Text></Press>
-                ) : <ActivityIndicator accessibilityLabel="Loading standings" color={colors.textMuted} />}
+                ) : <View style={{ flex: 1 }}><GhostRows count={1} label="Loading standings" /></View>}
             </View>
           );
         })}
@@ -120,9 +124,9 @@ function opener(ref: RefObject<HostInstance | null>, row: BoardRow, onOpen: Open
   };
 }
 
+const nameOf = (row: BoardRow) => row.isMe ? (row.incognito ? 'You · Incognito' : 'You') : row.username;
 const said = (row: BoardRow) =>
-  `${ordinal(row.rank)}, ${row.isMe ? 'you' : row.username}${row.house ? ', house player' : ''}${saidBadges(row.badges)}, ${row.score} points`;
-const nameOf = (row: BoardRow) => (row.isMe ? 'You' : row.username);
+  `${ordinal(row.rank)}, ${nameOf(row)}${row.house ? ', house player' : ''}${saidBadges(row.badges)}, ${row.score} points`;
 const points = (score: number) => `${score.toLocaleString()} pts`;
 
 function Row({ row, onOpen }: { row: BoardRow; onOpen: Open }) {
@@ -130,10 +134,11 @@ function Row({ row, onOpen }: { row: BoardRow; onOpen: Open }) {
   return (
     <Press onPress={opener(thumb, row, onOpen)} accessibilityLabel={said(row)} accessibilityHint="Shows the photo" style={s.row}>
       <Text color={row.isMe ? 'accentText' : 'textMuted'} numberOfLines={1} adjustsFontSizeToFit style={[s.rank, s.digits, row.isMe && s.bold]}>{row.rank}</Text>
-      <Avatar user={{ id: row.userId, username: row.username, color: row.color }} size={36} />
+      {row.incognito ? <Incognito size={36} /> : <Avatar user={{ id: row.userId, username: row.username, color: row.color }} size={36} />}
       <View style={s.who}>
         <View style={s.nameLine}>
-          <Text numberOfLines={1} style={[s.bold, s.shrink]}>{nameOf(row)}</Text>
+          {row.incognito ? <Text variant="button" numberOfLines={1} adjustsFontSizeToFit>{nameOf(row)}</Text>
+            : <Name id={row.userId}>{nameOf(row)}</Name>}
           {row.house && <HouseMark />}
           <Badges ids={row.badges} />
         </View>
@@ -182,11 +187,12 @@ function Step({ row, w, onOpen }: { row: BoardRow; w: number; onOpen: Open }) {
             <Text variant="displaySmall" style={[s.place, s.digits]}>{row.rank}</Text>
             {/* In the free corner, not after the name as in a row: the card is too narrow for both. */}
             <View style={[s.nameLine, s.marks]}>
+              {row.incognito && <Incognito size={24} />}
               {row.house && <HouseMark />}
               <Badges ids={row.badges} size={14} />
             </View>
             <View style={s.foot}>
-              <Text variant="button" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{nameOf(row)}</Text>
+              <Text variant="button" adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE}>{nameOf(row)}</Text>
               <Text variant="subhead" numberOfLines={1} maxFontSizeMultiplier={FIXED_MAX_SCALE} style={s.digits}>{points(row.score)}</Text>
             </View>
           </OnVideo>

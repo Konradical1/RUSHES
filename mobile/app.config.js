@@ -21,7 +21,8 @@ module.exports = {
   expo: {
     name: 'RUSHES',
     slug: 'rushes',
-    version: '1.1.1',
+    extra: { goldPreview: process.env.EXPO_PUBLIC_GOLD_PREVIEW === '1' },
+    version: '1.2.0',
     orientation: 'portrait',
     // The logo on cream; iOS also gets a dark one (ink ground, cream wink).
     icon: './assets/images/icon.png',
@@ -32,7 +33,7 @@ module.exports = {
       bundleIdentifier: process.env.RUSHES_BUNDLE_ID || 'com.konradfischer.rushes',
       appleTeamId: 'QH96BJ4G7W', // Kyle Fischer's team, where the App ID and Sign in with Apple live
       // App Store Connect refuses a build number it has seen: set a new one for every upload.
-      buildNumber: process.env.RUSHES_BUILD ?? '1',
+      buildNumber: process.env.RUSHES_BUILD ?? '27',
       supportsTablet: false,
       usesAppleSignIn: true,
       icon: { light: './assets/images/icon.png', dark: './assets/images/icon-dark.png' },
@@ -53,6 +54,7 @@ module.exports = {
     },
     plugins: [
       'expo-router',
+      './plugins/with-gold-icons',
       [
         'expo-splash-screen',
         {

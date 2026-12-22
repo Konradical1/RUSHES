@@ -47,7 +47,7 @@ export type Reel = {
   way?: Way; // where it was made; absent from a server without the three ways ('server')
   local?: boolean; // made on a phone and not uploaded: the video is only there (videoUrl is this phone's file), and Post uploads it first
 };
-/** A photo or video from the camera roll. `uri` is `ph://<id>`, which expo-image and expo-video both play. */
+/** An iOS library item (ph://) or an app-only camera picture (file://). */
 export type RollItem = {
   id: string;
   uri: string;
@@ -63,6 +63,7 @@ export type Way = 'server' | 'words' | 'phone';
 
 /** You: what this phone keeps (onboarding) merged with your profile on the server. */
 export type Me = {
+  savePictures?: boolean; // This phone only. Existing installs default to saving stills to Photos.
   id: string; // '' when signed out
   onboarded: boolean; // phone; false again after sign out
   onboardingPage: number; // phone; 0-based, 0..8

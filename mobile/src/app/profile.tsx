@@ -1,3 +1,10 @@
+import Animated from 'react-native-reanimated';
+import { PullMascot, usePull } from '@/components/Pull';
+import { useHeaderHeight } from 'expo-router/build/react-navigation/elements/index';
+import { useGold } from '@/data/gold';
+import { useLocalSearchParams } from 'expo-router';
+import { GoldLink } from '@/components/gold/Shared';
+import { GhostReels } from '@/components/Ghost';
 import { Host, Picker, Text as SwiftText } from '@expo/ui/swift-ui';
 import { pickerStyle, tag, tint } from '@expo/ui/swift-ui/modifiers';
 import * as ImagePicker from 'expo-image-picker';
@@ -5,7 +12,7 @@ import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Children, useEffect, useState, type ReactNode } from 'react';
-import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { Viewer, type Opened } from '@/components/board/Viewer';
 import { Grain } from '@/components/film';
@@ -50,11 +57,9 @@ export default function Profile() {
   const [notif, setNotif] = useState<Notifications.NotificationPermissionsStatus | null>(null);
   const [reminders, setRemindersShown] = useState(true);
   const [deleting, setDeleting] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const pullRefresh = () => {
-    setRefreshing(true);
-    refresh().finally(() => setRefreshing(false));
-  };
+  const header = useHeaderHeight();
+  const gold = useGold();
+  const pulling = usePull(() => Promise.all([refresh(), gold.reload()]));
 
   useEffect(() => {
     const check = () => {
@@ -191,11 +196,10 @@ export default function Profile() {
   return (
     // A fragment: the scroll view stays the screen's first child, and the grain lies over the whole screen.
     <>
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={pullRefresh} tintColor={colors.textMuted} />}
-      style={{ backgroundColor: colors.bg }}
-      contentContainerStyle={s.content}
+    <Animated.ScrollView alwaysBounceVertical scrollEventThrottle={16} onScroll={pulling.onScroll}
+      contentInsetAdjustmentBehavior="never"
+      style={[{ backgroundColor: colors.bg }, pulling.held]}
+      contentContainerStyle={[s.content, { paddingTop: header }]}
     >
       <View style={s.pad}>
         <ProfileTop
@@ -208,6 +212,7 @@ export default function Profile() {
           badges={user(me.id)?.badges}
           trophies={trophies}
         />
+        <GoldLink />
         <ErrorLine style={s.error} />
         <BestPhotos
           trophies={trophies}
@@ -219,8 +224,8 @@ export default function Profile() {
         <Heading count={mine.length || undefined}>your reels</Heading>
         {mine.length ? (
           <ReelsWall reels={mine} />
-        ) : (
-          <Text color="textMuted">{loading ? 'Getting your reels…' : 'No reels yet. Make one on Home and it lands here.'}</Text>
+        ) : loading ? <GhostReels /> : (
+          <Text color="textMuted">No reels yet. Make one on Home and it lands here.</Text>
         )}
 
       </View>
@@ -232,6 +237,22 @@ export default function Profile() {
               {me.username}
             </Text>
           </Row>
+          <View>
+            <Row label="Save RUSHES pictures to camera roll">
+              <Switch
+                value={me.savePictures !== false}
+                accessibilityLabel="Save RUSHES pictures to camera roll"
+                accessibilityHint="When off, pictures stay available in RUSHES for seven days. Videos still save to Photos."
+                onValueChange={(savePictures) => { void setMe({ savePictures }); }}
+                trackColor={{ true: colors.accent }}
+              />
+            </Row>
+            {me.savePictures === false && (
+              <Text variant="caption" color="textMuted" style={{ paddingHorizontal: space.l, paddingBottom: space.m }}>
+                RUSHES keeps new pictures for seven days for shots and reels. Videos still save to Photos.
+              </Text>
+            )}
+          </View>
           <Row label="Style">
             <Host matchContents colorScheme={isDark ? 'dark' : 'light'} alignment="trailing">
               <Picker
@@ -447,7 +468,8 @@ export default function Profile() {
           />
         </Group>
       </View>
-    </ScrollView>
+    </Animated.ScrollView>
+    <PullMascot {...pulling} top={header} />
     <Grain />
     {opened && (
       <Modal visible transparent animationType="none" onRequestClose={() => setOpened(null)}>
@@ -464,6 +486,7 @@ export default function Profile() {
  * picture is two taps from anywhere.
  */
 function PhotoButton() {
+  const { editPicture } = useLocalSearchParams<{ editPicture?: string }>();
   const { me, user, setPhoto } = useStore();
   const { colors } = useTheme();
   const has = !!usePhoto(me.id);
@@ -508,6 +531,12 @@ function PhotoButton() {
     );
   };
 
+  useEffect(() => {
+    if (editPicture) {
+      const timer = setTimeout(press, 450);
+      return () => clearTimeout(timer);
+    }
+  }, [editPicture]);
   return (
     <Press
       onPress={press}

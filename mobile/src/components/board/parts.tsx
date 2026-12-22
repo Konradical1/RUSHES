@@ -1,3 +1,4 @@
+import { Ghost, Bone } from '@/components/Ghost';
 // Pieces the board, the photo viewer and both voting screens share: a contest photo drawn whole, its thumbnail, the
 // stand-in for one you can't see, and the house players' mark.
 import { LinearGradient } from 'expo-linear-gradient';
@@ -101,6 +102,10 @@ export function Thumb({ id, uri, style }: { id: string | null; uri: string | nul
     <View style={[s.thumb, { backgroundColor: colors.surface }, style]}>
       {id && uri ? (
         <Image source={source(id, uri)} contentFit="cover" transition={motion.swapMs} style={StyleSheet.absoluteFill} />
+      ) : id ? (
+        <View style={[StyleSheet.absoluteFill, { justifyContent: 'center' }]}>
+          <Ghost label="Loading photo"><Bone w="100%" h={240} /></Ghost>
+        </View>
       ) : (
         <>
           {/* Grey, not the owner's colour (the page has one hue): a soft fall of light, and the eye on a small disc. */}

@@ -1,3 +1,8 @@
+import { File } from 'expo-file-system';
+import Photos from '../../../modules/photos';
+import { useGold } from '@/data/gold';
+import { Switcher, ui } from '@/components/gold/Shared';
+import { Loop } from '@/components/gold/Motion';
 // The step between picking a clip for a shot and its photo going in, in place over today's camera roll in Home
 // (Roll.tsx): the clip comes up large. A video gets a strip of its frames under it; the handle scrubs the video to the
 // moment to enter, ticking at each frame it crosses. "Enter it" makes the photo (still.ts) and hands it to Home
@@ -83,23 +88,56 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
   const [problem, setProblem] = useState<string | null>(null);
   const { item, slot } = at;
   const video = item.kind === 'video';
+  const gold = useGold();
+  const canMotion = gold.paid || gold.data.freeMotion;
+  const [mode, setMode] = useState(at.motion && canMotion ? 1 : 0);
+  const [preview, show] = useState('');
+  const [encoding, setEncoding] = useState(false);
+  const modeRef = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; modeRef.current++; };
+  }, []);
+  const clear = () => {
+    modeRef.current++;
+    if (preview) { try { new File(preview).delete(); } catch {} }
+    setEncoding(false);
+    show('');
+  };
   const p = useSharedValue(START); // the handle, 0 to 1 along the strip
   const seconds = (item.duration ?? 0) / 1000;
   const [length, setLength] = useState(seconds); // the player's own length when the roll has none: the frame shown is the one entered
   const swapping = !!now && now.status !== 'refused';
   const left = now?.swapsLeft ?? MAX_SWAPS;
 
+  const renderClip = async () => {
+    if (encoding || !Photos.motionShot) return;
+    const n = ++modeRef.current;
+    setEncoding(true);
+    setProblem(null);
+    try {
+      const uri = await Photos.motionShot(item.id, timeAt(p.get(),length), mode === 2);
+      if (modeRef.current === n) show(uri);
+      else new File(uri).delete();
+    } catch {
+      if (modeRef.current === n) setProblem('Couldn’t prepare this clip. Try a different moment or enter a still.');
+    } finally {
+      if (modeRef.current === n) setEncoding(false);
+    }
+  };
   // "Enter it": the photo made and looked at here, then handed over to be sent.
   const busy = useRef(false); // a second tap while the photo is being made would send it twice and use up a swap
   const go = async (consented = false): Promise<void> => {
     setProblem(null);
+    if (mode && !preview) return renderClip();
     if (!consentCurrent(me.aiConsentAt) && !consented) return askConsent();
     if (busy.current) return;
     busy.current = true;
     const still = await stillOf(item, video ? timeAt(p.get(), length) : undefined).catch(() => null).finally(() => { busy.current = false; });
     if (!still) return refuse(codeWords(''));
     tell();
-    onEnter(at, still);
+    if (mounted.current) onEnter(at, { ...still, motionUri: mode ? preview : undefined });
   };
   const refuse = (words: string) => {
     fail();
@@ -138,7 +176,16 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
         </Press>
       </View>
       {video ? (
-        <Moving item={item} p={p} seconds={seconds} width={width - 2 * space.side} onLength={setLength} />
+        <>
+          <Moving item={item} p={p} seconds={seconds} width={width - 2 * space.side} onLength={setLength}
+            preview={preview} onChange={clear} />
+          {gold.enabled && !!Photos.motionShot && <View style={ui.row}>
+            <Switcher values={['Still', 'Loop', 'Boomerang']} value={mode} choose={i => {
+              if (i && !canMotion) return gold.open('motion');
+              if (i !== mode) { clear(); setMode(i); setProblem(null); }
+            }} />
+          </View>}
+        </>
       ) : (
         <View style={[s.stage, { backgroundColor: colors.surface }]}>
           <ClipImage item={item} contentFit="contain" style={StyleSheet.absoluteFill} />
@@ -149,9 +196,9 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
           variant="subhead" color={problem ? 'text' : 'textMuted'} numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}
           accessibilityLiveRegion="polite" style={problem ? s.problem : undefined}
         >
-          {line}
+          {problem || (mode && !preview ? 'Pick the still to grade. Your friends can see the silent clip after voting.' : mode && !swapping && told ? 'Only the still is scored. Friends in the beta see the clip after voting.' : line)}
         </Text>
-        <Button title={swapping ? 'Swap it in' : 'Enter it'} onPress={() => go()} disabled={told === null} accessibilityHint={`Sends it in for ${words}`} />
+        <Button title={encoding ? 'Making your preview…' : mode && !preview ? 'Preview Motion Shot' : mode ? swapping ? 'Swap in Motion Shot' : 'Post Motion Shot' : swapping ? 'Swap it in' : 'Enter it'} onPress={() => go()} disabled={told === null || encoding} accessibilityHint={`Sends it in for ${words}`} />
       </View>
     </>
   );
@@ -161,7 +208,7 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
  * A video up large, held still on the handle's moment, with the strip of its frames under it. The picture is the
  * player itself, scrubbed: it shows exactly the frame that will go in.
  */
-function Moving({ item, p, seconds, width, onLength }: { item: RollItem; p: SharedValue<number>; seconds: number; width: number; onLength: (s: number) => void }) {
+function Moving({ item, p, seconds, width, onLength, preview, onChange }: { preview: string; onChange: () => void; item: RollItem; p: SharedValue<number>; seconds: number; width: number; onLength: (s: number) => void }) {
   const { colors } = useTheme();
   const player = useVideoPlayer(item.uri, (pl) => {
     pl.muted = true;
@@ -187,8 +234,9 @@ function Moving({ item, p, seconds, width, onLength }: { item: RollItem; p: Shar
           player={player} contentFit="contain" nativeControls={false} allowsVideoFrameAnalysis={false}
           onFirstFrameRender={() => setDrawn(true)} style={[StyleSheet.absoluteFill, !drawn && s.hidden]}
         />
+        {!!preview && <Loop uri={preview} stop={onChange} />}
       </View>
-      <Strip uri={item.uri} p={p} width={width} seconds={length()} onSeek={seek} />
+      <Strip uri={item.uri} p={p} width={width} seconds={length()} onSeek={v=>{onChange();seek(v);}} />
     </>
   );
 }

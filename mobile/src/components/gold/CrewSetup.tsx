@@ -59,28 +59,13 @@ export function CrewList({ active }: { active?: Crew }) {
           </Press>
         ))}
       </View>
-      <View>
-        <Shortcuts crew={active} />
-        <Action
-          icon="magnifyingglass"
-          title="Find a Crew"
-          note="Browse public and private Crews"
-          press={() => visit('search')}
-        />
-        {active.host === me.id && (
-          <Action
-            icon="slider.horizontal.3"
-            title="Edit Crew"
-            note="Banner and joining"
-            press={() => visit('settings', active.id)}
-          />
-        )}
-      </View>
+      <Directory below />
     </>
   );
 }
 
-export function Directory({ opponent }: { opponent?: Crew }) {
+/** Every Crew, for joining or (with an opponent) for a War. `below`: under Your Crews, so without its own page title. */
+export function Directory({ opponent, below }: { opponent?: Crew; below?: boolean }) {
   const { data, act, open, selectCrew } = useGold();
   const { colors } = useTheme();
   const [term, query] = useState('');
@@ -150,10 +135,12 @@ export function Directory({ opponent }: { opponent?: Crew }) {
   };
   return (
     <>
-      <Hero
-        title={war ? 'Pick a rival' : 'Find a Crew'}
-        note={war ? 'Pick the length and tap Challenge. Their host accepts in Wars.' : undefined}
-      />
+      {!below && (
+        <Hero
+          title={war ? 'Pick a rival' : 'Find a Crew'}
+          note={war ? 'Pick the length and tap Challenge. Their host accepts in Wars.' : undefined}
+        />
+      )}
       {!!war && (
         <>
           {todayOpen ? (

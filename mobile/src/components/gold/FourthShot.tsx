@@ -98,7 +98,7 @@ export function Editor({ crew, day }: { crew: Crew; day?: string }) {
   };
   return (
     <>
-      <Hero title={when + '’s Fourth Shot'} note={'For ' + crew.name + '. The daily three stay the same.'} />
+      <Hero title={when + '’s Shot'} note={'For ' + crew.name + '. The daily three stay the same.'} />
       <View style={ui.row}>
         <Switcher values={['Get ideas', 'Write my own']} value={custom} choose={mode} />
       </View>

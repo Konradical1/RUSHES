@@ -99,12 +99,15 @@ export function Offer({ intent, close, done }: { intent: string; close: () => vo
         contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.s, paddingBottom: space.l, gap: space.m }}
       >
         <Animated.View entering={reduced ? undefined : FadeInDown.duration(270)}>
-          <GoldCard tilted />
+          <View style={s.card}>
+            <GoldCard tilted />
+          </View>
         </Animated.View>
         <Text variant="heading" adjustsFontSizeToFit numberOfLines={2} style={[s.white, s.center]}>
           {benefits[focus][1]}.
         </Text>
         <Text style={[s.muted, s.center]}>{benefits[focus][2]}</Text>
+        <View>
         {benefits.map(([icon, name, line], i) =>
           i === focus ? null : (
             <Press key={name} style={[ui.row, { minHeight: 44 }]} onPress={() => setDetail(detail === i ? -1 : i)}>
@@ -123,6 +126,7 @@ export function Offer({ intent, close, done }: { intent: string; close: () => vo
             </Press>
           ),
         )}
+        </View>
       </ScrollView>
       <View style={{ paddingHorizontal: space.side, paddingBottom: safe.bottom + space.s, gap: space.m }}>
         {!!shop && !data.paid && (
@@ -190,6 +194,7 @@ const s = StyleSheet.create({
   muted: { color: foil.muted },
   gold: { color: foil.mid, fontWeight: '700' },
   center: { textAlign: 'center' },
+  card: { transform: [{ scale: 0.7 }], marginVertical: -34 }, // so every benefit fits above the price on a 6.1-inch phone
   ghost: { backgroundColor: '#FFFFFF12' },
   plan: { borderRadius: radius.card, gap: 3, borderWidth: 1.5, borderColor: '#FFFFFF25', padding: space.m },
   button: { height: 56, borderRadius: radius.pill, paddingHorizontal: space.l, alignItems: 'center', justifyContent: 'center' },

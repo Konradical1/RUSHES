@@ -178,7 +178,7 @@ export function Ranks({ crew, metric = 'today' }: { crew: Crew; metric?: 'today'
     </View>
   );
 }
-export function Shortcuts({ crew }: { crew?: Crew }) {
+export function Shortcuts() {
   const { open, paid } = useGold();
   return (
     <View>
@@ -190,7 +190,6 @@ export function Shortcuts({ crew }: { crew?: Crew }) {
         locked={!paid}
         press={() => open('create')}
       />
-      {!!crew && <Action icon="person.2" title="View members" note={crew.name} press={() => visit('members', crew.id)} />}
     </View>
   );
 }

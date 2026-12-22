@@ -44,6 +44,7 @@ const PUSHES = [
   { kind: 'comment', label: 'Comments', hint: 'When someone comments on your reel' },
   { kind: 'nudge', label: 'Nudges', hint: 'When a friend nudges you to film' },
   { kind: 'reel', label: 'Reel ready', hint: "When your reel is made, or couldn't be" },
+  { kind: 'crew', label: 'Crews and challenges', hint: 'When a friend challenges you, a Crew War starts, or your Crew’s Fourth Shot is on' },
 ];
 
 export default function Profile() {
@@ -339,7 +340,7 @@ export default function Profile() {
         {notif?.granted && (
           <Group title="notifications">
             {me.pushOff
-              ? PUSHES.map((p) => (
+              ? PUSHES.filter((p) => p.kind !== 'crew' || gold.enabled).map((p) => (
                   <Row key={p.kind} label={p.label}>
                     <Switch
                       value={!pushOff.includes(p.kind)}

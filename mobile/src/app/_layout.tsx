@@ -1,4 +1,4 @@
-import { GoldProvider } from '@/data/gold';
+import { goldBuild, GoldProvider } from '@/data/gold';
 import { ReleaseGate } from '@/components/ReleaseGate';
 import { useFonts } from 'expo-font';
 import * as Notifications from 'expo-notifications';
@@ -61,7 +61,7 @@ function App({ fontsReady }: { fontsReady: boolean }) {
   // there; a nudge or the daily "film what you're doing" the camera; results open their dated Daily Replay. "today's three." and a failed make stay on Home.
   const tapped = Notifications.useLastNotificationResponse();
   useEffect(() => {
-    const { type, reelId, day } = pushData(tapped?.notification);
+    const { type, reelId, day, view, crewId } = pushData(tapped?.notification);
     const toCamera = type === 'nudge' || type === 'film';
     const toReplay = type === 'results';
     const open =
@@ -69,6 +69,8 @@ function App({ fontsReady }: { fontsReady: boolean }) {
       : toReplay ? () => router.navigate({ pathname: '/replay', params: { day: replayDay(day) ?? '' } })
       : type === 'reel' && reelId ? () => router.push({ pathname: '/reel/[id]', params: { id: reelId, sound: '1' } })
       : type === 'comment' && reelId ? () => router.push({ pathname: '/comments/[reelId]', params: { reelId } })
+      : goldBuild && type === 'challenge' ? () => router.push({ pathname: '/gold', params: { view: 'rivals' } })
+      : goldBuild && type === 'crew' && crewId ? () => router.push({ pathname: '/crew', params: { view: view ?? 'fourth', id: crewId } })
       : type === 'request' ? () => router.navigate('/friends')
       : null;
     if (!ready || !open) return;

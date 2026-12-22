@@ -27,6 +27,8 @@ export type Listing = CrewArt & {
   id: string;
   name: string;
   players: number;
+  /** Members who have a photo in today. */
+  today: number;
   public: boolean;
   joined: boolean;
   removed: boolean;
@@ -40,6 +42,13 @@ export type Crew = CrewArt & {
   code: string | null;
   members: Player[];
   prompt: string | null;
+  /** For its host: today and the six days after it. `auto`: nobody set that day, so one was picked. */
+  week: { day: string; prompt: string; auto: boolean }[] | null;
+  /** The host's Gold ran out more than a week ago: look, but nothing new. `ends`: when that will be, once it has run out. */
+  asleep: boolean;
+  ends: string | null;
+  /** Your Fourth Shot today was turned down by the safety check. */
+  refused: boolean;
   photos: { id: string; uid: string; hearts: number; liked: boolean }[];
   pastCups: { uid: string; score: number; day: string }[];
   wars: (CrewArt & {
@@ -61,7 +70,8 @@ type Membership = {
   day: string;
   paid: boolean;
   until: string | null;
-  tester: boolean;
+  /** Bought in a store, and running. */
+  plan: { product: string; store: string; renews: boolean; until: string } | null;
   badge: boolean;
   incognito: boolean;
   freeMotion: boolean;
@@ -79,7 +89,7 @@ type Membership = {
 const empty: Membership = {
   day: '',
   paid: false,
-  tester: false,
+  plan: null,
   badge: false,
   incognito: false,
   until: null,
@@ -103,7 +113,6 @@ type Gold = {
   paid: boolean;
   selected: string;
   selectCrew: (id: string) => void;
-  previewFree: (on: boolean) => void;
   reload: () => Promise<void>;
   open: (view?: ViewName, target?: string) => void;
   act: (op: string, args?: object) => Promise<boolean>;
@@ -124,10 +133,9 @@ const reasons: Record<string, string> = {
   no_crew: 'Check the Crew code with the host.',
   crew_full: 'This Crew already has 24 members.',
   crew_limit: 'You can host up to three Crews.',
-  prompt_locked: 'Someone has started a shot. Pick a new prompt tomorrow.',
+  prompt_locked: 'Someone has already started today’s shot. You can still change the days ahead.',
   bad_prompt: 'Try different wording, between 3 and 100 characters.',
   bad_name: 'Try another name, between 2 and 30 characters.',
-  invite_only: 'Join a Crew with a private testing code first.',
   gold_required: 'This needs an active Gold membership.',
   weekly_limit: 'You’ve used your free Motion Shot for this week.',
   ticket_used: 'Your next ticket arrives next month.',
@@ -136,7 +144,11 @@ const reasons: Record<string, string> = {
   no_entry: 'The still has to be accepted first.',
   bad_size: 'Choose a smaller file.',
   daily_limit: 'You’ve reached today’s upload limit.',
-  trial_used: 'This account has used its preview.',
+  trial_used: 'This account has used its free days.',
+  store_only: 'Choose a plan to get Gold.',
+  bad_day: 'That day has passed. Pick another.',
+  crew_asleep: 'This Crew is read-only until its host has Gold again.',
+  no_consent: 'Turn on Photos to AI in Profile first. Every Crew photo gets a safety check.',
 };
 async function request(op: string, args: object) {
   const { data, error } = await supabase.rpc(['duel', 'accept', 'decline'].includes(op) ? 'crew_match_v1' : 'gold_action_v2', {
@@ -164,6 +176,14 @@ export async function uploadCover(uri: string) {
   await upload(uri, file);
   return file;
 }
+/** Reports a Fourth Shot, a friend's Motion clip (its entry) or a Crew. It is gone for you at once. */
+export async function reportGold(kind: 'photo' | 'motion' | 'crew', target: string, reason: string) {
+  const { error } = await supabase.rpc('report_gold', { kind, target, reason });
+  if (error) throw new Error(error.message);
+}
+// What these owe other people as a push is waiting on the server with the action itself; this only sends it off.
+const TELLS = new Set(['challenge', 'duel', 'accept', 'publish']);
+const tell = (op: string) => void (TELLS.has(op) && call('push/gold', {}).catch(() => {}));
 export const mediaLinks = (ids: string[]) => call<Record<string, string>>('gold-media', { ids });
 function explain(e: unknown) {
   const code = e instanceof Error ? e.message : '';
@@ -196,7 +216,6 @@ function MembershipProvider({ uid, children }: { uid: string; children: ReactNod
     setSelected(id);
     void AsyncStorage.setItem(selectionKey, id).catch(() => {});
   };
-  const [free, previewFree] = useState(false);
   const seq = useRef(0);
   const data = state ?? empty;
   const reload = useCallback(async () => {
@@ -230,6 +249,7 @@ function MembershipProvider({ uid, children }: { uid: string; children: ReactNod
   const act = async (op: string, args: object = {}) => {
     try {
       const result = await request(op, args);
+      tell(op);
       if (result.crew) selectCrew(result.crew);
       await reload();
       success();
@@ -245,6 +265,7 @@ function MembershipProvider({ uid, children }: { uid: string; children: ReactNod
       if (!id) throw new Error();
       await upload(uri, id);
       await request('publish', { file: id });
+      tell('publish');
       await reload();
       success();
       return true;
@@ -260,8 +281,7 @@ function MembershipProvider({ uid, children }: { uid: string; children: ReactNod
         data,
         loading: enabled && !state && !failed,
         failed,
-        paid: data.paid && !free,
-        previewFree,
+        paid: data.paid,
         reload,
         selected,
         selectCrew,

@@ -288,6 +288,9 @@ export function Trophy({ crew }: { crew: Crew }) {
   );
 }
 
+/** Two names in full; a bigger tie is the first of them and how many more. */
+const names = (people: { username: string }[]) =>
+  people.length > 2 ? people[0].username + ' + ' + (people.length - 1) + ' more' : people.map((p) => p.username).join(' & ');
 export function Awards({ crew }: { crew: Crew }) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
@@ -322,7 +325,7 @@ export function Awards({ crew }: { crew: Crew }) {
           <View style={ui.row}>
             <Faces people={winners} />
             <Text variant="button" style={[kit.white, { flexShrink: 1 }]}>
-              {winners.map((p) => p.username).join(' & ')}
+              {names(winners)}
               {spotlight ? ' · ' + spotlight.hearts + ' ♥' : ''}
             </Text>
           </View>
@@ -355,7 +358,7 @@ export function Awards({ crew }: { crew: Crew }) {
               <Text variant="button">{title}</Text>
               <Text variant="subhead" color="textMuted">
                 {n
-                  ? leaders.map((p) => p.username).join(' & ') +
+                  ? names(leaders) +
                     ' · ' +
                     n.toLocaleString() +
                     (k === 'days' ? (n === 1 ? ' day' : ' days') : ' pts')

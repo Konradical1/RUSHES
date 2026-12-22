@@ -5,6 +5,7 @@
 // The Daily reminders switch in Profile turns both off, on this phone only.
 // Pushes from the server (supabase/functions/push): a friend's nudge, a friend request, a comment on your reel, and a
 // reel made or failed while the app was away; each can be turned off in Profile (profile_private.push_off).
+// Gold's come the same way: a friend's challenge, a Crew War asked for or on, the first Fourth Shot of a Crew's day.
 // This phone's APNs token is saved for the signed-in account on every open, and dropped on sign out. Signing out or
 // deleting the account also clears the week of local ones.
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -18,14 +19,14 @@ import { listed } from './shots';
 /** What a notification carries: a nudge, a friend request, a comment (on reelId), a reel ready (its id), a make that
  *  failed for good (server pushes, in the payload's "body"), the daily "film what you're doing" reminder or the 9 pm
  *  results (local). A tap opens its page (_layout.tsx). */
-export type PushData = { type?: 'nudge' | 'request' | 'comment' | 'reel' | 'failed' | 'film' | 'results'; day?: string; reelId?: string | null };
+export type PushData = { type?: 'nudge' | 'request' | 'comment' | 'reel' | 'failed' | 'film' | 'results' | 'challenge' | 'crew'; view?: 'wars' | 'fourth'; crewId?: string | null; day?: string; reelId?: string | null };
 export const pushData = (n: Notifications.Notification | undefined) => (n?.request.content.data ?? {}) as PushData;
 
 // With the app open a nudge, request, comment or result still shows; a reel's push does not, since the app already shows
 // the reel coming in.
 Notifications.setNotificationHandler({
   handleNotification: async (n) => {
-    const show = ['nudge', 'request', 'comment', 'results'].includes(pushData(n).type ?? '');
+    const show = ['nudge', 'request', 'comment', 'results', 'challenge', 'crew'].includes(pushData(n).type ?? '');
     return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
   },
 });

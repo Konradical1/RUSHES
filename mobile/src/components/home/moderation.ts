@@ -1,6 +1,7 @@
 import { ActionSheetIOS, Alert } from 'react-native';
 
 import { reportEntry } from '@/data/contest';
+import { reportGold } from '@/data/gold';
 
 /** Why someone reports a reel, a comment, an account or a contest photo: one list everywhere. */
 const REASONS = [
@@ -23,7 +24,7 @@ const IN_IT = "I'm in this photo";
  * `remove`, when given, comes first as Delete (a comment on your own reel).
  */
 export function reportOrBlock(
-  what: 'reel' | 'comment' | 'user' | 'photo',
+  what: 'reel' | 'comment' | 'user' | 'photo' | 'Crew',
   username: string,
   block: (() => void) | null,
   report: (reason: string) => void,
@@ -47,7 +48,7 @@ export function reportOrBlock(
             report(reasons[r]);
             Alert.alert(
               'Thanks for telling us',
-              `We look at every report within 24 hours. ${what === 'user' ? 'You can block them too, from the same menu.' : `You won't see this ${what} again.`}`,
+              `We look at every report within 24 hours. ${what === 'user' ? 'You can block them too, from the same menu.' : what === 'Crew' ? "If you're in it, you can leave it from Crew members." : `You won't see this ${what} again.`}`,
             );
           },
         );
@@ -68,6 +69,7 @@ export function reportOrBlock(
 export function reportPhoto(entryId: string, who?: { username: string; block: () => void }, done?: () => void) {
   reportOrBlock('photo', who?.username ?? '', who?.block ?? null, (reason) => {
     reportEntry(entryId, reason);
+    reportGold('motion', entryId, reason).catch(() => {}); // its Motion clip too; most have none, and the server says so
     done?.();
   });
 }

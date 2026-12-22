@@ -196,7 +196,7 @@ function Body({ at, words, now, onBack, onEnter }: BodyProps) {
           variant="subhead" color={problem ? 'text' : 'textMuted'} numberOfLines={2} maxFontSizeMultiplier={FIXED_MAX_SCALE}
           accessibilityLiveRegion="polite" style={problem ? s.problem : undefined}
         >
-          {problem || (mode && !preview ? 'Pick the still to grade. Your friends can see the silent clip after voting.' : mode && !swapping && told ? 'Only the still is scored. Friends in the beta see the clip after voting.' : line)}
+          {problem || (mode && !preview ? 'Pick the still to grade. Your friends can see the silent clip after voting.' : mode && !swapping && told ? 'Only the still is scored. Friends see the clip after voting.' : line)}
         </Text>
         <Button title={encoding ? 'Making your preview…' : mode && !preview ? 'Preview Motion Shot' : mode ? swapping ? 'Swap in Motion Shot' : 'Post Motion Shot' : swapping ? 'Swap it in' : 'Enter it'} onPress={() => go()} disabled={told === null || encoding} accessibilityHint={`Sends it in for ${words}`} />
       </View>

@@ -2,9 +2,9 @@ import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import type { ComponentProps, ReactNode } from 'react';
 import { Alert, StyleSheet, TextInput, View } from 'react-native';
-import { Avatar, Press, Text } from '@/components/ui';
+import { Avatar, Button, Press, Text } from '@/components/ui';
 import { useGold, type Crew, type Player } from '@/data/gold';
-import { useStore } from '@/data/store';
+import { CONSENT, useStore, yes } from '@/data/store';
 import { fonts, radius, space, type as typography, useTheme } from '@/theme';
 import { Name, ui } from './Shared';
 export const pageTitles = {
@@ -18,6 +18,7 @@ export const pageTitles = {
   awards: 'Crew Awards',
   fourth: 'Fourth Shot',
   editor: 'Fourth Shot',
+  plan: 'Fourth Shot',
   photo: 'Crew entry',
 };
 export type CrewView = keyof typeof pageTitles;
@@ -29,6 +30,38 @@ export const confirm = (title: string, note: string, action: string, run: () => 
     { text: 'Cancel', style: 'cancel' },
     { text: action, style: 'destructive', onPress: () => void run() },
   ]);
+/** Crew pictures go to the same AI as entries: true once that is agreed to, asked here for anyone who has not said yet. */
+export function useAgree() {
+  const { me, setMe } = useStore();
+  return () =>
+    me.aiConsentAt
+      ? Promise.resolve(true)
+      : new Promise<boolean>((done) =>
+          Alert.alert('One thing first', 'Every Crew photo is checked by Anthropic’s AI before anyone sees it. ' + CONSENT, [
+            { text: 'Not now', style: 'cancel', onPress: () => done(false) },
+            { text: 'I agree', onPress: () => void setMe(yes()).then(done) },
+          ]),
+        );
+}
+/** What happens to a Crew whose host's Gold ran out: a week as it was, then read-only. Nothing while all is well. */
+export function Lapsed({ crew }: { crew: Crew }) {
+  const { me } = useStore();
+  const { open } = useGold();
+  if (!crew.asleep && !crew.ends) return null;
+  const host = crew.host === me.id;
+  const day = crew.ends && new Date(crew.ends).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+  return (
+    <View style={ui.compact}>
+      <Text variant="button">{crew.asleep ? 'Read-only for now' : 'Read-only from ' + day}</Text>
+      <Text variant="subhead" color="textMuted">
+        {(host ? 'Your Gold has ended. ' : 'The host’s Gold has ended. ') +
+          'Everyone keeps the Crew and its scores. New Fourth Shots and Wars ' + (crew.asleep ? 'start again' : 'keep going') + ' when ' +
+          (host ? 'you have' : 'they have') + ' Gold.'}
+      </Text>
+      {host && <Button title="Get Gold" variant="grey" onPress={() => open('offer')} />}
+    </View>
+  );
+}
 export function Hero({ title, note }: { title: string; note?: string }) {
   return (
     <View style={{ gap: 6 }}>
@@ -136,7 +169,6 @@ export function Ranks({ crew, metric = 'today' }: { crew: Crew; metric?: 'today'
             <View style={ui.grow}>
               <Name id={p.id}>{p.username}</Name>
             </View>
-            {rank === 1 && p[metric] > 0 && <SymbolView name="crown.fill" size={17} tintColor={colors.bulb} />}
             <Text variant="displaySmall" style={{ fontSize: 21 }}>
               {p[metric].toLocaleString()}
             </Text>

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { Press, Text } from '@/components/ui';
+import { reportPhoto } from '@/components/home/moderation';
 import { mediaLinks, useGold } from '@/data/gold';
 import { radius, space, videoChrome } from '@/theme';
 import { ui } from './Shared';
@@ -33,6 +34,7 @@ export function MotionReveal({ entry, close }: { entry: string; close?: () => vo
   if (!url || !allowed) return null;
   return <View style={[StyleSheet.absoluteFill,close && s.reveal]} pointerEvents={close ? 'auto':'none'}>
     <Loop uri={url} />
+    {close && <Press onPress={() => reportPhoto(entry, undefined, close)} accessibilityLabel="Report this clip" style={[s.stop, { bottom: undefined, top: space.l }]}><SymbolView name="ellipsis" size={18} tintColor={videoChrome.text} /></Press>}
     {close && <Press onPress={close} style={[ui.row,s.next]}><Text variant="button" style={{color:videoChrome.text}}>Motion Shot  ·  Next</Text><SymbolView name="arrow.right" tintColor={videoChrome.text} size={18}/></Press>}
   </View>;
 }

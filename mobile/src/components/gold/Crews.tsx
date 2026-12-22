@@ -9,7 +9,7 @@ import { useGold, type Crew } from '@/data/gold';
 import { useStore } from '@/data/store';
 import { fonts, space, useTheme } from '@/theme';
 import { Artwork, Shade, useMedia } from './CrewArt';
-import { Action, Faces, kit, Ranks, visit } from './CrewKit';
+import { Action, Faces, kit, Lapsed, Ranks, visit } from './CrewKit';
 import { Directory } from './CrewSetup';
 import { Switcher, ui } from './Shared';
 
@@ -128,8 +128,9 @@ function Team({ crew }: { crew: Crew }) {
           </Press>
         )}
       </View>
+      <Lapsed crew={crew} />
       <Press
-        onPress={() => visit(!crew.prompt && host ? 'editor' : 'fourth', crew.id)}
+        onPress={() => visit('fourth', crew.id)}
         style={[ui.row, s.fourth, { backgroundColor: colors.accent }]}
       >
         <Four size={40} color={colors.onAccent} />
@@ -143,12 +144,12 @@ function Team({ crew }: { crew: Crew }) {
             numberOfLines={2}
             style={{ fontFamily: fonts.title, fontSize: 16, lineHeight: 20 }}
           >
-            {crew.prompt ?? (host ? 'Pick today’s prompt' : 'Waiting for your host')}
+            {crew.prompt ?? 'No Fourth Shot today'}
           </Text>
         </View>
         <View style={[ui.hit, { backgroundColor: '#FFF5E4' }]}>
           <SymbolView
-            name={mine ? 'checkmark' : crew.prompt ? 'camera.fill' : host ? 'pencil' : 'clock'}
+            name={mine ? 'checkmark' : crew.prompt ? 'camera.fill' : 'lock.fill'}
             tintColor="#191511"
             size={20}
             weight="bold"
@@ -179,6 +180,9 @@ function Team({ crew }: { crew: Crew }) {
       </View>
       <Ranks crew={crew} metric={(['today', 'week', 'month'] as const)[period]} />
       <View>
+        {host && !!crew.week && (
+          <Action icon="calendar" title="Plan the Week" note={'Tomorrow: ' + crew.week[1].prompt} press={() => visit('plan', crew.id)} />
+        )}
         <Action
           icon="person.2.fill"
           title="Crew members"

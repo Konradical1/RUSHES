@@ -10,7 +10,7 @@ import { Button, Press, Text } from '@/components/ui';
 import { Awards, CrewWars, Trophy } from '@/components/gold/CrewCompetition';
 import { kit, pageTitles, visit, type CrewView } from '@/components/gold/CrewKit';
 import { CrewList, Directory, EditCrew, Members } from '@/components/gold/CrewSetup';
-import { CrewPhoto, Editor, FourthShot } from '@/components/gold/FourthShot';
+import { CrewPhoto, Editor, FourthShot, Plan } from '@/components/gold/FourthShot';
 import { ui } from '@/components/gold/Shared';
 import { useGold } from '@/data/gold';
 import { useStore } from '@/data/store';
@@ -26,7 +26,7 @@ export default function CrewScreen() {
   const pulling = usePull(reload);
   const crew = data.crews.find((c) => c.id === (params.id || selected)) ?? (!params.id ? data.crews[0] : undefined);
   const host = crew?.host === me.id;
-  const ownerOnly = ['settings', 'editor', 'opponent'].includes(view);
+  const ownerOnly = ['settings', 'plan', 'editor', 'opponent'].includes(view);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/board'));
   useFocusEffect(
     useCallback(() => {
@@ -60,13 +60,15 @@ export default function CrewScreen() {
       case 'fourth':
         return <FourthShot crew={crew} />;
       case 'editor':
-        return <Editor crew={crew} />;
+        return <Editor key={params.photo} crew={crew} day={params.photo} />;
+      case 'plan':
+        return <Plan crew={crew} />;
       case 'photo':
         return <CrewPhoto crew={crew} id={params.photo} />;
     }
   };
   const search = view === 'list' && !!crew;
-  const edit = view === 'fourth' && host && !crew?.photos.length;
+  const edit = view === 'fourth' && host;
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: safe.top }}>
       <View style={[ui.row, kit.header]}>
@@ -87,10 +89,10 @@ export default function CrewScreen() {
         {edit || search ? (
           <Press
             style={ui.hit}
-            accessibilityLabel={edit ? 'Edit Fourth Shot' : 'Find a Crew'}
-            onPress={() => (edit ? visit('editor', crew?.id) : visit('search'))}
+            accessibilityLabel={edit ? 'Plan the week' : 'Find a Crew'}
+            onPress={() => (edit ? visit('plan', crew?.id) : visit('search'))}
           >
-            <SymbolView name={edit ? 'pencil' : 'magnifyingglass'} weight="semibold" size={21} tintColor={colors.text} />
+            <SymbolView name={edit ? 'calendar' : 'magnifyingglass'} weight="semibold" size={21} tintColor={colors.text} />
           </Press>
         ) : (
           <View style={ui.hit} />

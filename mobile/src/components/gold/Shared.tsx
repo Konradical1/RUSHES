@@ -107,8 +107,9 @@ export function Switcher({ values, value, choose }: { values: string[]; value: n
     </View>
   );
 }
+/** The way into Gold: one card on your profile (everything else is inside it), one row on Friends. */
 export function GoldLink({ friends = false }: { friends?: boolean }) {
-  const { enabled, data, open, paid, loading, act } = useGold();
+  const { enabled, data, open, paid, loading } = useGold();
   const { colors } = useTheme();
   if (!enabled) return null;
   if (friends)
@@ -121,13 +122,9 @@ export function GoldLink({ friends = false }: { friends?: boolean }) {
           gold={!paid && !data.challenges.length}
           onPress={() => open('rivals')}
         />
-        <Line
-          icon="ticket.fill"
-          title="Golden Ticket"
-          note="Give a friend seven days of Gold"
-          gold={!paid}
-          onPress={() => open('ticket')}
-        />
+        {paid && data.ticket && (
+          <Line icon="ticket.fill" title="Golden Ticket" note="Give a friend seven days of Gold" onPress={() => open('ticket')} />
+        )}
       </View>
     );
   return (
@@ -148,35 +145,13 @@ export function GoldLink({ friends = false }: { friends?: boolean }) {
               {loading
                 ? 'Checking membership…'
                 : paid
-                  ? 'Gold Card, app icons and profile'
+                  ? 'Stats, rivals, Incognito and app icons'
                   : 'Host a Crew. Make every shot move.'}
             </Text>
           </View>
           <SymbolView name="chevron.right" tintColor={foil.mid} size={16} />
         </LinearGradient>
       </Press>
-      <Line
-        icon="chart.bar.fill"
-        title="Advanced stats"
-        note="Judge Report and People’s Verdict"
-        gold={!paid}
-        onPress={() => open('stats')}
-      />
-      <Line icon="flag.2.crossed.fill" title="Rivals" note="See who’s winning" gold={!paid} onPress={() => open('rivals')} />
-      <Line
-        icon="eye.slash.fill"
-        title="Incognito mode"
-        note={data.incognito ? 'On · Anonymous on the World board' : 'Hide your name and avatar on the World board'}
-        gold={!paid}
-        onPress={() => (paid ? void act('incognito', { on: !data.incognito }) : open('identity'))}
-      />
-      <Line
-        icon="ticket.fill"
-        title="Golden Ticket"
-        note="Give a friend seven days of Gold"
-        gold={!paid}
-        onPress={() => open('ticket')}
-      />
     </View>
   );
 }

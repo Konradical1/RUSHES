@@ -7,13 +7,19 @@ import { Alert, Keyboard, ScrollView, Share, StyleSheet, View } from 'react-nati
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { GhostRows } from '@/components/Ghost';
 import { Avatar, Button, Press, Text } from '@/components/ui';
-import { directory, uploadCover, useGold, type Crew, type Listing } from '@/data/gold';
+import { reportOrBlock } from '@/components/home/moderation';
+import { directory, reportGold, uploadCover, useGold, type Crew, type Listing } from '@/data/gold';
 import { useContest } from '@/data/contest';
 import { useStore } from '@/data/store';
 import { fonts, space, useTheme } from '@/theme';
 import { Artwork, illustrations, photographs, chooseImage, cropBanner, Shade, useMedia } from './CrewArt';
-import { Action, confirm, Field, Hero, kit, playerCount, Shortcuts, showBoard, visit } from './CrewKit';
+import { Action, confirm, Field, Hero, kit, playerCount, Shortcuts, showBoard, useAgree, visit } from './CrewKit';
 import { Name, Switcher, ui } from './Shared';
+
+/** A Crew's name and banner are seen by everyone, so anyone can report them. */
+const reportCrew = (id: string, name: string, done?: () => void) =>
+  reportOrBlock('Crew', name, null, (reason) =>
+    void reportGold('crew', id, reason).then(done, () => Alert.alert('Couldn’t send that', 'Check your connection and try again.')));
 
 export function CrewList({ active }: { active?: Crew }) {
   const { data, selectCrew } = useGold();
@@ -110,7 +116,7 @@ export function Directory({ opponent }: { opponent?: Crew }) {
     }
   }
   useEffect(() => {
-    if (!focused || !data.tester) return;
+    if (!focused) return;
     setPending(true);
     const timer = setTimeout(() => void load(0), term ? 200 : 0);
     return () => {
@@ -179,11 +185,7 @@ export function Directory({ opponent }: { opponent?: Crew }) {
       {!war && !term && <Shortcuts />}
       <View>
         <Text variant="title">{term.trim() ? 'Results' : war ? 'Available opponents' : 'All Crews'}</Text>
-        {!data.tester ? (
-          <Text color="textMuted" style={s.empty}>
-            Enter your first invite code to unlock the private beta directory.
-          </Text>
-        ) : pending ? (
+        {pending ? (
           <GhostRows label="Finding Crews" count={3} />
         ) : error ? (
           <Button title="Couldn’t load Crews. Try again" variant="quiet" onPress={() => retryNow((i) => i + 1)} />
@@ -200,6 +202,8 @@ export function Directory({ opponent }: { opponent?: Crew }) {
                   accessibilityLabel={action + ' ' + item.name}
                   style={[kit.listRow, { borderColor: colors.line }]}
                   onPress={() => void choose(item)}
+                  onLongPress={() => reportCrew(item.id, item.name, () => retryNow((i) => i + 1))}
+                  accessibilityHint="Hold to report"
                 >
                   <View style={kit.thumbnail}>
                     <Artwork item={item} links={links} />
@@ -210,6 +214,7 @@ export function Directory({ opponent }: { opponent?: Crew }) {
                     </Text>
                     <Text variant="caption" color="textMuted">
                       {item.public ? 'Public' : 'Private'} · {playerCount(item.players)}
+                      {item.today ? ' · ' + item.today + ' played today' : ''}
                     </Text>
                   </View>
                   <View
@@ -241,7 +246,7 @@ export function Directory({ opponent }: { opponent?: Crew }) {
                   ? 'No matches. Try a shorter name.'
                   : war
                     ? 'No new opponents right now. Your current matchups are in Wars.'
-                    : 'The first spot is yours. Create a Crew or ask a friend for a code.'}
+                    : 'No Crews yet. Yours could be the first.'}
               </Text>
             )}
             {more && <Button title="Show more" variant="quiet" onPress={() => load(rows.length)} />}
@@ -289,6 +294,7 @@ export function JoinCrew({ target }: { target?: string }) {
       <Text variant="subhead" color="textMuted" style={{ textAlign: 'center' }}>
         Older 12-character invites still work.
       </Text>
+      {!!target && <Button variant="quiet" title="Report this Crew" onPress={() => reportCrew(target, '', () => router.back())} />}
     </>
   );
 }
@@ -304,8 +310,10 @@ export function EditCrew({ crew }: { crew?: Crew }) {
   const [access, setAccess] = useState(crew?.public ?? false);
   const links = useMedia([cover]);
   const reduced = useReducedMotion();
+  const agree = useAgree();
   const choose = async (camera: boolean) => {
     Keyboard.dismiss();
+    if (!(await agree())) return;
     const img = await chooseImage(camera);
     if (img) {
       setPhoto(img);
@@ -456,8 +464,8 @@ export function EditCrew({ crew }: { crew?: Crew }) {
         </View>
         <Text variant="subhead" color="textMuted">
           {access
-            ? 'Anyone in the beta can join and see Crew entries.'
-            : 'Only people with a code can join. Your name and banner still appear in search.'}
+            ? 'Anyone on RUSHES can join and see Crew entries.'
+            : 'Only people with a code can join. Everyone still sees your Crew’s name and banner in the list.'}
         </Text>
       </View>
       <Button title={crew ? 'Save changes' : 'Create Crew'} disabled={name.trim().length < 2} onPress={save} />
@@ -583,6 +591,7 @@ export function Members({ crew }: { crew: Crew }) {
           }
         />
       )}
+      {!host && <Button variant="quiet" title="Report Crew" onPress={() => reportCrew(crew.id, crew.name)} />}
       <Button
         variant="quiet"
         title={host ? 'Close Crew' : 'Leave Crew'}

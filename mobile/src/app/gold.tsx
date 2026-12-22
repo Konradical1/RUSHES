@@ -15,6 +15,7 @@ import { GhostRows } from '@/components/Ghost';
 import { Avatar, Button, Press, Text } from '@/components/ui';
 import { useContest, type Slot } from '@/data/contest';
 import { useGold } from '@/data/gold';
+import { manage } from '@/lib/purchases';
 import { useStore } from '@/data/store';
 import { aimAt } from '@/components/home/still';
 import { radius, space, statusBar, useTheme } from '@/theme';
@@ -48,7 +49,7 @@ export default function Gold() {
   }, [page]);
   const [slot, setSlot] = useState(0);
   const [period, setPeriod] = useState(1);
-  const { data, enabled, paid, act, previewFree, reload, loading, failed } = useGold();
+  const { data, enabled, paid, act, reload, loading, failed } = useGold();
   const { me, friends } = useStore();
   const { colors } = useTheme();
   const safe = useSafeAreaInsets();
@@ -70,7 +71,6 @@ export default function Gold() {
         <Offer
           intent={page}
           close={close}
-          join={() => go('join')}
           done={() => {
             if (page === 'offer') go('gold');
           }}
@@ -96,10 +96,6 @@ export default function Gold() {
         { text: 'Give Gold', onPress: () => void pick() },
       ],
     );
-  const trialOff = () => {
-    previewFree(true);
-    close();
-  };
   const player = data.self;
   const metric = periods[period];
   const rival =
@@ -157,7 +153,9 @@ export default function Gold() {
           <>
             <GoldCard />
             <Text variant="label" color="bulb">
-              {data.until ? 'GOLD THROUGH ' + new Date(data.until).toLocaleDateString() : 'GOLD ACTIVE  ·  PRIVATE PREVIEW'}
+              {!data.until || Date.parse(data.until) < Date.now()
+                ? 'GOLD ACTIVE'
+                : (data.plan?.renews && data.plan.until === data.until ? 'RENEWS ' : 'GOLD THROUGH ') + new Date(data.until).toLocaleDateString()}
             </Text>
             <View>
               <Action
@@ -208,7 +206,7 @@ export default function Gold() {
                 }
               />
             </View>
-            <Button title="Preview as a free player" variant="quiet" onPress={trialOff} />
+            {!!data.plan && <Button title="Manage subscription" variant="quiet" onPress={() => manage(me.id)} />}
           </>
         ) : page === 'identity' ? (
           <>
@@ -272,8 +270,8 @@ export default function Gold() {
           <>
             <Text variant="heading">Pick a shot to film.</Text>
             <Text color="textMuted">
-              Hold the shutter for a clip, then choose Loop or Boomerang. The judge and voters see one still. Friends in the
-              beta can watch three silent seconds after voting.
+              Hold the shutter for a clip, then choose Loop or Boomerang. The judge and voters see one still. Friends can
+              watch three silent seconds after voting.
             </Text>
             {!paid && (
               <Text variant="button" color="bulb">

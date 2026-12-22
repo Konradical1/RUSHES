@@ -43,6 +43,7 @@ export function Week() {
   const [chosen, choose] = useState<number | null>(null);
   const selected = chosen === null ? null : new Date(Date.parse(data.day + 'T12:00:00Z') + (chosen - 6) * 86400000);
   const max = Math.max(...data.weekScores, 1);
+  const played = data.weekScores.filter((n) => n > 0);
   const dow = new Date(data.day + 'T12:00:00Z').getUTCDay();
   const days = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
   return (
@@ -52,10 +53,10 @@ export function Week() {
           ? selected
               .toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' })
               .toUpperCase()
-          : 'AVERAGE DAILY SCORE'}
+          : 'AVERAGE ON DAYS YOU PLAYED'}
       </Text>
       <Text variant="displayMedium">
-        {(chosen === null ? Math.round((data.self?.week ?? 0) / 7) : data.weekScores[chosen]).toLocaleString()}
+        {(chosen === null ? Math.round(played.reduce((a, b) => a + b, 0) / Math.max(1, played.length)) : data.weekScores[chosen]).toLocaleString()}
       </Text>
       <View style={ui.row}>
         {data.weekScores.map((n, i) => (

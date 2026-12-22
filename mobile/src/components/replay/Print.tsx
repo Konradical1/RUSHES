@@ -3,13 +3,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useRef, useState, type Ref } from 'react';
-import { Alert, PixelRatio, Platform, StyleSheet, Text as Label, View, type HostInstance } from 'react-native';
+import { Alert, Platform, StyleSheet, Text as Label, View, type HostInstance } from 'react-native';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import { Logo, Wordmark } from '@/components/brand';
 import { ordinal } from '@/components/board/maths';
 import { SymbolView } from '@/components/Symbol';
-import { Button, Press, SAVED_TO, Text } from '@/components/ui';
+import { Button, capturePx, Press, SAVED_TO, Text } from '@/components/ui';
 import { dateLabel, type Replay, type ReplayShot } from '@/data/replay';
 import { success } from '@/lib/feedback';
 import { control, fonts, light, radius, shadow, space, useTheme } from '@/theme';
@@ -108,7 +108,7 @@ export function Print({ replay, username, shot, restart, retry, close }: Props) 
     try {
       if (shared.current) releaseCapture(shared.current);
       shared.current = undefined;
-      file = await captureRef(poster ? big : ticket, { format: 'png', width: 1080 / PixelRatio.get(), height: 1920 / PixelRatio.get() });
+      file = await captureRef(poster ? big : ticket, { format: 'png', width: capturePx(1080), height: capturePx(1920) });
       if (save) {
         if (!(await requestPermissionsAsync(true)).granted) {
           Alert.alert('Photos access needed', 'Allow RUSHES to add photos in Settings to save your print.');

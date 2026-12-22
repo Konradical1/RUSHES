@@ -7,9 +7,10 @@
 import { Image } from 'expo-image';
 import * as Sharing from 'expo-sharing';
 import { useState, type Ref } from 'react';
-import { Alert, PixelRatio, StyleSheet, Text, View, type HostInstance } from 'react-native';
+import { Alert, StyleSheet, Text, View, type HostInstance } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 
+import { capturePx } from '@/components/ui';
 import type { Entry } from '@/data/contest';
 import { dark, edge, fonts, light } from '@/theme';
 import { placeOf } from './Shots';
@@ -79,8 +80,8 @@ export function useTicket() {
   const shoot = () =>
     requestAnimationFrame(async () => {
       try {
-        // 1080 x 1920 on any phone: the size is asked for in points, and saved at the screen's own scale.
-        const uri = await captureRef(view, { format: 'jpg', quality: 0.92, width: (W * 3) / PixelRatio.get(), height: (H * 3) / PixelRatio.get() });
+        // 1080 x 1920 on any phone.
+        const uri = await captureRef(view, { format: 'jpg', quality: 0.92, width: capturePx(W * 3), height: capturePx(H * 3) });
         setOf(null);
         // ponytail: the plain share sheet (Instagram, Snapchat, Messages, Save Image). Straight into the Stories
         // composer needs a Facebook app id and the pasteboard; add it if people ask.
